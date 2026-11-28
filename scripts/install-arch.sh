@@ -173,6 +173,17 @@ else
   log INFO "Skipping the Google Cloud CLI."
 fi
 
+docker_wanted=false
+printf "\n%.0s" {1..1}
+read -rp "Install Docker with buildx? Your user joins the docker group, which is root-equivalent. [y/N]: " docker_response
+docker_response=${docker_response,,}
+if [[ "$docker_response" == "y" || "$docker_response" == "yes" ]]; then
+  docker_wanted=true
+  log INFO "Docker will be installed."
+else
+  log INFO "Skipping Docker."
+fi
+
 gamedev_wanted=false
 printf "\n%.0s" {1..1}
 read -rp "Install the game dev stack (Godot, Blender, Krita, Audacity, RenderDoc, Git LFS)? [y/N]: " gamedev_response
@@ -336,6 +347,11 @@ if [ "$gcloud_wanted" == "true" ]; then
   execute_script "install-gcloud.sh" "$COMMON_SCRIPTS_DIR"
 fi
 sleep 1
+
+if [ "$docker_wanted" == "true" ]; then
+  execute_script "install-docker.sh"
+  sleep 1
+fi
 
 # After install-rust.sh: install-gamedev.sh adds rust-analyzer through rustup
 if [ "$gamedev_wanted" == "true" ]; then
