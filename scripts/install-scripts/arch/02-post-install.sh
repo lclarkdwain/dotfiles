@@ -24,7 +24,6 @@ gaming_packages=(
   gamescope
   lib32-vulkan-icd-loader
   protontricks
-  nvidia-prime
 )
 
 # Local packages that should be in /usr/local/bin/
@@ -64,10 +63,14 @@ if is_installed_pacman steam; then
     fi
   done
 
-  # The 32-bit driver is vendor-specific, so only expect the NVIDIA one on a
-  # machine that actually installed the NVIDIA driver.
-  if is_installed_pacman nvidia-utils && ! is_installed_pacman lib32-nvidia-utils; then
-    missing+=("lib32-nvidia-utils")
+  # The 32-bit driver and prime-run are NVIDIA-only, so only expect them on a
+  # machine that actually installed the NVIDIA driver (as install-gaming.sh does).
+  if is_installed_pacman nvidia-utils; then
+    for pkg in lib32-nvidia-utils nvidia-prime; do
+      if ! is_installed_pacman "$pkg"; then
+        missing+=("$pkg")
+      fi
+    done
   fi
 
   if modinfo ntsync &>/dev/null && [ ! -c /dev/ntsync ]; then
