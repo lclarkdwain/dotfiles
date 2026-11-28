@@ -19,7 +19,6 @@ extras=(
 
 core_pkgs=(
   #aylurs-gtk-shell
-  bc
   cliphist
   curl
   gnome-keyring
@@ -28,19 +27,13 @@ core_pkgs=(
   gvfs-mtp
   hyprpolkitagent
   imagemagick
-  inxi
   jq
   kitty
   kvantum
-  libspng
   nano
   network-manager-applet
-  pamixer
   pavucontrol
   libpulse
-  playerctl
-  python-requests
-  python-pyquery
   qt5ct
   qt6ct
   qt6-svg
@@ -66,7 +59,6 @@ core_optional_pkgs=(
   mpv-mpris
   nvtop
   nwg-look
-  nwg-displays
   pacman-contrib
   qalculate-gtk
   smartmontools
@@ -84,6 +76,20 @@ uninstall_pkgs=(
   xfce-polkit # hyprpolkitagent is the agent; two fight over registration
   awww # caelestia sets the wallpaper itself
   gtk-engine-murrine # GTK2 engine for the old JaKooLit themes; caelestia uses adw-gtk-theme
+  waybar-git # caelestia shell replaced the waybar, rofi, swaync and wlogout setup
+  waybar-weather
+  rofi
+  swaync
+  wlogout
+  hyprsunset # caelestia uses gammastep
+  umockdev
+  nwg-displays
+  inxi
+  pamixer
+  playerctl # after waybar-git, its only dependant
+  python-pyquery
+  bc
+  libspng
 )
 
 source_dir=$(dirname "$(realpath "$0")")

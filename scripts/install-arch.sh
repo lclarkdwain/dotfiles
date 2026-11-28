@@ -233,8 +233,6 @@ execute_script "install-fonts.sh"
 sleep 1
 execute_script "install-hyprland.sh"
 sleep 1
-# execute_script "install-sway.sh"
-# sleep 1
 
 if check_services_running; then
   active_list=$(printf "%s\n" "${active_services[@]}")

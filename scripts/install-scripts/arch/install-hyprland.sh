@@ -4,7 +4,6 @@ hypr_pkgs=(
   hyprland
   hyprlock
   hypridle
-  hyprsunset
   uwsm # session manager: "Hyprland (uwsm-managed)" in SDDM
 )
 
