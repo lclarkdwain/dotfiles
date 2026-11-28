@@ -1,21 +1,24 @@
 #!/bin/sh
 # Post-boot health check for this desktop. Prints a report, or JSON with --json.
-# Usage: sysdiag [--json] [--save-baseline]
+# Usage: sysdiag [--brief] [--json] [--save-baseline] · --brief hides the evidence under failing checks
 
 set -u
 
 JSON=0
 SAVE_BASELINE=0
 NOTIFY=0
+BRIEF=0
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/sysdiag"
 BASELINE="$STATE_DIR/baseline.json"
 RESULTS=$(mktemp)
-trap 'rm -f "$RESULTS"' EXIT
+EVID=$(mktemp -d)
+trap 'rm -rf "$RESULTS" "$EVID"' EXIT
 
 while [ $# -gt 0 ]; do
 	case $1 in
 		--json) JSON=1 ;;
 		--notify) NOTIFY=1 ;;
+		--brief|-b) BRIEF=1 ;;
 		--save-baseline) SAVE_BASELINE=1 ;;
 		-h|--help) sed -n '2,3p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) echo "sysdiag: unknown argument: $1" >&2; exit 2 ;;
@@ -24,6 +27,19 @@ while [ $# -gt 0 ]; do
 done
 
 add() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "$RESULTS"; }
+
+# evidence <id> <command to look further>: stdin is what tripped the check,
+# shown under it in the report. Kept to the last few lines; the look command
+# is where to go for the rest. Collected for failing checks, and for passing
+# ones that carry history (errors earlier this boot).
+# Producers start with `collecting &&` so --json/--notify, which never show the
+# evidence, skip the commands that gather it; the look command is still kept.
+EVID_LINES=6
+collecting() { [ "$JSON" = 0 ] && [ "$NOTIFY" = 0 ]; }
+evidence() {
+	if collecting; then tail -n "$EVID_LINES" > "$EVID/$1"; else cat > /dev/null; fi
+	printf '%s\n' "$2" > "$EVID/$1.look"
+}
 
 json_escape() {
 	printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/ /g'
@@ -73,7 +89,9 @@ check_session() {
 	done
 
 	if [ -n "$missing" ]; then
-		add session warn "Session roles unfilled:$missing" "Startup logs: /tmp/hypr-lua-system-startup-*.log"
+		add session warn "Session roles unfilled:$missing" ""
+		log=$(ls -t /tmp/hypr-lua-system-startup-*.log 2>/dev/null | head -1)
+		{ collecting && [ -n "$log" ] && grep -iE 'error|fail|not found' "$log"; } | evidence session "less ${log:-/tmp/hypr-lua-system-startup-*.log}"
 	else
 		add session ok "Session complete (shell: ${shell_name})" ""
 	fi
@@ -89,6 +107,12 @@ check_units() {
 		add units ok "No failed units" ""
 	else
 		add units crit "$count failed unit(s)" "$all"
+		first=${all%% *}
+		{
+			collecting || exit 0
+			for u in $sys; do journalctl -u "$u" -b -n 2 -o cat --no-pager -q 2>/dev/null | sed "s|^|$u: |"; done
+			for u in $usr; do journalctl --user -u "$u" -b -n 2 -o cat --no-pager -q 2>/dev/null | sed "s|^|$u: |"; done
+		} | evidence units "systemctl status $first   (user units: systemctl --user status <unit>)"
 	fi
 
 	if uwsm check is-active >/dev/null 2>&1; then
@@ -100,14 +124,16 @@ check_units() {
 	fi
 
 	if ! systemctl --user is-active graphical-session.target >/dev/null 2>&1; then
-		add session-target crit "graphical-session.target is inactive" "Session units will never start; check $manager_hint"
+		add session-target crit "graphical-session.target is inactive" "Session units will never start"
+		: | evidence session-target "$manager_hint"
 	else
 		add session-target ok "graphical-session.target active (via $manager)" ""
 	fi
 
 	# uwsm hands services its env files, not hl.env
 	if [ "$manager" = "uwsm" ] && ! systemctl --user show-environment 2>/dev/null | grep -qx 'QT_QPA_PLATFORMTHEME=qt6ct'; then
-		add qt-theme warn "Session services lack QT_QPA_PLATFORMTHEME=qt6ct" "Qt apps started by systemd lose their theme; check ~/.config/uwsm/env"
+		add qt-theme warn "Session services lack QT_QPA_PLATFORMTHEME=qt6ct" "Qt apps started by systemd lose their theme"
+		{ collecting && systemctl --user show-environment 2>/dev/null; } | grep '^QT_' | evidence qt-theme "grep -n QT_ ~/.config/uwsm/env"
 	fi
 }
 
@@ -118,14 +144,25 @@ check_journal() {
 	total=$(journalctl -p 3 -b --no-pager -q 2>/dev/null | wc -l)
 	top=$(journalctl -p 3 -b --no-pager -q -o json-pretty 2>/dev/null \
 		| grep -o '"_COMM"[^,]*' | cut -d'"' -f4 | sort | uniq -c | sort -rn \
-		| head -3 | awk '{printf "%s(%s) ", $2, $1}')
+		| head -3 | awk '{printf "%s(%s) ", $2, $1}' | sed 's/^/most this boot: /')
 
-	if [ "$recent" -ge 20 ]; then
-		add journal crit "$recent error(s) since $SINCE" "${top:-}"
-	elif [ "$recent" -gt 0 ]; then
-		add journal warn "$recent error(s) since $SINCE" "${top:-}"
+	if [ "$recent" -gt 0 ]; then
+		if [ "$recent" -ge 20 ]; then
+			add journal crit "$recent error(s) since $SINCE" "${top:-}"
+		else
+			add journal warn "$recent error(s) since $SINCE" "${top:-}"
+		fi
+		{ collecting && journalctl -p 3 --since "$SINCE" -o short --no-hostname --no-pager -q 2>/dev/null; } |
+			evidence journal "journalctl -p 3 -b   (one program: journalctl -b -t <name>)"
 	elif [ "$total" -gt 0 ]; then
-		add journal ok "Quiet now; $total error(s) earlier this boot" "${top:-}"
+		add journal ok "Quiet now; $total error(s) earlier this boot" ""
+		# Grouped, so a message repeated 50 times is one line: strip the
+		# timestamp, PID and addresses that make each copy unique
+		{ collecting && journalctl -p 3 -b -o short --no-hostname --no-pager -q 2>/dev/null; } |
+			sed -E 's/^[A-Z][a-z]{2} [ 0-9]{2} [0-9:]{8} //; s/\[[0-9]+\]:/:/; s/0x[0-9a-f]+/0x…/g' |
+			sort | uniq -c | sort -rn | head -n "$EVID_LINES" |
+			awk '{n=$1; sub(/^ *[0-9]+ /, ""); printf "%dx %s\n", n, $0}' |
+			evidence journal "journalctl -p 3 -b   (one program: journalctl -b -t <name>)"
 	else
 		add journal ok "No errors this boot" ""
 	fi
@@ -136,16 +173,20 @@ check_coredumps() {
 	boot_start=$(date -d "-$(cut -d. -f1 /proc/uptime) seconds" '+%Y-%m-%d %H:%M:%S' 2>/dev/null)
 	[ -n "$boot_start" ] || return 0
 
-	n=$(coredumpctl list --no-pager -q --since "$boot_start" 2>/dev/null | wc -l)
-	recent=$(coredumpctl list --no-pager -q --since "$SINCE" 2>/dev/null | wc -l)
-	who=$(coredumpctl list --no-pager -q --since "$boot_start" 2>/dev/null \
+	n=$(coredumpctl list --no-pager --no-legend -q --since "$boot_start" 2>/dev/null | wc -l)
+	recent=$(coredumpctl list --no-pager --no-legend -q --since "$SINCE" 2>/dev/null | wc -l)
+	who=$(coredumpctl list --no-pager --no-legend -q --since "$boot_start" 2>/dev/null \
 		| awk '{for(i=1;i<=NF;i++) if($i ~ /^\//) {n=split($i,p,"/"); print p[n]; break}}' \
-		| sort | uniq -c | sort -rn | head -3 | awk '{printf "%s(%s) ", $2, $1}')
+		| sort | uniq -c | sort -rn | head -3 | awk '{printf "%s(%s) ", $2, $1}' | sed 's/^/most this boot: /')
 
-	if [ "$recent" -gt 0 ]; then
-		add coredumps crit "$recent crash(es) since $SINCE" "${who:-}"
-	elif [ "$n" -gt 0 ]; then
-		add coredumps warn "$n crash(es) earlier this boot" "${who:-}· details: coredumpctl list"
+	if [ "$recent" -gt 0 ] || [ "$n" -gt 0 ]; then
+		if [ "$recent" -gt 0 ]; then
+			add coredumps crit "$recent crash(es) since $SINCE" "${who:-}"
+		else
+			add coredumps warn "$n crash(es) earlier this boot" "${who:-}"
+		fi
+		{ collecting && coredumpctl list --no-pager -q --since "$boot_start" 2>/dev/null; } |
+			evidence coredumps "coredumpctl info <PID>   (backtrace: coredumpctl debug <PID>)"
 	else
 		add coredumps ok "No crashes this boot" ""
 	fi
@@ -169,7 +210,8 @@ check_boot() {
 		prev10=$(printf '%s' "$prev" | awk -F. '{printf "%d", $1*10 + substr($2 "0", 1, 1)}')
 		delta=$(( now10 - prev10 ))
 		if [ "$delta" -gt 30 ]; then
-			add boot warn "Userspace boot ${us}s (baseline ${prev}s)" "Slower by $(( delta / 10 ))s"
+			add boot warn "Userspace boot ${us}s (baseline ${prev}s)" "Slower by $(( delta / 10 ))s; slowest units:"
+			{ collecting && systemd-analyze blame --no-pager 2>/dev/null; } | head -5 | evidence boot "systemd-analyze critical-chain"
 		else
 			add boot ok "Userspace boot ${us}s (baseline ${prev}s)" ""
 		fi
@@ -205,9 +247,11 @@ check_kernel() {
 	esac
 
 	if [ -n "$stale" ]; then
-		add nvidia crit "No NVIDIA module built for:$stale" "Next boot into that kernel loses the display; run: sudo dkms autoinstall"
+		add nvidia crit "No NVIDIA module built for:$stale" "Next boot into that kernel loses the display"
+		{ collecting && dkms status 2>/dev/null; } | evidence nvidia "sudo dkms autoinstall"
 	elif [ "$pending" = 1 ]; then
 		add kernel warn "Kernel update pending reboot" "Running $running, installed $installed"
+		: | evidence kernel "reboot"
 	elif [ "$nvidia_dkms" = 1 ]; then
 		add nvidia ok "NVIDIA module present for all installed kernels" ""
 	else
@@ -275,9 +319,13 @@ check_gpu() {
 		mesa=$(pacman -Q mesa 2>/dev/null | awk '{sub(/^[0-9]+:/, "", $2); sub(/-[0-9]+$/, "", $2); print "Mesa " $2}')
 		add gpu ok "$gpus" "$mesa"
 	else
-		hint=
-		[ "$total" -gt 0 ] && hint=" · details: journalctl -k -b | grep -iE 'ring|reset|fault'"
-		add gpu "$sev" "$gpus" "${issues# · }$hint"
+		add gpu "$sev" "$gpus" "${issues# · }"
+		{
+			collecting || exit 0
+			journalctl -k -b -o short --no-hostname --no-pager -q 2>/dev/null | grep -iE "$faults"
+			[ "$nvidia_loaded" = 0 ] && systemctl --user show-environment 2>/dev/null |
+				grep -E '^(__GLX_VENDOR_LIBRARY_NAME|LIBVA_DRIVER_NAME)=nvidia|^GBM_BACKEND=nvidia'
+		} | evidence gpu "journalctl -k -b | grep -iE 'ring|reset|fault|firmware'"
 	fi
 }
 
@@ -294,10 +342,17 @@ check_storage() {
 	detail=""
 	[ -n "$unalloc" ] && detail="btrfs unallocated ${unalloc}GiB"
 
-	if [ "$root_pct" -ge 90 ]; then
-		add storage crit "Root filesystem ${root_pct}% full" "$detail"
-	elif [ "$root_pct" -ge 80 ]; then
-		add storage warn "Root filesystem ${root_pct}% full" "$detail"
+	if [ "$root_pct" -ge 80 ]; then
+		if [ "$root_pct" -ge 90 ]; then
+			add storage crit "Root filesystem ${root_pct}% full" "$detail"
+		else
+			add storage warn "Root filesystem ${root_pct}% full" "$detail"
+		fi
+		{
+			collecting || exit 0
+			du -sh /var/cache/pacman/pkg ~/.cache ~/.local/share/Steam 2>/dev/null
+			journalctl --disk-usage 2>/dev/null
+		} | evidence storage "du -xh -d1 ~ | sort -h   (snapshots: snapper -c root list)"
 	else
 		add storage ok "Root filesystem ${root_pct}% full" "$detail"
 	fi
@@ -344,11 +399,54 @@ check_snapshots() {
 
 	if [ -n "$timers" ]; then
 		add snapshots warn "Snapshot units inactive:$timers" "Newest:$ages"
+		{ collecting && for t in $timers; do systemctl status "$t" --no-pager -n 2 2>/dev/null | sed -n '3p;$p'; done; } |
+			evidence snapshots "systemctl status$timers"
 	elif [ -n "$stale" ] && [ "$up" -gt "$SNAP_MAX_AGE" ]; then
-		add snapshots warn "No recent snapshot for:$stale" "Newest:$ages · check: systemctl status snapper-timeline.timer"
+		add snapshots warn "No recent snapshot for:$stale" "Newest:$ages"
+		{ collecting && journalctl -u snapper-timeline.service -b -n 4 -o short --no-hostname --no-pager -q 2>/dev/null; } |
+			evidence snapshots "systemctl status snapper-timeline.timer; journalctl -u snapper-timeline -b"
 	else
 		add snapshots ok "Snapshots current (newest:$ages)" ""
 	fi
+}
+
+# --- libraries ---------------------------------------------------------------
+# Official repos rebuild their packages when a library changes its soname; AUR
+# packages and local builds keep pointing at the old file and fail to load.
+# Only files that need the missing library themselves are reported, so a broken
+# libcava doesn't also implicate everything linked against it.
+check_libs() {
+	command -v pacman >/dev/null 2>&1 || return 0
+	broken=$(
+		{
+			pacman -Qml 2>/dev/null | awk '$2 ~ /^\/usr\/(lib|bin)\// && $2 !~ /\/$/'
+			find "$HOME/.local/lib" -type f -name '*.so*' 2>/dev/null | sed 's/^/local-build /'
+		} | while read -r owner f; do
+			case $f in /usr/bin/*|*.so|*.so.*) ;; *) continue ;; esac
+			[ -f "$f" ] && [ ! -L "$f" ] || continue
+			missing=$(ldd "$f" 2>/dev/null | awk '/=> not found/ {print $1}')
+			[ -n "$missing" ] || continue
+			needed=$(readelf -d "$f" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+			for lib in $missing; do
+				printf '%s\n' "$needed" | grep -qxF "$lib" && printf '%s\t%s\t%s\n' "$owner" "$lib" "$f"
+			done
+		done | sort -u
+	)
+
+	if [ -z "$broken" ]; then
+		add libs ok "AUR and local builds load" ""
+		return 0
+	fi
+
+	pkgs=$(printf '%s\n' "$broken" | cut -f1 | sort -u | paste -sd' ')
+	libs=$(printf '%s\n' "$broken" | cut -f2 | sort -u | paste -sd' ')
+	add libs warn "Built against a library that is gone: $pkgs" "Missing: $libs"
+	# The fix is a rebuild of these packages, not of whatever links to them
+	aur=$(printf '%s\n' "$pkgs" | tr ' ' '\n' | grep -vx local-build | paste -sd' ')
+	look="paru -S --rebuild $aur"
+	[ -n "$aur" ] || look=
+	case " $pkgs " in *" local-build "*) look="${look:+$look; }rebuild ~/.local/lib (caelestia plugin: install-caelestia.sh)" ;; esac
+	printf '%s\n' "$broken" | awk -F'\t' '{printf "%s: %s needs %s\n", $1, $3, $2}' | evidence libs "$look"
 }
 
 # --- packages ----------------------------------------------------------------
@@ -358,9 +456,12 @@ check_packages() {
 	pacnew=$(find /etc -name '*.pacnew' 2>/dev/null | wc -l)
 
 	if [ "$pacnew" -gt 0 ]; then
-		add packages warn "$pacnew .pacnew file(s) awaiting merge" "Run: sudo pacdiff"
+		add packages warn "$pacnew .pacnew file(s) awaiting merge" ""
+		{ collecting && find /etc -name '*.pacnew' 2>/dev/null; } | evidence packages "sudo DIFFPROG='nvim -d' pacdiff"
 	elif [ "$orphans" -gt 20 ]; then
-		add packages warn "$orphans orphaned package(s)" "Review: pacman -Qtdq"
+		add packages warn "$orphans orphaned package(s)" ""
+		{ collecting && pacman -Qtdq 2>/dev/null; } | paste -sd' ' | fold -s -w 76 |
+			evidence packages "pacman -Qtdq; then sudo pacman -Rns <the ones you are done with>"
 	else
 		add packages ok "$orphans orphans, $foreign foreign, $pacnew pacnew" ""
 	fi
@@ -380,7 +481,9 @@ check_pressure() {
 	if [ "$swap_total" -eq 0 ]; then
 		add memory warn "No swap or zram active" "Memory pressure escalates straight to OOM kills"
 	elif [ "${mem_pct:-0}" -ge 90 ]; then
-		add memory warn "Memory ${mem_pct}% used" "PSI avg10 ${psi}"
+		add memory warn "Memory ${mem_pct}% used" "PSI avg10 ${psi}; largest:"
+		{ collecting && ps -eo rss=,comm= --sort=-rss 2>/dev/null; } | head -5 |
+			awk '{printf "%6d MiB  %s\n", $1/1024, $2}' | evidence memory "btop"
 	else
 		add memory ok "Memory ${mem_pct}% used, swap $(( swap_total / 1024 ))MiB" "PSI avg10 ${psi}"
 	fi
@@ -395,6 +498,7 @@ check_kernel
 check_gpu
 check_storage
 check_snapshots
+check_libs
 check_packages
 check_pressure
 
@@ -428,15 +532,19 @@ if [ "$JSON" = 1 ]; then
 	printf '{"status":"%s","checks":[' "$overall"
 	sep=""
 	while IFS="$(printf '\t')" read -r id sev summary detail; do
-		printf '%s{"id":"%s","severity":"%s","summary":"%s","detail":"%s"}' \
-			"$sep" "$(json_escape "$id")" "$sev" "$(json_escape "$summary")" "$(json_escape "$detail")"
+		look=
+		[ -r "$EVID/$id.look" ] && look=$(cat "$EVID/$id.look")
+		printf '%s{"id":"%s","severity":"%s","summary":"%s","detail":"%s","look":"%s"}' \
+			"$sep" "$(json_escape "$id")" "$sev" "$(json_escape "$summary")" "$(json_escape "$detail")" "$(json_escape "$look")"
 		sep=","
 	done < "$RESULTS"
 	printf ']}\n'
 	exit 0
 fi
 
+WIDTH=0
 if [ -t 1 ]; then
+	WIDTH=$(tput cols 2>/dev/null || echo 0)
 	C_OK=$(printf '\033[32m'); C_WARN=$(printf '\033[33m'); C_CRIT=$(printf '\033[31m')
 	C_DIM=$(printf '\033[2m'); C_OFF=$(printf '\033[0m'); C_B=$(printf '\033[1m')
 else
@@ -461,6 +569,21 @@ while IFS="$(printf '\t')" read -r id sev summary detail; do
 	esac
 	printf ' %s %-14s %s\n' "$mark" "$id" "$summary"
 	[ -n "$detail" ] && printf '   %s%-14s %s%s\n' "$C_DIM" "" "$detail" "$C_OFF"
+
+	# What tripped a check, and where to look next
+	# Also passing checks that carry history, like errors earlier this boot
+	if [ "$BRIEF" = 0 ] && { [ "$sev" != ok ] || [ -s "$EVID/$id" ]; }; then
+		if [ -s "$EVID/$id" ]; then
+			while IFS= read -r line; do
+				# Fit the terminal: 19 columns of indent and gutter
+				[ "$WIDTH" -gt 30 ] && [ ${#line} -gt $(( WIDTH - 19 )) ] &&
+					line="$(printf '%s' "$line" | cut -c1-$(( WIDTH - 20 )))…"
+				printf '   %-14s %s│%s %s\n' "" "$C_DIM" "$C_OFF" "$line"
+			done < "$EVID/$id"
+		fi
+		[ -s "$EVID/$id.look" ] && printf '   %-14s %s→ %s%s\n' "" "$C_B" "$(cat "$EVID/$id.look")" "$C_OFF"
+		printf '\n'
+	fi
 done < "$RESULTS"
 
 printf '\n'
