@@ -264,9 +264,6 @@ if [ "$amd_gpu_detected" == "true" ]; then
 fi
 sleep 1
 
-execute_script "install-gtk-themes.sh"
-sleep 1
-
 if [ "$input_group_detected" == "true" ]; then
   execute_script "configure-input-group.sh"
 fi

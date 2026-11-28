@@ -83,6 +83,7 @@ uninstall_pkgs=(
   rofi-lbonn-wayland-git
   xfce-polkit # hyprpolkitagent is the agent; two fight over registration
   awww # caelestia sets the wallpaper itself
+  gtk-engine-murrine # GTK2 engine for the old JaKooLit themes; caelestia uses adw-gtk-theme
 )
 
 source_dir=$(dirname "$(realpath "$0")")
