@@ -1,9 +1,8 @@
 [Unit]
-Description=Watch caelestia's wallpaper and colours for the SDDM theme
+Description=Watch overdrive's palette colours for the SDDM theme
 
 [Path]
-PathChanged=%h/.local/state/caelestia/theme/sddm.conf
-PathChanged=%h/.local/state/caelestia/wallpaper/path.txt
+PathChanged=%h/.config/overdrive/sddm.conf
 
 [Install]
 WantedBy=default.target

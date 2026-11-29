@@ -1,0 +1,39 @@
+#!/bin/bash
+# Set the wallpaper through hyprpaper; with no argument, reapply the saved one.
+#   overdrive-wallpaper IMAGE   set and remember IMAGE
+#   overdrive-wallpaper --thumbs  build missing picker thumbnails for the wallpaper folder
+set -eu
+
+link="${XDG_STATE_HOME:-$HOME/.local/state}/overdrive/wallpaper"
+folder="${OVERDRIVE_WALLPAPERS:-${XDG_PICTURES_DIR:-$HOME/Pictures}/Wallpapers}"
+thumbs="${XDG_CACHE_HOME:-$HOME/.cache}/overdrive/thumbs"
+
+if [ "${1:-}" = --thumbs ]; then
+	mkdir -p "$thumbs"
+	find "$folder" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -print0 |
+		while IFS= read -r -d '' image; do
+			thumb="$thumbs/${image##*/}.jpg"
+			[ "$thumb" -nt "$image" ] || printf '%s\0' "$image"
+		done |
+		xargs -0 -r -P 4 -I{} sh -c 'magick "$1[0]" -thumbnail 480x270^ -gravity center -extent 480x270 -quality 85 "$2/${1##*/}.jpg"' _ {} "$thumbs"
+	exit 0
+fi
+
+if [ $# -gt 0 ]; then
+	[ -f "$1" ] || { echo "overdrive-wallpaper: no such file: $1" >&2; exit 1; }
+	mkdir -p "${link%/*}"
+	ln -sfn "$(realpath "$1")" "$link"
+	# copy it to the login screen too
+	systemctl --user start --no-block sddm-sync.service 2>/dev/null || true
+fi
+
+wall=$(readlink -f "$link" 2>/dev/null || true)
+[ -f "$wall" ] || { echo "overdrive-wallpaper: none saved; pass an image" >&2; exit 1; }
+
+# hyprpaper may still be starting at login
+for _ in $(seq 20); do
+	hyprctl hyprpaper wallpaper ",$wall" >/dev/null 2>&1 && exit 0
+	sleep 0.5
+done
+echo "overdrive-wallpaper: hyprpaper did not answer" >&2
+exit 1

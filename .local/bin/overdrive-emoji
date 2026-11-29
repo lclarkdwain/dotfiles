@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+# Pick an emoji or Nerd Font glyph with fuzzel and copy it; --fetch rebuilds the list.
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from urllib.request import urlopen
+
+data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "overdrive/emojis.txt"
+EMOJIBASE = "https://raw.githubusercontent.com/milesj/emojibase/refs/heads/master/packages/data/en/compact.raw.json"
+GLYPHS = "https://raw.githubusercontent.com/ryanoasis/nerd-fonts/refs/heads/master/glyphnames.json"
+
+
+def fetch():
+    lines = []
+    with urlopen(EMOJIBASE) as f:
+        for e in json.load(f):
+            emoticon = e.get("emoticon", [])
+            words = [e["unicode"], *([emoticon] if isinstance(emoticon, str) else emoticon), e["label"], *e.get("tags", [])]
+            lines.append(" ".join(words))
+    with urlopen(GLYPHS) as f:
+        names = {}
+        for name, glyph in json.load(f).items():
+            if name != "METADATA":
+                names.setdefault(glyph["char"], []).append(f"nf-{name}")
+    lines += [f"{char}  {' '.join(n)}" for char, n in names.items()]
+    data.parent.mkdir(parents=True, exist_ok=True)
+    data.write_text("\n".join(lines) + "\n")
+    print(f"{len(lines)} entries -> {data}")
+
+
+if "--fetch" in sys.argv or not data.exists():
+    fetch()
+    if "--fetch" in sys.argv:
+        sys.exit(0)
+
+picked = subprocess.run(["fuzzel", "--dmenu", "--placeholder=Type to search emojis"],
+                        input=data.read_text(), capture_output=True, text=True).stdout
+if picked.strip():
+    subprocess.run(["wl-copy"], input=picked.split()[0], text=True)

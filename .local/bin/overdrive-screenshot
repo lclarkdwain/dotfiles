@@ -1,0 +1,29 @@
+#!/bin/bash
+# Screenshot: full focused screen to clipboard with Open/Save actions, or --region into swappy.
+set -euo pipefail
+
+if [[ ${1:-} == --region ]]; then
+  geometry=$(slurp) || exit 0 # Esc cancels
+  grim -l 0 -g "$geometry" - | swappy -f -
+  exit 0
+fi
+
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/overdrive/screenshots"
+saved="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"
+output=$(hyprctl monitors -j | jq -r '.[] | select(.focused) | .name')
+shot="$cache/$(date +%Y%m%d%H%M%S).png"
+
+mkdir -p "$cache"
+grim -o "$output" "$shot"
+wl-copy <"$shot"
+
+action=$(notify-send -a overdrive -i image-x-generic-symbolic -h "string:image-path:$shot" \
+  -A open=Open -A save=Save "Screenshot taken" "Copied to the clipboard")
+case $action in
+open) setsid -f swappy -f "$shot" ;;
+save)
+  mkdir -p "$saved"
+  mv "$shot" "$saved/"
+  notify-send -a overdrive "Screenshot saved" "$saved/${shot##*/}"
+  ;;
+esac

@@ -1,5 +1,5 @@
 [Unit]
-Description=Sync caelestia's wallpaper and colours to the SDDM theme
+Description=Sync overdrive's wallpaper and colours to the SDDM theme
 
 [Service]
 Type=oneshot

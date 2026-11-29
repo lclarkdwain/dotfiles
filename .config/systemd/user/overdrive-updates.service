@@ -1,0 +1,8 @@
+[Unit]
+Description=Count pending package updates for the overdrive shell
+After=graphical-session.target network-online.target
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/overdrive-updates

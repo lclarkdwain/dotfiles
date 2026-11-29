@@ -62,8 +62,8 @@ SINCE=$(recent_since)
 check_session() {
 	missing=
 
-	if pgrep -f 'qs -c caelestia' >/dev/null 2>&1; then
-		shell_name="caelestia"
+	if qs list --all 2>/dev/null | grep -q '/overdrive/shell\.qml$'; then
+		shell_name="overdrive"
 	elif pgrep -x waybar >/dev/null 2>&1; then
 		shell_name="waybar"
 	else
@@ -75,10 +75,12 @@ check_session() {
 		missing="$missing notifications"
 	fi
 
-	# caelestia covers idle, network and bluetooth itself
-	roles="cliphist:wl-paste"
-	if [ "$shell_name" != "caelestia" ]; then
-		roles="hypridle:hypridle nm-applet:nm-applet blueman-applet:blueman-applet $roles"
+	# overdrive covers network and bluetooth itself; hypridle and hyprpaper run beside it
+	roles="hypridle:hypridle cliphist:wl-paste"
+	if [ "$shell_name" = overdrive ]; then
+		roles="hyprpaper:hyprpaper $roles"
+	else
+		roles="nm-applet:nm-applet blueman-applet:blueman-applet $roles"
 	fi
 
 	for entry in $roles
@@ -445,7 +447,6 @@ check_libs() {
 	aur=$(printf '%s\n' "$pkgs" | tr ' ' '\n' | grep -vx local-build | paste -sd' ')
 	look="paru -S --rebuild $aur"
 	[ -n "$aur" ] || look=
-	case " $pkgs " in *" local-build "*) look="${look:+$look; }rebuild ~/.local/lib (caelestia plugin: install-caelestia.sh)" ;; esac
 	printf '%s\n' "$broken" | awk -F'\t' '{printf "%s: %s needs %s\n", $1, $3, $2}' | evidence libs "$look"
 }
 

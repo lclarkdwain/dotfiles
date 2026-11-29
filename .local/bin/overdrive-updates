@@ -1,0 +1,29 @@
+#!/bin/sh
+# Count pending updates (official repos and AUR) into ~/.cache/overdrive/updates as "total repo aur".
+# A check that fails (offline, mirror down) keeps the previous count instead of writing 0.
+set -u
+
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/overdrive/updates"
+mkdir -p "${cache%/*}"
+old_repo=0 old_aur=0
+[ -s "$cache" ] && read -r _ old_repo old_aur <"$cache"
+
+# checkupdates: 0 = updates listed, 2 = none, anything else = failed
+list=$(checkupdates 2>/dev/null)
+case $? in
+0) repo=$(printf '%s\n' "$list" | grep -c .) ;;
+2) repo=0 ;;
+*) repo=$old_repo ;;
+esac
+
+aur=$old_aur
+if command -v paru >/dev/null 2>&1; then
+	if list=$(paru -Qua 2>/dev/null); then
+		aur=$(printf '%s\n' "$list" | grep -c .)
+	elif [ -z "$list" ]; then
+		aur=0 # paru -Qua exits 1 when nothing is outdated
+	fi
+fi
+
+# in place, not mv, so the shell's file watch keeps working
+printf '%s %s %s\n' $((repo + aur)) "$repo" "$aur" >"$cache"

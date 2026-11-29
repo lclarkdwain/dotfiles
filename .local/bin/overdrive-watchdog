@@ -1,9 +1,11 @@
 #!/bin/sh
-# Restart the caelestia shell after it crashes or the compositor restarts; leaves deliberate kills alone.
+# Restart the overdrive shell after it crashes or the compositor restarts; leaves deliberate kills alone.
 
 runtime="${XDG_RUNTIME_DIR:-/tmp}"
 crashes="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell/crashes"
-marker="$runtime/caelestia-watchdog.marker"
+marker="$runtime/overdrive-watchdog.marker"
+
+running() { qs list --all 2>/dev/null | grep -q '/overdrive/shell\.qml$'; }
 
 # Succeed if the Hyprland instance with this signature is still running
 alive() {
@@ -28,14 +30,14 @@ adopt() {
 
 touch "$marker"
 while sleep 5; do
-	pgrep -x qs >/dev/null && continue
+	running && continue
 	if ! alive "$HYPRLAND_INSTANCE_SIGNATURE"; then
 		adopt || continue
 		sleep 5 # the new compositor's own autostart goes first
-		pgrep -x qs >/dev/null && continue
+		running && continue
 	elif [ -z "$(find "$crashes" -mindepth 1 -maxdepth 1 -newer "$marker" 2>/dev/null)" ]; then
 		continue
 	fi
 	touch "$marker"
-	"$HOME/.local/bin/caelestia-restart" # locks again if the session is locked
+	"$HOME/.local/bin/overdrive-restart"
 done

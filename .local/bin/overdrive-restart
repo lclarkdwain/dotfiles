@@ -1,0 +1,4 @@
+#!/bin/sh
+# Restart the overdrive shell; hyprlock runs on its own, so a locked session stays locked.
+"$HOME/.local/bin/overdrive-stop"
+qs -c overdrive -n -d

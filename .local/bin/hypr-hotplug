@@ -33,4 +33,4 @@ done
 hyprctl reload
 hyprctl dispatch 'hl.dsp.focus({ workspace = 1 })'
 sleep 1
-"$HOME/.local/bin/caelestia-restart" 9>&-
+"$HOME/.local/bin/overdrive-restart" 9>&-
