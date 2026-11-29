@@ -198,7 +198,10 @@ DropWindow {
                 }
                 Keys.onReturnPressed: submit()
                 Keys.onEnterPressed: submit()
-                Keys.onEscapePressed: root.askFor = null
+                Keys.onEscapePressed: {
+                    root.askFor = null;
+                    root.refocus();
+                }
             }
         }
 

@@ -46,10 +46,10 @@ Scope {
             color: Theme.bg
             onClosed: Panels.settingsOpen = false
 
-            Item {
-                anchors.fill: parent
-                focus: true
-                Keys.onEscapePressed: Panels.settingsOpen = false
+            // Esc closes from anywhere in the window, text fields included
+            Shortcut {
+                sequence: "Escape"
+                onActivated: Panels.settingsOpen = false
             }
 
             // ---- page list

@@ -33,7 +33,13 @@ PanelWindow {
         onClicked: Panels.close()
     }
 
+    // hand Esc back to the window after a field that took focus goes away
+    function refocus() {
+        escapeCatcher.forceActiveFocus();
+    }
+
     Item {
+        id: escapeCatcher
         focus: true
         Keys.onEscapePressed: Panels.close()
     }
