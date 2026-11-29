@@ -14,6 +14,7 @@ Singleton {
     property alias weather: adapter.weather
     property alias terminal: adapter.terminal
     property alias pin: adapter.pin
+    property alias style: adapter.style
 
     // clock formats shared by the bar, dashboard and lock screen
     readonly property string timeFormat: clock.twelveHour ? "h:mm AP" : "HH:mm"
@@ -58,6 +59,11 @@ Singleton {
                 property bool mem: false
                 property bool net: false
                 property bool bt: false
+            }
+
+            // colour scheme: a file in ~/.config/overdrive/schemes, or "dynamic" for the wallpaper's colours
+            property JsonObject style: JsonObject {
+                property string scheme: "overdrive"
             }
 
             property JsonObject desktop: JsonObject {

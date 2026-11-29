@@ -1,5 +1,5 @@
-# Overdrive palette: the single source for every themed app.
-# Edit here, then run `overdrive-theme` to rewrite the targets in targets.toml.
+# Overdrive: the default scheme, navy surfaces and a teal accent.
+# Pick schemes in Settings > Style; after editing one, run `overdrive-theme` to re-render the apps.
 
 [ui]
 bg        = "#081020" # window and panel base

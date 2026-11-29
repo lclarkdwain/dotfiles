@@ -25,6 +25,9 @@ if [ $# -gt 0 ]; then
 	ln -sfn "$(realpath "$1")" "$link"
 	# copy it to the login screen too
 	systemctl --user start --no-block sddm-sync.service 2>/dev/null || true
+	# the dynamic scheme follows the wallpaper
+	scheme=$(jq -r '.style.scheme // "overdrive"' "${XDG_CONFIG_HOME:-$HOME/.config}/overdrive/shell.json" 2>/dev/null || true)
+	[ "$scheme" = dynamic ] && setsid -f "$HOME/.local/bin/overdrive-theme" >/dev/null 2>&1
 fi
 
 wall=$(readlink -f "$link" 2>/dev/null || true)

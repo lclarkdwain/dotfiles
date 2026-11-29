@@ -1,4 +1,4 @@
-// Wallpaper grid and the palette, with buttons to edit and re-render it
+// Wallpaper grid and colour schemes; picking a scheme renders it into every app
 import QtQuick
 import Qt.labs.folderlistmodel
 import Quickshell
@@ -35,10 +35,17 @@ Page {
         command: [root.home + "/.local/bin/overdrive-wallpaper", "--thumbs"]
     }
 
+    // save the choice and render it; overdrive-theme also reloads Hyprland, kitty and Zen
+    function apply(name) {
+        Config.style.scheme = name;
+        status = "APPLYING " + name.toUpperCase() + "...";
+        render.command = [home + "/.local/bin/overdrive-theme", "--scheme", name];
+        render.running = true;
+    }
+
     Process {
         id: render
-        command: ["sh", "-c", "\"$HOME/.local/bin/overdrive-theme\" && \"$HOME/.local/bin/overdrive-zen\""]
-        onExited: code => root.status = code === 0 ? "THEME RE-RENDERED  //  RESTART APPS TO SEE IT" : "OVERDRIVE-THEME FAILED  //  RUN IT IN A TERMINAL"
+        onExited: code => root.status = code === 0 ? "SCHEME APPLIED  //  GTK, QT, BTOP, ZEN AND SPOTIFY ON THEIR NEXT LAUNCH" : "OVERDRIVE-THEME FAILED  //  RUN IT IN A TERMINAL"
     }
 
     FolderListModel {
@@ -108,13 +115,117 @@ Page {
         }
     }
 
-    Heading { text: "◆  PALETTE" }
+    Heading { text: "◆  COLOUR SCHEME" }
 
     Note {
         width: parent.width
         wrapMode: Text.Wrap
-        text: "EVERY COLOUR COMES FROM ~/.config/overdrive/palette.toml. EDIT IT, THEN RE-RENDER TO UPDATE THE SHELL, TERMINALS, EDITORS, GTK, QT, ZEN AND THE REST."
+        text: "ONE SCHEME COLOURS THE SHELL, HYPRLAND, LOCK SCREEN, TERMINALS, EDITORS, GTK, QT, ZEN AND SPOTIFY. DYNAMIC TAKES ITS COLOURS FROM THE WALLPAPER AND FOLLOWS EVERY CHANGE. GTK, QT, BTOP, ZEN AND SPOTIFY PICK IT UP ON THEIR NEXT LAUNCH."
     }
+
+    FolderListModel {
+        id: schemeFiles
+        folder: "file://" + root.home + "/.config/overdrive/schemes"
+        nameFilters: ["*.toml"]
+        showDirs: false
+        sortField: FolderListModel.Name
+    }
+
+    Flow {
+        width: parent.width
+        spacing: 8
+
+        Repeater {
+            // the default first, then the rest by name, then dynamic
+            model: {
+                const names = [];
+                for (let i = 0; i < schemeFiles.count; i++)
+                    names.push(schemeFiles.get(i, "fileBaseName"));
+                names.sort((a, b) => (b === "overdrive") - (a === "overdrive") || a.localeCompare(b));
+                return names.concat(["dynamic"]);
+            }
+
+            Item {
+                id: card
+
+                required property string modelData
+                readonly property bool active: Config.style.scheme === modelData
+                readonly property bool isDynamic: modelData === "dynamic"
+                property string src: ""
+
+                // a colour from the scheme file; dynamic shows the live colours while it is active
+                function pick(key, live) {
+                    if (isDynamic)
+                        return active ? live : Theme.line;
+                    const m = src.match(new RegExp("^" + key + "\\s*=\\s*\"(#[0-9a-fA-F]{6})\"", "m"));
+                    return m ? m[1] : Theme.line;
+                }
+
+                width: 156
+                height: 92
+
+                FileView {
+                    path: card.isDynamic ? "" : root.home + "/.config/overdrive/schemes/" + card.modelData + ".toml"
+                    watchChanges: true
+                    onFileChanged: reload()
+                    onLoaded: card.src = text()
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: card.active ? Qt.alpha(Theme.accent, 0.12) : pickArea.containsMouse ? Theme.surface : "transparent"
+                    border.color: card.active ? Theme.accent : Theme.line
+                }
+
+                Column {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 8
+
+                    Text {
+                        text: card.modelData.toUpperCase()
+                        color: card.active ? Theme.accentHi : Theme.fg
+                        font.family: Theme.ui
+                        font.pixelSize: 15
+                        font.bold: true
+                        font.letterSpacing: 2
+                    }
+
+                    Row {
+                        spacing: 0
+
+                        Repeater {
+                            model: [
+                                card.pick("bg", Theme.bg), card.pick("surface", Theme.surface), card.pick("muted", Theme.muted),
+                                card.pick("accent", Theme.accent), card.pick("accent_hi", Theme.accentHi)
+                            ]
+
+                            Rectangle {
+                                required property var modelData
+                                width: 27
+                                height: 22
+                                color: modelData
+                            }
+                        }
+                    }
+
+                    Note {
+                        text: card.isDynamic ? "FROM WALLPAPER" : card.active ? "ACTIVE" : ""
+                    }
+                }
+
+                MouseArea {
+                    id: pickArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.apply(card.modelData)
+                }
+            }
+        }
+    }
+
+    Heading { text: "◆  ACTIVE COLOURS" }
 
     Flow {
         width: parent.width
@@ -148,17 +259,15 @@ Page {
         spacing: 8
 
         Button {
-            text: "EDIT PALETTE"
-            onClicked: Quickshell.execDetached([...Config.terminal, "nvim", root.home + "/.config/overdrive/palette.toml"])
+            visible: Config.style.scheme !== "dynamic"
+            text: "EDIT SCHEME"
+            onClicked: Quickshell.execDetached([...Config.terminal, "nvim", root.home + "/.config/overdrive/schemes/" + Config.style.scheme + ".toml"])
         }
 
         Button {
             text: "RE-RENDER THEME"
             primary: true
-            onClicked: {
-                root.status = "RENDERING...";
-                render.running = true;
-            }
+            onClicked: root.apply(Config.style.scheme)
         }
     }
 

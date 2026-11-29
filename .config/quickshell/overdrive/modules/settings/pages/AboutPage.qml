@@ -91,6 +91,6 @@ Page {
     Heading { text: "◆  FILES" }
 
     SettingRow { label: "SHELL SETTINGS"; description: "~/.config/overdrive/shell.json  (this window writes it)" }
-    SettingRow { label: "PALETTE"; description: "~/.config/overdrive/palette.toml  (run overdrive-theme after editing)" }
+    SettingRow { label: "SCHEMES"; description: "~/.config/overdrive/schemes  (run overdrive-theme after editing one)" }
     SettingRow { label: "HYPRLAND"; description: "~/.config/hypr/  (your overrides: hypr/user/)" }
 }

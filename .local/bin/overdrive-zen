@@ -5,8 +5,14 @@ set -euo pipefail
 zen="${XDG_CONFIG_HOME:-$HOME/.config}/zen"
 styles="${XDG_CONFIG_HOME:-$HOME/.config}/overdrive/zen"
 [[ -f $zen/profiles.ini ]] || { echo "overdrive-zen: no Zen profiles in $zen" >&2; exit 1; }
-accent=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["ui"]["accent"])' \
-  "${XDG_CONFIG_HOME:-$HOME/.config}/overdrive/palette.toml")
+# the active scheme's accent, as overdrive-theme last rendered it; the default scheme before the first render
+palette="${XDG_STATE_HOME:-$HOME/.local/state}/overdrive/palette.json"
+if [[ -f $palette ]]; then
+  accent=$(jq -r .ui.accent "$palette")
+else
+  accent=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["ui"]["accent"])' \
+    "${XDG_CONFIG_HOME:-$HOME/.config}/overdrive/schemes/overdrive.toml")
+fi
 
 # Profile directories from profiles.ini, relative ones resolved against $zen
 mapfile -t profiles < <(awk -F= '/^\[Profile/ { rel = 1 } /^IsRelative=/ { rel = $2 } /^Path=/ { print rel " " substr($0, 6) }' "$zen/profiles.ini")

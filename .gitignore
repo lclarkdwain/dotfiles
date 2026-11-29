@@ -30,3 +30,29 @@ claude/.claude-personal/settings.json
 .config/spicetify/*
 !.config/spicetify/Themes/
 
+# Rendered by overdrive-theme from the active scheme; templates and schemes are the source
+.config/Kvantum/overdrive/overdrive.kvconfig
+.config/Kvantum/overdrive/overdrive.svg
+.config/btop/themes/overdrive.theme
+.config/fastfetch/config.jsonc
+.config/fuzzel/fuzzel.ini
+.config/hypr/overdrive-colors.conf
+.config/hypr/overdrive-colors.lua
+.config/kitty/kitty-themes/overdrive.conf
+.config/mpv/mpv.conf
+.config/mpv/script-opts/osc.conf
+.config/nvim/lua/config/colors-overdrive.lua
+.config/overdrive/sddm.conf
+.config/overdrive/vscode/themes/overdrive.json
+.config/overdrive/zen/userChrome.css
+.config/overdrive/zen/userContent.css
+.config/qt5ct/colors/Overdrive.conf
+.config/qt6ct/colors/Overdrive.conf
+.config/quickshell/overdrive/theme/Theme.qml
+.config/spicetify/Themes/overdrive/color.ini
+.config/spicetify/Themes/overdrive/user.css
+.config/starship/starship.toml
+.config/wezterm/colors/overdrive.toml
+.config/yazi/theme.toml
+.config/zed/themes/overdrive.json
+.config/zsh/.zshrc.d/overdrive-colors.zsh
