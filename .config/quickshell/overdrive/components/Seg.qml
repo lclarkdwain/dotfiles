@@ -1,0 +1,27 @@
+// Segmented block meter; value is 0..100
+import QtQuick
+import qs.theme
+
+Row {
+    id: root
+
+    property int count: 8
+    property real value: 0
+    property color on: Theme.accentHi
+    property color off: Theme.line
+    property bool hot: false
+
+    spacing: 2
+
+    Repeater {
+        model: root.count
+
+        Rectangle {
+            required property int index
+            width: 5
+            height: 12
+            color: index < Math.round(root.value / 100 * root.count) ? (root.hot ? Theme.alert : root.on) : root.off
+            Behavior on color { ColorAnimation { duration: 200 } }
+        }
+    }
+}

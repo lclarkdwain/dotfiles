@@ -1,0 +1,46 @@
+//@ pragma IconTheme Papirus-Dark
+// Overdrive shell
+import QtQuick
+import Quickshell
+import qs.modules.bar
+import qs.modules.dashboard
+import qs.modules.hud
+import qs.modules.launcher
+import qs.modules.media
+import qs.modules.notifications
+import qs.modules.osd
+import qs.modules.panels
+import qs.modules.session
+import qs.modules.settings
+import qs.modules.sidebar
+import qs.modules.switcher
+import qs.modules.wallpaper
+
+ShellRoot {
+    Launcher {}
+    Dashboard {}
+    Notifications {}
+    Osd {}
+    PowerMenu {}
+    Settings {}
+    Sidebar {}
+    Switcher {}
+    WallpaperPicker {}
+    NetPanel {}
+    BtPanel {}
+    SoundPanel {}
+
+    Variants {
+        model: Quickshell.screens
+
+        Scope {
+            id: screen
+
+            required property var modelData
+
+            Bar { modelData: screen.modelData }
+            Hud { modelData: screen.modelData }
+            MediaCard { modelData: screen.modelData }
+        }
+    }
+}

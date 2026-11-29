@@ -1,0 +1,85 @@
+pragma Singleton
+// Shell settings in ~/.config/overdrive/shell.json (gitignored); written back whenever a value changes
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Singleton {
+    id: root
+
+    property alias bar: adapter.bar
+    property alias desktop: adapter.desktop
+    property alias dashboard: adapter.dashboard
+    property alias clock: adapter.clock
+    property alias weather: adapter.weather
+    property alias terminal: adapter.terminal
+    property alias pin: adapter.pin
+
+    // clock formats shared by the bar, dashboard and lock screen
+    readonly property string timeFormat: clock.twelveHour ? "h:mm AP" : "HH:mm"
+
+    FileView {
+        id: file
+
+        path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/overdrive/shell.json"
+        watchChanges: true
+        atomicWrites: true
+        onFileChanged: reload()
+        onAdapterUpdated: writeAdapter()
+        // first run: create the file with the defaults
+        onLoadFailed: err => {
+            if (err === FileViewError.FileNotFound)
+                writeAdapter();
+        }
+
+        JsonAdapter {
+            id: adapter
+
+            // which plates the bar shows
+            property JsonObject bar: JsonObject {
+                property bool workspaces: true
+                property bool windows: true
+                property bool media: true
+                property bool tray: true
+                property bool updates: true
+                property bool cpu: true
+                property bool mem: true
+                property bool vol: true
+                property bool net: true
+                property bool bt: true
+                property bool bat: true
+            }
+
+            // bar plates that stay in the bar when it overflows; the rest move under +N
+            property JsonObject pin: JsonObject {
+                property bool media: false
+                property bool updates: false
+                property bool cpu: false
+                property bool mem: false
+                property bool net: false
+                property bool bt: false
+            }
+
+            property JsonObject desktop: JsonObject {
+                property bool hud: true
+                property bool mediaCard: true
+            }
+
+            property JsonObject dashboard: JsonObject {
+                property bool hover: true
+            }
+
+            property JsonObject clock: JsonObject {
+                property bool twelveHour: false
+            }
+
+            // command prefix that runs a program in a terminal
+            property list<string> terminal: ["wezterm", "start", "--"]
+
+            property JsonObject weather: JsonObject {
+                property string city: ""
+                property bool fahrenheit: false
+            }
+        }
+    }
+}
