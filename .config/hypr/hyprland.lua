@@ -1,6 +1,5 @@
 local home   = os.getenv("HOME")
 local hypr   = home .. "/.config/hypr"
-package.path = package.path .. ";" .. home .. "/.config/caelestia/?.lua"
 
 -- Create a file if it doesn't exist, optionally with initial content
 local function maybe_create(file, content)
@@ -18,31 +17,9 @@ local function maybe_create(file, content)
     end
 end
 
--- Copy src to dst, but only if dst doesn't already exist
-local function maybe_copy(src, dst)
-    local out = io.open(dst)
-    if out then
-        out:close()
-        return
-    end
-
-    local input = io.open(src, "r")
-    if not input then return end
-
-    out = io.open(dst, "w")
-    if out then
-        out:write(input:read("*a"))
-        out:close()
-    end
-    input:close()
-end
-
--- Maybe set current colours to defaults
-maybe_copy(hypr .. "/scheme/default.lua", hypr .. "/scheme/current.lua")
-
 -- User variables
-maybe_create(home .. "/.config/caelestia/hypr-vars.lua", "return {}\n")
-local overrides = require("hypr-vars")
+maybe_create(hypr .. "/user/vars.lua", "return {}\n")
+local overrides = require("user.vars")
 if type(overrides) == "table" then
     local vars = require("variables")
     for k, v in pairs(overrides) do
@@ -72,5 +49,5 @@ require("hyprland.gestures")
 require("hyprland.keybinds")
 
 -- User configs
-maybe_create(home .. "/.config/caelestia/hypr-user.lua")
-require("hypr-user")
+maybe_create(hypr .. "/user/user.lua")
+require("user.user")

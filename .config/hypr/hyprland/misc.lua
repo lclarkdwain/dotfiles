@@ -1,4 +1,4 @@
-local scheme = require("scheme.current")
+local c = require("overdrive-colors")
 
 hl.config({
     misc = {
@@ -17,7 +17,7 @@ hl.config({
         mouse_move_enables_dpms      = true,
         key_press_enables_dpms       = true,
 
-        background_color             = "rgb(" .. scheme.surfaceContainer .. ")",
+        background_color             = "rgb(" .. c.bg .. ")",
     },
 
     debug = {

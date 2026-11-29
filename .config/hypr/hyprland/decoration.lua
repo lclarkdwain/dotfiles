@@ -22,5 +22,13 @@ hl.config({
             render_power = vars.shadowRenderPower,
             color        = vars.shadowColour,
         },
+
+        glow = {
+            enabled        = vars.glowEnabled,
+            range          = vars.glowRange,
+            render_power   = vars.glowRenderPower,
+            color          = vars.glowColour,
+            color_inactive = "rgba(00000000)",
+        },
     },
 })

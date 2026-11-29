@@ -2,9 +2,8 @@ local vars = require("variables")
 local fn   = require("utils.functions")
 
 hl.on("hyprland.start", function()
-    -- Keyring and auth
+    -- Keyring; the polkit agent is hyprpolkitagent's systemd unit
     hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
-    hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
 
     -- Clipboard history
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
@@ -25,8 +24,12 @@ hl.on("hyprland.start", function()
     -- Forward bluetooth media commands to MPRIS
     hl.exec_cmd("mpris-proxy")
 
-    -- Start shell
-    hl.exec_cmd("caelestia shell -d")
+    -- Wallpaper, idle/lock, then the shell; -n refuses a second shell instance
+    hl.exec_cmd("hyprpaper")
+    hl.exec_cmd("$HOME/.local/bin/overdrive-wallpaper")
+    hl.exec_cmd("hypridle")
+    hl.exec_cmd("qs -c overdrive -n -d")
+    hl.exec_cmd("flock -n \"${XDG_RUNTIME_DIR:-/tmp}/overdrive-watchdog.lock\" \"$HOME/.local/bin/overdrive-watchdog\"") -- restart shell on crash
 end)
 
 -- Resizer listeners

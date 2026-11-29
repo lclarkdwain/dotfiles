@@ -40,7 +40,7 @@ local todo_app_tag = "todo_app"
 ----------------------
 
 -- Apply default opacity to all windows except fullscreen
-hl.window_rule({ match = { fullscreen = false }, opacity = vars.windowOpacity .. " override" })
+hl.window_rule({ match = { fullscreen = false }, opacity = vars.windowOpacity .. " override " .. vars.inactiveWindowOpacity .. " override" })
 
 -- Center all floating windows except xwayland windows (xwayland popups count as windows)
 hl.window_rule({ match = { float = true, xwayland = false }, center = true })
@@ -214,6 +214,17 @@ hl.layer_rule({ match = { namespace = "selection" }, animation = "fade" })      
 hl.layer_rule({ match = { namespace = "wayfreeze" }, animation = "fade" })                  -- wayfreeze
 hl.layer_rule({ match = { namespace = "launcher" }, animation = "popin 80%", blur = true }) -- Fuzzel
 
--- Shell
-hl.layer_rule({ match = { namespace = "caelestia-(border-exclusion|area-picker)" }, no_anim = true })
-hl.layer_rule({ match = { namespace = "caelestia-(drawers|background)" }, animation = "fade" })
+-- Shell: the settings window floats centred instead of tiling
+hl.window_rule({
+    match  = { title = "^(Overdrive Settings)$" },
+    float  = true,
+    center = true,
+    size   = "1120 740",
+})
+
+-- Shell: blur behind overdrive's panels; ignore_alpha keeps their clear click-catching areas unblurred
+hl.layer_rule({
+    match        = { namespace = "^overdrive-(bar|launcher|power|switcher|osd|notifications|net|bt|sound|wallpaper|dashboard|sidebar|traymenu)$" },
+    blur         = true,
+    ignore_alpha = 0.3,
+})

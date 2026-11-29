@@ -49,36 +49,39 @@ local function extend_keybind(base, suffix)
     return valid_keybind(base) and base .. " + " .. suffix or nil
 end
 
--- Launcher
+-- Overdrive shell actions, registered by the shell as overdrive:<name>
+local function shell(name)
+    return hl.dsp.global("overdrive:" .. name)
+end
+local bin = "$HOME/.local/bin/"
+
+-- Launcher: a lone Super tap fires on release so Super+key combos still work
 local launcher_default = normalise_keybind("SUPER + SUPER_L")
 create_bind(
     vars.kbLauncher,
-    hl.dsp.global("caelestia:launcher"),
+    shell("launcher"),
     function(key)
         return normalise_keybind(key) == launcher_default and release or nil
     end
 )
 
--- Misc
-create_bind(vars.kbSession, hl.dsp.global("caelestia:session"))
-create_bind(vars.kbShowSidebar, hl.dsp.global("caelestia:sidebar"))
-create_bind(vars.kbClearNotifs, hl.dsp.global("caelestia:clearNotifs"), locked)
-create_bind(vars.kbShowPanels, hl.dsp.global("caelestia:showall"))
-create_bind(vars.kbLock, hl.dsp.global("caelestia:lock"))
+-- Shell panels
+create_bind(vars.kbSession, shell("power"))
+create_bind(vars.kbNotifications, shell("notifications"))
+create_bind(vars.kbClearNotifs, shell("clearNotifications"), locked)
+create_bind(vars.kbSwitcher, shell("switcher"))
+create_bind(vars.kbMedia, shell("media"))
+create_bind(vars.kbDashboard, shell("dashboard"))
+create_bind(vars.kbSettings, shell("settings"))
+create_bind(vars.kbWallpaper, shell("wallpaper"))
 
--- Restore lock
-create_bind(vars.kbRestoreLock, function()
-    hl.dispatch(hl.dsp.exec_cmd("caelestia shell -d"))
-    hl.dispatch(hl.dsp.global("caelestia:lock"))
-end)
+-- Lock; hypridle's lock_cmd starts hyprlock. Restore re-opens it if it died
+create_bind(vars.kbLock, hl.dsp.exec_cmd("loginctl lock-session"))
+create_bind(vars.kbRestoreLock, hl.dsp.exec_cmd("pidof hyprlock || hyprlock"), locked)
 
--- Kill/restart
-create_bind("CTRL + SUPER + SHIFT + R", hl.dsp.exec_cmd("qs -c caelestia kill"), release)
-create_bind(
-    "CTRL + SUPER + ALT + R",
-    hl.dsp.exec_cmd("qs -c caelestia kill; sleep .1; caelestia shell -d"),
-    release
-)
+-- Stop/restart the shell
+create_bind("CTRL + SUPER + SHIFT + R", hl.dsp.exec_cmd(bin .. "overdrive-stop"), release)
+create_bind("CTRL + SUPER + ALT + R", hl.dsp.exec_cmd(bin .. "overdrive-restart"), release)
 
 for i = 1, 10 do
     local key = i % 10 -- 10 maps to key 0
@@ -161,26 +164,26 @@ create_bind(vars.kbTerminal, hl.dsp.exec_cmd(vars.terminal))
 create_bind(vars.kbBrowser, hl.dsp.exec_cmd(vars.browser))
 create_bind(vars.kbEditor, hl.dsp.exec_cmd(vars.editor))
 create_bind(vars.kbFileExplorer, hl.dsp.exec_cmd(vars.fileExplorer))
+create_bind(vars.kbFileManager, hl.dsp.exec_cmd(vars.fileManager))
 create_bind(vars.kbAudioSettings, hl.dsp.exec_cmd(vars.audioSettings))
 
 -- Utilities
-create_bind(vars.kbScreenshot, hl.dsp.exec_cmd("caelestia screenshot"), locked)
-create_bind(vars.kbScreenshotFreeze, hl.dsp.global("caelestia:screenshotFreeze"))
-create_bind(vars.kbScreenshotRegion, hl.dsp.global("caelestia:screenshot"))
-create_bind(vars.kbRecord, hl.dsp.exec_cmd("caelestia record"))
-create_bind(vars.kbRecordSound, hl.dsp.exec_cmd("caelestia record -s"))
-create_bind(vars.kbRecordRegion, hl.dsp.exec_cmd("caelestia record -r"))
+create_bind(vars.kbScreenshot, hl.dsp.exec_cmd(bin .. "overdrive-screenshot"), locked)
+create_bind({ vars.kbScreenshotFreeze, vars.kbScreenshotRegion }, hl.dsp.exec_cmd(bin .. "overdrive-screenshot --region"))
+create_bind(vars.kbRecord, hl.dsp.exec_cmd(bin .. "overdrive-record"))
+create_bind(vars.kbRecordSound, hl.dsp.exec_cmd(bin .. "overdrive-record --sound"))
+create_bind(vars.kbRecordRegion, hl.dsp.exec_cmd(bin .. "overdrive-record --region"))
 create_bind(vars.kbColorPicker, hl.dsp.exec_cmd("hyprpicker -a"))
 
 -- Brightness
-create_bind("XF86MonBrightnessUp", hl.dsp.global("caelestia:brightnessUp"), locked)
-create_bind("XF86MonBrightnessDown", hl.dsp.global("caelestia:brightnessDown"), locked)
+create_bind("XF86MonBrightnessUp", shell("brightnessUp"), locked)
+create_bind("XF86MonBrightnessDown", shell("brightnessDown"), locked)
 
 -- Media
-create_bind({ vars.kbMediaToggle, "XF86AudioPlay", "XF86AudioPause" }, hl.dsp.global("caelestia:mediaToggle"), locked)
-create_bind({ vars.kbMediaNext, "XF86AudioNext" }, hl.dsp.global("caelestia:mediaNext"), locked)
-create_bind({ vars.kbMediaPrev, "XF86AudioPrev" }, hl.dsp.global("caelestia:mediaPrev"), locked)
-create_bind({ vars.kbMediaStop, "XF86AudioStop" }, hl.dsp.global("caelestia:mediaStop"), locked)
+create_bind({ vars.kbMediaToggle, "XF86AudioPlay", "XF86AudioPause" }, shell("mediaToggle"), locked)
+create_bind({ vars.kbMediaNext, "XF86AudioNext" }, shell("mediaNext"), locked)
+create_bind({ vars.kbMediaPrev, "XF86AudioPrev" }, shell("mediaPrev"), locked)
+create_bind({ vars.kbMediaStop, "XF86AudioStop" }, shell("mediaStop"), locked)
 
 -- Volume
 create_bind({ vars.kbVolumeMute, "XF86AudioMute" }, hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), locked)
@@ -205,9 +208,9 @@ create_bind(
 create_bind(vars.kbSleep, hl.dsp.exec_cmd(vars.sleepGestureCmd), locked)
 
 -- Clipboard and emoji picker
-create_bind(vars.kbClipboard, hl.dsp.exec_cmd("pkill fuzzel || caelestia clipboard"))
-create_bind(vars.kbClipboardDel, hl.dsp.exec_cmd("pkill fuzzel || caelestia clipboard -d"))
-create_bind(vars.kbEmoji, hl.dsp.exec_cmd("pkill fuzzel || caelestia emoji -p"))
+create_bind(vars.kbClipboard, hl.dsp.exec_cmd("pkill fuzzel || " .. bin .. "overdrive-clipboard"))
+create_bind(vars.kbClipboardDel, hl.dsp.exec_cmd("pkill fuzzel || " .. bin .. "overdrive-clipboard --delete"))
+create_bind(vars.kbEmoji, hl.dsp.exec_cmd("pkill fuzzel || " .. bin .. "overdrive-emoji"))
 create_bind(
     vars.kbClipboardPasteLatest,
     hl.dsp.exec_cmd('sleep 0.5s && ydotool type -d 1 "$(cliphist list | head -1 | cliphist decode)"'),

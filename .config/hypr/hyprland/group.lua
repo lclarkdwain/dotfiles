@@ -1,4 +1,4 @@
-local scheme = require("scheme.current")
+local c    = require("overdrive-colors")
 local vars   = require("variables")
 
 hl.config({
@@ -19,12 +19,12 @@ hl.config({
             indicator_height          = 0,
             gaps_in                   = 3,
             gaps_out                  = 3,
-            text_color                = "rgb(" .. scheme.onPrimary .. ")",
+            text_color                = "rgb(" .. c.bg .. ")",
             col                       = {
-                active          = "rgba(" .. scheme.primary .. "d4)",
-                inactive        = "rgba(" .. scheme.outline .. "d4)",
-                locked_active   = "rgba(" .. scheme.primary .. "d4)",
-                locked_inactive = "rgba(" .. scheme.secondary .. "d4)",
+                active          = "rgba(" .. c.accent .. "e6)",
+                inactive        = "rgba(" .. c.line .. "e6)",
+                locked_active   = "rgba(" .. c.accent .. "e6)",
+                locked_inactive = "rgba(" .. c.dim .. "e6)",
             },
         },
     },

@@ -1,4 +1,4 @@
--- Personal overrides, loaded last by ~/.config/hypr/hyprland.lua (upstream, kept untouched).
+-- Personal Hyprland settings: monitors, session, apps and window rules. Loaded last by ../hyprland.lua.
 
 local home = os.getenv("HOME")
 
@@ -51,9 +51,9 @@ end
 
 -- Hotplug, laptops only: reload when an external comes or goes (no loop); restart shell, its bar breaks
 -- when an output vanishes. Not on desktops: their monitors drop off DRM in power-save, and a shell
--- restart under the lock screen kills it. caelestia-hotplug waits for the outputs to settle
+-- restart under the lock screen kills it. hypr-hotplug waits for the outputs to settle
 if #internal > 0 then
-    local on_hotplug = "\"$HOME/.local/bin/caelestia-hotplug\""
+    local on_hotplug = "\"$HOME/.local/bin/hypr-hotplug\""
     local has_external = #external > 0
     for _, event in ipairs({ "monitor.added", "monitor.removed" }) do
         hl.on(event, function()
@@ -65,15 +65,6 @@ elseif #internal == 0 then
     -- Desktop: only move workspaces back to their screens when one reconnects
     hl.on("monitor.added", function() hl.exec_cmd("\"$HOME/.local/bin/hypr-rehome-workspaces\"") end)
 end
-
--- Env
-if home then
-    local qml_dir = home .. "/.local/lib/qt6/qml" -- caelestia QML plugin from install-caelestia.sh
-    hl.env("QML2_IMPORT_PATH", qml_dir)
-    hl.env("QML_IMPORT_PATH", qml_dir)
-end
-
-hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
 
 -- NVIDIA as the render GPU; skipped when uwsm/env-hyprland put the Intel iGPU first
 local nvidia = not os.getenv("AQ_DRM_DEVICES") and io.open("/proc/driver/nvidia/version", "r")
@@ -99,7 +90,6 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("uwsm check is-active 2>/dev/null || { dbus-update-activation-environment --systemd " .. vars ..
         "; systemctl --user import-environment " .. vars ..
         " && systemctl --user start hyprland-session.target; }")
-    hl.exec_cmd("flock -n \"${XDG_RUNTIME_DIR:-/tmp}/caelestia-watchdog.lock\" \"$HOME/.local/bin/caelestia-watchdog\"") -- restart shell on crash
 end)
 
 -- Stop the session target on exit; left active, it blocks the next uwsm login
@@ -110,9 +100,7 @@ end)
 -- Keybinds
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("wezterm"))
 hl.bind("SUPER + SHIFT + Return", hl.dsp.exec_cmd("wezterm connect unix")) -- persistent sessions
-hl.bind("SUPER + CTRL + ALT + L", hl.dsp.exec_cmd("$HOME/.local/bin/caelestia-restart --lock"), { locked = true }) -- recover a dead lock screen
-hl.bind("SUPER + Space", hl.dsp.global("caelestia:launcher"))
-hl.bind("SUPER + Grave", hl.dsp.global("caelestia:nexus"))
+hl.bind("SUPER + CTRL + ALT + L", hl.dsp.exec_cmd("pidof hyprlock || hyprlock"), { locked = true }) -- recover a dead lock screen
 hl.bind("SUPER + SHIFT + Y", hl.dsp.exec_cmd(
     "wezterm start --class sysdiag-report -- sh -c '$HOME/.local/bin/sysdiag; printf \"\\npress enter to close\"; read -r _'"
 ))
@@ -190,8 +178,11 @@ hl.window_rule({
     no_initial_focus = true,
 })
 
--- Machine-specific overrides, gitignored; see hypr.local.lua.example
-local machine_conf = home and home .. "/.config/caelestia/hypr.local.lua"
+-- yazi (Super+E) joins Thunar on the files workspace
+hl.window_rule({ match = { class = "^(yazi)$" }, workspace = "5" })
+
+-- Machine-specific overrides, gitignored; see local.lua.example
+local machine_conf = home and home .. "/.config/hypr/user/local.lua"
 local f = machine_conf and io.open(machine_conf)
 if f then
     f:close()
