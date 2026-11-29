@@ -1,4 +1,5 @@
-// Top bar: workspaces, windows and tray left, clock fixed at the centre, alerts and readouts right.
+// Top bar: workspaces, windows and tray left, update count and clock fixed at the centre, alerts and readouts
+// right.
 // When the right side overflows, low-priority plates fold into a +N plate beside the clock; hovering it
 // deals them back in from the left. Readouts are padded to a fixed width so plates do not fold and unfold
 // as numbers change.
@@ -79,12 +80,28 @@ PanelWindow {
             // whatever the logo, workspaces and tray leave before the clock
             Tasks {
                 barScreen: bar.screen
-                maxWidth: clockPlate.x - 8 - logo.width - 8 - (workspaces.visible ? workspaces.width + 8 : 0) - (tray.visible ? tray.width + 8 : 0)
+                maxWidth: (updatesPlate.visible ? updatesPlate.x : clockPlate.x) - 8 - logo.width - 8 - (workspaces.visible ? workspaces.width + 8 : 0) - (tray.visible ? tray.width + 8 : 0)
             }
 
             Tray {
                 id: tray
                 barScreen: bar.screen
+            }
+        }
+
+        // pending updates, fixed beside the clock like +N on the other side; a click runs the update
+        Plate {
+            id: updatesPlate
+            visible: Config.bar.updates && Updates.total > 0
+            x: clockPlate.x - 8 - width
+            anchors.verticalCenter: parent.verticalCenter
+            interactive: true
+            onClicked: Updates.update()
+
+            Key { text: "UPD" }
+            Value {
+                text: Updates.total
+                color: Theme.warn
             }
         }
 
@@ -133,7 +150,7 @@ PanelWindow {
             readonly property bool hovering: more.hovered || (open && zone.hovered)
 
             // left to right as they sit in the strip
-            readonly property var slots: [alerts, media, updates, cpu, mem, vol, net, bt, bat, power]
+            readonly property var slots: [alerts, media, cpu, mem, vol, net, bt, bat, power]
 
             // Volume, battery and power sit at the right edge; the rest flow left to right after +N. Closed, unpinned
             // plates fold into +N first (pinned ones only if the bar still cannot fit). Open, the folded plates
@@ -348,24 +365,6 @@ PanelWindow {
                         font.family: Theme.text
                         font.pixelSize: 12
                         anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
-            }
-
-            BarSlot {
-                id: updates
-                key: "updates"
-                rank: 5
-                wanted: Config.bar.updates && Updates.total > 0
-
-                Plate {
-                    interactive: true
-                    onClicked: Updates.update()
-
-                    Key { text: "UPD" }
-                    Value {
-                        text: Updates.total
-                        color: Theme.warn
                     }
                 }
             }

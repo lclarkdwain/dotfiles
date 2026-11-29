@@ -56,7 +56,6 @@ Singleton {
             // bar plates that stay in the bar when it overflows; the rest move under +N
             property JsonObject pin: JsonObject {
                 property bool media: false
-                property bool updates: false
                 property bool cpu: false
                 property bool mem: false
                 property bool net: false

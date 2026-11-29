@@ -22,7 +22,7 @@ Page {
     SettingRow { label: "ALL WORKSPACES"; description: "List windows from every workspace instead of only the current one."; Switch { section: "bar"; key: "allWindows" } }
     SettingRow { label: "MEDIA"; description: "Track title while something plays; opens the dashboard's media tab."; Switch { section: "bar"; key: "media" } }
     SettingRow { label: "TRAY"; description: "System tray icons, after the open windows."; Switch { section: "bar"; key: "tray" } }
-    SettingRow { label: "UPDATES"; description: "Pending update count, only when there are some."; Switch { section: "bar"; key: "updates" } }
+    SettingRow { label: "UPDATES"; description: "Pending update count beside the clock, only when there are some."; Switch { section: "bar"; key: "updates" } }
     SettingRow { label: "CPU"; description: "Processor load meter."; Switch { section: "bar"; key: "cpu" } }
     SettingRow { label: "MEMORY"; description: "Memory use meter."; Switch { section: "bar"; key: "mem" } }
     SettingRow { label: "VOLUME"; description: "Volume meter; scroll to change, click for the audio panel."; Switch { section: "bar"; key: "vol" } }
@@ -35,7 +35,6 @@ Page {
     Note { text: "When the bar runs out of room, plates fold into the +N plate beside the clock; hovering it deals them back in. Pinned plates stay in the bar unless nothing else is left to fold. Alerts and the volume, battery and power group at the right edge always stay." }
 
     SettingRow { label: "PIN MEDIA"; description: "Keep the track title in the bar."; Switch { section: "pin"; key: "media" } }
-    SettingRow { label: "PIN UPDATES"; description: "Keep the update count in the bar."; Switch { section: "pin"; key: "updates" } }
     SettingRow { label: "PIN CPU"; description: "Keep the processor meter in the bar."; Switch { section: "pin"; key: "cpu" } }
     SettingRow { label: "PIN MEMORY"; description: "Keep the memory meter in the bar."; Switch { section: "pin"; key: "mem" } }
     SettingRow { label: "PIN NETWORK"; description: "Keep the network plate in the bar."; Switch { section: "pin"; key: "net" } }
