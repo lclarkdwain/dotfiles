@@ -12,7 +12,7 @@
   "theme": {
     "mode": "system",
     "light": "One Light",
-    "dark": "One Dark"
+    "dark": "Overdrive"
   },
   "buffer_font_family": "CaskaydiaCove Nerd Font",
   "multi_cursor_modifier": "cmd_or_ctrl",

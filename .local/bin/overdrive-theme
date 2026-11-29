@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+# Renders ~/.config/overdrive/templates into app configs using palette.toml.
+#
+# Placeholders: {{ui.bg}}, {{ansi.color1}}, {{syntax.keyword}}, {{font.ui}}
+# Filters:      {{ui.bg|strip}}    -> 081020     (no leading #)
+#               {{ui.bg|alpha:cc}} -> #cc081020  (Qt #AARRGGBB)
+#               {{ui.bg|rgba:cc}}  -> rgba(081020cc) (Hyprland)
+#               {{ui.bg|ansi}}     -> 38;2;8;16;32 (truecolour SGR)
+import os
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+root = config / "overdrive"
+pattern = re.compile(r"\{\{\s*([\w.]+)\s*(?:\|\s*(\w+)(?::(\w+))?)?\s*\}\}")
+
+
+def load(name):
+    with open(root / name, "rb") as f:
+        return tomllib.load(f)
+
+
+def flatten(table, prefix=""):
+    out = {}
+    for key, value in table.items():
+        if isinstance(value, dict):
+            out.update(flatten(value, f"{prefix}{key}."))
+        else:
+            out[f"{prefix}{key}"] = str(value)
+    return out
+
+
+def render(text, values, template):
+    def sub(m):
+        key, flt, arg = m.groups()
+        if key not in values:
+            sys.exit(f"{template}: unknown key {key}")
+        v = values[key]
+        if flt is None:
+            return v
+        if flt == "strip":
+            return v.lstrip("#")
+        if flt == "alpha":
+            return f"#{arg}{v.lstrip('#')}"
+        if flt == "rgba":
+            return f"rgba({v.lstrip('#')}{arg})"
+        if flt == "ansi":
+            h = v.lstrip("#")
+            return "38;2;" + ";".join(str(int(h[i:i + 2], 16)) for i in (0, 2, 4))
+        sys.exit(f"{template}: unknown filter {flt}")
+
+    return pattern.sub(sub, text)
+
+
+values = flatten(load("palette.toml"))
+for template, outputs in load("targets.toml").items():
+    text = render((root / "templates" / template).read_text(), values, template)
+    for output in [outputs] if isinstance(outputs, str) else outputs:
+        dest = config / output
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text)
+        print(f"{template} -> {dest}")

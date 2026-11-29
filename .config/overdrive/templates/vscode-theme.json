@@ -1,0 +1,293 @@
+{
+ "name": "Overdrive",
+ "type": "dark",
+ "colors": {
+  "focusBorder": "{{ui.accent}}80",
+  "foreground": "{{ui.fg}}",
+  "descriptionForeground": "{{ui.muted}}",
+  "errorForeground": "{{ui.alert}}",
+  "editor.background": "{{ui.bg}}",
+  "editor.foreground": "{{ui.fg}}",
+  "editorLineNumber.foreground": "{{ui.dim}}",
+  "editorLineNumber.activeForeground": "{{ui.accent_hi}}",
+  "editorCursor.foreground": "{{ui.accent}}",
+  "editor.selectionBackground": "{{ui.selection}}",
+  "editor.inactiveSelectionBackground": "{{ui.selection}}",
+  "editor.lineHighlightBackground": "{{ui.surface}}80",
+  "editor.lineHighlightBorder": "#00000000",
+  "editor.findMatchBackground": "{{ui.accent}}55",
+  "editor.findMatchHighlightBackground": "{{ui.accent}}25",
+  "editorIndentGuide.background1": "{{ui.line}}",
+  "editorIndentGuide.activeBackground1": "{{ui.dim}}",
+  "editorWhitespace.foreground": "{{ui.line}}",
+  "editorBracketMatch.background": "{{ui.accent}}22",
+  "editorBracketMatch.border": "{{ui.accent}}80",
+  "editorGutter.addedBackground": "{{syntax.string}}",
+  "editorGutter.modifiedBackground": "{{syntax.keyword}}",
+  "editorGutter.deletedBackground": "{{ui.alert}}",
+  "editorError.foreground": "{{ui.alert}}",
+  "editorWarning.foreground": "{{ui.warn}}",
+  "editorInfo.foreground": "{{ui.accent}}",
+  "editorWidget.background": "{{ui.surface}}",
+  "editorWidget.border": "{{ui.line}}",
+  "editorSuggestWidget.background": "{{ui.surface}}",
+  "editorSuggestWidget.border": "{{ui.line}}",
+  "editorSuggestWidget.selectedBackground": "{{ui.accent}}25",
+  "editorHoverWidget.background": "{{ui.surface}}",
+  "editorHoverWidget.border": "{{ui.line}}",
+  "editorGroupHeader.tabsBackground": "{{ui.mantle}}",
+  "editorGroup.border": "{{ui.line}}",
+  "tab.activeBackground": "{{ui.bg}}",
+  "tab.activeForeground": "{{ui.fg}}",
+  "tab.activeBorderTop": "{{ui.accent}}",
+  "tab.inactiveBackground": "{{ui.mantle}}",
+  "tab.inactiveForeground": "{{ui.muted}}",
+  "tab.border": "{{ui.line}}",
+  "sideBar.background": "{{ui.mantle}}",
+  "sideBar.foreground": "{{ui.muted}}",
+  "sideBar.border": "{{ui.line}}",
+  "sideBarTitle.foreground": "{{ui.fg}}",
+  "sideBarSectionHeader.background": "{{ui.mantle}}",
+  "sideBarSectionHeader.foreground": "{{ui.muted}}",
+  "list.activeSelectionBackground": "{{ui.accent}}25",
+  "list.activeSelectionForeground": "{{ui.fg}}",
+  "list.hoverBackground": "{{ui.accent}}12",
+  "list.inactiveSelectionBackground": "{{ui.accent}}18",
+  "list.highlightForeground": "{{ui.accent_hi}}",
+  "activityBar.background": "{{ui.bg}}",
+  "activityBar.foreground": "{{ui.accent_hi}}",
+  "activityBar.inactiveForeground": "{{ui.dim}}",
+  "activityBar.border": "{{ui.line}}",
+  "activityBar.activeBorder": "{{ui.accent}}",
+  "activityBarBadge.background": "{{ui.accent}}",
+  "activityBarBadge.foreground": "{{ui.bg}}",
+  "statusBar.background": "{{ui.surface}}",
+  "statusBar.foreground": "{{ui.muted}}",
+  "statusBar.border": "{{ui.line}}",
+  "statusBar.debuggingBackground": "{{ui.warn}}",
+  "statusBar.noFolderBackground": "{{ui.surface}}",
+  "statusBarItem.remoteBackground": "{{ui.accent}}",
+  "statusBarItem.remoteForeground": "{{ui.bg}}",
+  "titleBar.activeBackground": "{{ui.bg}}",
+  "titleBar.activeForeground": "{{ui.muted}}",
+  "titleBar.inactiveBackground": "{{ui.bg}}",
+  "titleBar.border": "{{ui.line}}",
+  "panel.background": "{{ui.bg}}",
+  "panel.border": "{{ui.line}}",
+  "panelTitle.activeBorder": "{{ui.accent}}",
+  "panelTitle.activeForeground": "{{ui.fg}}",
+  "panelTitle.inactiveForeground": "{{ui.dim}}",
+  "terminal.background": "{{ui.bg}}",
+  "terminal.foreground": "{{ui.fg}}",
+  "terminalCursor.foreground": "{{ui.accent}}",
+  "terminal.ansiBlack": "{{ansi.color0}}",
+  "terminal.ansiRed": "{{ansi.color1}}",
+  "terminal.ansiGreen": "{{ansi.color2}}",
+  "terminal.ansiYellow": "{{ui.warn}}",
+  "terminal.ansiBlue": "{{ansi.color4}}",
+  "terminal.ansiMagenta": "{{ansi.color5}}",
+  "terminal.ansiCyan": "{{ui.accent}}",
+  "terminal.ansiWhite": "{{ui.fg}}",
+  "terminal.ansiBrightBlack": "{{ui.dim}}",
+  "terminal.ansiBrightRed": "{{ansi.color9}}",
+  "terminal.ansiBrightGreen": "{{ansi.color10}}",
+  "terminal.ansiBrightYellow": "{{ansi.color11}}",
+  "terminal.ansiBrightBlue": "{{syntax.keyword}}",
+  "terminal.ansiBrightMagenta": "{{ansi.color13}}",
+  "terminal.ansiBrightCyan": "{{ui.accent_hi}}",
+  "terminal.ansiBrightWhite": "{{ui.bright}}",
+  "input.background": "{{ui.surface}}",
+  "input.border": "{{ui.line}}",
+  "input.foreground": "{{ui.fg}}",
+  "input.placeholderForeground": "{{ui.dim}}",
+  "dropdown.background": "{{ui.surface}}",
+  "dropdown.border": "{{ui.line}}",
+  "button.background": "{{ui.accent}}",
+  "button.foreground": "{{ui.bright}}",
+  "button.hoverBackground": "{{ui.accent}}",
+  "badge.background": "{{ui.accent}}",
+  "badge.foreground": "{{ui.bg}}",
+  "progressBar.background": "{{ui.accent}}",
+  "scrollbarSlider.background": "{{ui.line}}90",
+  "scrollbarSlider.hoverBackground": "{{ui.dim}}a0",
+  "scrollbarSlider.activeBackground": "{{ui.accent}}80",
+  "widget.shadow": "#00000080",
+  "menu.background": "{{ui.surface}}",
+  "menu.foreground": "{{ui.fg}}",
+  "menu.selectionBackground": "{{ui.accent}}30",
+  "menu.border": "{{ui.line}}",
+  "quickInput.background": "{{ui.surface}}",
+  "quickInputList.focusBackground": "{{ui.accent}}25",
+  "pickerGroup.foreground": "{{ui.accent}}",
+  "gitDecoration.modifiedResourceForeground": "{{syntax.keyword}}",
+  "gitDecoration.untrackedResourceForeground": "{{syntax.string}}",
+  "gitDecoration.deletedResourceForeground": "{{ui.alert}}",
+  "gitDecoration.ignoredResourceForeground": "{{ui.dim}}",
+  "breadcrumb.foreground": "{{ui.dim}}",
+  "breadcrumb.focusForeground": "{{ui.fg}}",
+  "minimap.background": "{{ui.bg}}"
+ },
+ "tokenColors": [
+  {
+   "scope": [
+    "comment",
+    "punctuation.definition.comment"
+   ],
+   "settings": {
+    "foreground": "{{ui.dim}}",
+    "fontStyle": "italic"
+   }
+  },
+  {
+   "scope": [
+    "keyword",
+    "storage.type",
+    "storage.modifier",
+    "keyword.control"
+   ],
+   "settings": {
+    "foreground": "{{ui.accent}}"
+   }
+  },
+  {
+   "scope": [
+    "keyword.operator",
+    "punctuation"
+   ],
+   "settings": {
+    "foreground": "{{ui.muted}}"
+   }
+  },
+  {
+   "scope": [
+    "string",
+    "string.quoted",
+    "string.template"
+   ],
+   "settings": {
+    "foreground": "{{syntax.string}}"
+   }
+  },
+  {
+   "scope": [
+    "constant.numeric",
+    "constant.language",
+    "constant.character"
+   ],
+   "settings": {
+    "foreground": "{{ui.warn}}"
+   }
+  },
+  {
+   "scope": [
+    "entity.name.function",
+    "support.function",
+    "meta.function-call"
+   ],
+   "settings": {
+    "foreground": "{{ui.accent_hi}}"
+   }
+  },
+  {
+   "scope": [
+    "entity.name.type",
+    "entity.name.class",
+    "support.type",
+    "support.class",
+    "storage.type.primitive"
+   ],
+   "settings": {
+    "foreground": "{{syntax.keyword}}"
+   }
+  },
+  {
+   "scope": [
+    "variable",
+    "variable.other"
+   ],
+   "settings": {
+    "foreground": "{{ui.fg}}"
+   }
+  },
+  {
+   "scope": [
+    "variable.parameter"
+   ],
+   "settings": {
+    "foreground": "{{ui.fg_soft}}",
+    "fontStyle": "italic"
+   }
+  },
+  {
+   "scope": [
+    "variable.language",
+    "support.variable",
+    "entity.name.tag"
+   ],
+   "settings": {
+    "foreground": "{{ansi.color5}}"
+   }
+  },
+  {
+   "scope": [
+    "entity.other.attribute-name"
+   ],
+   "settings": {
+    "foreground": "{{ui.warn}}"
+   }
+  },
+  {
+   "scope": [
+    "constant.other",
+    "variable.other.constant",
+    "variable.other.enummember"
+   ],
+   "settings": {
+    "foreground": "{{ansi.color11}}"
+   }
+  },
+  {
+   "scope": [
+    "invalid"
+   ],
+   "settings": {
+    "foreground": "{{ui.alert}}"
+   }
+  },
+  {
+   "scope": [
+    "markup.heading"
+   ],
+   "settings": {
+    "foreground": "{{ui.accent}}",
+    "fontStyle": "bold"
+   }
+  },
+  {
+   "scope": [
+    "markup.bold"
+   ],
+   "settings": {
+    "fontStyle": "bold"
+   }
+  },
+  {
+   "scope": [
+    "markup.italic"
+   ],
+   "settings": {
+    "fontStyle": "italic"
+   }
+  },
+  {
+   "scope": [
+    "markup.inline.raw",
+    "markup.fenced_code"
+   ],
+   "settings": {
+    "foreground": "{{syntax.string}}"
+   }
+  }
+ ],
+ "semanticHighlighting": true
+}

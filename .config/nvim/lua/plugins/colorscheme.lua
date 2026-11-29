@@ -5,7 +5,7 @@ return {
     lazy = false,
     priority = 1000,
     opts = function(_, opts)
-      local base24 = require("config.colors-base24")
+      local base24 = require("config.colors-overdrive")
       local utils = require("catppuccin.utils.colors")
 
       local steps = 2
@@ -16,7 +16,7 @@ return {
       end
 
       opts.transparent_background = true
-      -- catppuccin with gruvbox colors
+      -- catppuccin with overdrive colors
       opts.color_overrides = {
         mocha = {
           rosewater = base24.base14,
@@ -51,6 +51,7 @@ return {
         all = function(colors)
           return {
             CursorLine = { bg = colors.surface1 },
+            Comment = { fg = base24.ui.comment, italic = true },
           }
         end,
       }

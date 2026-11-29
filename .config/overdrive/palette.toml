@@ -1,0 +1,60 @@
+# Overdrive palette: the single source for every themed app.
+# Edit here, then run `overdrive-theme` to rewrite the targets in targets.toml.
+
+[ui]
+bg        = "#081020" # window and panel base
+surface   = "#0e1a30" # raised plates, inactive tabs
+line      = "#16233a" # 1px borders, meter "off" segments
+selection = "#1a2a44"
+raised    = "#2a3a55" # hover, third surface step
+mantle    = "#060c18" # darker than bg, for sidebars
+crust     = "#040810"
+dim       = "#3a4a63" # disabled text, separators
+muted     = "#8fa3b8" # labels
+fg_soft   = "#b4bfcc"
+fg        = "#c9d1db" # body text
+bright    = "#ffffff"
+accent    = "#4fa3ae" # the one accent: active, focus, cursor
+accent_hi = "#7fbcc5" # values and meter "on" segments
+warn      = "#ffa62b"
+alert     = "#e60000" # danger only
+
+[ansi]
+color0  = "#0b1424"
+color1  = "#ff4d6a"
+color2  = "#3fd47e"
+color3  = "#ffa62b"
+color4  = "#3d6fa8"
+color5  = "#ff3ea5"
+color6  = "#4fa3ae"
+color7  = "#c9d1db"
+color8  = "#3a4a63"
+color9  = "#ff7a8f"
+color10 = "#6bf0a2"
+color11 = "#ffd23f"
+color12 = "#7a9bc7"
+color13 = "#ff7cc4"
+color14 = "#7fbcc5"
+color15 = "#ffffff"
+
+# Muted code colours for editors, so syntax stays calmer than the ANSI set.
+[syntax]
+keyword  = "#7a9bc7"
+function = "#7fbcc5"
+string   = "#7cc4a0"
+number   = "#ffa62b"
+type     = "#e0c27a"
+operator = "#8fa3b8"
+param    = "#ff8f9f"
+property = "#a9b8d8"
+error    = "#ff4d6a"
+special  = "#5f9fc8"
+pink     = "#e07ab8"
+flamingo = "#d98a7a"
+rose     = "#e8d5c4"
+comment  = "#6f839c"
+
+[font]
+ui   = "Rajdhani"
+text = "Tektur"
+mono = "JetBrainsMono Nerd Font Mono"

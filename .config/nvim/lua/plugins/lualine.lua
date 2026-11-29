@@ -1,16 +1,17 @@
 return {
   "nvim-lualine/lualine.nvim",
   opts = function(_, opts)
+    local od = require("config.colors-overdrive")
     local colors = {
-      blue = "#83a598",
-      green = "#8ec07c",
-      violet = "#d3869b",
-      yellow = "#d8a657",
-      red = "#FF4A4A",
-      cream = "#fff4d2",
-      black = "#1d1d1d",
-      grey = "#393939",
-      dark = "#292929",
+      blue = od.ui.accent,
+      green = od.base0B,
+      violet = od.base0E,
+      yellow = od.ui.warn,
+      red = od.base08,
+      cream = od.ui.fg,
+      black = od.ui.bg,
+      grey = od.ui.selection,
+      dark = od.ui.surface,
     }
 
     local gruv_material = {

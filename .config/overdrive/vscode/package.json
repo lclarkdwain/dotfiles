@@ -1,0 +1,13 @@
+{
+  "name": "overdrive-theme",
+  "displayName": "Overdrive",
+  "description": "Navy and teal theme from the overdrive palette",
+  "version": "1.0.0",
+  "publisher": "overdrive",
+  "license": "MIT",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Themes"],
+  "contributes": {
+    "themes": [{ "label": "Overdrive", "uiTheme": "vs-dark", "path": "./themes/overdrive.json" }]
+  }
+}

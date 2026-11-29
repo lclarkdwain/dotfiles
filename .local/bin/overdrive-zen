@@ -1,0 +1,40 @@
+#!/bin/bash
+# Link overdrive's Zen styling into every Zen profile and enable it in user.js. Safe to re-run.
+set -euo pipefail
+
+zen="${XDG_CONFIG_HOME:-$HOME/.config}/zen"
+styles="${XDG_CONFIG_HOME:-$HOME/.config}/overdrive/zen"
+[[ -f $zen/profiles.ini ]] || { echo "overdrive-zen: no Zen profiles in $zen" >&2; exit 1; }
+accent=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["ui"]["accent"])' \
+  "${XDG_CONFIG_HOME:-$HOME/.config}/overdrive/palette.toml")
+
+# Profile directories from profiles.ini, relative ones resolved against $zen
+mapfile -t profiles < <(awk -F= '/^\[Profile/ { rel = 1 } /^IsRelative=/ { rel = $2 } /^Path=/ { print rel " " substr($0, 6) }' "$zen/profiles.ini")
+
+for entry in "${profiles[@]}"; do
+  rel=${entry%% *} path=${entry#* }
+  dir=$([[ $rel == 1 ]] && echo "$zen/$path" || echo "$path")
+  [[ -d $dir ]] || continue
+  mkdir -p "$dir/chrome"
+
+  for file in userChrome.css userContent.css; do
+    target="$dir/chrome/$file"
+    # keep a hand-made file once, before replacing it with the link
+    [[ -e $target && ! -L $target ]] && mv -n "$target" "$target.bak"
+    ln -sfn "$styles/$file" "$target"
+  done
+
+  # user.js: replace only the marked block, keep everything else
+  js="$dir/user.js"
+  touch "$js"
+  sed -i '/^\/\/ >>> overdrive$/,/^\/\/ <<< overdrive$/d' "$js"
+  cat >>"$js" <<PREFS
+// >>> overdrive
+user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+user_pref("zen.theme.accent-color", "$accent");
+// <<< overdrive
+PREFS
+  echo "styled: $dir"
+done
+
+pgrep -x zen >/dev/null 2>&1 && echo "Restart Zen to apply." || true
