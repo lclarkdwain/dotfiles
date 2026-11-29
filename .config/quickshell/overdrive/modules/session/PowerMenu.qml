@@ -13,10 +13,10 @@ Scope {
 
     readonly property bool open: Panels.open === "power"
     readonly property var items: [
-        { key: "L", label: "LOCK", glyph: "", cmd: Session.lock, danger: false },
+        { key: "L", label: "LOCK", glyph: "\u{f033e}", cmd: Session.lock, danger: false },
         { key: "O", label: "LOG OUT", glyph: "󰍃", cmd: Session.logout, danger: false },
         { key: "S", label: "SUSPEND", glyph: "󰒲", cmd: Session.suspend, danger: false },
-        { key: "R", label: "REBOOT", glyph: "", cmd: Session.reboot, danger: true },
+        { key: "R", label: "REBOOT", glyph: "\u{f0709}", cmd: Session.reboot, danger: true },
         { key: "P", label: "SHUT DOWN", glyph: "⏻", cmd: Session.poweroff, danger: true }
     ]
 

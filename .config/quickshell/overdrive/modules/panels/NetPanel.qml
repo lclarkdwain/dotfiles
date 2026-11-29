@@ -136,7 +136,7 @@ DropWindow {
 
                     Text {
                         visible: root.secured(row.modelData)
-                        text: ""
+                        text: "\u{f033e}"
                         color: Theme.dim
                         font.family: Theme.mono
                         font.pixelSize: 11

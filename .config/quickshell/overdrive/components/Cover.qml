@@ -22,7 +22,7 @@ Rectangle {
     Text {
         anchors.centerIn: parent
         visible: root.art === ""
-        text: ""
+        text: "\u{f075a}"
         color: Theme.dim
         font.family: Theme.mono
         font.pixelSize: root.width * 0.3
