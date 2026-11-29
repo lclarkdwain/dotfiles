@@ -82,6 +82,7 @@ PanelWindow {
 
             // whatever the logo, workspaces and tray leave before the clock
             Tasks {
+                barScreen: bar.screen
                 maxWidth: clockPlate.x - 8 - logo.width - 8 - (workspaces.visible ? workspaces.width + 8 : 0) - (tray.visible ? tray.width + 8 : 0)
             }
 

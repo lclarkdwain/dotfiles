@@ -18,7 +18,8 @@ Page {
     Heading { text: "◆  BAR"; topPadding: 0 }
 
     SettingRow { label: "WORKSPACES"; description: "Numbered workspace cells on the left."; Switch { section: "bar"; key: "workspaces" } }
-    SettingRow { label: "OPEN WINDOWS"; description: "Icons of open windows; click to focus, middle-click to close."; Switch { section: "bar"; key: "windows" } }
+    SettingRow { label: "OPEN WINDOWS"; description: "Icons of the windows on the current workspace; click to focus, middle-click to close."; Switch { section: "bar"; key: "windows" } }
+    SettingRow { label: "ALL WORKSPACES"; description: "List windows from every workspace instead of only the current one."; Switch { section: "bar"; key: "allWindows" } }
     SettingRow { label: "MEDIA"; description: "Track title while something plays; opens the dashboard's media tab."; Switch { section: "bar"; key: "media" } }
     SettingRow { label: "TRAY"; description: "System tray icons, after the open windows."; Switch { section: "bar"; key: "tray" } }
     SettingRow { label: "UPDATES"; description: "Pending update count, only when there are some."; Switch { section: "bar"; key: "updates" } }

@@ -40,6 +40,8 @@ Singleton {
             property JsonObject bar: JsonObject {
                 property bool workspaces: true
                 property bool windows: true
+                // windows from every workspace instead of only the monitor's active one
+                property bool allWindows: false
                 property bool media: true
                 property bool tray: true
                 property bool updates: true

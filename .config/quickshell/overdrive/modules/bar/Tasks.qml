@@ -1,5 +1,7 @@
-// Open windows as icons; click focuses, middle-click closes. Past maxWidth the rest fold into +N
+// Windows on this monitor's workspace as icons (or every window, per settings); click focuses,
+// middle-click closes. Past maxWidth the rest fold into +N
 import QtQuick
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.components
 import qs.services
@@ -9,7 +11,10 @@ Plate {
     id: root
 
     property real maxWidth: 100000
-    readonly property var wins: ToplevelManager.toplevels.values
+    // the bar's screen, whose active workspace is listed
+    property var barScreen: null
+    readonly property var monitor: barScreen ? Hyprland.monitorFor(barScreen) : null
+    readonly property var wins: Config.bar.allWindows ? ToplevelManager.toplevels.values : Hyprland.toplevels.values.filter(t => t.wayland && t.workspace && monitor && monitor.activeWorkspace && t.workspace.id === monitor.activeWorkspace.id).map(t => t.wayland)
     // icons that fit beside the label and a +N count; 30px each with spacing
     readonly property int cap: Math.max(1, Math.floor((maxWidth - pad * 2 - label.implicitWidth - 8 - 40) / 30))
     readonly property int extra: Math.max(0, wins.length - cap)
@@ -23,7 +28,7 @@ Plate {
     }
 
     Repeater {
-        model: ToplevelManager.toplevels
+        model: root.wins
 
         Item {
             id: task
