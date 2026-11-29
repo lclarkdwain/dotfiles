@@ -282,7 +282,7 @@ execute_script "install-quickshell.sh"
 sleep 1
 
 # After install-aur.sh: quickshell-git comes from the AUR
-execute_script "install-caelestia.sh"
+execute_script "install-overdrive.sh"
 sleep 1
 
 execute_script "install-xdp.sh"

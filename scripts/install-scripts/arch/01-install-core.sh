@@ -15,6 +15,10 @@ extras=(
   ripgrep
   stow
   tree-sitter-cli
+  yazi
+  7zip    # yazi: archive preview
+  resvg   # yazi: SVG preview
+  poppler # yazi: PDF preview
 )
 
 core_pkgs=(
@@ -74,14 +78,14 @@ uninstall_pkgs=(
   rofi-lbonn-wayland
   rofi-lbonn-wayland-git
   xfce-polkit # hyprpolkitagent is the agent; two fight over registration
-  awww # caelestia sets the wallpaper itself
-  gtk-engine-murrine # GTK2 engine for the old JaKooLit themes; caelestia uses adw-gtk-theme
-  waybar-git # caelestia shell replaced the waybar, rofi, swaync and wlogout setup
+  awww # hyprpaper sets the wallpaper
+  gtk-engine-murrine # GTK2 engine for the old JaKooLit themes; adw-gtk-theme replaced them
+  waybar-git # the overdrive shell replaced the waybar, rofi, swaync and wlogout setup
   waybar-weather
   rofi
   swaync
   wlogout
-  hyprsunset # caelestia uses gammastep
+  hyprsunset # gammastep does night light
   umockdev
   nwg-displays
   inxi

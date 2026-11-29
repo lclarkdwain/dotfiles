@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# quickshell-git: caelestia requires the git build, which conflicts with quickshell
+# quickshell-git: overdrive uses its Networking module; it conflicts with quickshell
 quickshell_pkgs=(
   qt6-5compat
   quickshell-git
@@ -13,7 +13,7 @@ if ! source "${source_dir}/global_fn.sh"; then
 fi
 
 # Installation of main components
-printf "\n%s - Installing ${SKY_BLUE}Quick Shell ${RESET} for Desktop Overview and the caelestia shell \n" "${NOTE}"
+printf "\n%s - Installing ${SKY_BLUE}Quick Shell ${RESET} for the overdrive shell and Desktop Overview \n" "${NOTE}"
 
 install_packages "${quickshell_pkgs[@]}"
 

@@ -29,22 +29,22 @@ prompt_detect_layout() {
     layout=$(setxkbmap -query 2>/dev/null | awk '/^layout/ {print $2}')
   fi
   if [ -z "$layout" ] || [ "$layout" = "(unset)" ]; then
-    layout=$(sed -n 's/.*kb_layout = "\([^"]*\)".*/\1/p' .config/caelestia/hypr-user.lua | head -n1)
+    layout=$(sed -n 's/.*kb_layout = "\([^"]*\)".*/\1/p' .config/hypr/user/user.lua | head -n1)
   fi
   echo "${layout:-(unset)}"
 }
 
-# Write kb_layout into .config/caelestia/hypr-user.lua.
+# Write kb_layout into .config/hypr/user/user.lua.
 set_kb_layout() {
   local layout="$1"
-  sed -i "s/\(kb_layout = \)\"[^\"]*\"/\1\"$layout\"/" .config/caelestia/hypr-user.lua
+  sed -i "s/\(kb_layout = \)\"[^\"]*\"/\1\"$layout\"/" .config/hypr/user/user.lua
 }
 
 layout_help() {
   print_color $WARNING "
 Setting a wrong keyboard layout will cause Hyprland to crash.
 If you are not sure, just type ${YELLOW}us${RESET}
-${SKYBLUE}You can change it later in ~/.config/caelestia/hypr-user.lua${RESET}
+${SKYBLUE}You can change it later in ~/.config/hypr/user/user.lua${RESET}
 
 ${MAGENTA} NOTE:${RESET}
 •  You can also set more than 2 keyboard layouts
@@ -62,7 +62,7 @@ read_layout() {
   echo "$new_layout"
 }
 
-# Confirm or set keyboard layout; writes to .config/caelestia/hypr-user.lua.
+# Confirm or set keyboard layout; writes to .config/hypr/user/user.lua.
 prompt_keyboard_layout() {
   local layout="$1"
 
@@ -114,19 +114,19 @@ prompt_resolution_choice() {
   done
 }
 
-# Prompt for 12H clock; sets the caelestia shell and SDDM clocks when accepted.
+# Prompt for 12H clock; sets the overdrive shell, lock screen and SDDM clocks when accepted.
 prompt_clock_12h() {
   echo -e "${NOTE} ${SKY_BLUE} By default, these dots use the 24H clock format."
   if confirm "Do you want to change to 12H (AM/PM) clock format?" n; then
-    # cat, not mv, so the stowed file stays in place
-    local shell_json=".config/caelestia/shell.json" tmp
+    # shell.json is gitignored and may not exist yet; the shell fills in the other defaults
+    local shell_json=".config/overdrive/shell.json" tmp
     tmp=$(mktemp)
     if command -v jq >/dev/null 2>&1 &&
-      jq --indent 4 '.services.useTwelveHourClock = true' "$shell_json" >"$tmp"; then
+      { [ -s "$shell_json" ] && cat "$shell_json" || echo '{}'; } | jq --indent 4 '.clock.twelveHour = true' >"$tmp"; then
       cat "$tmp" >"$shell_json"
-      echo "${OK} 12H format set on the caelestia clocks." 2>&1 | log PIPE
+      echo "${OK} 12H format set on the overdrive shell and lock screen." 2>&1 | log PIPE
     else
-      echo "${WARN} Could not edit $shell_json; set services.useTwelveHourClock to true by hand." 2>&1 | log PIPE
+      echo "${WARN} Could not edit $shell_json; turn on 12H in the shell's settings (Super+Grave)." 2>&1 | log PIPE
     fi
     rm -f "$tmp"
 

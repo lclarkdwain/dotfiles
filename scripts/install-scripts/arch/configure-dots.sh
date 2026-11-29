@@ -117,7 +117,7 @@ printf "\n%.0s" {1..1}
 
 # wallpaper stuff
 PICTURES_DIR="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")"
-WALLPAPER_DIR="$PICTURES_DIR/Wallpapers" # caelestia's default paths.wallpaperDir
+WALLPAPER_DIR="$PICTURES_DIR/Wallpapers" # overdrive-wallpaper's default folder
 
 # Reload user systemd and ensure hyprpolkitagent is enabled/running
 if command -v systemctl >/dev/null 2>&1; then
@@ -134,7 +134,7 @@ fi
 
 printf "\n%.0s" {1..1}
 
-# SDDM (simple_sddm_2): sddm-sync keeps its wallpaper and colours in step with caelestia
+# SDDM (simple_sddm_2): sddm-sync keeps its wallpaper and colours in step with overdrive
 sddm_simple_sddm_2="/usr/share/sddm/themes/simple_sddm_2"
 if [ -d "$sddm_simple_sddm_2" ]; then
   systemctl --user enable --now sddm-sync.path sddm-sync.service 2>&1 | log PIPE || \
@@ -161,6 +161,29 @@ if confirm "Would you like to download wallpapers? ${WARN} This is ~330MB in siz
   fi
 else
   echo "${NOTE} You chose not to download wallpapers." 2>&1 | log PIPE
+fi
+
+# Overdrive: render the palette into every app config, then pick a first wallpaper and cache thumbnails
+if command -v "$HOME/.local/bin/overdrive-theme" >/dev/null 2>&1; then
+  "$HOME/.local/bin/overdrive-theme" >/dev/null 2>&1 &&
+    echo "${OK} Overdrive theme rendered." 2>&1 | log PIPE ||
+    echo "${WARN} overdrive-theme failed; run it by hand to see why." 2>&1 | log PIPE
+
+  overdrive_wall="${XDG_STATE_HOME:-$HOME/.local/state}/overdrive/wallpaper"
+  if [ ! -e "$overdrive_wall" ]; then
+    first=$(find "$WALLPAPER_DIR" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.png' -o -iname '*.webp' \) 2>/dev/null | sort | head -n1)
+    if [ -n "$first" ]; then
+      mkdir -p "${overdrive_wall%/*}"
+      ln -sfn "$first" "$overdrive_wall"
+      echo "${OK} Wallpaper set to ${first##*/}; change it with Super+Alt+W." 2>&1 | log PIPE
+    fi
+  fi
+  "$HOME/.local/bin/overdrive-wallpaper" --thumbs >/dev/null 2>&1 || true
+
+  # Zen only creates its profile on first launch; rerun overdrive-zen after that if this finds none
+  "$HOME/.local/bin/overdrive-zen" >/dev/null 2>&1 &&
+    echo "${OK} Zen styled." 2>&1 | log PIPE ||
+    echo "${NOTE} No Zen profile yet; after first launching Zen, run overdrive-zen." 2>&1 | log PIPE
 fi
 
 printf "\n%.0s" {1..2}

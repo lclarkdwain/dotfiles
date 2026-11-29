@@ -4,6 +4,8 @@ hypr_pkgs=(
   hyprland
   hyprlock
   hypridle
+  hyprpaper # overdrive wallpaper
+  bibata-cursor-theme-bin # cursor set in hypr/user/vars.lua
   uwsm # session manager: "Hyprland (uwsm-managed)" in SDDM
 )
 
