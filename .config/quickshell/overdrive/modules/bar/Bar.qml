@@ -146,8 +146,9 @@ PanelWindow {
             property bool pinned: false
             // true for the length of a swap, so plates glide only then and not on every width change
             property bool sliding: false
-            // +N opens it; the pointer anywhere on the group keeps it open
-            readonly property bool hovering: more.hovered || (open && zone.hovered)
+            // +N opens it; the pointer anywhere on the group keeps it open. The plates cover the zone's hover,
+            // so their own hover counts too
+            readonly property bool hovering: more.hovered || (open && (zone.hovered || slots.some(s => s.visible && s.children[0].hovered)))
 
             // left to right as they sit in the strip
             readonly property var slots: [alerts, media, cpu, mem, vol, net, bt, bat, power]
