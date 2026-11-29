@@ -1,4 +1,4 @@
-// One right-side bar plate; on the bar's current page it sits at its spot, off it it folds into the +N plate
+// One right-side bar plate; on the bar's current page it sits at its spot, off it it waits under +N or the battery
 import QtQuick
 
 Item {
@@ -15,7 +15,7 @@ Item {
     implicitWidth: children.length > 0 ? children[0].implicitWidth : 0
     width: implicitWidth
     height: 36
-    x: onPage ? (area.xs[key] ?? 0) : area.plan.moreX
+    x: onPage ? (area.xs[key] ?? 0) : (area.plan.off[key] ?? 0)
     opacity: wanted && onPage ? 1 : 0
     visible: opacity > 0
 
