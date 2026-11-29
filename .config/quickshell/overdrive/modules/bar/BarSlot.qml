@@ -1,25 +1,28 @@
-// One right-side bar plate; the bar places it in the strip, or in the drop row when the strip overflows
+// One right-side bar plate; on the bar's current page it sits at its spot, off it it folds into the +N plate
 import QtQuick
 
 Item {
     id: root
 
     required property string key
-    // hide order when the strip overflows, highest first; 0 never hides
+    // fold order when the strip overflows, highest first; 0 never folds
     property int rank: 0
     property bool wanted: true
     // the bar's right-side area, which holds the layout plan
     readonly property var area: parent
-    readonly property bool dropped: area.hidden.includes(key)
+    readonly property bool onPage: area.page.includes(key)
 
     implicitWidth: children.length > 0 ? children[0].implicitWidth : 0
     width: implicitWidth
     height: 36
-    x: area.xs[key] ?? 0
-    y: dropped ? (area.open ? area.dropY : area.dropY - 8) : 0
-    opacity: !wanted ? 0 : dropped ? (area.open ? 1 : 0) : 1
+    x: onPage ? (area.xs[key] ?? 0) : area.plan.moreX
+    opacity: wanted && onPage ? 1 : 0
     visible: opacity > 0
 
-    Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-    Behavior on opacity { NumberAnimation { duration: 140 } }
+    Behavior on x {
+        enabled: root.area.sliding
+        NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
+    }
+    // leaving fades fast and arriving slower, so passing plates barely overlap
+    Behavior on opacity { NumberAnimation { duration: root.opacity > 0.5 ? 110 : 220 } }
 }

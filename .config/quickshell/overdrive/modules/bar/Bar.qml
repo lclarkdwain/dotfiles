@@ -1,5 +1,6 @@
 // Top bar: workspaces, windows and tray left, clock fixed at the centre, alerts and readouts right.
-// When the right side overflows, low-priority plates move to a drop row that opens on hover.
+// When the right side overflows, low-priority plates fold into a +N plate; hovering it slides them back
+// in place of the others.
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
@@ -16,15 +17,9 @@ PanelWindow {
     anchors.top: true
     anchors.left: true
     anchors.right: true
-    // taller than the strip so the drop row has room; the mask keeps the rest click-through
-    implicitHeight: 100
+    implicitHeight: 52
     exclusiveZone: 50
     color: "transparent"
-    mask: Region {
-        item: strip
-
-        Region { item: dropZone }
-    }
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "overdrive-bar"
 
@@ -129,49 +124,68 @@ PanelWindow {
 
             readonly property int gap: 8
             readonly property int moreWidth: 52
-            // drop row offset below the strip
-            readonly property int dropY: 48
             property bool open: false
             property bool pinned: false
-            // only the +N plate and the open row itself keep it open
-            readonly property bool hovering: more.hovered || dropHover.hovered
+            // true for the length of a swap, so plates glide only then and not on every width change
+            property bool sliding: false
+            // +N opens it; the pointer anywhere on the group keeps it open
+            readonly property bool hovering: more.hovered || (open && zone.hovered)
 
             // left to right as they sit in the strip
             readonly property var slots: [alerts, media, updates, cpu, mem, vol, net, bt, bat, power]
 
-            // which plates fit, and where everything goes; both rows fill from the right edge.
-            // Unpinned plates leave first; pinned ones only if the bar still cannot fit.
+            // which plates fit, and where they go, filling from the right edge. Unpinned plates fold into
+            // +N first, pinned ones only if the bar still cannot fit. Open, the folded plates swap in for the
+            // other foldable ones, displacing only as many as they need room for.
             readonly property var plan: {
                 const wanted = slots.filter(s => s.wanted);
                 const span = list => list.reduce((w, s) => w + s.implicitWidth, 0) + gap * Math.max(0, list.length - 1);
                 const pinned = s => Config.pin[s.key] === true;
                 const order = wanted.filter(s => s.rank > 0).sort((a, b) => (pinned(a) - pinned(b)) || (b.rank - a.rank));
                 let shown = wanted;
-                const dropped = [];
-                while (order.length > 0 && span(shown) + (dropped.length > 0 ? moreWidth + gap : 0) > width) {
+                const folded = [];
+                while (order.length > 0 && span(shown) + (folded.length > 0 ? moreWidth + gap : 0) > width) {
                     const s = order.shift();
-                    dropped.push(s);
+                    folded.push(s);
                     shown = shown.filter(x => x !== s);
                 }
 
+                let swapped = wanted.filter(s => s.rank === 0 || folded.includes(s));
+                const extra = folded.slice();
+                while (extra.length > 0 && span(swapped) + moreWidth + gap > width) {
+                    const s = extra.shift();
+                    swapped = swapped.filter(x => x !== s);
+                }
+                // then keep as many of the others as still fit, pinned and most important first
+                const keep = shown.filter(s => s.rank > 0).sort((a, b) => (pinned(b) - pinned(a)) || (a.rank - b.rank));
+                for (const k of keep) {
+                    const trial = wanted.filter(w => swapped.includes(w) || w === k);
+                    if (span(trial) + moreWidth + gap <= width)
+                        swapped = trial;
+                }
+                const page = folded.length > 0 && open ? swapped : shown;
+
                 const xs = {};
                 let x = width;
-                for (const s of shown.slice().reverse()) {
+                for (const s of page.slice().reverse()) {
                     x -= s.implicitWidth;
                     xs[s.key] = x;
                     x -= gap;
                 }
                 const moreX = x - moreWidth;
-
-                let dx = width;
-                for (const s of wanted.filter(w => dropped.includes(w)).reverse()) {
-                    dx -= s.implicitWidth;
-                    xs[s.key] = dx;
-                    dx -= gap;
-                }
-                return { xs: xs, hidden: dropped.map(s => s.key), moreX: moreX, dropLeft: dx + gap };
+                const shownX = width - span(shown) - gap - moreWidth;
+                return {
+                    xs: xs,
+                    page: page.map(s => s.key),
+                    hidden: folded.map(s => s.key),
+                    off: wanted.length - page.length,
+                    moreX: moreX,
+                    // the hover zone starts at the leftmost +N spot of either page, so it holds still while sliding
+                    zoneX: Math.min(moreX, shownX)
+                };
             }
             readonly property var xs: plan.xs
+            readonly property var page: plan.page
             readonly property var hidden: plan.hidden
 
             x: clockPlate.x + clockPlate.width + gap
@@ -192,6 +206,10 @@ PanelWindow {
                     pinned = false;
                 }
             }
+            onOpenChanged: {
+                sliding = true;
+                slideTimer.restart();
+            }
 
             Timer {
                 id: closeTimer
@@ -199,18 +217,22 @@ PanelWindow {
                 onTriggered: right.open = right.pinned
             }
 
-            // the open drop row; also the input region the window mask adds
-            Item {
-                id: dropZone
-                x: right.plan.dropLeft - 8
-                y: right.height
-                width: right.width - x + 12
-                height: right.open ? right.dropY + 8 : 0
-
-                HoverHandler { id: dropHover }
+            Timer {
+                id: slideTimer
+                interval: 320
+                onTriggered: right.sliding = false
             }
 
-            // +N: how many plates sit in the drop row; hover opens it, a click pins it open
+            // the group's strip, from +N to the edge
+            Item {
+                x: right.hidden.length > 0 ? right.plan.zoneX : right.width
+                width: right.width - x
+                height: right.height
+
+                HoverHandler { id: zone }
+            }
+
+            // +N: how many plates are folded away; hover swaps them in, a click pins the swap
             Plate {
                 id: more
                 visible: right.hidden.length > 0
@@ -223,8 +245,13 @@ PanelWindow {
                     right.open = right.pinned || right.hovering;
                 }
 
+                Behavior on x {
+                    enabled: right.sliding
+                    NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
+                }
+
                 Value {
-                    text: "+" + right.hidden.length
+                    text: "+" + right.plan.off
                     color: right.open ? Theme.accentHi : Theme.muted
                 }
             }
