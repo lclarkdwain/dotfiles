@@ -15,6 +15,7 @@ Singleton {
     property alias terminal: adapter.terminal
     property alias pin: adapter.pin
     property alias style: adapter.style
+    property alias vpn: adapter.vpn
 
     // clock formats shared by the bar, dashboard and lock screen
     readonly property string timeFormat: clock.twelveHour ? "h:mm AP" : "HH:mm"
@@ -65,6 +66,12 @@ Singleton {
             // colour scheme: a file in ~/.config/overdrive/schemes, or "dynamic" for the wallpaper's colours
             property JsonObject style: JsonObject {
                 property string scheme: "overdrive"
+            }
+
+            // VPN providers added in settings, and the one the sidebar toggle uses
+            property JsonObject vpn: JsonObject {
+                property var providers: []
+                property string selected: ""
             }
 
             property JsonObject desktop: JsonObject {

@@ -129,8 +129,8 @@ PanelWindow {
                     glyph: "󰖂"
                     label: "VPN"
                     on: Vpn.active !== null
-                    available: Vpn.connections.length > 0
-                    detail: Vpn.active ? Vpn.active.name : Vpn.connections.length ? "OFF" : "NONE"
+                    available: Vpn.providers.length > 0 || Vpn.connections.length > 0
+                    detail: Vpn.active ? Vpn.active.name : Vpn.providers.length || Vpn.connections.length ? "OFF" : "NONE"
                     onToggled: Vpn.toggle()
                 }
 
