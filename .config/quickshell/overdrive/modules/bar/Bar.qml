@@ -135,13 +135,13 @@ PanelWindow {
             // left to right as they sit in the strip
             readonly property var slots: [alerts, media, updates, cpu, mem, vol, net, bt, bat, power]
 
-            // Battery and power sit at the right edge; the rest flow left to right after +N. Closed, unpinned
+            // Volume, battery and power sit at the right edge; the rest flow left to right after +N. Closed, unpinned
             // plates fold into +N first (pinned ones only if the bar still cannot fit). Open, the folded plates
             // deal in from +N and the flow shifts right; the rightmost ones that no longer fit slide under the
-            // battery and vanish.
+            // volume plate and vanish.
             readonly property var plan: {
                 const wanted = slots.filter(s => s.wanted);
-                const tail = wanted.filter(s => s === bat || s === power);
+                const tail = wanted.filter(s => s === vol || s === bat || s === power);
                 const flow = wanted.filter(s => !tail.includes(s));
                 const span = list => list.reduce((w, s) => w + s.implicitWidth, 0) + gap * Math.max(0, list.length - 1);
                 const pinned = s => Config.pin[s.key] === true;
@@ -180,7 +180,7 @@ PanelWindow {
                     xs[s.key] = tx;
                     tx -= gap;
                 }
-                // where off-page plates wait: folded ones under +N, pushed-out ones under the battery
+                // where off-page plates wait: folded ones under +N, pushed-out ones under the right-edge group
                 const off = {};
                 for (const s of flow)
                     if (!page.includes(s))
@@ -399,6 +399,8 @@ PanelWindow {
             BarSlot {
                 id: vol
                 key: "vol"
+                // above the plates sliding out under it
+                z: 1
                 wanted: Config.bar.vol
 
                 Plate {
@@ -470,7 +472,6 @@ PanelWindow {
             BarSlot {
                 id: bat
                 key: "bat"
-                // above the plates sliding out under it
                 z: 1
                 wanted: Config.bar.bat && Battery.present
 

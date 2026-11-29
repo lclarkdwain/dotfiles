@@ -32,7 +32,7 @@ Page {
 
     Heading { text: "◆  BAR OVERFLOW" }
 
-    Note { text: "When the bar runs out of room, plates move under the +N plate, which opens them on hover. Pinned plates stay in the bar unless nothing else is left to move. Volume, battery, power and alerts always stay." }
+    Note { text: "When the bar runs out of room, plates fold into the +N plate beside the clock; hovering it deals them back in. Pinned plates stay in the bar unless nothing else is left to fold. Alerts and the volume, battery and power group at the right edge always stay." }
 
     SettingRow { label: "PIN MEDIA"; description: "Keep the track title in the bar."; Switch { section: "pin"; key: "media" } }
     SettingRow { label: "PIN UPDATES"; description: "Keep the update count in the bar."; Switch { section: "pin"; key: "updates" } }

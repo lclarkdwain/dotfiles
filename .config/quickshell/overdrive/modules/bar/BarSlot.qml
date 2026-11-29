@@ -1,4 +1,4 @@
-// One right-side bar plate; on the bar's current page it sits at its spot, off it it waits under +N or the battery
+// One right-side bar plate; on the bar's current page it sits at its spot, off it it waits under +N or the right-edge group
 import QtQuick
 
 Item {
