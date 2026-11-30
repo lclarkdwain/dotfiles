@@ -22,7 +22,7 @@ Singleton {
     function flush() {
         if (pending === 0)
             return;
-        // backlight only: without one (desktops) brightnessctl falls back to an LED such as Scroll Lock
+        // without a backlight, brightnessctl falls back to an LED such as Scroll Lock
         adjust.command = ["brightnessctl", "-m", "--class=backlight", "set", pending > 0 ? `${pending}%+` : `${-pending}%-`];
         pending = 0;
         adjust.running = true;

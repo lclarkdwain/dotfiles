@@ -23,8 +23,7 @@ is_package_installed() {
   pacman -Q "$1" &>/dev/null
 }
 
-# A package already installed as another one's dependency stays one, and goes with it on
-# pacman -Rns (caelestia-cli took fuzzel and gpu-screen-recorder). Asked for by name, it is ours.
+# Otherwise a package pulled in as a dependency is removed with its parent by pacman -Rns
 keep_explicit() {
   pacman -Qqe "$1" &>/dev/null || sudo pacman -D --asexplicit "$1" >/dev/null 2>&1 || true
 }

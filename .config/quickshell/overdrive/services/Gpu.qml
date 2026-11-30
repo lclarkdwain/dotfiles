@@ -1,11 +1,8 @@
 pragma Singleton
-// GPU load, temperature and memory while something shows them: NVIDIA through nvidia-smi, AMD through amdgpu's
-// sysfs files. NVIDIA wins when both are present; among AMD cards, the one with the most VRAM (the discrete one).
-// Never wakes a sleeping GPU: it checks the PCI runtime power state first, because nvidia-smi and amdgpu's sysfs
-// reads would both bring the card out of D3.
-// Glance viewers (the desktop HUD) also never keep an awake card from sleeping: each read resets its idle timer,
-// so they get load and temperature only when the card cannot sleep anyway, i.e. runtime power management is off
-// or it is the boot GPU driving the displays.
+// GPU load, temperature and memory (NVIDIA via nvidia-smi, else the AMD card with the most VRAM) while something
+// shows them. Never wakes a sleeping GPU: reading it would bring the card out of D3, so the runtime power state
+// is checked first. Glance viewers (the desktop HUD) only read a card that cannot sleep anyway, since each read
+// resets its idle timer.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -22,7 +19,6 @@ Singleton {
     property string name: ""
     property string device: ""
     property string vendor: ""
-    // amdgpu: the card's hwmon directory, for the edge temperature
     property string hwmon: ""
     property bool bootVga: false
     property bool sleeping: false
@@ -33,7 +29,6 @@ Singleton {
     property var history: []
     readonly property bool present: device !== ""
 
-    // Prints vendor, device path, hwmon path and the lspci name, one per line
     Process {
         id: find
         running: true
@@ -58,7 +53,6 @@ Singleton {
                     return;
                 root.vendor = p[0];
                 root.hwmon = p[2] || "";
-                // "Navi 44 [Radeon RX 9050 / 9060 XT]" -> "Radeon RX 9050 / 9060 XT"
                 const m = (p[3] || "").match(/\[([^\]]+)\]/);
                 root.name = m ? m[1] : (p[3] || "");
                 root.device = p[1];
@@ -75,7 +69,7 @@ Singleton {
     FileView {
         id: control
         path: root.device ? root.device + "/power/control" : ""
-        // the boot GPU drives the displays, so it stays awake whatever power/control says
+        // the boot GPU drives the displays and never suspends
         onLoaded: root.canSleep = text().trim() === "auto" && !root.bootVga
     }
 
@@ -106,7 +100,6 @@ Singleton {
         }
     }
 
-    // Load %, VRAM used and total in bytes, edge temperature in millidegrees
     Process {
         id: amd
         command: ["sh", "-c", 'cat "$1/gpu_busy_percent" "$1/mem_info_vram_used" "$1/mem_info_vram_total" "$2/temp1_input"', "sh", root.device, root.hwmon]

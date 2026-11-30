@@ -207,8 +207,7 @@ for template, outputs in load_toml(root / "targets.toml").items():
     text = render((root / "templates" / template).read_text(), values, template)
     for output in [outputs] if isinstance(outputs, str) else outputs:
         dest = config / output
-        # A symlink left pointing nowhere (e.g. ~/.config/fastfetch after its folder left the repo)
-        # makes mkdir raise FileExistsError; it holds nothing, so drop it and write a real path
+        # a dangling symlink (a folder that left the repo) makes mkdir raise FileExistsError
         for part in [*reversed(dest.relative_to(config).parents), dest.relative_to(config)]:
             path = config / part
             if path.is_symlink() and not path.exists():
