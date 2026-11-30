@@ -222,9 +222,10 @@ hl.window_rule({
     size   = "1120 740",
 })
 
--- Shell: blur behind overdrive's panels; ignore_alpha keeps their clear click-catching areas unblurred
+-- Shell: blur behind every one-word overdrive-<name> panel; overdrive-desktop-* layers stay unblurred.
+-- ignore_alpha keeps their clear click-catching areas unblurred
 hl.layer_rule({
-    match        = { namespace = "^overdrive-(bar|launcher|power|switcher|osd|notifications|net|bt|sound|wallpaper|dashboard|sidebar|traymenu)$" },
+    match        = { namespace = "^overdrive-[a-z]+$" },
     blur         = true,
     ignore_alpha = 0.3,
 })

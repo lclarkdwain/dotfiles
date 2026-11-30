@@ -38,7 +38,7 @@ PanelWindow {
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Bottom
-    WlrLayershell.namespace: "overdrive-media-card"
+    WlrLayershell.namespace: "overdrive-desktop-media"
 
     Item {
         id: card

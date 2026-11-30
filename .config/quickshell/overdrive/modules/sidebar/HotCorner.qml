@@ -17,7 +17,7 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     // Top layer: fullscreen windows cover it, so games can't trip it
     WlrLayershell.layer: WlrLayer.Top
-    WlrLayershell.namespace: "overdrive-hotcorner"
+    WlrLayershell.namespace: "overdrive-desktop-hotcorner"
 
     Item {
         anchors.fill: parent

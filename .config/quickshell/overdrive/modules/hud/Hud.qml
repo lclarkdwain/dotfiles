@@ -122,7 +122,7 @@ PanelWindow {
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Bottom
-    WlrLayershell.namespace: "overdrive-hud"
+    WlrLayershell.namespace: "overdrive-desktop-hud"
     mask: Region {}
 
     // a titled box: label and tag over a glowing slanted rule, then a framed body
