@@ -1,9 +1,9 @@
 // One notification pop-up; slides in from the right, pauses while hovered
 import QtQuick
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Services.Notifications
 import Quickshell.Widgets
+import qs.components
 import qs.theme
 
 Item {
@@ -11,35 +11,47 @@ Item {
 
     required property var notif
     readonly property bool critical: notif.urgency === NotificationUrgency.Critical
-    readonly property color edge: critical ? Theme.alert : Theme.accent
+    readonly property color accent: critical ? Theme.alert : Theme.accent
 
     function close() {
-        leave.start();
+        state = "leaving";
     }
 
     width: 400
     height: Math.max(plate.height, icon.height)
+    // starts off to the right; "shown" slides it in, "leaving" slides it back out and then dismisses it
     x: width + 40
     opacity: 0
-    Component.onCompleted: {
-        x = 0;
-        opacity = 1;
-    }
-    Behavior on x { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-    Behavior on opacity { NumberAnimation { duration: 200 } }
+    Component.onCompleted: state = "shown"
+
+    states: [
+        State {
+            name: "shown"
+            PropertyChanges { target: root; x: 0; opacity: 1 }
+        },
+        State {
+            name: "leaving"
+            PropertyChanges { target: root; x: root.width + 40; opacity: 0 }
+        }
+    ]
+
+    transitions: [
+        Transition {
+            to: "shown"
+            NumberAnimation { properties: "x,opacity"; duration: 240; easing.type: Easing.OutQuart }
+        },
+        Transition {
+            to: "leaving"
+            SequentialAnimation {
+                NumberAnimation { properties: "x,opacity"; duration: 180; easing.type: Easing.InQuad }
+                ScriptAction { script: root.notif.dismiss() }
+            }
+        }
+    ]
 
     // pauses the timeout while the pointer is anywhere on the toast, buttons included
     HoverHandler {
         id: hovering
-    }
-
-    SequentialAnimation {
-        id: leave
-        ParallelAnimation {
-            NumberAnimation { target: root; property: "x"; to: root.width + 40; duration: 220; easing.type: Easing.InCubic }
-            NumberAnimation { target: root; property: "opacity"; to: 0; duration: 220 }
-        }
-        ScriptAction { script: root.notif.dismiss() }
     }
 
     Timer {
@@ -56,7 +68,7 @@ Item {
         width: 46
         height: 46
         color: Qt.alpha(Theme.bg, 0.9)
-        border.color: root.edge
+        border.color: root.accent
 
         IconImage {
             anchors.centerIn: parent
@@ -69,7 +81,7 @@ Item {
             anchors.centerIn: parent
             visible: parent.src === ""
             text: root.critical ? "" : ""
-            color: root.edge
+            color: root.accent
             font.family: Theme.mono
             font.pixelSize: 20
         }
@@ -83,28 +95,17 @@ Item {
         anchors.right: parent.right
         height: col.implicitHeight + 20
 
-        Shape {
+        Chamfer {
             anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-
-            ShapePath {
-                fillColor: Qt.alpha(Theme.bg, 0.92)
-                strokeColor: Qt.alpha(root.edge, 0.7)
-                strokeWidth: 1
-                startX: 0
-                startY: 0
-                PathLine { x: plate.width - 14; y: 0 }
-                PathLine { x: plate.width; y: 14 }
-                PathLine { x: plate.width; y: plate.height }
-                PathLine { x: 0; y: plate.height }
-                PathLine { x: 0; y: 0 }
-            }
+            topRight: 14
+            fill: Qt.alpha(Theme.bg, 0.92)
+            stroke: Qt.alpha(root.accent, 0.7)
         }
 
         Rectangle {
             width: 3
             height: parent.height
-            color: root.edge
+            color: root.accent
         }
 
         Column {
@@ -122,7 +123,7 @@ Item {
                 width: parent.width
                 elide: Text.ElideRight
                 text: (root.critical ? "CRITICAL  //  " : "") + (root.notif.appName || "SYSTEM").toUpperCase()
-                color: root.edge
+                color: root.accent
                 font.family: Theme.ui
                 font.pixelSize: 11
                 font.bold: true
@@ -170,8 +171,8 @@ Item {
                         z: 1
                         width: label.implicitWidth + 16
                         height: 20
-                        color: area.containsMouse ? Qt.alpha(root.edge, 0.2) : "transparent"
-                        border.color: root.edge
+                        color: area.containsMouse ? Qt.alpha(root.accent, 0.2) : "transparent"
+                        border.color: root.accent
 
                         Text {
                             id: label

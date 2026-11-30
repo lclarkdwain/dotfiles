@@ -1,6 +1,5 @@
 // Now-playing card on the desktop, bottom left; only while the workspace is empty
 import QtQuick
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
@@ -54,22 +53,11 @@ PanelWindow {
             width: parent.width
             height: 26
 
-            Shape {
+            Chamfer {
                 anchors.fill: parent
-                preferredRendererType: Shape.CurveRenderer
-
-                ShapePath {
-                    fillColor: Theme.plate
-                    strokeColor: Theme.accent
-                    strokeWidth: 1
-                    startX: 0
-                    startY: 0
-                    PathLine { x: head.width - 14; y: 0 }
-                    PathLine { x: head.width; y: 14 }
-                    PathLine { x: head.width; y: head.height }
-                    PathLine { x: 0; y: head.height }
-                    PathLine { x: 0; y: 0 }
-                }
+                topRight: 14
+                fill: Theme.plate
+                stroke: Theme.accent
             }
 
             Rectangle {

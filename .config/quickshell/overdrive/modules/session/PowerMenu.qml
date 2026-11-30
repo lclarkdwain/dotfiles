@@ -1,11 +1,11 @@
 // Power menu: five tiles; reboot and shut down need a second press to confirm
 import QtQuick
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.services
+import qs.components
 import qs.theme
 
 Scope {
@@ -144,23 +144,12 @@ Scope {
                         width: 180
                         height: 220
 
-                        Shape {
+                        Chamfer {
                             anchors.fill: parent
-                            preferredRendererType: Shape.CurveRenderer
-
-                            ShapePath {
-                                fillColor: tile.armed ? Qt.alpha(Theme.alert, 0.2) : tile.cur ? Qt.alpha(Theme.accent, 0.14) : Qt.alpha(Theme.bg, 0.9)
-                                strokeColor: tile.edge
-                                strokeWidth: 1
-                                startX: 0
-                                startY: 0
-                                PathLine { x: 164; y: 0 }
-                                PathLine { x: 180; y: 16 }
-                                PathLine { x: 180; y: 220 }
-                                PathLine { x: 16; y: 220 }
-                                PathLine { x: 0; y: 204 }
-                                PathLine { x: 0; y: 0 }
-                            }
+                            topRight: 16
+                            bottomLeft: 16
+                            fill: tile.armed ? Qt.alpha(Theme.alert, 0.2) : tile.cur ? Qt.alpha(Theme.accent, 0.14) : Qt.alpha(Theme.bg, 0.9)
+                            stroke: tile.edge
                         }
 
                         Rectangle {

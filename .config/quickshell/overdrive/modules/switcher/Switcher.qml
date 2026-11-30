@@ -1,6 +1,5 @@
 // Window switcher: cards for every window; Tab or arrows move, Enter or 1-9 focuses
 import QtQuick
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
@@ -162,23 +161,12 @@ Scope {
                         width: 224
                         height: 150
 
-                        Shape {
+                        Chamfer {
                             anchors.fill: parent
-                            preferredRendererType: Shape.CurveRenderer
-
-                            ShapePath {
-                                fillColor: card.cur ? Qt.alpha(Theme.accent, 0.14) : Qt.alpha(Theme.bg, 0.9)
-                                strokeColor: card.cur ? Theme.accent : Theme.line
-                                strokeWidth: 1
-                                startX: 0
-                                startY: 0
-                                PathLine { x: 208; y: 0 }
-                                PathLine { x: 224; y: 16 }
-                                PathLine { x: 224; y: 150 }
-                                PathLine { x: 16; y: 150 }
-                                PathLine { x: 0; y: 134 }
-                                PathLine { x: 0; y: 0 }
-                            }
+                            topRight: 16
+                            bottomLeft: 16
+                            fill: card.cur ? Qt.alpha(Theme.accent, 0.14) : Qt.alpha(Theme.bg, 0.9)
+                            stroke: card.cur ? Theme.accent : Theme.line
                         }
 
                         Rectangle {

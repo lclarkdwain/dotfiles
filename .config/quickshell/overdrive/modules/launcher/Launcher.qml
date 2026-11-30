@@ -1,6 +1,5 @@
 // App launcher: numbered list with a staircase offset, type to search
 import QtQuick
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
@@ -13,24 +12,27 @@ Scope {
     id: root
 
     readonly property bool open: Panels.open === "launcher"
-    property real intro: 0
+    // 0 -> 1 while the launcher opens; reveal(from, span) gives one element its own slice of that, as 0 -> 1
+    property real opening: 0
+    function reveal(from, span) {
+        return Math.max(0, Math.min(1, (opening - from) / span));
+    }
 
     onOpenChanged: {
-        intro = 0;
+        opening = 0;
         if (open)
-            introAnim.restart();
+            openingAnim.restart();
         else
-            introAnim.stop();
+            openingAnim.stop();
     }
 
     NumberAnimation {
-        id: introAnim
+        id: openingAnim
         target: root
-        property: "intro"
-        from: 0
+        property: "opening"
         to: 1
-        duration: 650
-        easing.type: Easing.OutCubic
+        duration: 560
+        easing.type: Easing.OutQuart
     }
 
     IpcHandler {
@@ -145,7 +147,7 @@ Scope {
             Rectangle {
                 x: -20
                 width: 3
-                height: panel.height * Math.min(1, root.intro * 1.5)
+                height: panel.height * root.reveal(0, 0.7)
                 color: Theme.accent
                 opacity: 0.85
             }
@@ -156,13 +158,13 @@ Scope {
                 width: 52
                 height: 9
                 gap: 5
-                opacity: 0.75 * Math.min(1, root.intro * 3)
+                opacity: 0.75 * root.reveal(0.05, 0.3)
             }
 
             Text {
                 id: status
                 text: "//  OVERDRIVE  —  READY"
-                opacity: Math.min(1, root.intro * 3)
+                opacity: root.reveal(0, 0.35)
                 color: Theme.accent
                 font.family: Theme.mono
                 font.pixelSize: 11
@@ -172,7 +174,7 @@ Scope {
             Text {
                 anchors.right: rule.right
                 text: win.pad(Math.min(win.sel + 1, 999)) + " / " + win.pad(win.apps.length)
-                opacity: Math.min(1, root.intro * 3)
+                opacity: root.reveal(0, 0.35)
                 color: Theme.dim
                 font.family: Theme.mono
                 font.pixelSize: 11
@@ -189,8 +191,8 @@ Scope {
                 Text {
                     id: title
                     text: "APPS"
-                    x: -(1 - Math.min(1, root.intro * 3)) * 24
-                    opacity: Math.min(1, root.intro * 4)
+                    x: -(1 - root.reveal(0.05, 0.35)) * 20
+                    opacity: root.reveal(0.1, 0.25)
                     color: Theme.fg
                     font.family: Theme.ui
                     font.pixelSize: 32
@@ -231,7 +233,7 @@ Scope {
                                 win.sel = Math.max(win.sel - 8, 0);
                                 e.accepted = true;
                             } else if (e.key >= Qt.Key_1 && e.key <= Qt.Key_9 && (e.modifiers & Qt.AltModifier)) {
-                                win.launch(list.topIdx + e.key - Qt.Key_1);
+                                win.launch(list.firstShown + e.key - Qt.Key_1);
                                 e.accepted = true;
                             }
                         }
@@ -250,7 +252,7 @@ Scope {
                 id: rule
                 anchors.top: head.bottom
                 anchors.topMargin: 8
-                width: 540 * Math.min(1, root.intro * 1.8)
+                width: 540 * root.reveal(0.08, 0.5)
                 height: 1
                 color: Theme.accent
                 opacity: 0.6
@@ -274,7 +276,7 @@ Scope {
                 x: 586
                 y: rule.y + 22
                 width: 1
-                height: 170 * Math.min(1, root.intro * 1.4)
+                height: 170 * root.reveal(0.15, 0.55)
                 color: Theme.dim
                 opacity: 0.6
             }
@@ -282,16 +284,8 @@ Scope {
             ListView {
                 id: list
 
-                readonly property int topIdx: Math.max(0, indexAt(10, contentY + 4))
-
-                function ensure(i) {
-                    const top = i * 48;
-                    const bottom = top + 40;
-                    if (top < contentY)
-                        contentY = top;
-                    else if (bottom > contentY + height)
-                        contentY = bottom - height;
-                }
+                // rows are 40px apart by 8px of spacing
+                readonly property int firstShown: Math.max(0, Math.round(contentY / 48))
 
                 anchors.top: rule.bottom
                 anchors.topMargin: 16
@@ -307,7 +301,7 @@ Scope {
 
                 Connections {
                     target: win
-                    function onSelChanged() { list.ensure(win.sel); }
+                    function onSelChanged() { list.positionViewAtIndex(win.sel, ListView.Contain); }
                 }
 
                 delegate: Item {
@@ -316,11 +310,12 @@ Scope {
                     required property var modelData
                     required property int index
                     readonly property bool cur: index === win.sel
-                    readonly property int vis: index - list.topIdx
-                    // staircase offset by visible position
-                    property real shift: [24, 14, 6, 0, 0, 4, 10, 20, 30][Math.max(0, Math.min(8, vis))]
-                    // rows lower on screen arrive a beat later
-                    readonly property real prog: Math.max(0, Math.min(1, (root.intro - 0.04 - Math.max(0, vis) * 0.045) / 0.4))
+                    // position among the rows on screen, 0 at the top
+                    readonly property int slot: Math.max(0, index - list.firstShown)
+                    // rows bow outward from the middle of the list, like a curved display
+                    property real shift: 3 + 1.6 * Math.pow(Math.min(slot, 8) - 3.5, 2)
+                    // each row starts its slide a little after the one above
+                    readonly property real prog: root.reveal(0.06 + Math.min(slot, 8) * 0.04, 0.38)
 
                     width: list.width
                     height: 40
@@ -329,7 +324,7 @@ Scope {
                     Item {
                         width: parent.width
                         height: parent.height
-                        x: (1 - row.prog) * -90
+                        x: -64 * (1 - row.prog)
                         opacity: row.prog
 
                         Rectangle {
@@ -358,22 +353,11 @@ Scope {
                             height: parent.height
                             Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
-                            Shape {
+                            Chamfer {
                                 anchors.fill: parent
-                                preferredRendererType: Shape.CurveRenderer
-
-                                ShapePath {
-                                    fillColor: row.cur ? Qt.alpha(Theme.accent, 0.16) : Qt.alpha(Theme.bg, 0.8)
-                                    strokeColor: row.cur ? Theme.accent : Qt.alpha(Theme.accent, 0.3)
-                                    strokeWidth: 1
-                                    startX: 0
-                                    startY: 0
-                                    PathLine { x: plate.width - 12; y: 0 }
-                                    PathLine { x: plate.width; y: 12 }
-                                    PathLine { x: plate.width; y: plate.height }
-                                    PathLine { x: 0; y: plate.height }
-                                    PathLine { x: 0; y: 0 }
-                                }
+                                topRight: 12
+                                fill: row.cur ? Qt.alpha(Theme.accent, 0.16) : Qt.alpha(Theme.bg, 0.8)
+                                stroke: row.cur ? Theme.accent : Qt.alpha(Theme.accent, 0.3)
                             }
 
                             Rectangle {
@@ -478,7 +462,7 @@ Scope {
             Text {
                 id: foot
                 anchors.bottom: parent.bottom
-                opacity: Math.min(1, root.intro * 2)
+                opacity: root.reveal(0.3, 0.4)
                 text: "[TYPE] SEARCH    [↑ ↓] NAVIGATE    [ENTER] LAUNCH    [ESC] CLOSE        " + win.apps.length + " ENTRIES"
                 color: Theme.dim
                 font.family: Theme.mono

@@ -1,6 +1,5 @@
 // Chamfered panel with a title row and accent rule, for drop-down panels and popups
 import QtQuick
-import QtQuick.Shapes
 import qs.theme
 
 Item {
@@ -12,23 +11,12 @@ Item {
     property string subtitle: ""
     property int cut: 16
 
-    Shape {
+    Chamfer {
         anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
-
-        ShapePath {
-            fillColor: Theme.bg
-            strokeColor: Theme.accentSoft
-            strokeWidth: 1
-            startX: 0
-            startY: 0
-            PathLine { x: root.width - root.cut; y: 0 }
-            PathLine { x: root.width; y: root.cut }
-            PathLine { x: root.width; y: root.height }
-            PathLine { x: root.cut; y: root.height }
-            PathLine { x: 0; y: root.height - root.cut }
-            PathLine { x: 0; y: 0 }
-        }
+        topRight: root.cut
+        bottomLeft: root.cut
+        fill: Theme.bg
+        stroke: Theme.accentSoft
     }
 
     Rectangle {

@@ -1,6 +1,5 @@
 // Volume and brightness pop-up, bottom centre; never takes input
 import QtQuick
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
@@ -96,23 +95,12 @@ Scope {
             opacity: root.shown ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 160 } }
 
-            Shape {
+            Chamfer {
                 anchors.fill: parent
-                preferredRendererType: Shape.CurveRenderer
-
-                ShapePath {
-                    fillColor: Qt.alpha(Theme.bg, 0.95)
-                    strokeColor: Theme.accentSoft
-                    strokeWidth: 1
-                    startX: 0
-                    startY: 0
-                    PathLine { x: 388; y: 0 }
-                    PathLine { x: 400; y: 12 }
-                    PathLine { x: 400; y: 64 }
-                    PathLine { x: 12; y: 64 }
-                    PathLine { x: 0; y: 52 }
-                    PathLine { x: 0; y: 0 }
-                }
+                topRight: 12
+                bottomLeft: 12
+                fill: Qt.alpha(Theme.bg, 0.95)
+                stroke: Theme.accentSoft
             }
 
             Rectangle {

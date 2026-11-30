@@ -1,6 +1,5 @@
 // Wallpaper picker: carousel of the wallpaper folder; type to filter, Enter applies
 import QtQuick
-import QtQuick.Shapes
 import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Hyprland
@@ -250,26 +249,16 @@ Scope {
                     }
 
                     // chamfered frame over the image
-                    Shape {
+                    Chamfer {
                         x: 0
                         y: 0
                         width: 400
                         height: 232
-                        preferredRendererType: Shape.CurveRenderer
-
-                        ShapePath {
-                            fillColor: "transparent"
-                            strokeColor: card.cur ? Theme.accent : Theme.line
-                            strokeWidth: card.cur ? 2 : 1
-                            startX: 0
-                            startY: 0
-                            PathLine { x: 384; y: 0 }
-                            PathLine { x: 400; y: 16 }
-                            PathLine { x: 400; y: 232 }
-                            PathLine { x: 16; y: 232 }
-                            PathLine { x: 0; y: 216 }
-                            PathLine { x: 0; y: 0 }
-                        }
+                        topRight: 16
+                        bottomLeft: 16
+                        fill: "transparent"
+                        stroke: card.cur ? Theme.accent : Theme.line
+                        strokeWidth: card.cur ? 2 : 1
                     }
 
                     Hatch {

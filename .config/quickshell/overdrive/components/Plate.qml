@@ -1,65 +1,55 @@
-// Chamfered plate: top-right and bottom-left corners cut, 2px accent edge on the left
+// Bar plate: a Chamfer cut at two corners with an accent strip down its left side; children sit in a
+// centred row. Interactive plates outline on hover and report clicks and wheel turns.
 import QtQuick
-import QtQuick.Shapes
 import qs.theme
 
 Item {
-    id: root
+    id: plate
 
-    default property alias content: row.data
+    default property alias content: items.data
     property int pad: 12
     property int cut: 9
     property color fill: Theme.plate
     property color stroke: Theme.line
     property color edge: Theme.accent
     property bool interactive: false
-    readonly property alias hovered: hover.hovered
+    readonly property bool hovered: pointer.hovered
 
     signal clicked(var mouse)
     signal wheeled(var wheel)
 
-    implicitWidth: row.implicitWidth + pad * 2
+    implicitWidth: items.implicitWidth + 2 * pad
     implicitHeight: 36
 
-    Shape {
+    Chamfer {
         anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
-
-        ShapePath {
-            fillColor: root.fill
-            strokeColor: hover.hovered && root.interactive ? Theme.accentSoft : root.stroke
-            strokeWidth: 1
-            startX: 0
-            startY: 0
-            PathLine { x: root.width - root.cut; y: 0 }
-            PathLine { x: root.width; y: root.cut }
-            PathLine { x: root.width; y: root.height }
-            PathLine { x: root.cut; y: root.height }
-            PathLine { x: 0; y: root.height - root.cut }
-            PathLine { x: 0; y: 0 }
-        }
+        topRight: plate.cut
+        bottomLeft: plate.cut
+        fill: plate.fill
+        stroke: plate.interactive && plate.hovered ? Theme.accentSoft : plate.stroke
     }
 
+    // stops where the bottom-left cut begins
     Rectangle {
         width: 2
-        height: parent.height - root.cut
-        color: root.edge
+        height: plate.height - plate.cut
+        color: plate.edge
     }
 
     Row {
-        id: row
+        id: items
         anchors.centerIn: parent
         spacing: 8
     }
 
-    HoverHandler { id: hover }
+    HoverHandler { id: pointer }
 
     MouseArea {
         anchors.fill: parent
-        enabled: root.interactive
-        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        enabled: plate.interactive
+        acceptedButtons: Qt.AllButtons
         cursorShape: Qt.PointingHandCursor
-        onClicked: m => root.clicked(m)
-        onWheel: w => root.wheeled(w)
+        onClicked: m => plate.clicked(m)
+        onWheel: w => plate.wheeled(w)
     }
 }
