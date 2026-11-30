@@ -170,8 +170,14 @@ if command -v "$HOME/.local/bin/overdrive-theme" >/dev/null 2>&1; then
     echo "${WARN} overdrive-theme failed; run it by hand to see why." 2>&1 | log PIPE
 
   overdrive_wall="${XDG_STATE_HOME:-$HOME/.local/state}/overdrive/wallpaper"
+  default_wall="$WALLPAPER_DIR/nature-forest-mist-01.jpg" # from the wallpapers repo
   if [ ! -e "$overdrive_wall" ]; then
-    first=$(find "$WALLPAPER_DIR" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) 2>/dev/null | sort | head -n1)
+    # Fall back to the first image when the default is missing (wallpapers download skipped or renamed)
+    if [ -f "$default_wall" ]; then
+      first=$default_wall
+    else
+      first=$(find "$WALLPAPER_DIR" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) 2>/dev/null | sort | head -n1)
+    fi
     if [ -n "$first" ]; then
       mkdir -p "${overdrive_wall%/*}"
       ln -sfn "$first" "$overdrive_wall"
