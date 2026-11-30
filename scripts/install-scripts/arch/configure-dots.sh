@@ -171,10 +171,12 @@ if command -v "$HOME/.local/bin/overdrive-theme" >/dev/null 2>&1; then
 
   overdrive_wall="${XDG_STATE_HOME:-$HOME/.local/state}/overdrive/wallpaper"
   if [ ! -e "$overdrive_wall" ]; then
-    first=$(find "$WALLPAPER_DIR" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.png' -o -iname '*.webp' \) 2>/dev/null | sort | head -n1)
+    first=$(find "$WALLPAPER_DIR" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) 2>/dev/null | sort | head -n1)
     if [ -n "$first" ]; then
       mkdir -p "${overdrive_wall%/*}"
       ln -sfn "$first" "$overdrive_wall"
+      # the theme render above synced the login screen before this link existed; sync it again
+      systemctl --user start --no-block sddm-sync.service 2>/dev/null || true
       echo "${OK} Wallpaper set to ${first##*/}; change it with Super+Alt+W." 2>&1 | log PIPE
     fi
   fi
