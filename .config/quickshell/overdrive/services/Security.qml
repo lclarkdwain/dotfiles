@@ -33,6 +33,8 @@ Singleton {
     property int vulnerable: 0
     property int fixable: 0
     property bool auditReady: false
+    // when arch-audit last started, ms since epoch; it reruns on a posture check once this is 6 hours old
+    property real auditAt: 0
 
     // [{ time, source, text, failed }], newest last
     property var auth: []
@@ -127,16 +129,17 @@ Singleton {
                 root.firewall = kv.fw || "";
                 root.sshd = kv.ssh === "1";
                 root.failedUnits = parseInt(kv.failed) || 0;
-                const had = root.auditInstalled;
                 root.auditInstalled = kv.audit === "1";
                 root.postureReady = true;
-                if (root.auditInstalled && !had)
+                if (root.auditInstalled && Date.now() - root.auditAt > 6 * 3600 * 1000) {
+                    root.auditAt = Date.now();
                     audit.running = true;
+                }
             }
         }
     }
 
-    // arch-audit asks security.archlinux.org, so it runs at most every 6 hours; -q prints one package per line
+    // arch-audit asks security.archlinux.org, so it runs at most every 6 hours (see auditAt); -q prints one package per line
     Process {
         id: audit
         command: ["sh", "-c", "echo all=$(arch-audit -q 2>/dev/null | wc -l); echo fix=$(arch-audit -qu 2>/dev/null | wc -l)"]
@@ -202,10 +205,4 @@ Singleton {
         onTriggered: posture.running = true
     }
 
-    Timer {
-        interval: 6 * 3600 * 1000
-        running: root.active && root.auditInstalled
-        repeat: true
-        onTriggered: audit.running = true
-    }
 }
