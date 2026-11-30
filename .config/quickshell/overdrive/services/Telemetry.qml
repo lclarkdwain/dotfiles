@@ -69,8 +69,9 @@ Singleton {
             const now = Date.now();
             if (root.lastNet) {
                 const dt = (now - root.lastNet.t) / 1000;
-                root.rxRate = (rx - root.lastNet.rx) / dt;
-                root.txRate = (tx - root.lastNet.tx) / dt;
+                // an interface that goes away lowers the sum; that is not negative traffic
+                root.rxRate = Math.max(0, (rx - root.lastNet.rx) / dt);
+                root.txRate = Math.max(0, (tx - root.lastNet.tx) / dt);
                 root.rxHistory = root.push(root.rxHistory, root.rxRate, 60);
                 root.txHistory = root.push(root.txHistory, root.txRate, 60);
             }

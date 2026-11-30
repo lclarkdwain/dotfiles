@@ -46,7 +46,8 @@ Singleton {
             close();
             return;
         }
-        if (tab !== undefined)
+        // the dashboard has tabs 0-3; anything else would open it blank
+        if (tab !== undefined && tab >= 0 && tab <= 3)
             dashTab = tab;
         dashScreen = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
         dashPinned = true;
