@@ -14,9 +14,17 @@ PanelWindow {
     readonly property var monitor: Hyprland.monitorFor(modelData)
     readonly property bool shown: Config.desktop.hud && (!monitor || !monitor.activeWorkspace || monitor.activeWorkspace.toplevels.values.length === 0)
 
-    onShownChanged: Telemetry.viewers += shown ? 1 : -1
-    Component.onCompleted: if (shown) Telemetry.viewers += 1
-    Component.onDestruction: if (shown) Telemetry.viewers -= 1
+    // whether this HUD is in Telemetry's viewer count; shown can change before onCompleted runs, so sync from both
+    property bool counted: false
+    function syncViewer() {
+        if (shown === counted)
+            return;
+        Telemetry.viewers += shown ? 1 : -1;
+        counted = shown;
+    }
+    onShownChanged: syncViewer()
+    Component.onCompleted: syncViewer()
+    Component.onDestruction: if (counted) Telemetry.viewers -= 1
 
     screen: modelData
     visible: shown || content.opacity > 0

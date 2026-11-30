@@ -16,9 +16,17 @@ PanelWindow {
     readonly property bool desktopEmpty: !monitor || !monitor.activeWorkspace || monitor.activeWorkspace.toplevels.values.length === 0
     readonly property bool shown: Config.desktop.mediaCard && Media.player !== null && desktopEmpty
 
-    onShownChanged: Media.viewers += shown ? 1 : -1
-    Component.onCompleted: if (shown) Media.viewers += 1
-    Component.onDestruction: if (shown) Media.viewers -= 1
+    // whether this card is in Media's viewer count; shown can change before onCompleted runs, so sync from both
+    property bool counted: false
+    function syncViewer() {
+        if (shown === counted)
+            return;
+        Media.viewers += shown ? 1 : -1;
+        counted = shown;
+    }
+    onShownChanged: syncViewer()
+    Component.onCompleted: syncViewer()
+    Component.onDestruction: if (counted) Media.viewers -= 1
 
     screen: modelData
     visible: shown || card.opacity > 0
