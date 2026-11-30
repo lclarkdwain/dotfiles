@@ -100,17 +100,7 @@ Page {
 
                 Button {
                     text: row.modelData.connected ? "DISCONNECT" : row.modelData.paired ? "CONNECT" : "PAIR"
-                    onClicked: {
-                        const d = row.modelData;
-                        if (d.connected)
-                            d.disconnect();
-                        else if (d.paired)
-                            d.connect();
-                        else {
-                            d.trusted = true;
-                            d.pair();
-                        }
-                    }
+                    onClicked: Bt.activate(row.modelData)
                 }
 
                 Button {

@@ -50,16 +50,7 @@ DropWindow {
 
                 width: parent.width
                 active: modelData.connected
-                onClicked: {
-                    if (modelData.connected)
-                        modelData.disconnect();
-                    else if (modelData.paired)
-                        modelData.connect();
-                    else {
-                        modelData.trusted = true;
-                        modelData.pair();
-                    }
-                }
+                onClicked: Bt.activate(modelData)
 
                 Text {
                     x: 10
