@@ -23,9 +23,9 @@ file is a broken desktop, not a failing test.
 
 - **Work out what a file is before editing it.** Three kinds live here and look
   identical. Editing the wrong one loses the change silently.
-  - *Generated* — a tool rewrites it. Edit the source, not the output. Check
-    `.config/wallust/wallust.toml` for its targets; antidote owns
-    `.zsh_plugins.zsh`.
+  - *Generated* — a tool rewrites it. Edit the source, not the output.
+    `overdrive-theme` renders `.config/overdrive/templates/` to the paths in
+    `.config/overdrive/targets.toml`; antidote owns `.zsh_plugins.zsh`.
   - *Vendored* — copied from an upstream project, then customised. Local changes
     are marked `LOCAL DEVIATION` / `LOCAL FIX`; grep before touching. Never run
     an upstream sync or update script — they overwrite the whole subtree.
@@ -38,6 +38,11 @@ file is a broken desktop, not a failing test.
   `/home/<user>` paths. Machine-specific values belong in a gitignored
   `*.local.*` file beside a tracked `.example`.
 - **One tool per directory** under `.config/`, so stow links it independently.
+- **Comment only what the code can't say**: a non-obvious reason, a constraint,
+  a gotcha that bit before. One short line where possible. No walkthroughs, no
+  labels that restate the next line (`# Install packages`), no commented-out
+  code (git has it), no template boilerplate. Plain `.json` takes no comments;
+  use `.jsonc` where the reading tool accepts it and a comment is worth it.
 - Prefer the smallest change that works; this is config, not a codebase.
 
 ## Dangerous commands
