@@ -55,17 +55,14 @@ PanelWindow {
 
             Plate {
                 id: logo
-                fill: Theme.accent
-                stroke: Theme.accent
-                pad: 16
+                pad: 14
                 interactive: true
                 onClicked: Panels.toggle("launcher")
 
-                Text {
+                TornText {
                     text: "OD//"
-                    color: Theme.bg
-                    font.family: Theme.ui
-                    font.pixelSize: 16
+                    font.family: Theme.text
+                    font.pixelSize: 17
                     font.bold: true
                     font.letterSpacing: 2
                     anchors.verticalCenter: parent.verticalCenter
@@ -288,32 +285,16 @@ PanelWindow {
 
                 Plate {
                     edge: Recorder.recording ? Theme.alert : Theme.warn
-                    stroke: Recorder.recording ? Theme.alert : Theme.warn
 
                     // a click stops the recording
                     AlertSegment {
                         visible: Recorder.recording
                         onClicked: Recorder.run([])
 
-                        Rectangle {
-                            width: 8
-                            height: 8
-                            radius: 4
-                            color: Theme.alert
+                        AlertChip {
+                            icon: "\uf111"
+                            text: "REC " + Recorder.elapsed(recClock.date.getTime())
                             anchors.verticalCenter: parent.verticalCenter
-
-                            SequentialAnimation on opacity {
-                                running: Recorder.recording
-                                loops: Animation.Infinite
-                                NumberAnimation { to: 0.2; duration: 600 }
-                                NumberAnimation { to: 1; duration: 600 }
-                            }
-                        }
-
-                        Key { text: "REC" }
-                        Value {
-                            text: Recorder.elapsed(recClock.date.getTime())
-                            color: Theme.alert
                         }
                     }
 
@@ -380,7 +361,7 @@ PanelWindow {
                 Plate {
                     Key { text: "CPU" }
                     Seg { value: SysStats.cpu; hot: SysStats.cpu > 85; anchors.verticalCenter: parent.verticalCenter }
-                    Value { text: String(SysStats.cpu).padStart(3, " "); color: SysStats.cpu > 85 ? Theme.alert : Theme.accentHi }
+                    Value { text: String(SysStats.cpu).padStart(3, " "); color: SysStats.cpu > 85 ? Theme.warn : Theme.accentHi }
                 }
             }
 
@@ -393,7 +374,7 @@ PanelWindow {
                 Plate {
                     Key { text: "MEM" }
                     Seg { value: SysStats.mem; hot: SysStats.mem > 85; anchors.verticalCenter: parent.verticalCenter }
-                    Value { text: String(SysStats.mem).padStart(3, " "); color: SysStats.mem > 85 ? Theme.alert : Theme.accentHi }
+                    Value { text: String(SysStats.mem).padStart(3, " "); color: SysStats.mem > 85 ? Theme.warn : Theme.accentHi }
                 }
             }
 
@@ -485,8 +466,15 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     Value {
+                        visible: !Battery.low
                         text: (Battery.percent + (Battery.charging ? "+" : "")).padStart(4, " ")
-                        color: Battery.low ? Theme.alert : Theme.accentHi
+                        color: Theme.accentHi
+                    }
+                    AlertChip {
+                        visible: Battery.low
+                        icon: "\uf244"
+                        text: Battery.percent + "%"
+                        anchors.verticalCenter: parent.verticalCenter
                     }
                 }
             }

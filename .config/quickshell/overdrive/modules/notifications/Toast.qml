@@ -67,8 +67,8 @@ Item {
 
         width: 46
         height: 46
-        color: Qt.alpha(Theme.bg, 0.9)
-        border.color: root.accent
+        color: root.critical ? Theme.alert : Qt.alpha(Theme.bg, 0.9)
+        border.color: root.critical ? Theme.alert : root.accent
 
         IconImage {
             anchors.centerIn: parent
@@ -81,7 +81,7 @@ Item {
             anchors.centerIn: parent
             visible: parent.src === ""
             text: root.critical ? "" : ""
-            color: root.accent
+            color: root.critical ? Theme.crust : root.accent
             font.family: Theme.mono
             font.pixelSize: 20
         }
@@ -99,13 +99,14 @@ Item {
             anchors.fill: parent
             topRight: 14
             fill: Qt.alpha(Theme.bg, 0.92)
-            stroke: Qt.alpha(root.accent, 0.7)
+            stroke: Theme.line
         }
 
-        Rectangle {
-            width: 3
-            height: parent.height
-            color: root.accent
+        Ticks {
+            anchors.fill: parent
+            size: 9
+            bottomRight: false
+            color: root.critical ? Theme.alert : Theme.accent
         }
 
         Column {
@@ -119,22 +120,34 @@ Item {
             anchors.topMargin: 9
             spacing: 3
 
-            Text {
+            Row {
                 width: parent.width
-                elide: Text.ElideRight
-                text: (root.critical ? "CRITICAL  //  " : "") + (root.notif.appName || "SYSTEM").toUpperCase()
-                color: root.accent
-                font.family: Theme.ui
-                font.pixelSize: 11
-                font.bold: true
-                font.letterSpacing: 2
+                spacing: 8
+
+                AlertChip {
+                    visible: root.critical
+                    text: "CRITICAL"
+                    size: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+
+                Text {
+                    width: parent.width - (root.critical ? x : 0)
+                    elide: Text.ElideRight
+                    text: (root.notif.appName || "SYSTEM").toUpperCase()
+                    color: root.critical ? Theme.fg : Theme.glitch
+                    font.family: Theme.mono
+                    font.pixelSize: 11
+                    font.letterSpacing: 1
+                    anchors.verticalCenter: parent.verticalCenter
+                }
             }
 
             Text {
                 width: parent.width
                 elide: Text.ElideRight
                 text: root.notif.summary
-                color: Theme.fg
+                color: Theme.head
                 font.family: Theme.text
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
@@ -148,9 +161,9 @@ Item {
                 wrapMode: Text.Wrap
                 maximumLineCount: 3
                 elide: Text.ElideRight
-                color: Theme.muted
-                font.family: Theme.text
-                font.pixelSize: 13
+                color: Theme.fg
+                font.family: Theme.ui
+                font.pixelSize: 15
             }
 
             // actions other than the default one, which a click on the toast runs

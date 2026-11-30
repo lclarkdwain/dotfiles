@@ -1,4 +1,4 @@
-// Chamfered panel with a title row and accent rule, for drop-down panels and popups
+// Chamfered panel with a title row and corner ticks, for drop-downs and popups
 import QtQuick
 import qs.theme
 
@@ -16,13 +16,13 @@ Item {
         topRight: root.cut
         bottomLeft: root.cut
         fill: Theme.bg
-        stroke: Theme.accentSoft
+        stroke: Theme.line
     }
 
-    Rectangle {
-        width: parent.width - root.cut
-        height: 2
-        color: Theme.accent
+    Ticks {
+        anchors.fill: parent
+        size: 12
+        bottomRight: false
     }
 
     Row {
@@ -33,20 +33,20 @@ Item {
         Text {
             id: titleText
             text: root.title
-            color: Theme.fg
-            font.family: Theme.ui
+            color: Theme.head
+            font.family: Theme.text
             font.pixelSize: 18
             font.bold: true
             font.letterSpacing: 2
         }
 
         Text {
-            text: root.subtitle
-            color: Theme.dim
-            font.family: Theme.ui
+            visible: root.subtitle !== ""
+            text: "// " + root.subtitle
+            color: Theme.glitch
+            font.family: Theme.mono
             font.pixelSize: 12
-            font.bold: true
-            font.letterSpacing: 2
+            font.letterSpacing: 1
             anchors.baseline: titleText.baseline
         }
     }

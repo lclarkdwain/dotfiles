@@ -1,5 +1,5 @@
-// Bar plate: a Chamfer cut at two corners with an accent strip down its left side; children sit in a
-// centred row. Interactive plates outline on hover and report clicks and wheel turns.
+// Bar plate: a hairline Chamfer cut at two corners with a corner tick in its edge colour; children sit
+// in a centred row. Interactive plates outline on hover and report clicks and wheel turns.
 import QtQuick
 import qs.theme
 
@@ -29,10 +29,10 @@ Item {
         stroke: plate.interactive && plate.hovered ? Theme.accentSoft : plate.stroke
     }
 
-    // stops where the bottom-left cut begins
-    Rectangle {
-        width: 2
-        height: plate.height - plate.cut
+    Ticks {
+        anchors.fill: parent
+        size: 7
+        bottomRight: false
         color: plate.edge
     }
 

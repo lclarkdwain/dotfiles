@@ -3,7 +3,7 @@ import QtQuick
 import qs.theme
 
 Text {
-    color: Theme.muted
+    color: Theme.head
     topPadding: 8
     font.family: Theme.ui
     font.pixelSize: 12
