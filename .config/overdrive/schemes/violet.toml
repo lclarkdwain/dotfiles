@@ -16,7 +16,7 @@ bright = "#ffffff"
 accent = "#a95eff"
 accent_hi = "#d0a6ff"
 glitch = "#ff5a5a"
-warn = "#f3e600"
+warn = "#ff9f1a"
 alert = "#ff2a3a"
 
 [shell]
@@ -24,6 +24,15 @@ head = "#ff5a5a"
 text = "#c7a2c7"
 strong = "#a95eff"
 label = "#9a869a"
+
+[sign]
+system = "#a95eff"
+memory = "#b06bff"
+audio = "#ff5a5a"
+power = "#f3e600"
+network = "#f3e600"
+security = "#ff5a5a"
+dev = "#b06bff"
 
 [ansi]
 color0 = "#160a16"

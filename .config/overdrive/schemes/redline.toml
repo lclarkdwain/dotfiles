@@ -17,7 +17,7 @@ bright    = "#ffffff"
 accent    = "#ff4655" # the one accent: active, focus, cursor
 accent_hi = "#ff8a93" # values and meter "on" segments
 glitch    = "#5ef6ff" # second RGB-split channel, "//" markers
-warn      = "#f3e600"
+warn      = "#ff9f1a"
 alert     = "#ff1f2f" # danger only
 
 # The shell's own text colours; apps keep [ui] fg
@@ -26,6 +26,16 @@ head   = "#ff4655" # panel titles and section headings
 text   = "#e8a9a2" # body text
 strong = "#ff8a93" # values, the selected item
 label  = "#b88480" # small labels and captions
+
+# One colour per area of the shell, like neon signs on one street
+[sign]
+system   = "#5ef6ff" # CPU, sensors, workspaces
+memory   = "#b06bff" # memory
+audio    = "#ff4655" # volume, mic, media
+power    = "#f3e600" # battery, brightness, keep-awake
+network  = "#f3e600" # Wi-Fi, Bluetooth, VPN, traffic
+security = "#ff4655" # firewall, audits
+dev      = "#b06bff" # repositories
 
 [ansi]
 color0  = "#160a0b"

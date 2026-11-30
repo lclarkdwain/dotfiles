@@ -17,13 +17,24 @@ QtObject {
     readonly property color muted: "{{shell.label}}"
     readonly property color fgSoft: "{{shell.text|alpha:cc}}"
     readonly property color fg: "{{shell.text}}"
-    readonly property color bright: "{{shell.strong}}"
+    readonly property color bright: "{{ui.bright}}" // white, only for the one focal item: clock, selection
     readonly property color accent: "{{ui.accent}}"
     readonly property color accentSoft: "{{ui.accent|alpha:99}}"
     readonly property color accentHi: "{{shell.strong}}"
     readonly property color glitch: "{{ui.glitch}}"
     readonly property color warn: "{{ui.warn}}"
     readonly property color alert: "{{ui.alert}}"
+
+    // one colour per area of the shell
+    readonly property QtObject sign: QtObject {
+        readonly property color system: "{{sign.system}}"
+        readonly property color memory: "{{sign.memory}}"
+        readonly property color audio: "{{sign.audio}}"
+        readonly property color power: "{{sign.power}}"
+        readonly property color network: "{{sign.network}}"
+        readonly property color security: "{{sign.security}}"
+        readonly property color dev: "{{sign.dev}}"
+    }
 
     readonly property string ui: "{{font.ui}}" // body text and labels
     readonly property string text: "{{font.text}}" // headings and display

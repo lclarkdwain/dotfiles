@@ -88,6 +88,10 @@ def derive(base, accent_hue, base_hue=None, neutral_sat=1.0, accent_sat=1.0):
         out["ui"]["glitch"] = "#5ef6ff"
     # headings wear the glitch colour
     out["shell"]["head"] = out["ui"]["glitch"]
+    # the system sign is the accent; mono greys out every sign
+    for key in out["sign"]:
+        out["sign"][key] = rehue(base["sign"][key], 0, 0) if not accent_sat else base["sign"][key]
+    out["sign"]["system"] = out["ui"]["accent"]
     return out
 
 
