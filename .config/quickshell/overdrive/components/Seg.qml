@@ -9,8 +9,9 @@ Item {
     property real value: 0
     property color on: Theme.accentHi
     property color off: Theme.line
-    // lit segments turn the alert colour
+    // lit segments turn hotColor
     property bool hot: false
+    property color hotColor: Theme.warn
     // fill the width set from outside instead of using 5px segments
     property bool stretch: false
     property real spacing: 2
@@ -30,7 +31,7 @@ Item {
             x: index * (meter.segment + meter.spacing)
             width: meter.segment
             height: meter.height
-            color: index >= meter.lit ? meter.off : meter.hot ? Theme.alert : meter.on
+            color: index >= meter.lit ? meter.off : meter.hot ? meter.hotColor : meter.on
 
             Behavior on color { ColorAnimation { duration: 140 } }
         }

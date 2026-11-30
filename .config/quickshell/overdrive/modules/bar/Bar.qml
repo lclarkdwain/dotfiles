@@ -19,8 +19,8 @@ PanelWindow {
     anchors.top: true
     anchors.left: true
     anchors.right: true
-    implicitHeight: 52
-    exclusiveZone: 50
+    implicitHeight: 44
+    exclusiveZone: 44
     color: "transparent"
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "overdrive-bar"
@@ -37,25 +37,44 @@ PanelWindow {
         precision: SystemClock.Seconds
     }
 
+    // the rail: one dark band across the screen with a hairline under it
+    Rectangle {
+        anchors.fill: parent
+        color: Qt.alpha(Theme.bg, 0.92)
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: 1
+            color: Theme.line
+        }
+
+        Ticks {
+            anchors.fill: parent
+            size: 12
+        }
+    }
+
     Item {
         id: strip
 
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.topMargin: 8
-        anchors.leftMargin: 12
-        anchors.rightMargin: 12
+        anchors.topMargin: 4
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
         height: 36
 
         Row {
             id: left
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 8
+            spacing: 14
 
             Plate {
                 id: logo
-                pad: 14
+                pad: 12
+                slash: false
                 interactive: true
                 onClicked: Panels.toggle("launcher")
 
@@ -78,7 +97,7 @@ PanelWindow {
             // whatever the logo, workspaces and tray leave before the clock
             Tasks {
                 barScreen: bar.screen
-                maxWidth: (updatesPlate.visible ? updatesPlate.x : clockPlate.x) - 8 - logo.width - 8 - (workspaces.visible ? workspaces.width + 8 : 0) - (tray.visible ? tray.width + 8 : 0)
+                maxWidth: (updatesPlate.visible ? updatesPlate.x : clockPlate.x) - 14 - logo.width - 14 - (workspaces.visible ? workspaces.width + 14 : 0) - (tray.visible ? tray.width + 14 : 0)
             }
 
             Tray {
@@ -91,7 +110,7 @@ PanelWindow {
         Plate {
             id: updatesPlate
             visible: Config.bar.updates && Updates.total > 0
-            x: clockPlate.x - 8 - width
+            x: clockPlate.x - 14 - width
             anchors.verticalCenter: parent.verticalCenter
             interactive: true
             onClicked: Updates.update()
@@ -138,7 +157,7 @@ PanelWindow {
         Item {
             id: right
 
-            readonly property int gap: 8
+            readonly property int gap: 14
             readonly property int moreWidth: 52
             property bool open: false
             property bool pinned: false
@@ -285,6 +304,7 @@ PanelWindow {
 
                 Plate {
                     edge: Recorder.recording ? Theme.alert : Theme.warn
+                    marked: true
 
                     // a click stops the recording
                     AlertSegment {
@@ -336,6 +356,7 @@ PanelWindow {
 
                 Plate {
                     interactive: true
+                    edge: Theme.sign.audio
                     onClicked: Panels.toggleDash(1)
 
                     Key { text: Media.playing ? "PLAY" : "PAUSE" }
@@ -360,8 +381,8 @@ PanelWindow {
 
                 Plate {
                     Key { text: "CPU" }
-                    Seg { value: SysStats.cpu; hot: SysStats.cpu > 85; anchors.verticalCenter: parent.verticalCenter }
-                    Value { text: String(SysStats.cpu).padStart(3, " "); color: SysStats.cpu > 85 ? Theme.warn : Theme.accentHi }
+                    Seg { value: SysStats.cpu; on: Theme.sign.system; hot: SysStats.cpu > 85; anchors.verticalCenter: parent.verticalCenter }
+                    Value { text: String(SysStats.cpu).padStart(3, " "); color: SysStats.cpu > 85 ? Theme.warn : Theme.sign.system }
                 }
             }
 
@@ -373,8 +394,8 @@ PanelWindow {
 
                 Plate {
                     Key { text: "MEM" }
-                    Seg { value: SysStats.mem; hot: SysStats.mem > 85; anchors.verticalCenter: parent.verticalCenter }
-                    Value { text: String(SysStats.mem).padStart(3, " "); color: SysStats.mem > 85 ? Theme.warn : Theme.accentHi }
+                    Seg { value: SysStats.mem; on: Theme.sign.memory; hot: SysStats.mem > 85; anchors.verticalCenter: parent.verticalCenter }
+                    Value { text: String(SysStats.mem).padStart(3, " "); color: SysStats.mem > 85 ? Theme.warn : Theme.sign.memory }
                 }
             }
 
@@ -387,12 +408,13 @@ PanelWindow {
 
                 Plate {
                     interactive: true
+                    edge: Theme.sign.audio
                     onClicked: m => m.button === Qt.RightButton ? Audio.toggleMute() : Panels.toggle("sound")
                     onWheeled: w => Audio.setVolume(Audio.volume + (w.angleDelta.y > 0 ? 5 : -5))
 
                     Key { text: "VOL" }
-                    Seg { value: Audio.muted ? 0 : Audio.volume; anchors.verticalCenter: parent.verticalCenter }
-                    Value { text: (Audio.muted ? "--" : String(Audio.volume)).padStart(3, " ") }
+                    Seg { value: Audio.muted ? 0 : Audio.volume; on: Theme.sign.audio; anchors.verticalCenter: parent.verticalCenter }
+                    Value { text: (Audio.muted ? "--" : String(Audio.volume)).padStart(3, " "); color: Audio.muted ? Theme.dim : Theme.sign.audio }
                 }
             }
 
@@ -404,6 +426,7 @@ PanelWindow {
 
                 Plate {
                     interactive: true
+                    edge: Theme.sign.network
                     onClicked: Panels.toggle("net")
 
                     Key { text: "NET" }
@@ -421,14 +444,14 @@ PanelWindow {
                                 width: 4
                                 height: 5 + index * 3
                                 anchors.bottom: parent.bottom
-                                color: Net.strength > index * 25 ? Theme.accentHi : Theme.line
+                                color: Net.strength > index * 25 ? Theme.sign.network : Theme.line
                             }
                         }
                     }
 
                     Value {
                         text: Net.name.toUpperCase().slice(0, 12)
-                        color: Net.online ? Theme.accentHi : Theme.dim
+                        color: Net.online ? Theme.sign.network : Theme.dim
                     }
                 }
             }
@@ -441,12 +464,13 @@ PanelWindow {
 
                 Plate {
                     interactive: true
+                    edge: Theme.sign.network
                     onClicked: Panels.toggle("bt")
 
                     Key { text: "BT" }
                     Value {
                         text: !Bt.enabled ? "OFF" : Bt.connected > 0 ? Bt.connected + " DEV" : "ON"
-                        color: Bt.enabled ? Theme.accentHi : Theme.dim
+                        color: Bt.enabled ? Theme.sign.network : Theme.dim
                     }
                 }
             }
@@ -461,14 +485,15 @@ PanelWindow {
                     Key { text: "BAT" }
                     Seg {
                         value: Battery.percent
-                        on: Battery.charging ? Theme.warn : Theme.accentHi
+                        on: Theme.sign.power
                         hot: Battery.low
+                        hotColor: Theme.alert
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     Value {
                         visible: !Battery.low
                         text: (Battery.percent + (Battery.charging ? "+" : "")).padStart(4, " ")
-                        color: Theme.accentHi
+                        color: Theme.sign.power
                     }
                     AlertChip {
                         visible: Battery.low

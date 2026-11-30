@@ -77,67 +77,109 @@ Scope {
     }
 
     PanelWindow {
-        visible: root.shown || card.opacity > 0
+        visible: root.shown || card.present
         anchors.bottom: true
         margins.bottom: 90
-        implicitWidth: 400
-        implicitHeight: 64
+        implicitWidth: 440
+        implicitHeight: 76
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "overdrive-osd"
         mask: Region {}
 
-        Item {
+        // tears in when it appears, not on every step while it stays up
+        Glitch {
             id: card
 
+            readonly property color sign: root.kind === "VOLUME" ? Theme.sign.audio : Theme.sign.power
+            readonly property string device: root.kind === "VOLUME" && Audio.sink ? (Audio.sink.description || Audio.sink.nickname || "") : ""
+
             anchors.fill: parent
-            opacity: root.shown ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 160 } }
+            shown: root.shown
 
             Chamfer {
                 anchors.fill: parent
                 topRight: 12
                 bottomLeft: 12
                 fill: Qt.alpha(Theme.bg, 0.95)
-                stroke: Theme.accentSoft
+                stroke: Theme.line
             }
 
-            Rectangle {
-                width: 3
-                height: 52
-                color: root.muted ? Theme.alert : Theme.accent
+            Ticks {
+                anchors.fill: parent
+                size: 10
+                bottomRight: false
+                color: card.sign
             }
 
-            Text {
+            Row {
                 x: 20
-                y: 10
-                text: root.kind
-                color: Theme.muted
-                font.family: Theme.ui
-                font.pixelSize: 11
-                font.bold: true
-                font.letterSpacing: 2
+                y: 12
+                spacing: 10
+
+                Text {
+                    id: kindText
+                    text: root.kind
+                    color: Theme.head
+                    font.family: Theme.text
+                    font.pixelSize: 15
+                    font.bold: true
+                    font.letterSpacing: 2
+                }
+
+                Text {
+                    visible: card.device !== ""
+                    width: Math.min(implicitWidth, 230)
+                    elide: Text.ElideRight
+                    anchors.baseline: kindText.baseline
+                    text: "// " + card.device.toUpperCase()
+                    color: Theme.muted
+                    font.family: Theme.mono
+                    font.pixelSize: 11
+                }
             }
 
             Text {
+                visible: !root.muted
                 anchors.right: parent.right
                 anchors.rightMargin: 22
-                anchors.top: parent.top
-                anchors.topMargin: 6
-                text: root.muted ? "MUTE" : Math.round(root.level)
-                color: root.muted ? Theme.alert : Theme.fg
+                y: 6
+                text: Math.round(root.level)
+                color: Theme.bright
                 font.family: Theme.mono
-                font.pixelSize: 18
-                font.bold: true
+                font.pixelSize: 26
             }
 
-            Seg {
-                x: 20
-                y: 36
-                count: 32
-                value: root.muted ? 0 : root.level
-                on: Theme.accent
+            AlertChip {
+                visible: root.muted
+                anchors.right: parent.right
+                anchors.rightMargin: 22
+                y: 12
+                icon: "\uf6a9"
+                text: "MUTED"
+            }
+
+            // skewed segments, lit up to the level in the area's colour
+            Row {
+                x: 24
+                y: 46
+                spacing: 3
+
+                Repeater {
+                    model: 30
+
+                    Rectangle {
+                        required property int index
+
+                        width: 10
+                        height: 14
+                        color: !root.muted && index < Math.round(root.level / 100 * 30) ? card.sign : Theme.line
+                        transform: Matrix4x4 { matrix: Qt.matrix4x4(1, -0.36, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) }
+
+                        Behavior on color { ColorAnimation { duration: 90 } }
+                    }
+                }
             }
         }
     }

@@ -1,5 +1,5 @@
-// Bar plate: a hairline Chamfer cut at two corners with a corner tick in its edge colour; children sit
-// in a centred row. Interactive plates outline on hover and report clicks and wheel turns.
+// Bar group on the bar's rail, led by a dim slash; children sit in a centred row. Interactive groups
+// show corner brackets and light their slash in the edge colour on hover; a marked group is underlined.
 import QtQuick
 import qs.theme
 
@@ -7,11 +7,10 @@ Item {
     id: plate
 
     default property alias content: items.data
-    property int pad: 12
-    property int cut: 9
-    property color fill: Theme.plate
-    property color stroke: Theme.line
+    property int pad: 10
     property color edge: Theme.accent
+    property bool marked: false
+    property bool slash: true
     property bool interactive: false
     readonly property bool hovered: pointer.hovered
 
@@ -21,18 +20,32 @@ Item {
     implicitWidth: items.implicitWidth + 2 * pad
     implicitHeight: 36
 
-    Chamfer {
-        anchors.fill: parent
-        topRight: plate.cut
-        bottomLeft: plate.cut
-        fill: plate.fill
-        stroke: plate.interactive && plate.hovered ? Theme.accentSoft : plate.stroke
+    // centred in the 14px gap the bar leaves before each group
+    Text {
+        visible: plate.slash
+        x: -7 - Math.round(width / 2)
+        anchors.verticalCenter: parent.verticalCenter
+        text: "/"
+        color: plate.interactive && plate.hovered ? plate.edge : Theme.dim
+        font.family: Theme.mono
+        font.pixelSize: 15
     }
 
     Ticks {
         anchors.fill: parent
-        size: 7
-        bottomRight: false
+        anchors.topMargin: 5
+        anchors.bottomMargin: 5
+        size: 6
+        visible: plate.interactive && plate.hovered
+        color: plate.edge
+    }
+
+    Rectangle {
+        visible: plate.marked
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 4
+        width: parent.width
+        height: 2
         color: plate.edge
     }
 
