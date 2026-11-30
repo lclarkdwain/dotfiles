@@ -16,17 +16,29 @@ PanelWindow {
     // tell the services someone is watching, so they only poll while the dashboard is open
     readonly property bool watching: shown
     readonly property bool watchingMedia: shown && Panels.dashTab === 1
-    onWatchingChanged: {
-        Gpu.viewers += watching ? 1 : -1;
-        Telemetry.viewers += watching ? 1 : -1;
+    // what this window has added to the viewer counts; a window can be created already shown, so sync from both
+    property bool counted: false
+    property bool countedMedia: false
+    function syncViewers() {
+        if (watching !== counted) {
+            Gpu.viewers += watching ? 1 : -1;
+            Telemetry.viewers += watching ? 1 : -1;
+            counted = watching;
+        }
+        if (watchingMedia !== countedMedia) {
+            Media.viewers += watchingMedia ? 1 : -1;
+            countedMedia = watchingMedia;
+        }
     }
-    onWatchingMediaChanged: Media.viewers += watchingMedia ? 1 : -1
+    onWatchingChanged: syncViewers()
+    onWatchingMediaChanged: syncViewers()
+    Component.onCompleted: syncViewers()
     Component.onDestruction: {
-        if (watching) {
+        if (counted) {
             Gpu.viewers -= 1;
             Telemetry.viewers -= 1;
         }
-        if (watchingMedia)
+        if (countedMedia)
             Media.viewers -= 1;
     }
 
