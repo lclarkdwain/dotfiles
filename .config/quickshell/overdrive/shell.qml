@@ -41,6 +41,7 @@ ShellRoot {
             Bar { modelData: screen.modelData }
             Hud { modelData: screen.modelData }
             MediaCard { modelData: screen.modelData }
+            HotCorner { modelData: screen.modelData }
         }
     }
 }

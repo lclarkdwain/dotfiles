@@ -33,11 +33,39 @@ Singleton {
 
     function toggle(name) {
         open = open === name ? "" : name;
+        sidebarPinned = open === "sidebar";
     }
 
     function close() {
         open = "";
         dashPinned = false;
+        sidebarPinned = false;
+    }
+
+    // sidebar: a key or click pins it open; the screen's bottom-right corner opens it on hover
+    property bool sidebarPinned: false
+    property bool cornerHovered: false
+    property bool sidebarHovered: false
+
+    function hoverCorner(hovered) {
+        cornerHovered = hovered;
+        if (hovered && open !== "sidebar" && Config.sidebar.hover) {
+            sidebarPinned = false;
+            open = "sidebar";
+        }
+    }
+
+    onCornerHoveredChanged: sidebarClose.restart()
+    onSidebarHoveredChanged: sidebarClose.restart()
+
+    // close a hover-opened sidebar shortly after the pointer leaves both corner and panel
+    Timer {
+        id: sidebarClose
+        interval: 350
+        onTriggered: {
+            if (root.open === "sidebar" && !root.sidebarPinned && !root.cornerHovered && !root.sidebarHovered)
+                root.open = "";
+        }
     }
 
     // key or click: pin it open on the focused screen, or close it when already showing that tab

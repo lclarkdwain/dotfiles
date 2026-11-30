@@ -11,6 +11,7 @@ Singleton {
     property alias desktop: adapter.desktop
     property alias dev: adapter.dev
     property alias dashboard: adapter.dashboard
+    property alias sidebar: adapter.sidebar
     property alias clock: adapter.clock
     property alias weather: adapter.weather
     property alias terminal: adapter.terminal
@@ -86,6 +87,10 @@ Singleton {
             }
 
             property JsonObject dashboard: JsonObject {
+                property bool hover: true
+            }
+
+            property JsonObject sidebar: JsonObject {
                 property bool hover: true
             }
 

@@ -48,4 +48,8 @@ Page {
     Heading { text: "◆  DASHBOARD" }
 
     SettingRow { label: "OPEN ON HOVER"; description: "Drop the dashboard down when the pointer reaches the bar's clock. Off: click the clock or press Super+K."; Switch { section: "dashboard"; key: "hover" } }
+
+    Heading { text: "◆  SIDEBAR" }
+
+    SettingRow { label: "OPEN ON HOVER"; description: "Open the sidebar when the pointer reaches the screen's bottom-right corner. Off: press Super+N."; Switch { section: "sidebar"; key: "hover" } }
 }

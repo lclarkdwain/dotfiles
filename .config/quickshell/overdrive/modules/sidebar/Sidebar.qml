@@ -41,6 +41,19 @@ PanelWindow {
         Keys.onEscapePressed: Panels.close()
     }
 
+    // the panel plus its margins down to the screen corner, so the pointer can travel from corner to panel
+    Item {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.topMargin: 64
+        anchors.bottom: parent.bottom
+        width: 432 + 24
+
+        HoverHandler {
+            onHoveredChanged: Panels.sidebarHovered = hovered
+        }
+    }
+
     FolderListModel {
         id: recordings
         folder: "file://" + Recorder.folder
