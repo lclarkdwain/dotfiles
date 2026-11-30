@@ -9,7 +9,8 @@ fonts_pkgs=(
   ttf-fira-code
   ttf-jetbrains-mono-nerd
   ttf-nerd-fonts-symbols-mono
-  ttf-rajdhani # overdrive shell labels
+  ttf-rajdhani             # overdrive shell body text
+  ttf-sharetech-mono-nerd  # overdrive shell numbers and icons
 )
 
 source_dir=$(dirname "$(realpath "$0")")
@@ -20,16 +21,16 @@ fi
 
 install_packages "${fonts_pkgs[@]}"
 
-# Tektur (overdrive shell text) has no Arch package; fetch it from Google Fonts
-tektur_dir="$HOME/.local/share/fonts/tektur"
-tektur_url="https://github.com/google/fonts/raw/main/ofl/tektur"
-if fc-list : family | grep -qx Tektur; then
-  log OK "{GREEN}Tektur{RESET} is already installed."
-elif mkdir -p "$tektur_dir" &&
-  curl -fsSL -o "$tektur_dir/Tektur.ttf" "$tektur_url/Tektur%5Bwdth,wght%5D.ttf" &&
-  curl -fsSL -o "$tektur_dir/OFL.txt" "$tektur_url/OFL.txt"; then
-  fc-cache -f "$tektur_dir"
-  log OK "{GREEN}Tektur{RESET} installed."
+# Chakra Petch (overdrive shell headings) has no up-to-date Arch package; fetch it from Google Fonts
+chakra_dir="$HOME/.local/share/fonts/chakra-petch"
+chakra_url="https://github.com/google/fonts/raw/main/ofl/chakrapetch"
+if fc-list : family | grep -qx "Chakra Petch"; then
+  log OK "{GREEN}Chakra Petch{RESET} is already installed."
+elif mkdir -p "$chakra_dir" &&
+  curl -fsSL --output-dir "$chakra_dir" --remote-name-all \
+    "$chakra_url/ChakraPetch-{Regular,Medium,SemiBold,Bold}.ttf" "$chakra_url/OFL.txt"; then
+  fc-cache -f "$chakra_dir"
+  log OK "{GREEN}Chakra Petch{RESET} installed."
 else
-  log WARN "Could not download Tektur. Rerun install-fonts.sh later."
+  log WARN "Could not download Chakra Petch. Rerun install-fonts.sh later."
 fi
