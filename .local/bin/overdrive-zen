@@ -11,7 +11,7 @@ if [[ -f $palette ]]; then
   accent=$(jq -r .ui.accent "$palette")
 else
   accent=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["ui"]["accent"])' \
-    "${XDG_CONFIG_HOME:-$HOME/.config}/overdrive/schemes/overdrive.toml")
+    "${XDG_CONFIG_HOME:-$HOME/.config}/overdrive/schemes/signal.toml")
 fi
 
 # Profile directories from profiles.ini, relative ones resolved against $zen

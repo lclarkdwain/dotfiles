@@ -4,25 +4,28 @@ import QtQuick
 
 QtObject {
     readonly property color bg: "{{ui.bg}}"
-    readonly property color surface: "{{ui.surface|alpha:cc}}"
-    readonly property color plate: "{{ui.surface|alpha:e0}}"
+    readonly property color surface: "{{ui.surface|alpha:f0}}"
+    readonly property color plate: "{{ui.surface|alpha:f2}}"
     readonly property color line: "{{ui.line}}"
     readonly property color selection: "{{ui.selection}}"
     readonly property color raised: "{{ui.raised}}"
     readonly property color mantle: "{{ui.mantle}}"
     readonly property color crust: "{{ui.crust}}"
     readonly property color dim: "{{ui.dim}}"
-    readonly property color muted: "{{ui.muted}}"
-    readonly property color fgSoft: "{{ui.fg_soft}}"
-    readonly property color fg: "{{ui.fg}}"
-    readonly property color bright: "{{ui.bright}}"
+    // text roles come from [shell], so no shell text is near-white
+    readonly property color head: "{{shell.head}}"
+    readonly property color muted: "{{shell.label}}"
+    readonly property color fgSoft: "{{shell.text|alpha:cc}}"
+    readonly property color fg: "{{shell.text}}"
+    readonly property color bright: "{{shell.strong}}"
     readonly property color accent: "{{ui.accent}}"
     readonly property color accentSoft: "{{ui.accent|alpha:99}}"
-    readonly property color accentHi: "{{ui.accent_hi}}"
+    readonly property color accentHi: "{{shell.strong}}"
+    readonly property color glitch: "{{ui.glitch}}"
     readonly property color warn: "{{ui.warn}}"
     readonly property color alert: "{{ui.alert}}"
 
-    readonly property string ui: "{{font.ui}}"
-    readonly property string text: "{{font.text}}"
-    readonly property string mono: "{{font.mono}}"
+    readonly property string ui: "{{font.ui}}" // body text and labels
+    readonly property string text: "{{font.text}}" // headings and display
+    readonly property string mono: "{{font.mono}}" // numbers and icons
 }

@@ -1,0 +1,68 @@
+# Ultraviolet: cyan and magenta split on violet-black.
+# Pick schemes in Settings > Style; after editing one, run `overdrive-theme` to re-render the apps.
+
+[ui]
+bg        = "#08060f" # window and panel base
+surface   = "#120d1d" # raised plates, inactive tabs
+line      = "#2e2148" # 1px borders, meter "off" segments
+selection = "#1c1430"
+raised    = "#3a2a5c" # hover, third surface step
+mantle    = "#050309" # darker than bg, for sidebars
+crust     = "#030206"
+dim       = "#4a3870" # disabled text, separators
+muted     = "#a99bc8" # labels
+fg_soft   = "#cfc4e8"
+fg        = "#efe8ff" # body text
+bright    = "#ffffff"
+accent    = "#00e5ff" # the one accent: active, focus, cursor
+accent_hi = "#80f2ff" # values and meter "on" segments
+glitch    = "#ff2a9d" # second RGB-split channel, "//" markers
+warn      = "#f8e602"
+alert     = "#ff3b4e" # danger only
+
+# The shell's own text colours; apps keep [ui] fg
+[shell]
+head   = "#ff4fae" # panel titles and section headings
+text   = "#a9b8f0" # body text
+strong = "#00e5ff" # values, the selected item
+label  = "#8f84b8" # small labels and captions
+
+[ansi]
+color0  = "#0e0a18"
+color1  = "#ff3b4e"
+color2  = "#3dffa0"
+color3  = "#f3e600"
+color4  = "#3d8bff"
+color5  = "#ff2a9d"
+color6  = "#00e5ff"
+color7  = "#efe8ff"
+color8  = "#4a3870"
+color9  = "#ff6b7a"
+color10 = "#7affc0"
+color11 = "#fff36b"
+color12 = "#7ab0ff"
+color13 = "#ff70c0"
+color14 = "#80f2ff"
+color15 = "#ffffff"
+
+# Muted code colours for editors, so syntax stays calmer than the ANSI set.
+[syntax]
+keyword  = "#6fb6ff"
+function = "#7ff3f8"
+string   = "#8be0a8"
+number   = "#e8d84a"
+type     = "#ffb86b"
+operator = "#a99bc8"
+param    = "#ff8a95"
+property = "#c4b8e0"
+error    = "#ff3b4e"
+special  = "#4fc3e8"
+pink     = "#e07ab8"
+flamingo = "#e89a8a"
+rose     = "#f0d8cc"
+comment  = "#7a6aa0"
+
+[font]
+ui   = "Rajdhani"                     # body text and labels
+text = "Chakra Petch"                 # headings and display
+mono = "ShureTechMono Nerd Font Mono" # numbers and icons

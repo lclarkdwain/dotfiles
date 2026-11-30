@@ -67,7 +67,7 @@ Singleton {
 
             // colour scheme: a file in ~/.config/overdrive/schemes, or "dynamic" for the wallpaper's colours
             property JsonObject style: JsonObject {
-                property string scheme: "overdrive"
+                property string scheme: "signal"
             }
 
             // VPN providers added in settings, and the one the sidebar toggle uses

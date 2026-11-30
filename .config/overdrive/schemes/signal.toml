@@ -1,0 +1,68 @@
+# Signal: the default scheme. Cyan on black-teal, with red as the second glitch channel.
+# Pick schemes in Settings > Style; after editing one, run `overdrive-theme` to re-render the apps.
+
+[ui]
+bg        = "#05090c" # window and panel base
+surface   = "#0a1519" # raised plates, inactive tabs
+line      = "#1b3a44" # 1px borders, meter "off" segments
+selection = "#10262d"
+raised    = "#1f4550" # hover, third surface step
+mantle    = "#030608" # darker than bg, for sidebars
+crust     = "#020405"
+dim       = "#2f5a64" # disabled text, separators
+muted     = "#86b0b8" # labels
+fg_soft   = "#b0d6dc"
+fg        = "#d4f3f6" # body text
+bright    = "#ffffff"
+accent    = "#5ef6ff" # the one accent: active, focus, cursor
+accent_hi = "#a6fbff" # values and meter "on" segments
+glitch    = "#ff5a5a" # second RGB-split channel, "//" markers
+warn      = "#f3e600"
+alert     = "#ff2a3a" # danger only
+
+# The shell's own text colours; apps keep [ui] fg
+[shell]
+head   = "#ff5a5a" # panel titles and section headings
+text   = "#8fd3da" # body text
+strong = "#5ef6ff" # values, the selected item
+label  = "#7c9ea4" # small labels and captions
+
+[ansi]
+color0  = "#0a1216"
+color1  = "#ff3b4e"
+color2  = "#3dffa0"
+color3  = "#f3e600"
+color4  = "#3d8bff"
+color5  = "#ff2a9d"
+color6  = "#5ef6ff"
+color7  = "#d4f3f6"
+color8  = "#2f5a64"
+color9  = "#ff6b7a"
+color10 = "#7affc0"
+color11 = "#fff36b"
+color12 = "#7ab0ff"
+color13 = "#ff70c0"
+color14 = "#a6fbff"
+color15 = "#ffffff"
+
+# Muted code colours for editors, so syntax stays calmer than the ANSI set.
+[syntax]
+keyword  = "#6fb6ff"
+function = "#7ff3f8"
+string   = "#8be0a8"
+number   = "#e8d84a"
+type     = "#ffb86b"
+operator = "#86b0b8"
+param    = "#ff8a95"
+property = "#a8d4dc"
+error    = "#ff3b4e"
+special  = "#4fc3e8"
+pink     = "#e07ab8"
+flamingo = "#e89a8a"
+rose     = "#f0d8cc"
+comment  = "#5f8a94"
+
+[font]
+ui   = "Rajdhani"                     # body text and labels
+text = "Chakra Petch"                 # headings and display
+mono = "ShureTechMono Nerd Font Mono" # numbers and icons

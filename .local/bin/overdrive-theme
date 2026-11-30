@@ -3,8 +3,8 @@
 #
 #   overdrive-theme                       render the scheme chosen in shell.json (style.scheme)
 #   overdrive-theme --scheme NAME         render schemes/NAME.toml, or "dynamic" for the wallpaper's colours
-#   overdrive-theme --new NAME HUE [BASE] write schemes/NAME.toml: the overdrive scheme moved to accent HUE
-#                                         (0-360, or "mono"), surfaces to BASE (default: overdrive's offset)
+#   overdrive-theme --new NAME HUE [BASE] write schemes/NAME.toml: the signal scheme moved to accent HUE
+#                                         (0-360, or "mono"), surfaces to BASE (default: signal's offset)
 #   overdrive-theme --list                print the scheme names
 #   --no-reload                           render only; do not reload Hyprland, kitty or Zen
 #
@@ -29,18 +29,20 @@ root = config / "overdrive"
 schemes = root / "schemes"
 pattern = re.compile(r"\{\{\s*([\w.]+)\s*(?:\|\s*(\w+)(?::(\w+))?)?\s*\}\}")
 
-# Roles that follow a scheme's hues; everything else (warn, alert, red/green/yellow...) keeps its colour
+# Roles that follow a scheme's hues; everything else (glitch, warn, alert, red/green/yellow...) keeps its colour
 NEUTRAL = {
     "ui": ["bg", "surface", "line", "selection", "raised", "mantle", "crust", "dim", "muted", "fg_soft", "fg"],
     "ansi": ["color0", "color7", "color8"],
     "syntax": ["keyword", "property", "comment", "operator", "special"],
+    "shell": ["text", "label"],
 }
 # Text roles get half the tint, so labels and body text stay near-neutral on any hue
-TEXT = {"dim", "muted", "fg_soft", "fg", "color7", "comment", "operator"}
+TEXT = {"dim", "muted", "fg_soft", "fg", "color7", "comment", "operator", "text", "label"}
 ACCENT = {
     "ui": ["accent", "accent_hi"],
     "ansi": ["color6", "color14"],
     "syntax": ["function"],
+    "shell": ["strong"],
 }
 
 
@@ -81,6 +83,11 @@ def derive(base, accent_hue, base_hue=None, neutral_sat=1.0, accent_sat=1.0):
     for section, keys in ACCENT.items():
         for key in keys:
             out[section][key] = rehue(base[section][key], accent_hue, accent_sat)
+    # the two glitch channels must read as different colours
+    if accent_sat and abs((accent_hue - hue(out["ui"]["glitch"]) + 180) % 360 - 180) < 60:
+        out["ui"]["glitch"] = "#5ef6ff"
+    # headings wear the glitch colour
+    out["shell"]["head"] = out["ui"]["glitch"]
     return out
 
 
@@ -94,7 +101,7 @@ def dynamic(base):
     """Surfaces from the wallpaper's dominant colour, accent from its most vivid one."""
     wall = (state / "wallpaper").resolve()
     if not wall.is_file():
-        print("overdrive-theme: no wallpaper saved; using the overdrive scheme", file=sys.stderr)
+        print("overdrive-theme: no wallpaper saved; using the signal scheme", file=sys.stderr)
         return base
     out = subprocess.run(
         ["magick", f"{wall}[0]", "-resize", "96x96^", "-colors", "10", "-depth", "8", "-format", "%c", "histogram:info:-"],
@@ -152,7 +159,7 @@ def selected():
     try:
         return json.loads((root / "shell.json").read_text())["style"]["scheme"]
     except (OSError, ValueError, KeyError, TypeError):
-        return "overdrive"
+        return "signal"
 
 
 def names():
@@ -179,7 +186,7 @@ def reload():
 args = sys.argv[1:]
 no_reload = "--no-reload" in args
 args = [a for a in args if a != "--no-reload"]
-base = load_toml(schemes / "overdrive.toml")
+base = load_toml(schemes / "signal.toml")
 
 if args[:1] == ["--list"]:
     print("\n".join(names() + ["dynamic"]))
@@ -199,8 +206,8 @@ if name == "dynamic":
 elif (schemes / f"{name}.toml").is_file():
     palette = load_toml(schemes / f"{name}.toml")
 else:
-    print(f"overdrive-theme: no scheme {name}; using overdrive", file=sys.stderr)
-    name, palette = "overdrive", base
+    print(f"overdrive-theme: no scheme {name}; using signal", file=sys.stderr)
+    name, palette = "signal", base
 
 values = flatten(palette)
 for template, outputs in load_toml(root / "targets.toml").items():

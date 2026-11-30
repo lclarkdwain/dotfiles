@@ -1,0 +1,68 @@
+# Redline: red-led like a game menu, with cyan as the second glitch channel.
+# Pick schemes in Settings > Style; after editing one, run `overdrive-theme` to re-render the apps.
+
+[ui]
+bg        = "#0b0506" # window and panel base
+surface   = "#170a0c" # raised plates, inactive tabs
+line      = "#3d1a1e" # 1px borders, meter "off" segments
+selection = "#24100f"
+raised    = "#4a2228" # hover, third surface step
+mantle    = "#070304" # darker than bg, for sidebars
+crust     = "#040202"
+dim       = "#6a2c31" # disabled text, separators
+muted     = "#d0a29e" # labels
+fg_soft   = "#e8c4bd"
+fg        = "#fbe3dc" # body text
+bright    = "#ffffff"
+accent    = "#ff4655" # the one accent: active, focus, cursor
+accent_hi = "#ff8a93" # values and meter "on" segments
+glitch    = "#5ef6ff" # second RGB-split channel, "//" markers
+warn      = "#f3e600"
+alert     = "#ff1f2f" # danger only
+
+# The shell's own text colours; apps keep [ui] fg
+[shell]
+head   = "#ff4655" # panel titles and section headings
+text   = "#e8a9a2" # body text
+strong = "#ff8a93" # values, the selected item
+label  = "#b88480" # small labels and captions
+
+[ansi]
+color0  = "#160a0b"
+color1  = "#ff3b4e"
+color2  = "#3dffa0"
+color3  = "#f3e600"
+color4  = "#3d8bff"
+color5  = "#ff2a9d"
+color6  = "#5ef6ff"
+color7  = "#fbe3dc"
+color8  = "#6a2c31"
+color9  = "#ff6b7a"
+color10 = "#7affc0"
+color11 = "#fff36b"
+color12 = "#7ab0ff"
+color13 = "#ff70c0"
+color14 = "#a6fbff"
+color15 = "#ffffff"
+
+# Muted code colours for editors, so syntax stays calmer than the ANSI set.
+[syntax]
+keyword  = "#6fb6ff"
+function = "#7ff3f8"
+string   = "#8be0a8"
+number   = "#e8d84a"
+type     = "#ffb86b"
+operator = "#d0a29e"
+param    = "#ff8a95"
+property = "#e0b8b0"
+error    = "#ff3b4e"
+special  = "#4fc3e8"
+pink     = "#e07ab8"
+flamingo = "#e89a8a"
+rose     = "#f0d8cc"
+comment  = "#9a6a66"
+
+[font]
+ui   = "Rajdhani"                     # body text and labels
+text = "Chakra Petch"                 # headings and display
+mono = "ShureTechMono Nerd Font Mono" # numbers and icons

@@ -245,7 +245,7 @@ Page {
                     const names = [];
                     for (let i = 0; i < schemeFiles.count; i++)
                         names.push(schemeFiles.get(i, "fileBaseName"));
-                    names.sort((a, b) => (b === "overdrive") - (a === "overdrive") || a.localeCompare(b));
+                    names.sort((a, b) => (b === "signal") - (a === "signal") || a.localeCompare(b));
                     return names.concat(["dynamic"]);
                 }
 
