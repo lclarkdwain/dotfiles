@@ -18,11 +18,13 @@ esac
 
 aur=$old_aur
 if command -v paru >/dev/null 2>&1; then
-	if list=$(paru -Qua 2>/dev/null); then
+	err=$(mktemp)
+	if list=$(paru -Qua 2>"$err"); then
 		aur=$(printf '%s\n' "$list" | grep -c .)
-	elif [ -z "$list" ]; then
-		aur=0 # paru -Qua exits 1 when nothing is outdated
+	elif [ -z "$list" ] && [ ! -s "$err" ]; then
+		aur=0 # paru -Qua exits 1, silently, when nothing is outdated; a failed AUR query prints an error
 	fi
+	rm -f "$err"
 fi
 
 # in place, not mv, so the shell's file watch keeps working
