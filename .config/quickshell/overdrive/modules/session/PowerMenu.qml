@@ -19,16 +19,10 @@ Scope {
         { key: "P", label: "SHUT DOWN", glyph: "⏻", cmd: Session.poweroff, danger: true }
     ]
 
-    IpcHandler {
-        target: "power"
-        function toggle(): void { Panels.toggle("power"); }
-    }
-
-    GlobalShortcut {
-        appid: "overdrive"
+    ShellAction {
         name: "power"
         description: "Toggle the power menu"
-        onPressed: Panels.toggle("power")
+        onTriggered: Panels.toggle("power")
     }
 
     PanelOverlay {

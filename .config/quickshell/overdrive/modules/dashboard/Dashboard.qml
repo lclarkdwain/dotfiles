@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import qs.components
 import qs.services
 
 Scope {
@@ -28,11 +29,6 @@ Scope {
     }
 
     // compatibility with the old media panel's IPC target
-    IpcHandler {
-        target: "media"
-        function toggle(): void { Panels.toggleDash(1); }
-    }
-
     GlobalShortcut {
         appid: "overdrive"
         name: "dashboard"
@@ -40,11 +36,10 @@ Scope {
         onPressed: Panels.toggleDash()
     }
 
-    GlobalShortcut {
-        appid: "overdrive"
+    ShellAction {
         name: "media"
         description: "Open the dashboard's media tab"
-        onPressed: Panels.toggleDash(1)
+        onTriggered: Panels.toggleDash(1)
     }
 
     // media keys; Hyprland binds overdrive:mediaToggle and friends

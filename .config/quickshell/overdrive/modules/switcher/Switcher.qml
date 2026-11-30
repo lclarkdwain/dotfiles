@@ -42,16 +42,10 @@ Scope {
         return w ? w.id : "–";
     }
 
-    IpcHandler {
-        target: "switcher"
-        function toggle(): void { Panels.toggle("switcher"); }
-    }
-
-    GlobalShortcut {
-        appid: "overdrive"
+    ShellAction {
         name: "switcher"
         description: "Toggle the window switcher"
-        onPressed: Panels.toggle("switcher")
+        onTriggered: Panels.toggle("switcher")
     }
 
     PanelOverlay {

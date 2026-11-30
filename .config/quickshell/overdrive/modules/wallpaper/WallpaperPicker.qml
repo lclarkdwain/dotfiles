@@ -64,16 +64,10 @@ Scope {
         onExited: root.revision++
     }
 
-    IpcHandler {
-        target: "wallpaper"
-        function toggle(): void { Panels.toggle("wallpaper"); }
-    }
-
-    GlobalShortcut {
-        appid: "overdrive"
+    ShellAction {
         name: "wallpaper"
         description: "Toggle the wallpaper picker"
-        onPressed: Panels.toggle("wallpaper")
+        onTriggered: Panels.toggle("wallpaper")
     }
 
     FolderListModel {

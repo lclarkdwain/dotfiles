@@ -34,16 +34,10 @@ Scope {
         easing.type: Easing.OutQuart
     }
 
-    IpcHandler {
-        target: "launcher"
-        function toggle(): void { Panels.toggle("launcher"); }
-    }
-
-    GlobalShortcut {
-        appid: "overdrive"
+    ShellAction {
         name: "launcher"
         description: "Toggle the app launcher"
-        onPressed: Panels.toggle("launcher")
+        onTriggered: Panels.toggle("launcher")
     }
 
     PanelOverlay {
