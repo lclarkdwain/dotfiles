@@ -27,12 +27,12 @@ label = "#869a97"
 
 [sign]
 system = "#5eff94"
-memory = "#b06bff"
+memory = "#ff5a5a"
 audio = "#ff5a5a"
 power = "#f3e600"
 network = "#f3e600"
 security = "#ff5a5a"
-dev = "#b06bff"
+dev = "#5ef6ff"
 
 [ansi]
 color0 = "#0a1614"

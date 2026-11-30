@@ -30,12 +30,12 @@ label  = "#b88480" # small labels and captions
 # One colour per area of the shell, like neon signs on one street
 [sign]
 system   = "#5ef6ff" # CPU, sensors, workspaces
-memory   = "#b06bff" # memory
+memory   = "#ff4655" # memory
 audio    = "#ff4655" # volume, mic, media
 power    = "#f3e600" # battery, brightness, keep-awake
 network  = "#f3e600" # Wi-Fi, Bluetooth, VPN, traffic
 security = "#ff4655" # firewall, audits
-dev      = "#b06bff" # repositories
+dev      = "#5ef6ff" # repositories
 
 [ansi]
 color0  = "#160a0b"
