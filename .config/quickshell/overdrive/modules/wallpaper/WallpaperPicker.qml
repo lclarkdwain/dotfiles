@@ -27,8 +27,23 @@ Scope {
         Panels.close();
     }
 
+    // the current wallpaper's path and the folder listing both arrive after the picker opens, so this runs
+    // when either does; once it has found the image it stays put, so it never overrides the user's choice
+    property bool preselected: false
+    function preselect() {
+        if (!open || preselected || current === "")
+            return;
+        for (let i = 0; i < images.count; i++)
+            if (images.get(i, "filePath") === current) {
+                list.currentIndex = i;
+                preselected = true;
+                return;
+            }
+    }
+
     onOpenChanged: {
         if (open) {
+            preselected = false;
             readCurrent.running = true;
             buildThumbs.running = true;
         }
@@ -38,7 +53,10 @@ Scope {
         id: readCurrent
         command: ["readlink", "-f", (Quickshell.env("XDG_STATE_HOME") || root.home + "/.local/state") + "/overdrive/wallpaper"]
         stdout: StdioCollector {
-            onStreamFinished: root.current = text.trim()
+            onStreamFinished: {
+                root.current = text.trim();
+                root.preselect();
+            }
         }
     }
 
@@ -71,6 +89,7 @@ Scope {
         caseSensitive: false
         showDirs: false
         sortField: FolderListModel.Name
+        onCountChanged: root.preselect()
     }
 
     PanelWindow {
@@ -91,10 +110,7 @@ Scope {
             if (visible) {
                 search.text = "";
                 search.forceActiveFocus();
-                // start on the wallpaper in use
-                for (let i = 0; i < images.count; i++)
-                    if (images.get(i, "filePath") === root.current)
-                        list.currentIndex = i;
+                root.preselect();
             }
         }
 
