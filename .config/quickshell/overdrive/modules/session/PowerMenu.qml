@@ -3,7 +3,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
-import Quickshell.Wayland
 import qs.services
 import qs.components
 import qs.theme
@@ -32,7 +31,7 @@ Scope {
         onPressed: Panels.toggle("power")
     }
 
-    PanelWindow {
+    PanelOverlay {
         id: win
 
         property int sel: 0
@@ -54,16 +53,9 @@ Scope {
             armed = -1;
         }
 
-        visible: root.open
-        anchors.top: true
-        anchors.bottom: true
-        anchors.left: true
-        anchors.right: true
+        name: "power"
+        exclusiveKeys: true
         color: Qt.alpha(Theme.crust, 0.9)
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.namespace: "overdrive-power"
-        WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
         onVisibleChanged: {
             if (visible) {
@@ -71,11 +63,6 @@ Scope {
                 armed = -1;
                 keys.forceActiveFocus();
             }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: Panels.close()
         }
 
         Item {

@@ -4,7 +4,6 @@ import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
-import Quickshell.Wayland
 import qs.components
 import qs.services
 import qs.theme
@@ -91,19 +90,12 @@ Scope {
         onCountChanged: root.preselect()
     }
 
-    PanelWindow {
+    PanelOverlay {
         id: win
 
-        visible: root.open
-        anchors.top: true
-        anchors.bottom: true
-        anchors.left: true
-        anchors.right: true
+        name: "wallpaper"
+        exclusiveKeys: true
         color: Qt.alpha(Theme.crust, 0.85)
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.namespace: "overdrive-wallpaper"
-        WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
         onVisibleChanged: {
             if (visible) {
@@ -111,11 +103,6 @@ Scope {
                 search.forceActiveFocus();
                 root.preselect();
             }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: Panels.close()
         }
 
         Column {

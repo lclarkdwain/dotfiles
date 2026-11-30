@@ -54,7 +54,7 @@ Scope {
         onPressed: Panels.toggle("switcher")
     }
 
-    PanelWindow {
+    PanelOverlay {
         id: win
 
         property int sel: 0
@@ -72,16 +72,9 @@ Scope {
                 sel = (sel + d + n) % n;
         }
 
-        visible: root.open
-        anchors.top: true
-        anchors.bottom: true
-        anchors.left: true
-        anchors.right: true
+        name: "switcher"
+        exclusiveKeys: true
         color: Qt.alpha(Theme.crust, 0.8)
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.namespace: "overdrive-switcher"
-        WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
         onVisibleChanged: {
             if (visible) {
@@ -89,11 +82,6 @@ Scope {
                 sel = Math.min(1, Math.max(0, root.windows.length - 1));
                 keys.forceActiveFocus();
             }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: Panels.close()
         }
 
         Item {

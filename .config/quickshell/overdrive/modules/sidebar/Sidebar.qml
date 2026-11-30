@@ -3,12 +3,11 @@ import QtQuick
 import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Networking
-import Quickshell.Wayland
 import qs.components
 import qs.services
 import qs.theme
 
-PanelWindow {
+PanelOverlay {
     id: root
 
     readonly property bool shown: Panels.open === "sidebar"
@@ -20,26 +19,7 @@ PanelWindow {
         confirmDelete = "";
     }
 
-    visible: shown
-    anchors.top: true
-    anchors.bottom: true
-    anchors.left: true
-    anchors.right: true
-    color: "transparent"
-    exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.namespace: "overdrive-sidebar"
-    WlrLayershell.keyboardFocus: shown ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-
-    MouseArea {
-        anchors.fill: parent
-        onClicked: Panels.close()
-    }
-
-    Item {
-        focus: true
-        Keys.onEscapePressed: Panels.close()
-    }
+    name: "sidebar"
 
     // the panel plus its margins down to the screen corner, so the pointer can travel from corner to panel
     Item {

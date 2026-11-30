@@ -3,7 +3,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
-import Quickshell.Wayland
 import qs.components
 import qs.services
 import qs.theme
@@ -47,7 +46,7 @@ Scope {
         onPressed: Panels.toggle("launcher")
     }
 
-    PanelWindow {
+    PanelOverlay {
         id: win
 
         property string query: ""
@@ -108,16 +107,9 @@ Scope {
             return String(n).padStart(3, "0");
         }
 
-        visible: root.open
-        anchors.top: true
-        anchors.bottom: true
-        anchors.left: true
-        anchors.right: true
+        name: "launcher"
+        exclusiveKeys: true
         color: Qt.alpha(Theme.crust, 0.85)
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.namespace: "overdrive-launcher"
-        WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
         onAppsChanged: sel = 0
         onVisibleChanged: {
@@ -126,11 +118,6 @@ Scope {
                 sel = 0;
                 input.forceActiveFocus();
             }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: Panels.close()
         }
 
         Item {
