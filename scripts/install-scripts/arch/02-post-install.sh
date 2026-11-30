@@ -39,18 +39,14 @@ if ! source "${source_dir}/global_fn.sh"; then
 fi
 
 printf "\n%s - Final Check if all ${SKY_BLUE}Essential packages${RESET} were installed \n" "${NOTE}"
-# Initialize an empty array to hold missing packages
 missing=()
 local_missing=()
 
-# Function to check if a packages are installed using pacman
 is_installed_pacman() {
   pacman -Qi "$1" &>/dev/null
 }
 
-# Loop through each package
 for pkg in "${packages[@]}"; do
-  # Check if the packages are installed
   if ! is_installed_pacman "$pkg"; then
     missing+=("$pkg")
   fi
@@ -88,14 +84,12 @@ if [ -f /etc/scx_loader/config.toml ]; then
   fi
 fi
 
-# Check for local packages
 for pkg1 in "${local_pkgs_installed[@]}"; do
   if ! [ -f "/usr/local/bin/$pkg1" ]; then
     local_missing+=("$pkg1")
   fi
 done
 
-# Log missing packages
 if [ ${#missing[@]} -eq 0 ] && [ ${#local_missing[@]} -eq 0 ]; then
   log OK "GREAT! All {YELLOW}essential packages{RESET} have been successfully installed."
 else

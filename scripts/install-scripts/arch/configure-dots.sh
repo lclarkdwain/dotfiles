@@ -16,14 +16,12 @@ dot_scripts_dir=$(realpath "${source_dir}/../../dot-scripts")
 # shellcheck source=../../dot-scripts/prompts.sh
 [[ -f "${dot_scripts_dir}/prompts.sh" ]] && source "${dot_scripts_dir}/prompts.sh"
 
-# Check if running as root. If root, script will exit
 if [[ $EUID -eq 0 ]]; then
   echo "${ERROR}  This script should ${WARNING}NOT${RESET} be executed as root!! Exiting......."
   printf "\n%.0s" {1..2}
   exit 1
 fi
 
-# Function to print colorful text
 print_color() {
   # Use %b for the message to interpret backslash escapes like \n, \t, etc.
   printf "%b%b%b\n" "$1" "$2" "$RESET"
@@ -55,7 +53,6 @@ if grep -iqE '^(ID_LIKE|ID)=.*(ubuntu|debian)' /etc/os-release >/dev/null 2>&1; 
   done
 fi
 
-# update home directories
 xdg-user-dirs-update 2>&1 | log PIPE || true
 
 printf "\n%.0s" {1..1}
@@ -115,7 +112,6 @@ prompt_clock_12h
 printf "\n%.0s" {1..1}
 printf "\n%.0s" {1..1}
 
-# wallpaper stuff
 PICTURES_DIR="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")"
 WALLPAPER_DIR="$PICTURES_DIR/Wallpapers" # overdrive-wallpaper's default folder
 

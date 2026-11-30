@@ -15,7 +15,6 @@ if ! source "${source_dir}/global_fn.sh"; then
   exit 1
 fi
 
-# Thunar
 printf "${INFO} Installing ${SKY_BLUE}Thunar${RESET} Packages...\n"
 install_packages "${thunar_pkgs[@]}"
 

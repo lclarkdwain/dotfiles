@@ -1,5 +1,4 @@
 //@ pragma IconTheme Papirus-Dark
-// Overdrive shell
 import QtQuick
 import Quickshell
 import qs.modules.bar

@@ -18,7 +18,6 @@ fi
 log INFO "Updating package lists..."
 sudo apt update
 
-# Prompt for upgrade
 printf "\n"
 read -rp "Do you want to upgrade existing packages? This may take a while [y/N]: " upgrade_response
 upgrade_response=${upgrade_response,,}

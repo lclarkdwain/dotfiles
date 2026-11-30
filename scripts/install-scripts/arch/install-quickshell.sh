@@ -12,7 +12,6 @@ if ! source "${source_dir}/global_fn.sh"; then
   exit 1
 fi
 
-# Installation of main components
 printf "\n%s - Installing ${SKY_BLUE}Quick Shell ${RESET} for the overdrive shell and Desktop Overview \n" "${NOTE}"
 
 install_packages "${quickshell_pkgs[@]}"

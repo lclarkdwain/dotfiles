@@ -4,19 +4,10 @@ local M = {}
 ---@param config Config
 function M.setup(config)
   config.font_size = 10
-  -- config.font_size = 12
 
   config.font = wezterm.font({ family = "Maple Mono NF" })
-  -- font with fallback
-  -- config.font = wezterm.font_with_fallback({
-  --   { family = "Fira Code", weight = 250, stretch = "Normal", style = "Normal" },
-  --   "Fira Code",
-  --   "JetBrains Mono",
-  --   "Hack",
-  -- })
 
   config.bold_brightens_ansi_colors = true
-  -- config.bold_brightens_ansi_colors = false
 
   config.font_rules = {
     {
@@ -43,9 +34,6 @@ function M.setup(config)
     font = wezterm.font("Maple Mono NF", { weight = "Bold" }),
     font_size = 9,
   }
-  -- config.window_frame = {
-  --   font = wezterm.font({ family = "JetBrainsMono Nerd Font Mono", weight = "Regular" }),
-  -- }
 end
 
 return M

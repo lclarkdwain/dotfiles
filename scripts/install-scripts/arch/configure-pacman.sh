@@ -16,7 +16,6 @@ lines_to_edit=(
   "ParallelDownloads"
 )
 
-# Uncomment specified lines if they are commented out
 for line in "${lines_to_edit[@]}"; do
   if grep -q "^#$line" "$pacman_conf"; then
     sudo sed -i "s/^#$line/$line/" "$pacman_conf"
@@ -26,7 +25,6 @@ for line in "${lines_to_edit[@]}"; do
   fi
 done
 
-# Add "ILoveCandy" below ParallelDownloads if it doesn't exist
 if grep -q "^ParallelDownloads" "$pacman_conf" && ! grep -q "^ILoveCandy" "$pacman_conf"; then
   sudo sed -i "/^ParallelDownloads/a ILoveCandy" "$pacman_conf"
   log ACTION "Added {MAGENTA}ILoveCandy{RESET} after {MAGENTA}ParallelDownloads{RESET}."
@@ -50,7 +48,6 @@ fi
 
 log ACTION "{MAGENTA}Pacman.conf{RESET} spicing up completed."
 
-# updating pacman.conf
 # -Syu, never a bare -Sy. Refreshing the sync database without upgrading leaves
 # the box in Arch's partial-upgrade state: the databases advertise versions that
 # are not installed, so the next `pacman -S <anything>` pulls a new library

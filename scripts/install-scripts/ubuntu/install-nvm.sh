@@ -19,7 +19,6 @@ log INFO "Installing NVM (Node Version Manager)..."
 # NVM will automatically use $XDG_CONFIG_HOME/nvm if XDG_CONFIG_HOME is set which in this case from sourced .zshenv
 PROFILE=/dev/null bash -c 'curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash'
 
-# Source NVM for current session
 export NVM_DIR="$XDG_CONFIG_HOME/nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
 

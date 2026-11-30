@@ -6,7 +6,6 @@ if ! source "${source_dir}/global_fn.sh"; then
   exit 1
 fi
 
-# Check if the 'input' group exists
 if grep -q '^input:' /etc/group; then
   log OK "{MAGENTA}input{RESET} group exists."
 else
@@ -15,7 +14,6 @@ else
   log "{MAGENTA}input{RESET} group created"
 fi
 
-# Add the user to the 'input' group
 sudo usermod -aG input "$(whoami)"
 log OK "{YELLOW}user{RESET} added to the {MAGENTA}input{RESET} group. Changes will take effect after you log out and log back in."
 

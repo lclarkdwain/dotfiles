@@ -59,7 +59,6 @@ spinner() {
   tput cnorm
 }
 
-# Function to install a single package using pacman
 install_pacman_package() {
   local force_reinstall=false
   local pkg=""
@@ -89,7 +88,6 @@ install_pacman_package() {
   fi
 }
 
-# Function to install a single package using an AUR helper
 install_aur_package() {
   local aur_helper=""
   if paru --version &>/dev/null; then
@@ -128,7 +126,6 @@ install_aur_package() {
   fi
 }
 
-# Function to install a single package (auto-detects AUR helper)
 install_package() {
   local aur_helper=""
   if paru --version &>/dev/null; then
@@ -144,11 +141,9 @@ install_package() {
   fi
 }
 
-# Function to install packages using pacman
 install_pacman_packages() {
   local force_reinstall=false
   local packages=()
-  # Parse arguments
   for arg in "$@"; do
     if [[ "$arg" == "--force" ]]; then
       force_reinstall=true
@@ -228,7 +223,6 @@ install_packages() {
   fi
 }
 
-# Function to uninstall a single package using pacman
 uninstall_pacman_package() {
   local cascade=false
   local nosave=false
@@ -260,7 +254,6 @@ uninstall_pacman_package() {
   fi
 }
 
-# Function to uninstall a single package using an AUR helper
 uninstall_aur_package() {
   local aur_helper=""
   if paru --version &>/dev/null; then
@@ -301,7 +294,6 @@ uninstall_aur_package() {
   fi
 }
 
-# Function to uninstall a single package (auto-detects AUR helper)
 uninstall_package() {
   local aur_helper=""
   if paru --version &>/dev/null; then
@@ -317,7 +309,6 @@ uninstall_package() {
   fi
 }
 
-# Function to uninstall packages using pacman
 uninstall_pacman_packages() {
   local cascade=false
   local nosave=false

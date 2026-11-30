@@ -70,10 +70,8 @@ execute_script() {
   fi
 }
 
-# List of services to check for active login managers
 services=("gdm.service" "gdm3.service" "lightdm.service" "lxdm.service")
 
-# Function to check if any login services are active
 check_services_running() {
   active_services=() # Array to store active services
   for svc in "${services[@]}"; do
@@ -94,21 +92,18 @@ if check_services_running; then
   log WARNING "The following login manager(s) are active:\n\n$active_list\n\nIf you want to install SDDM and SDDM theme, stop and disable the active services aboce, reboot before running this script again."
 fi
 
-# Check if NVIDIA GPU is detected
 nvidia_detected=false
 if lspci | grep -i "nvidia" &>/dev/null; then
   nvidia_detected=true
   log NOTE "NVIDIA GPU detected in your system.\n\nNOTE: The script will install nvidia-open-dkms (or keep an existing nvidia-dkms), nvidia-utils, and nvidia-settings."
 fi
 
-# Check if an Intel GPU is detected
 intel_gpu_detected=false
 if lspci | grep -Ei "(vga|3d|display).*intel" &>/dev/null; then
   intel_gpu_detected=true
   log NOTE "Intel GPU detected in your system.\n\nNOTE: The script will install intel-media-driver for video decoding."
 fi
 
-# Check if an AMD GPU is detected
 amd_gpu_detected=false
 if lspci | grep -Ei "(vga|3d|display).*\[AMD/ATI\]" &>/dev/null; then
   amd_gpu_detected=true
@@ -407,43 +402,5 @@ if [ ${#failed_scripts[@]} -gt 0 ]; then
 fi
 
 printf "\n%.0s" {1..1}
-
-# if pacman -Q hyprland &>/dev/null || pacman -Q hyprland-git &>/dev/null; then
-#   printf "\n ${tput_colors[GREEN]} 👌 Hyprland is installed. However, some essential packages may not be installed. Please see above!"
-#   printf "\n${tput_colors[CYAN]} Ignore this message if it states ${tput_colors[YELLOW]}All essential packages${tput_colors[RESET]} are installed as per above\n"
-#   sleep 2
-#   printf "\n%.0s" {1..2}
-#
-#   printf "\n${tput_colors[NOTE]} You can start Hyprland by typing ${tput_colors[SKY_BLUE]}Hyprland${tput_colors[RESET]} (IF SDDM is not installed) (note the capital H!).\n"
-#   printf "\n${tput_colors[NOTE]} However, it is ${tput_colors[YELLOW]}highly recommended to reboot${tput_colors[RESET]} your system.\n\n"
-#
-#   while true; do
-#     log ACTION "Would you like to reboot now? (y/n): "
-#     read HYP
-#     HYP=$(echo "$HYP" | tr '[:upper:]' '[:lower:]')
-#
-#     if [[ "$HYP" == "y" || "$HYP" == "yes" ]]; then
-#       log INFO "Rebooting now..."
-#       systemctl reboot
-#       break
-#     elif [[ "$HYP" == "n" || "$HYP" == "no" ]]; then
-#       log OK "You chose NOT to reboot"
-#       printf "\n%.0s" {1..1}
-#       # Check if NVIDIA GPU is present
-#       if lspci | grep -i "nvidia" &>/dev/null; then
-#         log INFO "However {YELLOW}NVIDIA GPU{RESET} detected. Reminder that you must REBOOT your SYSTEM..."
-#         printf "\n%.0s" {1..1}
-#       fi
-#       break
-#     else
-#       log WARN "Invalid response. Please answer with 'y' or 'n'."
-#     fi
-#   done
-# else
-#   # Print error message if neither package is installed
-#   printf "\n${tput_colors[YELLOW]} Hyprland is NOT installed. Please check logs/ directory..."
-#   printf "\n%.0s" {1..3}
-#   exit 1
-# fi
 
 printf "\n%.0s" {1..2}

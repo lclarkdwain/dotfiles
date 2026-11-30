@@ -88,12 +88,10 @@ local function move_actions(win)
     end
 end
 
--- Toggle function
 local home       = os.getenv("HOME")
 local config_dir = os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")
 local json       = require("utils.json") -- rxi's peak library
 
--- Default config
 local function default_config()
     return {
         communication = {
@@ -162,7 +160,6 @@ local function deep_match(actual, expected)
     end
 end
 
--- "if the client is running" etc function
 local function get_clients(clients, app_config, target_special)
     local matched_clients = {}
     if app_config and app_config.match then
@@ -198,7 +195,6 @@ local function shell_join(argv) -- uhh praise danny for this
     return table.concat(quoted, " ")
 end
 
--- Merge user config with defaults
 local function load_toggle_config()
     local config = default_config()
 

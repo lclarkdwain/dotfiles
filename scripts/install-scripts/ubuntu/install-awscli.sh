@@ -9,7 +9,6 @@ fi
 
 log INFO "Installing AWS CLI v2..."
 
-# Check if AWS CLI is already installed
 if command -v aws &>/dev/null; then
   CURRENT_VERSION=$(aws --version 2>&1 | cut -d' ' -f1 | cut -d'/' -f2)
   log INFO "AWS CLI is already installed: $CURRENT_VERSION"
@@ -24,29 +23,22 @@ if command -v aws &>/dev/null; then
   fi
 fi
 
-# Download AWS CLI v2
 log INFO "Downloading AWS CLI v2..."
 curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
 
-# Unzip the installer
 log INFO "Extracting installer..."
 unzip -q awscliv2.zip
 
-# Install AWS CLI
 log INFO "Installing AWS CLI v2..."
 if command -v aws &>/dev/null; then
-  # Update existing installation
   sudo ./aws/install --bin-dir /usr/local/bin --install-dir /usr/local/aws-cli --update
 else
-  # Fresh installation
   sudo ./aws/install --bin-dir /usr/local/bin --install-dir /usr/local/aws-cli
 fi
 
-# Clean up
 log INFO "Cleaning up installation files..."
 rm -rf aws awscliv2.zip
 
-# Verify installation
 if command -v aws &>/dev/null; then
   log SUCCESS "AWS CLI installed: $(aws --version)"
 else

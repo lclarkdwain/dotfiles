@@ -40,7 +40,6 @@ nvidia_lib32_pkgs=(
   lib32-vulkan-icd-loader
 )
 
-# nvidia stuff
 printf "${YELLOW} Checking for other hyprland packages and remove if any..${RESET}\n"
 if pacman -Qs hyprland >/dev/null; then
   printf "${YELLOW} Hyprland detected. removing to install Hyprland from official repo...${RESET}\n"
@@ -49,7 +48,6 @@ if pacman -Qs hyprland >/dev/null; then
   done
 fi
 
-# Install additional Nvidia packages
 printf "${YELLOW} Installing ${SKY_BLUE}Nvidia Packages and Linux headers${RESET}...\n"
 for krnl in $(cat /usr/lib/modules/*/pkgbase); do
   for NVIDIA in "${krnl}-headers" "${nvidia_pkgs[@]}"; do
@@ -122,19 +120,16 @@ fi
 if [ -f /etc/default/grub ]; then
   printf "${INFO} ${YELLOW}GRUB${RESET} bootloader detected\n" 2>&1 | log PIPE
 
-  # Check if nvidia-drm.modeset=1 is present
   if ! sudo grep -q "nvidia-drm.modeset=1" /etc/default/grub; then
     sudo sed -i -e 's/\(GRUB_CMDLINE_LINUX_DEFAULT=".*\)"/\1 nvidia-drm.modeset=1"/' /etc/default/grub
     printf "${OK} nvidia-drm.modeset=1 added to /etc/default/grub\n" 2>&1 | log PIPE
   fi
 
-  # Check if nvidia_drm.fbdev=1 is present
   if ! sudo grep -q "nvidia_drm.fbdev=1" /etc/default/grub; then
     sudo sed -i -e 's/\(GRUB_CMDLINE_LINUX_DEFAULT=".*\)"/\1 nvidia_drm.fbdev=1"/' /etc/default/grub
     printf "${OK} nvidia_drm.fbdev=1 added to /etc/default/grub\n" 2>&1 | log PIPE
   fi
 
-  # Regenerate GRUB configuration
   if sudo grep -q "nvidia-drm.modeset=1" /etc/default/grub || sudo grep -q "nvidia_drm.fbdev=1" /etc/default/grub; then
     sudo grub-mkconfig -o /boot/grub/grub.cfg
     printf "${INFO} ${YELLOW}GRUB${RESET} configuration regenerated\n" 2>&1 | log PIPE
@@ -152,7 +147,6 @@ if [ -f /boot/loader/loader.conf ]; then
 
   if [ "$backup_count" -ne "$conf_count" ]; then
     find /boot/loader/entries/ -type f -name "*.conf" | while read imgconf; do
-      # Backup conf
       sudo cp "$imgconf" "$imgconf.bak"
       printf "${INFO} Backup created for systemd-boot loader: %s\n" "$imgconf" 2>&1 | log PIPE
 
