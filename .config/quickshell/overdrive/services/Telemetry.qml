@@ -1,5 +1,5 @@
 pragma Singleton
-// Live system feeds for the desktop HUD; collects only while a HUD is on screen
+// Live system feeds for the dashboard: network rates, disk usage, uptime; collects only while it is open
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -7,13 +7,10 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    // set by each HUD while it is visible
+    // set by each dashboard window while it is open
     property int viewers: 0
     readonly property bool active: viewers > 0
 
-    property var journal: []
-    property var processes: []
-    property var network: []
     property var storage: []
     property int disk: 0
     // root filesystem's used and total size as df prints them, e.g. "205G"
@@ -33,30 +30,6 @@ Singleton {
     function push(list, line, max) {
         const out = list.concat([line]);
         return out.length > max ? out.slice(out.length - max) : out;
-    }
-
-    function rate(bytes) {
-        return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB/s" : (bytes / 1024).toFixed(1) + " KB/s";
-    }
-
-    // newest system journal lines, followed live
-    Process {
-        running: root.active
-        command: ["journalctl", "-f", "-n", "16", "-o", "short", "--no-hostname", "--no-pager"]
-        stdout: SplitParser {
-            onRead: line => root.journal = root.push(root.journal, line.replace(/^\w{3} \d+ /, ""), 16)
-        }
-    }
-
-    Process {
-        id: ps
-        command: ["sh", "-c", "ps -eo pcpu,pmem,comm --sort=-pcpu --no-headers | head -n 9"]
-        stdout: StdioCollector {
-            onStreamFinished: root.processes = text.trim().split("\n").map(l => {
-                const p = l.trim().split(/\s+/);
-                return p[0].padStart(5) + "%  " + p[1].padStart(4) + "%  " + p.slice(2).join(" ");
-            })
-        }
     }
 
     Process {
@@ -96,12 +69,10 @@ Singleton {
             const now = Date.now();
             if (root.lastNet) {
                 const dt = (now - root.lastNet.t) / 1000;
-                const time = Qt.formatTime(new Date(), "HH:mm:ss");
                 root.rxRate = (rx - root.lastNet.rx) / dt;
                 root.txRate = (tx - root.lastNet.tx) / dt;
                 root.rxHistory = root.push(root.rxHistory, root.rxRate, 60);
                 root.txHistory = root.push(root.txHistory, root.txRate, 60);
-                root.network = root.push(root.network, time + "   ↓ " + root.rate(root.rxRate).padStart(11) + "   ↑ " + root.rate(root.txRate).padStart(11), 8);
             }
             root.lastNet = { rx, tx, t: now };
         }
@@ -134,22 +105,15 @@ Singleton {
         onTriggered: netdev.reload()
     }
 
-    Timer {
-        interval: 2500
-        repeat: true
-        running: root.active
-        triggeredOnStart: true
-        onTriggered: {
-            ps.running = true;
-            uptimeFile.reload();
-        }
-    }
-
+    // uptime is shown in minutes, disk usage changes slowly
     Timer {
         interval: 30000
         repeat: true
         running: root.active
         triggeredOnStart: true
-        onTriggered: df.running = true
+        onTriggered: {
+            df.running = true;
+            uptimeFile.reload();
+        }
     }
 }

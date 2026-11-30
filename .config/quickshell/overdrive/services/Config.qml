@@ -9,6 +9,7 @@ Singleton {
 
     property alias bar: adapter.bar
     property alias desktop: adapter.desktop
+    property alias dev: adapter.dev
     property alias dashboard: adapter.dashboard
     property alias clock: adapter.clock
     property alias weather: adapter.weather
@@ -77,6 +78,11 @@ Singleton {
             property JsonObject desktop: JsonObject {
                 property bool hud: true
                 property bool mediaCard: true
+            }
+
+            // folders the HUD searches, three levels deep, for git repositories with pending work
+            property JsonObject dev: JsonObject {
+                property var roots: ["~/code", "~/Projects", "~/src"]
             }
 
             property JsonObject dashboard: JsonObject {
