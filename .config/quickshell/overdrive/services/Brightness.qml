@@ -22,7 +22,8 @@ Singleton {
     function flush() {
         if (pending === 0)
             return;
-        adjust.command = ["brightnessctl", "-m", "set", pending > 0 ? `${pending}%+` : `${-pending}%-`];
+        // backlight only: without one (desktops) brightnessctl falls back to an LED such as Scroll Lock
+        adjust.command = ["brightnessctl", "-m", "--class=backlight", "set", pending > 0 ? `${pending}%+` : `${-pending}%-`];
         pending = 0;
         adjust.running = true;
     }
