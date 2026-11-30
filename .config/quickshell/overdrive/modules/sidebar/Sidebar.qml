@@ -58,7 +58,13 @@ PanelWindow {
         anchors.bottomMargin: 24
         width: 432
         title: "CONTROL"
-        subtitle: Qt.formatDate(new Date(), "ddd dd.MM").toUpperCase()
+        subtitle: Qt.formatDate(today.date, "ddd dd.MM").toUpperCase()
+
+        // the window lives all session, so the date needs a clock to roll over at midnight
+        SystemClock {
+            id: today
+            precision: SystemClock.Hours
+        }
 
         // swallow clicks inside the panel
         MouseArea { anchors.fill: parent }
