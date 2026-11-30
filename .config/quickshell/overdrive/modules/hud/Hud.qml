@@ -25,7 +25,7 @@ PanelWindow {
         Worktrees.viewers += d;
         Vpn.viewers += d;
         Sensors.viewers += d;
-        Gpu.viewers += d;
+        Gpu.glanceViewers += d;
         counted = shown;
     }
     onShownChanged: syncViewer()
@@ -37,7 +37,7 @@ PanelWindow {
         Worktrees.viewers -= 1;
         Vpn.viewers -= 1;
         Sensors.viewers -= 1;
-        Gpu.viewers -= 1;
+        Gpu.glanceViewers -= 1;
     }
 
     // { label, value, level }: level OK, WARN or ALERT is scored; INFO and "--" (not known yet) are not
@@ -91,9 +91,10 @@ PanelWindow {
         { label: "CPU", value: SysStats.cpu + "%", detail: SysStats.cpuTemp + "°C", load: SysStats.cpu, hot: SysStats.cpu > 85 || SysStats.cpuTemp > 85 },
         {
             label: "GPU",
-            value: !Gpu.present ? "--" : Gpu.sleeping ? "ASLEEP" : Gpu.load + "%",
-            detail: Gpu.present && !Gpu.sleeping ? Gpu.temp + "°C" : "",
-            load: Gpu.present && !Gpu.sleeping ? Gpu.load : -1,
+            // awake but not polled: reading it would keep a card that may sleep from sleeping
+            value: !Gpu.present ? "--" : Gpu.sleeping ? "ASLEEP" : Gpu.polling ? Gpu.load + "%" : "AWAKE",
+            detail: Gpu.polling ? Gpu.temp + "°C" : "",
+            load: Gpu.polling ? Gpu.load : -1,
             hot: Gpu.temp > 85
         },
         { label: "LOAD", value: Sensors.load.map(l => l.toFixed(2)).join("  "), detail: "1  5  15 MIN", load: -1, hot: false },

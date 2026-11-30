@@ -1,6 +1,8 @@
 pragma Singleton
 // NVIDIA GPU load, temperature and memory while something shows them. Never wakes a sleeping GPU:
 // it checks the PCI runtime power state first, because nvidia-smi would bring the card out of D3.
+// Glance viewers (the desktop HUD) also never keep an awake card from sleeping: each nvidia-smi call resets
+// its idle timer, so they get load and temperature only when runtime power management is off anyway.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -9,6 +11,11 @@ Singleton {
     id: root
 
     property int viewers: 0
+    property int glanceViewers: 0
+    // power/control is "auto" when the card may suspend itself, "on" when it stays awake regardless
+    property bool canSleep: false
+    // whether load, temp and memory are being kept current
+    readonly property bool polling: present && !sleeping && (viewers > 0 || !canSleep)
     property string name: ""
     property string device: ""
     property bool sleeping: false
@@ -29,11 +36,17 @@ Singleton {
     }
 
     FileView {
+        id: control
+        path: root.device ? root.device + "/power/control" : ""
+        onLoaded: root.canSleep = text().trim() === "auto"
+    }
+
+    FileView {
         id: power
         path: root.device ? root.device + "/power/runtime_status" : ""
         onLoaded: {
             root.sleeping = text().trim() === "suspended";
-            if (!root.sleeping)
+            if (root.polling)
                 smi.running = true;
         }
     }
@@ -56,14 +69,15 @@ Singleton {
     }
 
     Timer {
-        interval: 2500
+        interval: root.viewers > 0 ? 2500 : 5000
         repeat: true
-        running: root.viewers > 0 && root.present
+        running: (root.viewers > 0 || root.glanceViewers > 0) && root.present
         triggeredOnStart: true
         onTriggered: {
+            control.reload();
             power.reload();
-            const h = root.history.concat([root.sleeping ? 0 : root.load]);
-            root.history = h.slice(-60);
+            if (root.viewers > 0)
+                root.history = root.history.concat([root.sleeping ? 0 : root.load]).slice(-60);
         }
     }
 }
