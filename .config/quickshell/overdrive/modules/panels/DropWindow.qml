@@ -7,6 +7,7 @@ PanelOverlay {
 
     property alias title: frame.title
     property alias subtitle: frame.subtitle
+    property alias sign: frame.sign
     property alias headerRight: frame.headerRight
     property alias frameWidth: frame.width
     property alias frameHeight: frame.height

@@ -1,4 +1,4 @@
-// Section heading inside panels, e.g. "// OUTPUT"
+// Section heading inside panels, e.g. "OUTPUT"; the coral colour marks it, no prefix
 import QtQuick
 import qs.theme
 

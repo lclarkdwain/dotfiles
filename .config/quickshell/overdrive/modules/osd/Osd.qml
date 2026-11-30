@@ -98,19 +98,10 @@ Scope {
             anchors.fill: parent
             shown: root.shown
 
-            Chamfer {
+            HudFrame {
                 anchors.fill: parent
-                topRight: 12
-                bottomLeft: 12
-                fill: Qt.alpha(Theme.bg, 0.95)
-                stroke: Theme.line
-            }
-
-            Ticks {
-                anchors.fill: parent
-                size: 10
-                bottomRight: false
-                color: card.sign
+                cut: 12
+                sign: card.sign
             }
 
             Row {

@@ -1,6 +1,5 @@
-// Selectable list row on a notched plate: cyan outline when active, brighter edge on hover
+// Selectable list row with no decoration of its own; callers mark the active row through its text
 import QtQuick
-import qs.theme
 
 Item {
     id: root
@@ -10,15 +9,6 @@ Item {
     signal clicked
 
     height: 32
-
-    Chamfer {
-        anchors.fill: parent
-        z: -1
-        topRight: 6
-        notch: 4
-        fill: root.active ? Theme.surface : "transparent"
-        stroke: root.active ? Theme.accent : area.containsMouse ? Theme.dim : Theme.line
-    }
 
     MouseArea {
         id: area

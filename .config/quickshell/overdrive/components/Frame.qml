@@ -1,4 +1,4 @@
-// Chamfered panel with a title row and corner ticks, for drop-downs and popups
+// Panel with a circuit-trace outline (HudFrame) and a title row, for drop-downs and popups
 import QtQuick
 import qs.theme
 
@@ -9,20 +9,12 @@ Item {
     property alias headerRight: header.data
     property string title: ""
     property string subtitle: ""
-    property int cut: 16
+    property color sign: Theme.accent
 
-    Chamfer {
+    HudFrame {
         anchors.fill: parent
-        topRight: root.cut
-        bottomLeft: root.cut
+        sign: root.sign
         fill: Theme.bg
-        stroke: Theme.line
-    }
-
-    Ticks {
-        anchors.fill: parent
-        size: 12
-        bottomRight: false
     }
 
     Row {

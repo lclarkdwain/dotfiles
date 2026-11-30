@@ -39,6 +39,7 @@ DropWindow {
 
     name: "net"
     title: "NETWORK"
+    sign: Theme.sign.network
     subtitle: "WI-FI"
     exclusiveKeys: askFor !== null
     frameWidth: 420

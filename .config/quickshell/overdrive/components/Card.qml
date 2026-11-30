@@ -1,4 +1,4 @@
-// Sub-panel inside a Frame: surface plate, hairline border, corner ticks in the edge colour, label top-left
+// Sub-panel inside a Frame: a plain sub frame with a slash run in the edge colour, label top-left
 import QtQuick
 import qs.theme
 
@@ -11,13 +11,13 @@ Rectangle {
     property color edge: Theme.accent
     property int pad: 12
 
-    color: Qt.alpha(Theme.surface, 0.8)
-    border.color: Theme.line
+    color: "transparent"
 
-    Ticks {
+    HudFrame {
         anchors.fill: parent
-        size: 8
-        color: root.edge
+        sub: true
+        sign: root.edge
+        fill: Qt.alpha(Theme.surface, 0.8)
     }
 
     Text {

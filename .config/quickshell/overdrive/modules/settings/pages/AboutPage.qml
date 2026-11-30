@@ -76,7 +76,7 @@ Page {
         }
     }
 
-    Heading { text: "// SYSTEM" }
+    Heading { text: "SYSTEM" }
 
     Repeater {
         model: ["OS", "KERNEL", "CPU", "GPU", "MEMORY", "PACKAGES", "HYPRLAND", "QUICKSHELL"]
@@ -88,7 +88,7 @@ Page {
         }
     }
 
-    Heading { text: "// FILES" }
+    Heading { text: "FILES" }
 
     SettingRow { label: "SHELL SETTINGS"; description: "~/.config/overdrive/shell.json  (this window writes it)" }
     SettingRow { label: "SCHEMES"; description: "~/.config/overdrive/schemes  (run overdrive-theme after editing one)" }

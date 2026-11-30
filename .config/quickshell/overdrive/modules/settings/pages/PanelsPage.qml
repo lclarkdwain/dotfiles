@@ -15,7 +15,7 @@ Page {
         onToggled: Config[section][key] = !Config[section][key]
     }
 
-    Heading { text: "// BAR"; topPadding: 0 }
+    Heading { text: "BAR"; topPadding: 0 }
 
     SettingRow { label: "WORKSPACES"; description: "Numbered workspace cells on the left."; Switch { section: "bar"; key: "workspaces" } }
     SettingRow { label: "OPEN WINDOWS"; description: "Icons of the windows on the current workspace; click to focus, middle-click to close."; Switch { section: "bar"; key: "windows" } }
@@ -30,7 +30,7 @@ Page {
     SettingRow { label: "BLUETOOTH"; description: "Bluetooth state; click for the device panel."; Switch { section: "bar"; key: "bt" } }
     SettingRow { label: "BATTERY"; description: "Charge meter, on laptops."; Switch { section: "bar"; key: "bat" } }
 
-    Heading { text: "// BAR OVERFLOW" }
+    Heading { text: "BAR OVERFLOW" }
 
     Note { text: "When the bar runs out of room, plates fold into the +N plate beside the clock; hovering it deals them back in. Pinned plates stay in the bar unless nothing else is left to fold. Alerts and the volume, battery and power group at the right edge always stay." }
 
@@ -40,16 +40,16 @@ Page {
     SettingRow { label: "PIN NETWORK"; description: "Keep the network plate in the bar."; Switch { section: "pin"; key: "net" } }
     SettingRow { label: "PIN BLUETOOTH"; description: "Keep the Bluetooth plate in the bar."; Switch { section: "pin"; key: "bt" } }
 
-    Heading { text: "// DESKTOP" }
+    Heading { text: "DESKTOP" }
 
     SettingRow { label: "TELEMETRY HUD"; description: "Live system readouts and feeds on empty workspaces."; Switch { section: "desktop"; key: "hud" } }
     SettingRow { label: "MEDIA CARD"; description: "Now-playing card in the bottom left of empty workspaces."; Switch { section: "desktop"; key: "mediaCard" } }
 
-    Heading { text: "// DASHBOARD" }
+    Heading { text: "DASHBOARD" }
 
     SettingRow { label: "OPEN ON HOVER"; description: "Drop the dashboard down when the pointer reaches the bar's clock. Off: click the clock or press Super+K."; Switch { section: "dashboard"; key: "hover" } }
 
-    Heading { text: "// SIDEBAR" }
+    Heading { text: "SIDEBAR" }
 
     SettingRow { label: "OPEN ON HOVER"; description: "Open the sidebar when the pointer reaches the screen's bottom-right corner. Off: press Super+N."; Switch { section: "sidebar"; key: "hover" } }
 }

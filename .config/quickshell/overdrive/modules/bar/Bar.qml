@@ -48,11 +48,6 @@ PanelWindow {
             height: 1
             color: Theme.line
         }
-
-        Ticks {
-            anchors.fill: parent
-            size: 12
-        }
     }
 
     Item {

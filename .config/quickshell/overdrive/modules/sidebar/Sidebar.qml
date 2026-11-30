@@ -72,7 +72,7 @@ PanelOverlay {
                 width: parent.width
                 spacing: 8
 
-                Heading { text: "// QUICK TOGGLES"; topPadding: 0 }
+                Heading { text: "QUICK TOGGLES"; topPadding: 0 }
 
                 Grid {
                     columns: 4
@@ -153,7 +153,7 @@ PanelOverlay {
 
                 Item { width: 1; height: 4 }
 
-                Heading { text: "// RECORDING"; topPadding: 0 }
+                Heading { text: "RECORDING"; topPadding: 0 }
 
                 Row {
                     spacing: 6
@@ -267,7 +267,7 @@ PanelOverlay {
                     width: parent.width
                     height: notifHeading.implicitHeight
 
-                    Heading { id: notifHeading; text: "// NOTIFICATIONS : " + Notifs.history.count; topPadding: 0 }
+                    Heading { id: notifHeading; text: "NOTIFICATIONS : " + Notifs.history.count; topPadding: 0 }
 
                     Button {
                         anchors.right: parent.right

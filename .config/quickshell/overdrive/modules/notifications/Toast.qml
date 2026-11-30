@@ -100,18 +100,10 @@ Item {
             anchors.right: parent.right
             height: col.implicitHeight + 20
 
-            Chamfer {
+            HudFrame {
                 anchors.fill: parent
-                topRight: 14
-                fill: Qt.alpha(Theme.bg, 0.92)
-                stroke: Theme.line
-            }
-
-            Ticks {
-                anchors.fill: parent
-                size: 9
-                bottomRight: false
-                color: root.critical ? Theme.alert : Theme.accent
+                cut: 12
+                sign: root.critical ? Theme.alert : Theme.accent
             }
 
             Column {

@@ -277,13 +277,11 @@ Scope {
                 }
             }
 
-            Rectangle {
+            Rule {
                 id: rule
                 anchors.top: head.bottom
-                anchors.topMargin: 8
+                anchors.topMargin: 6
                 width: 560 * root.reveal(0.05, 0.4)
-                height: 1
-                color: Theme.line
             }
 
             ListView {
@@ -439,15 +437,9 @@ Scope {
                 height: card.implicitHeight + 40
                 opacity: root.reveal(0.2, 0.4)
 
-                Rectangle {
+                HudFrame {
                     anchors.fill: parent
-                    color: Theme.surface
-                    border.color: Theme.line
-                }
-
-                Ticks {
-                    anchors.fill: parent
-                    size: 12
+                    fill: Theme.surface
                 }
 
                 Column {

@@ -14,6 +14,7 @@ DropWindow {
 
     name: "bt"
     title: "BLUETOOTH"
+    sign: Theme.sign.network
     frameWidth: 420
     frameHeight: 130 + Math.max(1, devices.length) * 38
     onVisibleChanged: if (!visible && adapter && adapter.discovering) adapter.discovering = false

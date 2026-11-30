@@ -61,7 +61,7 @@ Page {
         writeLayout.running = true;
     }
 
-    Heading { text: "// KEYBOARD"; topPadding: 0 }
+    Heading { text: "KEYBOARD"; topPadding: 0 }
 
     SettingRow {
         label: "LAYOUT"
@@ -91,7 +91,7 @@ Page {
         color: root.status.startsWith("LAYOUT SET") ? Theme.accentHi : Theme.warn
     }
 
-    Heading { text: "// CLOCK" }
+    Heading { text: "CLOCK" }
 
     SettingRow {
         label: "12-HOUR CLOCK"
@@ -100,7 +100,7 @@ Page {
         Toggle { on: Config.clock.twelveHour; onToggled: Config.clock.twelveHour = !Config.clock.twelveHour }
     }
 
-    Heading { text: "// WEATHER" }
+    Heading { text: "WEATHER" }
 
     SettingRow {
         label: "CITY"

@@ -25,6 +25,7 @@ DropWindow {
 
     name: "sound"
     title: "AUDIO"
+    sign: Theme.sign.audio
     frameWidth: 440
     frameHeight: 250 + sinks.length * 34 + Math.max(1, streams.length) * 46
 
@@ -52,6 +53,8 @@ DropWindow {
             spacing: 10
 
             Slider {
+
+                on: Theme.sign.audio
                 width: parent.width - 48
                 height: 16
                 count: 30
@@ -70,7 +73,7 @@ DropWindow {
             }
         }
 
-        Heading { text: "// OUTPUT" }
+        Heading { text: "OUTPUT" }
 
         Repeater {
             model: root.sinks
@@ -109,7 +112,7 @@ DropWindow {
             }
         }
 
-        Heading { text: "// APPLICATIONS" }
+        Heading { text: "APPLICATIONS" }
 
         Note {
             visible: root.streams.length === 0
@@ -143,6 +146,8 @@ DropWindow {
                     spacing: 10
 
                     Slider {
+
+                        on: Theme.sign.audio
                         width: parent.width - 40
                         height: 10
                         count: 28
@@ -162,13 +167,15 @@ DropWindow {
             }
         }
 
-        Heading { text: "// INPUT" }
+        Heading { text: "INPUT" }
 
         Row {
             width: parent.width
             spacing: 10
 
             Slider {
+
+                on: Theme.sign.audio
                 width: parent.width - 110
                 height: 10
                 count: 24

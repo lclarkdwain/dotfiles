@@ -19,13 +19,23 @@ Flickable {
         spacing: root.spacing
     }
 
-    // thin scroll indicator on the right
+    // scroll position on the right: a faint track, and a thumb that brightens while scrolling
     Rectangle {
         visible: root.contentHeight > root.height
-        x: root.width - 4
+        x: root.width - 2
+        width: 1
+        height: root.height
+        color: Theme.line
+    }
+
+    Rectangle {
+        visible: root.contentHeight > root.height
+        x: root.width - 3
         y: root.visibleArea.yPosition * root.height
         width: 3
         height: root.visibleArea.heightRatio * root.height
-        color: Theme.dim
+        color: Theme.accent
+        opacity: root.moving ? 0.9 : 0.35
+        Behavior on opacity { NumberAnimation { duration: 250 } }
     }
 }

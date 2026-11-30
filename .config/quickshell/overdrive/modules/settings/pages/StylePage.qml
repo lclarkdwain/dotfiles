@@ -95,7 +95,7 @@ Page {
         }
 
         Heading {
-            text: "// WALLPAPERS : " + images.count
+            text: "WALLPAPERS : " + images.count
             topPadding: 0
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -160,7 +160,7 @@ Page {
         width: parent.width
         spacing: 10
 
-        Heading { text: "// WALLPAPER"; topPadding: 0 }
+        Heading { text: "WALLPAPER"; topPadding: 0 }
 
         Row {
             spacing: 16
@@ -219,7 +219,7 @@ Page {
             }
         }
 
-        Heading { text: "// COLOUR SCHEME" }
+        Heading { text: "COLOUR SCHEME" }
 
         Note {
             width: parent.width
@@ -329,7 +329,7 @@ Page {
             }
         }
 
-        Heading { text: "// ACTIVE COLOURS" }
+        Heading { text: "ACTIVE COLOURS" }
 
         Flow {
             width: parent.width
@@ -381,7 +381,7 @@ Page {
             color: root.status.includes("FAILED") ? Theme.alert : Theme.accentHi
         }
 
-        Heading { text: "// MOTION" }
+        Heading { text: "MOTION" }
 
         SettingRow {
             label: "GLITCH TRANSITIONS"

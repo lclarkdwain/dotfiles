@@ -16,7 +16,7 @@ Item {
         anchors.bottom: parent.bottom
         width: parent.width
         height: 1
-        color: Theme.line
+        color: Qt.alpha(Theme.line, 0.7)
     }
 
     Column {

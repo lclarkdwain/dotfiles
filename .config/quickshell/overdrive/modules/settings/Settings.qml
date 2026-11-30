@@ -101,7 +101,7 @@ Scope {
                                 width: parent.width
                                 spacing: 4
 
-                                Heading { text: "// " + group.modelData.name }
+                                Heading { text: group.modelData.name }
 
                                 Repeater {
                                     model: group.modelData.pages
