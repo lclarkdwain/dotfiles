@@ -12,6 +12,7 @@ Page {
     id: root
 
     readonly property string home: Quickshell.env("HOME")
+    readonly property string schemes: (Quickshell.env("XDG_CONFIG_HOME") || home + "/.config") + "/overdrive/schemes"
     readonly property string folder: Quickshell.env("OVERDRIVE_WALLPAPERS") || (Quickshell.env("XDG_PICTURES_DIR") || home + "/Pictures") + "/Wallpapers"
     readonly property string thumbs: (Quickshell.env("XDG_CACHE_HOME") || home + "/.cache") + "/overdrive/thumbs"
     property string current: ""
@@ -228,7 +229,7 @@ Page {
 
         FolderListModel {
             id: schemeFiles
-            folder: "file://" + root.home + "/.config/overdrive/schemes"
+            folder: "file://" + root.schemes
             nameFilters: ["*.toml"]
             showDirs: false
             sortField: FolderListModel.Name
@@ -268,7 +269,7 @@ Page {
                     height: 92
 
                     FileView {
-                        path: card.isDynamic ? "" : root.home + "/.config/overdrive/schemes/" + card.modelData + ".toml"
+                        path: card.isDynamic ? "" : root.schemes + "/" + card.modelData + ".toml"
                         watchChanges: true
                         onFileChanged: reload()
                         onLoaded: card.src = text()
@@ -364,7 +365,7 @@ Page {
             Button {
                 visible: Config.style.scheme !== "dynamic"
                 text: "EDIT SCHEME"
-                onClicked: Quickshell.execDetached([...Config.terminal, "nvim", root.home + "/.config/overdrive/schemes/" + Config.style.scheme + ".toml"])
+                onClicked: Quickshell.execDetached([...Config.terminal, "nvim", root.schemes + "/" + Config.style.scheme + ".toml"])
             }
 
             Button {
