@@ -49,7 +49,7 @@ Scope {
 
         name: "power"
         exclusiveKeys: true
-        color: Qt.alpha(Theme.crust, 0.9)
+        backdrop: Qt.alpha(Theme.crust, 0.9)
 
         onVisibleChanged: {
             if (visible) {

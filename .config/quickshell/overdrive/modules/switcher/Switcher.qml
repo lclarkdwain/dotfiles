@@ -68,7 +68,7 @@ Scope {
 
         name: "switcher"
         exclusiveKeys: true
-        color: Qt.alpha(Theme.crust, 0.8)
+        backdrop: Qt.alpha(Theme.crust, 0.8)
 
         onVisibleChanged: {
             if (visible) {

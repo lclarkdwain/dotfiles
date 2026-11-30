@@ -9,8 +9,12 @@ PanelWindow {
 
     required property string name
     property bool exclusiveKeys: false
+    // screen dim behind the content; it tears with the content
+    property color backdrop: "transparent"
+    readonly property bool wanted: Panels.open === name
+    default property alias content: fx.content
 
-    visible: Panels.open === name
+    visible: wanted || fx.present
     Component.onCompleted: {
         if (!Panels.names.includes(name))
             console.warn(`PanelOverlay: "${name}" is missing from Panels.names`);
@@ -23,7 +27,7 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "overdrive-" + name
-    WlrLayershell.keyboardFocus: !visible ? WlrKeyboardFocus.None : exclusiveKeys ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
+    WlrLayershell.keyboardFocus: !wanted ? WlrKeyboardFocus.None : exclusiveKeys ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
 
     MouseArea {
         anchors.fill: parent
@@ -39,5 +43,16 @@ PanelWindow {
         id: escapeCatcher
         focus: true
         Keys.onEscapePressed: Panels.close()
+    }
+
+    Glitch {
+        id: fx
+        anchors.fill: parent
+        shown: root.wanted
+
+        Rectangle {
+            anchors.fill: parent
+            color: root.backdrop
+        }
     }
 }

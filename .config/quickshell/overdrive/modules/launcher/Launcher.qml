@@ -103,7 +103,7 @@ Scope {
 
         name: "launcher"
         exclusiveKeys: true
-        color: Qt.alpha(Theme.crust, 0.85)
+        backdrop: Qt.alpha(Theme.crust, 0.85)
 
         onAppsChanged: sel = 0
         onVisibleChanged: {

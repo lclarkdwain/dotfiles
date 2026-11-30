@@ -68,6 +68,8 @@ Singleton {
             // colour scheme: a file in ~/.config/overdrive/schemes, or "dynamic" for the wallpaper's colours
             property JsonObject style: JsonObject {
                 property string scheme: "signal"
+                // tear panels in and out with the glitch shader; off leaves plain cuts
+                property bool glitch: true
             }
 
             // VPN providers added in settings, and the one the sidebar toggle uses

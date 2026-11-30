@@ -380,5 +380,13 @@ Page {
             text: root.status
             color: root.status.includes("FAILED") ? Theme.alert : Theme.accentHi
         }
+
+        Heading { text: "◆  MOTION" }
+
+        SettingRow {
+            label: "GLITCH TRANSITIONS"
+            description: "Tear panels in and out with a colour split. Off opens and closes them instantly."
+            Toggle { on: Config.style.glitch; onToggled: Config.style.glitch = !Config.style.glitch }
+        }
     }
 }
