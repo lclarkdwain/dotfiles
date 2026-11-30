@@ -10,13 +10,26 @@ Singleton {
     property int percent: 0
     signal changed
 
+    // steps that arrive while brightnessctl runs add up here and run together once it exits
+    property int pending: 0
+
     function step(delta) {
-        adjust.command = ["brightnessctl", "-m", "set", delta > 0 ? `${delta}%+` : `${-delta}%-`];
+        pending += delta;
+        if (!adjust.running)
+            flush();
+    }
+
+    function flush() {
+        if (pending === 0)
+            return;
+        adjust.command = ["brightnessctl", "-m", "set", pending > 0 ? `${pending}%+` : `${-pending}%-`];
+        pending = 0;
         adjust.running = true;
     }
 
     Process {
         id: adjust
+        onExited: root.flush()
         stdout: StdioCollector {
             // machine output: device,class,current,percent%,max
             onStreamFinished: {
