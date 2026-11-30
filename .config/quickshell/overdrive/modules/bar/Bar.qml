@@ -74,6 +74,7 @@ PanelWindow {
 
             Workspaces {
                 id: workspaces
+                barScreen: bar.screen
                 visible: Config.bar.workspaces
             }
 
