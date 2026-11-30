@@ -184,6 +184,28 @@ else
   log INFO "Skipping Docker."
 fi
 
+security_wanted=false
+printf "\n%.0s" {1..1}
+read -rp "Install the security tools (arch-audit for CVEs, nmap, lynis)? [y/N]: " security_response
+security_response=${security_response,,}
+if [[ "$security_response" == "y" || "$security_response" == "yes" ]]; then
+  security_wanted=true
+  log INFO "Security tools will be installed."
+else
+  log INFO "Skipping the security tools."
+fi
+
+firewall_wanted=false
+printf "\n%.0s" {1..1}
+read -rp "Turn on the nftables firewall? Unsolicited incoming connections are dropped, except SSH; Docker containers keep network access. [y/N]: " firewall_response
+firewall_response=${firewall_response,,}
+if [[ "$firewall_response" == "y" || "$firewall_response" == "yes" ]]; then
+  firewall_wanted=true
+  log INFO "The firewall will be turned on."
+else
+  log INFO "Leaving the firewall off."
+fi
+
 gamedev_wanted=false
 printf "\n%.0s" {1..1}
 read -rp "Install the game dev stack (Godot, Blender, Krita, Audacity, RenderDoc, Git LFS)? [y/N]: " gamedev_response
@@ -350,6 +372,16 @@ sleep 1
 
 if [ "$docker_wanted" == "true" ]; then
   execute_script "install-docker.sh"
+  sleep 1
+fi
+
+if [ "$security_wanted" == "true" ]; then
+  execute_script "install-security.sh"
+  sleep 1
+fi
+
+if [ "$firewall_wanted" == "true" ]; then
+  execute_script "configure-firewall.sh"
   sleep 1
 fi
 
