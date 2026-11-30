@@ -48,10 +48,11 @@ Singleton {
         }
     }
 
-    // keep-awake: hold a logind idle lock, which hypridle honours
+    // keep-awake: hold a logind idle lock, which hypridle honours; cat exits when the shell dies
     Process {
         running: root.keepAwake
-        command: ["systemd-inhibit", "--what=idle", "--who=overdrive", "--why=Keep-awake toggle", "sleep", "infinity"]
+        stdinEnabled: true
+        command: ["systemd-inhibit", "--what=idle", "--who=overdrive", "--why=Keep-awake toggle", "cat"]
     }
 
     IpcHandler {
