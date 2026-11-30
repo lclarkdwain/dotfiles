@@ -1,5 +1,6 @@
 // Dashboard media tab: cover and visualiser, track, progress, controls and the list of players
 import QtQuick
+import QtQuick.Layouts
 import qs.components
 import qs.services
 import qs.theme
@@ -9,47 +10,54 @@ Item {
 
     readonly property var p: Media.player
 
-    Row {
+    RowLayout {
         anchors.fill: parent
         spacing: 12
 
         Card {
-            width: 300
-            height: parent.height
+            Layout.preferredWidth: 300
+            Layout.fillHeight: true
             title: "NOW PLAYING"
 
-            Column {
+            // square cover as wide as the card; the visualiser takes the height left below it
+            ColumnLayout {
+                anchors.fill: parent
                 spacing: 10
 
                 Cover {
-                    width: 274
-                    height: 274
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: width
                 }
 
                 Visualiser {
-                    width: 274
-                    height: 36
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
                 }
             }
         }
 
-        Column {
-            width: parent.width - 312
-            height: parent.height
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
             spacing: 12
 
+            // the track takes the free height, its details and controls centred as one group
             Card {
-                width: parent.width
-                height: 210
+                Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: root.p ? (root.p.identity || "PLAYER").toUpperCase() : "MEDIA"
                 note: !root.p ? "" : Media.playing ? "PLAYING  ●" : "PAUSED"
 
-                Column {
-                    width: parent.width
+                ColumnLayout {
+                    anchors.fill: parent
                     spacing: 6
 
+                    Item { Layout.fillHeight: true }
+
                     Text {
-                        width: parent.width
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
                         elide: Text.ElideRight
                         text: root.p ? (root.p.trackTitle || "UNKNOWN TRACK") : "NOTHING PLAYING"
                         color: Theme.bright
@@ -59,7 +67,7 @@ Item {
                     }
 
                     Text {
-                        width: parent.width
+                        Layout.fillWidth: true
                         elide: Text.ElideRight
                         text: root.p ? (root.p.trackArtist || "") : "START MUSIC OR A VIDEO"
                         color: Theme.fg
@@ -68,8 +76,9 @@ Item {
                     }
 
                     Text {
-                        width: parent.width
+                        Layout.fillWidth: true
                         elide: Text.ElideRight
+                        visible: text !== ""
                         text: root.p && root.p.trackAlbum ? root.p.trackAlbum.toUpperCase() : ""
                         color: Theme.dim
                         font.family: Theme.text
@@ -77,9 +86,10 @@ Item {
                         font.letterSpacing: 1
                     }
 
-                    Item { width: 1; height: 6 }
+                    Item { Layout.preferredHeight: 14 }
 
-                    Row {
+                    RowLayout {
+                        Layout.fillWidth: true
                         spacing: 8
 
                         Text {
@@ -87,14 +97,12 @@ Item {
                             color: Theme.muted
                             font.family: Theme.mono
                             font.pixelSize: 11
-                            anchors.verticalCenter: parent.verticalCenter
                         }
 
                         Slider {
-                            width: 380
-                            height: 12
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 12
                             count: 40
-                            anchors.verticalCenter: parent.verticalCenter
                             value: root.p && root.p.length > 0 ? root.p.position / root.p.length * 100 : 0
                             onMoved: v => { if (root.p && root.p.canSeek && root.p.length > 0) root.p.position = v / 100 * root.p.length; }
                         }
@@ -104,7 +112,6 @@ Item {
                             color: Theme.dim
                             font.family: Theme.mono
                             font.pixelSize: 11
-                            anchors.verticalCenter: parent.verticalCenter
                         }
                     }
 
@@ -124,16 +131,20 @@ Item {
                             onMoved: v => { if (root.p && root.p.volumeSupported) root.p.volume = v / 100; }
                         }
                     }
+
+                    Item { Layout.fillHeight: true }
                 }
             }
 
+            // as tall as its rows: 28 for the title strip and 12 bottom padding
             Card {
-                width: parent.width
-                height: parent.height - 210 - 12
+                Layout.fillWidth: true
+                Layout.preferredHeight: 40 + playerList.implicitHeight
                 title: "PLAYERS"
                 note: Media.players.length + " FOUND"
 
                 Column {
+                    id: playerList
                     width: parent.width
                     spacing: 6
 

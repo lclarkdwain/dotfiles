@@ -16,6 +16,9 @@ Singleton {
     property var network: []
     property var storage: []
     property int disk: 0
+    // root filesystem's used and total size as df prints them, e.g. "205G"
+    property string diskUsed: ""
+    property string diskSize: ""
     property string uptime: ""
     property string kernel: ""
     property string host: ""
@@ -71,6 +74,8 @@ Singleton {
                 root.storage = rows.slice(0, 7).map(r => (r[0].length > 18 ? "…" + r[0].slice(-17) : r[0]).padEnd(19) + r[1].padStart(6) + " / " + r[2].padEnd(6) + r[3].padStart(5));
                 const rootfs = rows.find(r => r[0] === "/");
                 root.disk = rootfs ? parseInt(rootfs[3]) : 0;
+                root.diskUsed = rootfs ? rootfs[1] : "";
+                root.diskSize = rootfs ? rootfs[2] : "";
             }
         }
     }

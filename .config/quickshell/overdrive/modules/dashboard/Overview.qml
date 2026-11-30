@@ -1,5 +1,6 @@
 // Dashboard overview: who and when, the month, weather, media and live meters
 import QtQuick
+import QtQuick.Layouts
 import Quickshell
 import qs.components
 import qs.services
@@ -15,27 +16,29 @@ Item {
         precision: SystemClock.Minutes
     }
 
-    Row {
+    RowLayout {
         anchors.fill: parent
         spacing: 12
 
         // ---- left: user, clock, weather
-        Column {
-            width: 270
-            height: parent.height
+        ColumnLayout {
+            Layout.preferredWidth: 270
+            Layout.fillHeight: true
             spacing: 12
 
             Card {
-                width: parent.width
-                height: 92
+                Layout.fillWidth: true
+                Layout.preferredHeight: 92
                 title: "USER"
 
-                Row {
+                RowLayout {
+                    anchors.fill: parent
                     spacing: 12
 
                     Rectangle {
-                        width: 46
-                        height: 46
+                        Layout.preferredWidth: 46
+                        Layout.preferredHeight: 46
+                        Layout.alignment: Qt.AlignTop
                         color: Theme.accent
 
                         Text {
@@ -49,7 +52,8 @@ Item {
                     }
 
                     Column {
-                        width: parent.parent.width - 58
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
                         spacing: 2
 
                         Text {
@@ -62,18 +66,19 @@ Item {
                             font.bold: true
                             font.letterSpacing: 1
                         }
-                        Note { text: "UPTIME  " + Telemetry.uptime }
-                        Note { text: "KERNEL  " + Telemetry.kernel }
+                        Note { width: parent.width; text: "UPTIME  " + Telemetry.uptime }
+                        Note { width: parent.width; text: "KERNEL  " + Telemetry.kernel }
                     }
                 }
             }
 
             Card {
-                width: parent.width
-                height: 128
+                Layout.fillWidth: true
+                Layout.preferredHeight: 128
                 title: "TIME"
 
                 Column {
+                    width: parent.width
                     spacing: 0
 
                     Text {
@@ -86,6 +91,8 @@ Item {
                     }
 
                     Text {
+                        width: parent.width
+                        elide: Text.ElideRight
                         text: Qt.formatDateTime(clock.date, "dddd  dd MMMM yyyy").toUpperCase()
                         color: Theme.accentHi
                         font.family: Theme.ui
@@ -97,36 +104,88 @@ Item {
             }
 
             Card {
-                width: parent.width
-                height: parent.height - 92 - 128 - 24
+                Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "WEATHER"
                 note: Weather.place.toUpperCase()
 
-                Row {
+                // now, centred in the space above; the next hours along the bottom
+                ColumnLayout {
                     visible: Weather.ready
-                    spacing: 14
+                    anchors.fill: parent
+                    spacing: 8
 
-                    Text {
-                        text: Weather.icon
-                        color: Theme.accentHi
-                        font.family: Theme.mono
-                        font.pixelSize: 46
-                    }
-
-                    Column {
-                        spacing: 2
+                    Row {
+                        Layout.fillHeight: true
+                        spacing: 14
 
                         Text {
-                            text: Math.round(Weather.temp) + Weather.unit
-                            color: Theme.fg
-                            font.family: Theme.ui
-                            font.pixelSize: 28
-                            font.bold: true
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Weather.icon
+                            color: Theme.accentHi
+                            font.family: Theme.mono
+                            font.pixelSize: 46
                         }
-                        Note { text: Weather.description }
-                        Note {
-                            visible: Weather.daily.length > 0
-                            text: Weather.daily.length ? "H " + Math.round(Weather.daily[0].max) + "°  L " + Math.round(Weather.daily[0].min) + "°" : ""
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            Text {
+                                text: Math.round(Weather.temp) + Weather.unit
+                                color: Theme.fg
+                                font.family: Theme.ui
+                                font.pixelSize: 28
+                                font.bold: true
+                            }
+                            Note { text: Weather.description }
+                            Note {
+                                visible: Weather.daily.length > 0
+                                text: Weather.daily.length ? "H " + Math.round(Weather.daily[0].max) + "°  L " + Math.round(Weather.daily[0].min) + "°" : ""
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        color: Theme.line
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        Repeater {
+                            // hour 0 is the current one, already shown above
+                            model: Weather.hourly.slice(1, 5)
+
+                            Column {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                spacing: 3
+
+                                Note {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: parent.modelData.time
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: Weather.glyph(parent.modelData.code, parent.modelData.day)
+                                    color: Theme.accentHi
+                                    font.family: Theme.mono
+                                    font.pixelSize: 16
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: Math.round(parent.modelData.temp) + "°"
+                                    color: Theme.fg
+                                    font.family: Theme.mono
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                }
+                            }
                         }
                     }
                 }
@@ -134,6 +193,7 @@ Item {
                 Note {
                     visible: !Weather.ready
                     width: parent.width
+                    anchors.verticalCenter: parent.verticalCenter
                     wrapMode: Text.Wrap
                     text: Weather.error !== "" ? Weather.error : Weather.city === "" ? "SET A CITY IN SETTINGS" : "LOADING..."
                 }
@@ -157,8 +217,9 @@ Item {
                 root.shown = new Date(year, month + n, 1);
             }
 
-            width: 320
-            height: parent.height
+            Layout.fillWidth: true
+            Layout.preferredWidth: 320
+            Layout.fillHeight: true
             title: Qt.formatDate(root.shown, "MMMM yyyy").toUpperCase()
 
             Row {
@@ -195,8 +256,10 @@ Item {
                 }
             }
 
-            Grid {
+            // day cells share the card's width and height
+            GridLayout {
                 id: grid
+                anchors.fill: parent
                 columns: 7
                 columnSpacing: 4
                 rowSpacing: 4
@@ -206,7 +269,8 @@ Item {
 
                     Text {
                         required property string modelData
-                        width: 38
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
                         horizontalAlignment: Text.AlignHCenter
                         text: modelData
                         color: modelData === "SA" || modelData === "SU" ? Theme.dim : Theme.muted
@@ -225,8 +289,10 @@ Item {
                         readonly property bool inMonth: modelData.getMonth() === calendar.month
                         readonly property bool today: modelData.toDateString() === clock.date.toDateString()
 
-                        width: 38
-                        height: 36
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: 1
                         color: today ? Theme.accent : "transparent"
                         border.color: today ? Theme.accent : inMonth ? Theme.line : "transparent"
 
@@ -251,28 +317,32 @@ Item {
         }
 
         // ---- right: media and meters
-        Column {
-            width: parent.width - 270 - 320 - 24
-            height: parent.height
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 380
+            Layout.fillHeight: true
             spacing: 12
 
             Card {
-                width: parent.width
-                height: 150
+                Layout.fillWidth: true
+                Layout.preferredHeight: 150
                 title: "MEDIA"
                 note: Media.player ? (Media.playing ? "PLAYING" : "PAUSED") : ""
 
-                Row {
+                RowLayout {
                     visible: Media.player !== null
+                    anchors.fill: parent
                     spacing: 12
 
                     Cover {
-                        width: 92
-                        height: 92
+                        Layout.preferredWidth: 92
+                        Layout.preferredHeight: 92
+                        Layout.alignment: Qt.AlignTop
                     }
 
                     Column {
-                        width: parent.parent.width - 104
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
                         spacing: 4
 
                         Text {
@@ -295,6 +365,8 @@ Item {
                         }
 
                         Seg {
+                            width: parent.width
+                            stretch: true
                             count: 22
                             value: Media.player && Media.player.length > 0 ? Media.player.position / Media.player.length * 100 : 0
                             on: Theme.accent
@@ -311,29 +383,35 @@ Item {
 
                 Note {
                     visible: Media.player === null
+                    anchors.centerIn: parent
                     text: "NOTHING PLAYING"
                 }
             }
 
             Card {
-                width: parent.width
-                height: parent.height - 150 - 12
+                Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "SYSTEM"
 
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.bottom: parent.bottom
-                    spacing: 18
+                // gauges spread evenly across the card with spacers, centred top to bottom
+                RowLayout {
+                    anchors.fill: parent
+                    spacing: 0
 
+                    Item { Layout.fillWidth: true }
                     Gauge { label: "CPU"; value: SysStats.cpu; hot: SysStats.cpu > 85 }
+                    Item { Layout.fillWidth: true }
                     Gauge {
                         label: "GPU"
                         value: Gpu.sleeping ? 0 : Gpu.load
                         text: !Gpu.present ? "--" : Gpu.sleeping ? "ZZ" : Gpu.load
                         hot: Gpu.load > 90
                     }
+                    Item { Layout.fillWidth: true }
                     Gauge { label: "MEM"; value: SysStats.mem; hot: SysStats.mem > 85 }
+                    Item { Layout.fillWidth: true }
                     Gauge { label: "DSK"; value: Telemetry.disk; hot: Telemetry.disk > 90 }
+                    Item { Layout.fillWidth: true }
                     Gauge {
                         label: "TMP"
                         value: SysStats.cpuTemp
@@ -341,6 +419,7 @@ Item {
                         hot: SysStats.cpuTemp > 85
                         on: Theme.warn
                     }
+                    Item { Layout.fillWidth: true }
                 }
             }
         }

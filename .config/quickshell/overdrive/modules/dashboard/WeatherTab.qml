@@ -1,5 +1,6 @@
 // Dashboard weather tab: current conditions, the next 12 hours and 7 days
 import QtQuick
+import QtQuick.Layouts
 import qs.components
 import qs.services
 import qs.theme
@@ -27,18 +28,20 @@ Item {
         text: Weather.error !== "" ? Weather.error : Weather.city === "" ? "SET A CITY IN SETTINGS  (OR: qs -c overdrive ipc call weather setCity <city>)" : "LOADING..."
     }
 
-    Row {
+    RowLayout {
         visible: Weather.ready
         anchors.fill: parent
         spacing: 12
 
         Card {
-            width: 300
-            height: parent.height
+            Layout.preferredWidth: 300
+            Layout.fillHeight: true
             title: Weather.place.toUpperCase()
             note: "NOW"
 
             Column {
+                width: parent.width
+                anchors.verticalCenter: parent.verticalCenter
                 spacing: 6
 
                 Text {
@@ -70,28 +73,41 @@ Item {
                 Note { text: "FEELS LIKE  " + Math.round(Weather.feels) + Weather.unit }
                 Note { text: "HUMIDITY    " + Weather.humidity + "%" }
                 Note { text: "WIND        " + Math.round(Weather.wind) + (Weather.fahrenheit ? " MPH" : " KM/H") }
+
+                Item { width: 1; height: 6; visible: Weather.area !== "" }
+
+                Note {
+                    visible: Weather.area !== ""
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    text: Weather.area.toUpperCase()
+                }
             }
         }
 
-        Column {
-            width: parent.width - 312
-            height: parent.height
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
             spacing: 12
 
             Card {
-                width: parent.width
-                height: 136
+                Layout.fillWidth: true
+                Layout.preferredHeight: 136
                 title: "NEXT 12 HOURS"
 
-                Row {
+                RowLayout {
+                    anchors.fill: parent
                     spacing: 0
 
                     Repeater {
                         model: Weather.hourly
 
+                        // equal preferred widths make every hour take the same share
                         Column {
                             required property var modelData
-                            width: (root.width - 312 - 28) / 12
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            Layout.alignment: Qt.AlignVCenter
                             spacing: 4
 
                             Note {
@@ -101,7 +117,7 @@ Item {
 
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: Weather.glyph(parent.modelData.code, true)
+                                text: Weather.glyph(parent.modelData.code, parent.modelData.day)
                                 color: Theme.accentHi
                                 font.family: Theme.mono
                                 font.pixelSize: 22
@@ -121,30 +137,31 @@ Item {
             }
 
             Card {
-                width: parent.width
-                height: parent.height - 136 - 12
+                Layout.fillWidth: true
+                Layout.fillHeight: true
                 title: "7 DAYS"
 
-                Column {
-                    width: parent.width
-                    spacing: 4
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 0
 
                     Repeater {
                         model: Weather.daily
 
-                        Row {
+                        // rows share the card's height so the list fills it
+                        RowLayout {
                             id: day
 
                             required property var modelData
                             required property int index
                             readonly property real span: Math.max(1, root.weekMax - root.weekMin)
 
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
                             spacing: 14
-                            height: 26
 
                             Text {
-                                width: 46
-                                anchors.verticalCenter: parent.verticalCenter
+                                Layout.preferredWidth: 46
                                 text: day.modelData.date === root.today ? "TODAY" : root.days[root.weekday(day.modelData.date)]
                                 color: day.modelData.date === root.today ? Theme.accentHi : Theme.muted
                                 font.family: Theme.ui
@@ -154,8 +171,7 @@ Item {
                             }
 
                             Text {
-                                width: 26
-                                anchors.verticalCenter: parent.verticalCenter
+                                Layout.preferredWidth: 26
                                 text: Weather.glyph(day.modelData.code, true)
                                 color: Theme.accentHi
                                 font.family: Theme.mono
@@ -163,8 +179,7 @@ Item {
                             }
 
                             Text {
-                                width: 40
-                                anchors.verticalCenter: parent.verticalCenter
+                                Layout.preferredWidth: 40
                                 horizontalAlignment: Text.AlignRight
                                 text: Math.round(day.modelData.min) + "°"
                                 color: Theme.muted
@@ -172,11 +187,10 @@ Item {
                                 font.pixelSize: 12
                             }
 
-                            // the day's range placed on the week's range
+                            // the day's range placed on the week's range; takes the width left over
                             Item {
-                                width: 260
-                                height: 6
-                                anchors.verticalCenter: parent.verticalCenter
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 6
 
                                 Rectangle {
                                     anchors.fill: parent
@@ -196,8 +210,7 @@ Item {
                             }
 
                             Text {
-                                width: 40
-                                anchors.verticalCenter: parent.verticalCenter
+                                Layout.preferredWidth: 40
                                 text: Math.round(day.modelData.max) + "°"
                                 color: Theme.fg
                                 font.family: Theme.mono
@@ -206,7 +219,8 @@ Item {
                             }
 
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
+                                Layout.preferredWidth: 110
+                                elide: Text.ElideRight
                                 text: Weather.describe(day.modelData.code)
                                 color: Theme.dim
                                 font.family: Theme.ui

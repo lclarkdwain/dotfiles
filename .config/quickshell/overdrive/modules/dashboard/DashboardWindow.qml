@@ -34,8 +34,9 @@ PanelWindow {
     visible: shown || content.opacity > 0
     anchors.top: true
     margins.top: 6
-    implicitWidth: 1060
-    implicitHeight: 540
+    // design size, shrunk to fit a smaller screen; the tabs lay out to whatever this gives them
+    implicitWidth: Math.min(1060, modelData.width - 40)
+    implicitHeight: Math.min(540, modelData.height - 80)
     color: "transparent"
     exclusionMode: ExclusionMode.Normal
     WlrLayershell.layer: WlrLayer.Top

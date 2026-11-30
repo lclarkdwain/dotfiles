@@ -1,14 +1,12 @@
 // Dashboard performance tab: CPU, GPU, memory, network, storage and battery cards
 import QtQuick
+import QtQuick.Layouts
 import qs.components
 import qs.services
 import qs.theme
 
 Item {
     id: root
-
-    readonly property real cardW: (width - 24) / 3
-    readonly property real cardH: (height - 12) / 2
 
     function rate(b) {
         return b >= 1048576 ? (b / 1048576).toFixed(1) + " MB/s" : (b / 1024).toFixed(1) + " KB/s";
@@ -40,14 +38,18 @@ Item {
         }
     }
 
-    Grid {
+    // six equal cards, three across
+    GridLayout {
         anchors.fill: parent
         columns: 3
-        spacing: 12
+        columnSpacing: 12
+        rowSpacing: 12
 
         Card {
-            width: root.cardW
-            height: root.cardH
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: 1
             title: "CPU"
             note: SysStats.cpuTemp + "°C"
 
@@ -63,8 +65,10 @@ Item {
         }
 
         Card {
-            width: root.cardW
-            height: root.cardH
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: 1
             title: "GPU"
             note: Gpu.name.toUpperCase()
 
@@ -85,8 +89,10 @@ Item {
         }
 
         Card {
-            width: root.cardW
-            height: root.cardH
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: 1
             title: "MEMORY"
             note: SysStats.swapTotalGb > 0 ? "SWAP " + SysStats.swapUsedGb.toFixed(1) + " / " + SysStats.swapTotalGb.toFixed(0) + " GB" : ""
 
@@ -104,8 +110,10 @@ Item {
         }
 
         Card {
-            width: root.cardW
-            height: root.cardH
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: 1
             title: "NETWORK"
             note: Net.name.toUpperCase().slice(0, 18)
 
@@ -139,8 +147,10 @@ Item {
         }
 
         Card {
-            width: root.cardW
-            height: root.cardH
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: 1
             title: "STORAGE"
             note: Telemetry.disk + "% /"
 
@@ -148,8 +158,16 @@ Item {
                 width: parent.width
                 spacing: 7
 
+                Readout {
+                    value: Telemetry.diskUsed || "--"
+                    caption: Telemetry.diskSize ? "/ " + Telemetry.diskSize + "   ON /" : ""
+                    tint: Telemetry.disk > 90 ? Theme.alert : Theme.bright
+                }
+
+                Item { width: 1; height: 4 }
+
                 Repeater {
-                    model: Telemetry.storage.slice(0, 5)
+                    model: Telemetry.storage.slice(0, 4)
 
                     Column {
                         id: mount
@@ -171,6 +189,8 @@ Item {
                         }
 
                         Seg {
+                            width: parent.width
+                            stretch: true
                             count: 30
                             value: mount.pct
                             hot: mount.pct > 90
@@ -181,8 +201,10 @@ Item {
         }
 
         Card {
-            width: root.cardW
-            height: root.cardH
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: 1
             title: "BATTERY"
             note: Battery.health > 0 ? "HEALTH " + Battery.health + "%" : ""
             edge: Battery.low ? Theme.alert : Theme.accent
@@ -199,6 +221,8 @@ Item {
                 }
 
                 Seg {
+                    width: parent.width
+                    stretch: true
                     count: 30
                     value: Battery.percent
                     on: Battery.charging ? Theme.warn : Theme.accentHi

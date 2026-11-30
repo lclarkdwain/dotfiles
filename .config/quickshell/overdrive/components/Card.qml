@@ -25,6 +25,8 @@ Rectangle {
         visible: root.title !== ""
         x: root.pad + 2
         y: 8
+        width: parent.width - x - root.pad - (noteLabel.visible ? noteLabel.width + 10 : 0)
+        elide: Text.ElideRight
         text: root.title
         color: Theme.muted
         font.family: Theme.ui
@@ -34,6 +36,7 @@ Rectangle {
     }
 
     Text {
+        id: noteLabel
         visible: root.note !== ""
         anchors.right: parent.right
         anchors.rightMargin: root.pad
