@@ -110,21 +110,21 @@ Scope {
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "//  " + String(images.count ? list.currentIndex + 1 : 0).padStart(3, "0") + " / " + String(images.count).padStart(3, "0")
-                    color: Theme.accent
+                    text: "// " + String(images.count ? list.currentIndex + 1 : 0).padStart(3, "0") + " / " + String(images.count).padStart(3, "0")
+                    color: Theme.glitch
                     font.family: Theme.mono
-                    font.pixelSize: 11
-                    font.letterSpacing: 3
+                    font.pixelSize: 12
+                    font.letterSpacing: 1.5
                 }
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "WALLPAPER"
-                    color: Theme.fg
-                    font.family: Theme.ui
-                    font.pixelSize: 30
+                    color: Theme.head
+                    font.family: Theme.text
+                    font.pixelSize: 32
                     font.bold: true
-                    font.letterSpacing: 4
+                    font.letterSpacing: 3
                 }
 
                 Row {
@@ -242,27 +242,25 @@ Scope {
                         strokeWidth: card.cur ? 2 : 1
                     }
 
-                    Hatch {
-                        visible: card.cur
-                        x: 300
-                        y: 238
-                        width: 92
-                        height: 6
-                        gap: 5
-                        opacity: 0.6
-                    }
-
-                    Text {
+                    Neon {
                         x: 8
-                        y: 252
+                        y: 250
                         width: 290
-                        elide: Text.ElideRight
-                        text: card.fileName.replace(/\.[^.]+$/, "").toUpperCase()
-                        color: card.cur ? Theme.bright : Theme.muted
-                        font.family: Theme.ui
-                        font.pixelSize: 14
-                        font.bold: true
-                        font.letterSpacing: 1
+                        height: 20
+                        lit: card.cur
+                        color: Theme.accent
+                        dimmed: 1
+
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: card.fileName.replace(/\.[^.]+$/, "").toUpperCase()
+                            color: card.cur ? Theme.bright : Theme.muted
+                            font.family: Theme.ui
+                            font.pixelSize: 15
+                            font.bold: true
+                            font.letterSpacing: 1
+                        }
                     }
 
                     Badge {

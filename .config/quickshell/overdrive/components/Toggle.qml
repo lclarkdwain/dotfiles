@@ -25,15 +25,22 @@ Row {
         width: 34
         height: 16
         color: "transparent"
-        border.color: root.on ? Theme.accent : Theme.dim
+        border.color: root.on ? Theme.accent : Theme.line
 
-        Rectangle {
+        Neon {
             x: root.on ? parent.width - width - 3 : 3
             y: 3
             width: 12
             height: 10
-            color: root.on ? Theme.accent : Theme.dim
+            lit: root.on
+            color: Theme.accent
+            dimmed: 1
             Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+            Rectangle {
+                anchors.fill: parent
+                color: root.on ? Theme.accent : Theme.dim
+            }
         }
 
         MouseArea {

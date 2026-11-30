@@ -70,7 +70,7 @@ DropWindow {
             }
         }
 
-        Heading { text: "◆  OUTPUT" }
+        Heading { text: "// OUTPUT" }
 
         Repeater {
             model: root.sinks
@@ -109,7 +109,7 @@ DropWindow {
             }
         }
 
-        Heading { text: "◆  APPLICATIONS" }
+        Heading { text: "// APPLICATIONS" }
 
         Note {
             visible: root.streams.length === 0
@@ -162,7 +162,7 @@ DropWindow {
             }
         }
 
-        Heading { text: "◆  INPUT" }
+        Heading { text: "// INPUT" }
 
         Row {
             width: parent.width

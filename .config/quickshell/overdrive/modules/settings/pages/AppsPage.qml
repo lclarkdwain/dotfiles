@@ -59,7 +59,7 @@ Page {
         onTriggered: query_.running = true
     }
 
-    Heading { text: "◆  DEFAULT APPS"; topPadding: 0 }
+    Heading { text: "// DEFAULT APPS"; topPadding: 0 }
 
     Repeater {
         model: root.kinds
@@ -81,7 +81,7 @@ Page {
         }
     }
 
-    Heading { text: root.choosing >= 0 ? "◆  CHOOSE THE " + root.kinds[root.choosing].label : "◆  INSTALLED APPS  //  " + root.apps.length }
+    Heading { text: root.choosing >= 0 ? "// CHOOSE THE " + root.kinds[root.choosing].label : "// INSTALLED APPS : " + root.apps.length }
 
     Field {
         width: 320

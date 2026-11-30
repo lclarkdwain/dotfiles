@@ -39,15 +39,22 @@ Item {
                         Layout.preferredWidth: 46
                         Layout.preferredHeight: 46
                         Layout.alignment: Qt.AlignTop
-                        color: Theme.accent
+                        color: Theme.surface
+                        border.color: Theme.accent
 
-                        Text {
-                            anchors.centerIn: parent
-                            text: Telemetry.user.slice(0, 2).toUpperCase()
-                            color: Theme.bg
-                            font.family: Theme.ui
-                            font.pixelSize: 20
-                            font.bold: true
+                        Neon {
+                            anchors.fill: parent
+                            lit: true
+                            color: Theme.accent
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: Telemetry.user.slice(0, 2).toUpperCase()
+                                color: Theme.accent
+                                font.family: Theme.text
+                                font.pixelSize: 20
+                                font.bold: true
+                            }
                         }
                     }
 
@@ -285,6 +292,8 @@ Item {
                     model: calendar.cells
 
                     Rectangle {
+                        id: day
+
                         required property var modelData
                         readonly property bool inMonth: modelData.getMonth() === calendar.month
                         readonly property bool today: modelData.toDateString() === clock.date.toDateString()
@@ -293,16 +302,22 @@ Item {
                         Layout.fillHeight: true
                         Layout.preferredWidth: 1
                         Layout.preferredHeight: 1
-                        color: today ? Theme.accent : "transparent"
+                        color: today ? Theme.surface : "transparent"
                         border.color: today ? Theme.accent : inMonth ? Theme.line : "transparent"
 
-                        Text {
-                            anchors.centerIn: parent
-                            text: parent.modelData.getDate()
-                            color: parent.today ? Theme.bg : parent.inMonth ? Theme.fg : Theme.dim
-                            font.family: Theme.mono
-                            font.pixelSize: 13
-                            font.bold: parent.today
+                        Neon {
+                            anchors.fill: parent
+                            lit: day.today
+                            color: Theme.accent
+                            dimmed: 1
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: day.modelData ? day.modelData.getDate() : ""
+                                color: day.today ? Theme.bright : day.inMonth ? Theme.fg : Theme.dim
+                                font.family: Theme.mono
+                                font.pixelSize: 13
+                            }
                         }
                     }
                 }
@@ -369,7 +384,7 @@ Item {
                             stretch: true
                             count: 22
                             value: Media.player && Media.player.length > 0 ? Media.player.position / Media.player.length * 100 : 0
-                            on: Theme.accent
+                            on: Theme.sign.audio
                         }
 
                         MediaControls {
@@ -399,25 +414,26 @@ Item {
                     spacing: 0
 
                     Item { Layout.fillWidth: true }
-                    Gauge { label: "CPU"; value: SysStats.cpu; hot: SysStats.cpu > 85 }
+                    Gauge { label: "CPU"; value: SysStats.cpu; hot: SysStats.cpu > 85; on: Theme.sign.system }
                     Item { Layout.fillWidth: true }
                     Gauge {
                         label: "GPU"
                         value: Gpu.sleeping ? 0 : Gpu.load
                         text: !Gpu.present ? "--" : Gpu.sleeping ? "ZZ" : Gpu.load
                         hot: Gpu.load > 90
+                        on: Theme.sign.system
                     }
                     Item { Layout.fillWidth: true }
-                    Gauge { label: "MEM"; value: SysStats.mem; hot: SysStats.mem > 85 }
+                    Gauge { label: "MEM"; value: SysStats.mem; hot: SysStats.mem > 85; on: Theme.sign.memory }
                     Item { Layout.fillWidth: true }
-                    Gauge { label: "DSK"; value: Telemetry.disk; hot: Telemetry.disk > 90 }
+                    Gauge { label: "DSK"; value: Telemetry.disk; hot: Telemetry.disk > 90; on: Theme.sign.system }
                     Item { Layout.fillWidth: true }
                     Gauge {
                         label: "TMP"
                         value: SysStats.cpuTemp
                         text: SysStats.cpuTemp + "°"
                         hot: SysStats.cpuTemp > 85
-                        on: Theme.warn
+                        on: Theme.sign.system
                     }
                     Item { Layout.fillWidth: true }
                 }

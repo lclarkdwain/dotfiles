@@ -1,8 +1,8 @@
-// Outlined text button; danger turns it red
+// Outlined text button with a cut corner; hover lights its label, primary stays lit, danger is red
 import QtQuick
 import qs.theme
 
-Rectangle {
+Item {
     id: root
 
     property string text: ""
@@ -13,21 +13,33 @@ Rectangle {
 
     readonly property color edge: danger ? Theme.alert : Theme.accent
 
-    implicitWidth: label.implicitWidth + 22
-    implicitHeight: 26
+    implicitWidth: label.implicitWidth + 24
+    implicitHeight: 28
     opacity: enabled ? 1 : 0.4
-    color: primary ? edge : area.containsMouse && enabled ? Qt.alpha(edge, 0.18) : "transparent"
-    border.color: edge
 
-    Text {
-        id: label
-        anchors.centerIn: parent
-        text: root.text
-        color: root.primary ? Theme.bg : root.danger ? Theme.alert : Theme.fg
-        font.family: Theme.ui
-        font.pixelSize: 11
-        font.bold: true
-        font.letterSpacing: 1
+    Chamfer {
+        anchors.fill: parent
+        topRight: 6
+        fill: root.primary ? Theme.surface : "transparent"
+        stroke: root.primary || area.containsMouse && root.enabled ? root.edge : Theme.line
+    }
+
+    Neon {
+        anchors.fill: parent
+        lit: root.primary || area.containsMouse && root.enabled
+        color: root.edge
+        dimmed: 1
+
+        Text {
+            id: label
+            anchors.centerIn: parent
+            text: root.text
+            color: root.danger ? Theme.alert : root.primary || area.containsMouse ? root.edge : Theme.fg
+            font.family: Theme.ui
+            font.pixelSize: 13
+            font.bold: true
+            font.letterSpacing: 1
+        }
     }
 
     MouseArea {

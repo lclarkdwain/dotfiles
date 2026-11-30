@@ -15,7 +15,7 @@ Page {
 
     Component.onDestruction: if (adapter && adapter.discovering) adapter.discovering = false
 
-    Heading { text: "◆  ADAPTER"; topPadding: 0 }
+    Heading { text: "// ADAPTER"; topPadding: 0 }
 
     Note {
         visible: !root.adapter
@@ -43,7 +43,7 @@ Page {
         Toggle { on: root.adapter !== null && root.adapter.discoverable; onToggled: root.adapter.discoverable = !root.adapter.discoverable }
     }
 
-    Heading { text: "◆  DEVICES  //  " + root.devices.length }
+    Heading { text: "// DEVICES : " + root.devices.length }
 
     Repeater {
         model: root.devices

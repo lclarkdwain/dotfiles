@@ -51,9 +51,10 @@ Item {
             Layout.preferredWidth: 1
             Layout.preferredHeight: 1
             title: "CPU"
+            edge: Theme.sign.system
             note: SysStats.cpuTemp + "°C"
 
-            Readout { value: SysStats.cpu + "%"; caption: "LOAD"; tint: SysStats.cpu > 85 ? Theme.alert : Theme.bright }
+            Readout { value: SysStats.cpu + "%"; caption: "LOAD"; tint: SysStats.cpu > 85 ? Theme.warn : Theme.sign.system }
 
             Graph {
                 anchors.left: parent.left
@@ -70,12 +71,13 @@ Item {
             Layout.preferredWidth: 1
             Layout.preferredHeight: 1
             title: "GPU"
+            edge: Theme.sign.system
             note: Gpu.name.toUpperCase()
 
             Readout {
                 value: !Gpu.present ? "--" : Gpu.sleeping ? "SLEEPING" : Gpu.load + "%"
                 caption: Gpu.sleeping || !Gpu.present ? "" : Gpu.temp + "°C   " + (Gpu.memUsed / 1024).toFixed(1) + " / " + (Gpu.memTotal / 1024).toFixed(0) + " GB"
-                tint: Gpu.sleeping ? Theme.muted : Theme.bright
+                tint: Gpu.sleeping ? Theme.muted : Theme.sign.system
             }
 
             Graph {
@@ -84,7 +86,7 @@ Item {
                 anchors.bottom: parent.bottom
                 height: parent.height - 46
                 values: Gpu.history
-                stroke: Theme.accentHi
+                stroke: Theme.sign.system
             }
         }
 
@@ -94,9 +96,10 @@ Item {
             Layout.preferredWidth: 1
             Layout.preferredHeight: 1
             title: "MEMORY"
+            edge: Theme.sign.memory
             note: SysStats.swapTotalGb > 0 ? "SWAP " + SysStats.swapUsedGb.toFixed(1) + " / " + SysStats.swapTotalGb.toFixed(0) + " GB" : ""
 
-            Readout { value: SysStats.memUsedGb.toFixed(1); caption: "/ " + SysStats.memTotalGb.toFixed(0) + " GB   " + SysStats.mem + "%" }
+            Readout { value: SysStats.memUsedGb.toFixed(1); caption: "/ " + SysStats.memTotalGb.toFixed(0) + " GB   " + SysStats.mem + "%"; tint: Theme.sign.memory }
 
             Graph {
                 anchors.left: parent.left
@@ -104,8 +107,8 @@ Item {
                 anchors.bottom: parent.bottom
                 height: parent.height - 46
                 values: SysStats.memHistory
-                stroke: Theme.warn
-                fill: Qt.alpha(Theme.warn, 0.12)
+                stroke: Theme.sign.memory
+                fill: Qt.alpha(Theme.sign.memory, 0.12)
             }
         }
 
@@ -115,13 +118,14 @@ Item {
             Layout.preferredWidth: 1
             Layout.preferredHeight: 1
             title: "NETWORK"
+            edge: Theme.sign.network
             note: Net.name.toUpperCase().slice(0, 18)
 
             Row {
                 spacing: 18
 
-                Readout { value: "↓"; caption: root.rate(Telemetry.rxRate); tint: Theme.accentHi }
-                Readout { value: "↑"; caption: root.rate(Telemetry.txRate); tint: Theme.warn }
+                Readout { value: "↓"; caption: root.rate(Telemetry.rxRate); tint: Theme.sign.network }
+                Readout { value: "↑"; caption: root.rate(Telemetry.txRate); tint: Qt.alpha(Theme.sign.network, 0.6) }
             }
 
             Graph {
@@ -131,7 +135,8 @@ Item {
                 height: parent.height - 46
                 values: Telemetry.rxHistory
                 max: 0
-                stroke: Theme.accentHi
+                stroke: Theme.sign.network
+                fill: Qt.alpha(Theme.sign.network, 0.12)
             }
 
             Graph {
@@ -141,7 +146,7 @@ Item {
                 height: parent.height - 46
                 values: Telemetry.txHistory
                 max: 0
-                stroke: Theme.warn
+                stroke: Qt.alpha(Theme.sign.network, 0.55)
                 fill: "transparent"
             }
         }
@@ -152,6 +157,7 @@ Item {
             Layout.preferredWidth: 1
             Layout.preferredHeight: 1
             title: "STORAGE"
+            edge: Theme.sign.system
             note: Telemetry.disk + "% /"
 
             Column {
@@ -161,7 +167,7 @@ Item {
                 Readout {
                     value: Telemetry.diskUsed || "--"
                     caption: Telemetry.diskSize ? "/ " + Telemetry.diskSize + "   ON /" : ""
-                    tint: Telemetry.disk > 90 ? Theme.alert : Theme.bright
+                    tint: Telemetry.disk > 90 ? Theme.alert : Theme.sign.system
                 }
 
                 Item { width: 1; height: 4 }
@@ -207,7 +213,7 @@ Item {
             Layout.preferredHeight: 1
             title: "BATTERY"
             note: Battery.health > 0 ? "HEALTH " + Battery.health + "%" : ""
-            edge: Battery.low ? Theme.alert : Theme.accent
+            edge: Battery.low ? Theme.alert : Theme.sign.power
 
             Column {
                 visible: Battery.present
@@ -217,7 +223,7 @@ Item {
                 Readout {
                     value: Battery.percent + "%"
                     caption: Battery.full ? "FULL" : Battery.charging ? "CHARGING" : "ON BATTERY"
-                    tint: Battery.percent < 20 && !Battery.charging ? Theme.alert : Theme.bright
+                    tint: Battery.percent < 20 && !Battery.charging ? Theme.alert : Theme.sign.power
                 }
 
                 Seg {
@@ -225,7 +231,7 @@ Item {
                     stretch: true
                     count: 30
                     value: Battery.percent
-                    on: Battery.charging ? Theme.warn : Theme.accentHi
+                    on: Theme.sign.power
                     hot: Battery.percent < 20 && !Battery.charging
                 }
 

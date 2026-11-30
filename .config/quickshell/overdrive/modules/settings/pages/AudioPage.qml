@@ -58,7 +58,7 @@ Page {
         }
     }
 
-    Heading { text: "◆  OUTPUT"; topPadding: 0 }
+    Heading { text: "// OUTPUT"; topPadding: 0 }
 
     Repeater {
         model: root.sinks
@@ -89,7 +89,7 @@ Page {
         }
     }
 
-    Heading { text: "◆  INPUT" }
+    Heading { text: "// INPUT" }
 
     Repeater {
         model: root.sources
@@ -126,7 +126,7 @@ Page {
         }
     }
 
-    Heading { text: "◆  APPLICATIONS" }
+    Heading { text: "// APPLICATIONS" }
 
     Note {
         visible: root.streams.length === 0

@@ -1,8 +1,8 @@
-// Selectable list row with accent border when active and a hover tint
+// Selectable list row on a notched plate: cyan outline when active, brighter edge on hover
 import QtQuick
 import qs.theme
 
-Rectangle {
+Item {
     id: root
 
     property bool active: false
@@ -10,8 +10,15 @@ Rectangle {
     signal clicked
 
     height: 32
-    color: area.containsMouse ? Qt.alpha(Theme.accent, 0.12) : active ? Qt.alpha(Theme.accent, 0.08) : "transparent"
-    border.color: active ? Theme.accent : Theme.line
+
+    Chamfer {
+        anchors.fill: parent
+        z: -1
+        topRight: 6
+        notch: 4
+        fill: root.active ? Theme.surface : "transparent"
+        stroke: root.active ? Theme.accent : area.containsMouse ? Theme.dim : Theme.line
+    }
 
     MouseArea {
         id: area

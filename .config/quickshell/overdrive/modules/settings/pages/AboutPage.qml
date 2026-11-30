@@ -44,15 +44,15 @@ Page {
         spacing: 16
 
         Rectangle {
-            width: 64
+            width: 84
             height: 64
-            color: Theme.accent
+            color: Theme.surface
+            border.color: Theme.line
 
-            Text {
+            TornText {
                 anchors.centerIn: parent
-                text: "OD"
-                color: Theme.bg
-                font.family: Theme.ui
+                text: "OD//"
+                font.family: Theme.text
                 font.pixelSize: 28
                 font.bold: true
                 font.letterSpacing: 2
@@ -65,7 +65,7 @@ Page {
 
             Text {
                 text: "OVERDRIVE"
-                color: Theme.fg
+                color: Theme.head
                 font.family: Theme.ui
                 font.pixelSize: 26
                 font.bold: true
@@ -76,7 +76,7 @@ Page {
         }
     }
 
-    Heading { text: "◆  SYSTEM" }
+    Heading { text: "// SYSTEM" }
 
     Repeater {
         model: ["OS", "KERNEL", "CPU", "GPU", "MEMORY", "PACKAGES", "HYPRLAND", "QUICKSHELL"]
@@ -88,7 +88,7 @@ Page {
         }
     }
 
-    Heading { text: "◆  FILES" }
+    Heading { text: "// FILES" }
 
     SettingRow { label: "SHELL SETTINGS"; description: "~/.config/overdrive/shell.json  (this window writes it)" }
     SettingRow { label: "SCHEMES"; description: "~/.config/overdrive/schemes  (run overdrive-theme after editing one)" }

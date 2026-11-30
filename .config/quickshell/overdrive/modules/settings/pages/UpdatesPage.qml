@@ -68,7 +68,7 @@ Page {
         }
     }
 
-    Heading { text: "◆  PACKAGES  //  " + root.packages.length }
+    Heading { text: "// PACKAGES : " + root.packages.length }
 
     Repeater {
         model: root.packages

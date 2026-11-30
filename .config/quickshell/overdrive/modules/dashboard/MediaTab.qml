@@ -103,13 +103,14 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 12
                             count: 40
+                            on: Theme.sign.audio
                             value: root.p && root.p.length > 0 ? root.p.position / root.p.length * 100 : 0
                             onMoved: v => { if (root.p && root.p.canSeek && root.p.length > 0) root.p.position = v / 100 * root.p.length; }
                         }
 
                         Text {
                             text: Media.fmt(root.p ? root.p.length : 0)
-                            color: Theme.dim
+                            color: Theme.muted
                             font.family: Theme.mono
                             font.pixelSize: 11
                         }
@@ -126,6 +127,7 @@ Item {
                             width: 100
                             height: 12
                             count: 12
+                            on: Theme.sign.audio
                             anchors.verticalCenter: parent.verticalCenter
                             value: root.p && root.p.volumeSupported ? root.p.volume * 100 : 100
                             onMoved: v => { if (root.p && root.p.volumeSupported) root.p.volume = v / 100; }

@@ -72,7 +72,7 @@ PanelOverlay {
                 width: parent.width
                 spacing: 8
 
-                Heading { text: "◆  QUICK TOGGLES"; topPadding: 0 }
+                Heading { text: "// QUICK TOGGLES"; topPadding: 0 }
 
                 Grid {
                     columns: 4
@@ -81,6 +81,7 @@ PanelOverlay {
                     QuickToggle {
                         glyph: Networking.wifiEnabled ? "󰖩" : "󰖪"
                         label: "WI-FI"
+                        sign: Theme.sign.network
                         on: Networking.wifiEnabled
                         detail: !Networking.wifiEnabled ? "OFF" : Net.wifi ? Net.wifi.name : "ON"
                         onToggled: Networking.wifiEnabled = !Networking.wifiEnabled
@@ -89,6 +90,7 @@ PanelOverlay {
                     QuickToggle {
                         glyph: Bt.enabled ? "󰂯" : "󰂲"
                         label: "BLUETOOTH"
+                        sign: Theme.sign.network
                         on: Bt.enabled
                         available: Bt.adapter !== null
                         detail: !Bt.enabled ? "OFF" : Bt.connected > 0 ? Bt.connected + " CONNECTED" : "ON"
@@ -99,6 +101,7 @@ PanelOverlay {
                         readonly property bool live: Audio.source !== null && Audio.source.audio !== null && !Audio.source.audio.muted
                         glyph: live ? "󰍬" : "󰍭"
                         label: "MIC"
+                        sign: Theme.sign.audio
                         on: live
                         available: Audio.source !== null && Audio.source.audio !== null
                         detail: live ? "LIVE" : "MUTED"
@@ -124,6 +127,7 @@ PanelOverlay {
                     QuickToggle {
                         glyph: "󰅶"
                         label: "AWAKE"
+                        sign: Theme.sign.power
                         on: Toggles.keepAwake
                         detail: Toggles.keepAwake ? "NO SLEEP" : "OFF"
                         onToggled: Toggles.keepAwake = !Toggles.keepAwake
@@ -132,6 +136,7 @@ PanelOverlay {
                     QuickToggle {
                         glyph: "󰖂"
                         label: "VPN"
+                        sign: Theme.sign.network
                         on: Vpn.active !== null
                         available: Vpn.providers.length > 0 || Vpn.connections.length > 0
                         detail: Vpn.active ? Vpn.active.name : Vpn.providers.length || Vpn.connections.length ? "OFF" : "NONE"
@@ -148,7 +153,7 @@ PanelOverlay {
 
                 Item { width: 1; height: 4 }
 
-                Heading { text: "◆  RECORDING"; topPadding: 0 }
+                Heading { text: "// RECORDING"; topPadding: 0 }
 
                 Row {
                     spacing: 6
@@ -160,45 +165,24 @@ PanelOverlay {
                             { label: "REGION", args: ["--region"] }
                         ]
 
-                        Rectangle {
-                            id: rec
+                        Button {
                             required property var modelData
-                            width: label.implicitWidth + 20
-                            height: 26
-                            color: Recorder.recording ? Qt.alpha(Theme.alert, 0.25) : recArea.containsMouse ? Qt.alpha(Theme.accent, 0.15) : "transparent"
-                            border.color: Recorder.recording ? Theme.alert : Theme.accent
-
-                            Text {
-                                id: label
-                                anchors.centerIn: parent
-                                text: rec.modelData.label
-                                color: Recorder.recording ? Theme.alert : Theme.fg
-                                font.family: Theme.ui
-                                font.pixelSize: 11
-                                font.bold: true
-                                font.letterSpacing: 1
-                            }
-
-                            MouseArea {
-                                id: recArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    Recorder.run(rec.modelData.args);
-                                    // region needs the screen to pick from
-                                    if (!Recorder.recording)
-                                        Panels.close();
-                                }
+                            text: modelData.label
+                            danger: Recorder.recording
+                            onClicked: {
+                                Recorder.run(modelData.args);
+                                // region needs the screen to pick from
+                                if (!Recorder.recording)
+                                    Panels.close();
                             }
                         }
                     }
 
-                    Note {
+                    AlertChip {
                         visible: Recorder.recording
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "●  RECORDING"
-                        color: Theme.alert
+                        icon: "\uf111"
+                        text: "REC"
                     }
                 }
 
@@ -229,24 +213,31 @@ PanelOverlay {
                         }
 
                         // two clicks to delete
-                        Rectangle {
+                        Item {
                             anchors.right: parent.right
-                            anchors.rightMargin: 6
+                            anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            width: del.implicitWidth + 12
+                            width: Math.max(del.implicitWidth, chip.implicitWidth)
                             height: 18
-                            color: root.confirmDelete === file.filePath ? Theme.alert : "transparent"
-                            border.color: root.confirmDelete === file.filePath ? Theme.alert : Theme.dim
 
                             Text {
                                 id: del
-                                anchors.centerIn: parent
-                                text: root.confirmDelete === file.filePath ? "CONFIRM?" : "DELETE"
-                                color: root.confirmDelete === file.filePath ? Theme.bright : Theme.dim
-                                font.family: Theme.ui
-                                font.pixelSize: 9
-                                font.bold: true
-                                font.letterSpacing: 1
+                                visible: root.confirmDelete !== file.filePath
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "DELETE"
+                                color: Theme.muted
+                                font.family: Theme.mono
+                                font.pixelSize: 11
+                            }
+
+                            AlertChip {
+                                id: chip
+                                visible: root.confirmDelete === file.filePath
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                icon: ""
+                                text: "DELETE?"
                             }
 
                             MouseArea {
@@ -276,34 +267,13 @@ PanelOverlay {
                     width: parent.width
                     height: notifHeading.implicitHeight
 
-                    Heading { id: notifHeading; text: "◆  NOTIFICATIONS  //  " + Notifs.history.count; topPadding: 0 }
+                    Heading { id: notifHeading; text: "// NOTIFICATIONS : " + Notifs.history.count; topPadding: 0 }
 
-                    Rectangle {
+                    Button {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        width: clearText.implicitWidth + 16
-                        height: 20
-                        color: "transparent"
-                        border.color: clearArea.containsMouse ? Theme.accent : Theme.line
-
-                        Text {
-                            id: clearText
-                            anchors.centerIn: parent
-                            text: "CLEAR"
-                            color: Theme.muted
-                            font.family: Theme.ui
-                            font.pixelSize: 10
-                            font.bold: true
-                            font.letterSpacing: 2
-                        }
-
-                        MouseArea {
-                            id: clearArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: Notifs.clearHistory()
-                        }
+                        text: "CLEAR"
+                        onClicked: Notifs.clearHistory()
                     }
                 }
             }
@@ -318,45 +288,52 @@ PanelOverlay {
                 spacing: 8
                 model: Notifs.history
 
-                delegate: Rectangle {
+                delegate: Item {
                     required property var model
 
                     width: ListView.view.width
-                    height: entry.implicitHeight + 16
-                    color: Qt.alpha(Theme.surface, 0.8)
-                    border.color: Theme.line
+                    height: entry.implicitHeight + 18
 
-                    Rectangle {
-                        width: 3
-                        height: parent.height
-                        color: model.critical ? Theme.alert : Theme.accent
+                    Chamfer {
+                        anchors.fill: parent
+                        topRight: 8
+                        fill: Theme.surface
+                        stroke: model.critical ? Theme.alert : Theme.line
                     }
 
                     Column {
                         id: entry
 
                         x: 14
-                        y: 8
+                        y: 9
                         width: parent.width - 28
-                        spacing: 2
+                        spacing: 3
 
                         Row {
                             spacing: 8
 
-                            Text {
-                                text: model.time
-                                color: Theme.dim
-                                font.family: Theme.mono
-                                font.pixelSize: 10
+                            AlertChip {
+                                visible: model.critical
+                                anchors.verticalCenter: parent.verticalCenter
+                                size: 10
+                                text: "CRITICAL"
                             }
 
                             Text {
+                                anchors.verticalCenter: parent.verticalCenter
                                 text: model.app
-                                color: model.critical ? Theme.alert : Theme.accent
-                                font.family: Theme.ui
+                                color: model.critical ? Theme.fg : Theme.glitch
+                                font.family: Theme.mono
                                 font.pixelSize: 11
-                                font.bold: true
-                                font.letterSpacing: 2
+                                font.letterSpacing: 1
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: model.time
+                                color: Theme.muted
+                                font.family: Theme.mono
+                                font.pixelSize: 11
                             }
                         }
 
@@ -365,9 +342,9 @@ PanelOverlay {
                             elide: Text.ElideRight
                             text: model.summary
                             color: Theme.fg
-                            font.family: Theme.text
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
+                            font.family: Theme.ui
+                            font.pixelSize: 16
+                            font.bold: true
                         }
 
                         Text {
@@ -379,8 +356,8 @@ PanelOverlay {
                             maximumLineCount: 3
                             elide: Text.ElideRight
                             color: Theme.muted
-                            font.family: Theme.text
-                            font.pixelSize: 11
+                            font.family: Theme.ui
+                            font.pixelSize: 14
                         }
                     }
                 }

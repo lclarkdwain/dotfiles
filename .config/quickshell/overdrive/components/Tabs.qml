@@ -1,4 +1,4 @@
-// Row of tab plates; the current one is filled. Emits picked(index).
+// Row of tabs split by slashes, as on the bar; the current one is lit. Emits picked(index).
 import QtQuick
 import qs.theme
 
@@ -9,40 +9,53 @@ Row {
     property int current: 0
     signal picked(int index)
 
-    spacing: 4
+    spacing: 10
 
     Repeater {
         model: root.labels
 
-        Rectangle {
+        Row {
             id: tab
 
             required property string modelData
             required property int index
             readonly property bool active: index === root.current
 
-            width: label.implicitWidth + 22
-            height: 22
-            color: active ? Theme.accent : area.containsMouse ? Qt.alpha(Theme.accent, 0.15) : "transparent"
-            border.color: active ? Theme.accent : Theme.line
+            spacing: 10
 
             Text {
-                id: label
-                anchors.centerIn: parent
-                text: (tab.index + 1) + "  " + tab.modelData
-                color: tab.active ? Theme.bg : Theme.muted
-                font.family: Theme.ui
-                font.pixelSize: 11
-                font.bold: true
-                font.letterSpacing: 2
+                visible: tab.index > 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: "/"
+                color: Theme.dim
+                font.family: Theme.mono
+                font.pixelSize: 13
             }
 
-            MouseArea {
-                id: area
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.picked(tab.index)
+            Neon {
+                width: label.implicitWidth
+                height: label.implicitHeight
+                lit: tab.active
+                color: Theme.accent
+                dimmed: area.containsMouse ? 0.95 : 0.7
+
+                Text {
+                    id: label
+                    text: (tab.index + 1) + " " + tab.modelData
+                    color: tab.active ? Theme.accent : Theme.fg
+                    font.family: Theme.mono
+                    font.pixelSize: 12
+                    font.letterSpacing: 1
+                }
+
+                MouseArea {
+                    id: area
+                    anchors.fill: parent
+                    anchors.margins: -4
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.picked(tab.index)
+                }
             }
         }
     }

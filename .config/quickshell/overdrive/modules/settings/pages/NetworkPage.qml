@@ -85,7 +85,7 @@ Page {
             }
 
             Heading {
-                text: root.editing && root.editing.id ? "◆  EDIT VPN PROVIDER" : "◆  ADD VPN PROVIDER"
+                text: root.editing && root.editing.id ? "// EDIT VPN PROVIDER" : "// ADD VPN PROVIDER"
                 topPadding: 0
                 anchors.verticalCenter: parent.verticalCenter
             }
@@ -178,7 +178,7 @@ Page {
         width: parent.width
         spacing: 10
 
-        Heading { text: "◆  WI-FI"; topPadding: 0 }
+        Heading { text: "// WI-FI"; topPadding: 0 }
 
         SettingRow {
             label: "WI-FI"
@@ -309,7 +309,7 @@ Page {
             }
         }
 
-        Heading { text: "◆  VPN" }
+        Heading { text: "// VPN" }
 
         Repeater {
             model: Vpn.providers
@@ -363,7 +363,7 @@ Page {
 
         Heading {
             visible: Vpn.connections.length > 0
-            text: "◆  NETWORKMANAGER VPN"
+            text: "// NETWORKMANAGER VPN"
         }
 
         Repeater {

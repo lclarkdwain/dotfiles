@@ -52,109 +52,117 @@ Scope {
                 onActivated: Panels.settingsOpen = false
             }
 
-            // ---- page list
-            Rectangle {
-                id: nav
+            // tears the window's content in once it has opened
+            Glitch {
+                id: tear
+                anchors.fill: parent
+                Component.onCompleted: Qt.callLater(() => tear.shown = true)
 
-                width: 230
-                height: parent.height
-                color: Theme.mantle
-
+                // ---- page list
                 Rectangle {
-                    anchors.right: parent.right
-                    width: 1
+                    id: nav
+
+                    width: 230
                     height: parent.height
-                    color: Theme.line
-                }
+                    color: Theme.mantle
 
-                Column {
-                    x: 16
-                    y: 18
-                    width: parent.width - 32
-                    spacing: 4
-
-                    Text {
-                        text: "OVERDRIVE"
-                        color: Theme.fg
-                        font.family: Theme.ui
-                        font.pixelSize: 22
-                        font.bold: true
-                        font.letterSpacing: 3
+                    Rectangle {
+                        anchors.right: parent.right
+                        width: 1
+                        height: parent.height
+                        color: Theme.line
                     }
 
-                    Note { text: "//  SETTINGS"; bottomPadding: 10 }
+                    Column {
+                        x: 16
+                        y: 18
+                        width: parent.width - 32
+                        spacing: 4
 
-                    Repeater {
-                        model: root.groups
+                        Text {
+                            text: "OVERDRIVE"
+                            color: Theme.head
+                            font.family: Theme.text
+                            font.pixelSize: 24
+                            font.bold: true
+                            font.letterSpacing: 3
+                        }
 
-                        Column {
-                            id: group
+                        Note { text: "// SETTINGS"; color: Theme.glitch; bottomPadding: 10 }
 
-                            required property var modelData
+                        Repeater {
+                            model: root.groups
 
-                            width: parent.width
-                            spacing: 4
+                            Column {
+                                id: group
 
-                            Heading { text: "◆  " + group.modelData.name }
+                                required property var modelData
 
-                            Repeater {
-                                model: group.modelData.pages
+                                width: parent.width
+                                spacing: 4
 
-                                ListRow {
-                                    id: entry
+                                Heading { text: "// " + group.modelData.name }
 
-                                    required property var modelData
-                                    readonly property int pageIndex: root.pages.findIndex(p => p.name === modelData.name)
+                                Repeater {
+                                    model: group.modelData.pages
 
-                                    width: group.width
-                                    height: 30
-                                    active: Panels.settingsPage === pageIndex
-                                    onClicked: Panels.settingsPage = pageIndex
+                                    ListRow {
+                                        id: entry
 
-                                    Rectangle {
-                                        visible: entry.active
-                                        width: 3
-                                        height: parent.height
-                                        color: Theme.accent
-                                    }
+                                        required property var modelData
+                                        readonly property int pageIndex: root.pages.findIndex(p => p.name === modelData.name)
 
-                                    Text {
-                                        x: 12
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: entry.modelData.name
-                                        color: entry.active ? Theme.bright : Theme.muted
-                                        font.family: Theme.ui
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        font.letterSpacing: 1
+                                        width: group.width
+                                        height: 30
+                                        active: Panels.settingsPage === pageIndex
+                                        onClicked: Panels.settingsPage = pageIndex
+
+                                        Neon {
+                                            anchors.fill: parent
+                                            lit: entry.active
+                                            color: Theme.accent
+                                            dimmed: entry.hovered ? 1 : 0.8
+
+                                            Text {
+                                                x: 14
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: entry.modelData.name
+                                                color: entry.active ? Theme.bright : Theme.fg
+                                                font.family: Theme.ui
+                                                font.pixelSize: 15
+                                                font.bold: true
+                                                font.letterSpacing: 1
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+
+                    Note {
+                        x: 16
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 14
+                        text: "[ESC] CLOSE"
+                        color: Theme.glitch
+                    }
                 }
 
-                Note {
-                    x: 16
+                // ---- the page
+                Frame {
+                    anchors.left: nav.right
+                    anchors.right: parent.right
+                    anchors.top: parent.top
                     anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 14
-                    text: "[ESC] CLOSE"
-                }
-            }
+                    anchors.margins: 14
+                    title: root.pages[Panels.settingsPage]?.name ?? ""
+                    subtitle: (root.groups.find(g => g.pages.some(p => p.name === root.pages[Panels.settingsPage]?.name)) || { name: "" }).name
 
-            // ---- the page
-            Frame {
-                anchors.left: nav.right
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                anchors.margins: 14
-                title: root.pages[Panels.settingsPage]?.name ?? ""
-                subtitle: (root.groups.find(g => g.pages.some(p => p.name === root.pages[Panels.settingsPage]?.name)) || { name: "" }).name
-
-                Loader {
-                    anchors.fill: parent
-                    source: root.pages[Panels.settingsPage] ? "pages/" + root.pages[Panels.settingsPage].file + ".qml" : ""
+                    Loader {
+                        anchors.fill: parent
+                        source: root.pages[Panels.settingsPage] ? "pages/" + root.pages[Panels.settingsPage].file + ".qml" : ""
+                    }
                 }
             }
         }

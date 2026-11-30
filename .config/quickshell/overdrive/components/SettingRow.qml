@@ -43,8 +43,8 @@ Item {
             text: root.description
             wrapMode: Text.Wrap
             color: Theme.muted
-            font.family: Theme.text
-            font.pixelSize: 11
+            font.family: Theme.ui
+            font.pixelSize: 13
         }
     }
 

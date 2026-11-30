@@ -1,4 +1,4 @@
-// Small boxed status tag, filled when on
+// Small boxed status tag; lit in the accent when on
 import QtQuick
 import qs.theme
 
@@ -8,18 +8,24 @@ Rectangle {
     property alias text: label.text
     property bool on: false
 
-    width: label.implicitWidth + 8
-    height: 14
-    color: on ? Theme.accent : "transparent"
-    border.color: on ? Theme.accent : Theme.dim
+    width: label.implicitWidth + 10
+    height: 16
+    color: "transparent"
+    border.color: on ? Theme.accent : Theme.line
 
-    Text {
-        id: label
-        anchors.centerIn: parent
-        color: root.on ? Theme.bg : Theme.dim
-        font.family: Theme.ui
-        font.pixelSize: 9
-        font.bold: true
-        font.letterSpacing: 1
+    Neon {
+        anchors.fill: parent
+        lit: root.on
+        color: Theme.accent
+        dimmed: 1
+
+        Text {
+            id: label
+            anchors.centerIn: parent
+            color: root.on ? Theme.accent : Theme.muted
+            font.family: Theme.mono
+            font.pixelSize: 10
+            font.letterSpacing: 1
+        }
     }
 }

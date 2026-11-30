@@ -43,7 +43,7 @@ PanelWindow {
     }
 
     screen: modelData
-    visible: shown || content.opacity > 0
+    visible: shown || tear.present
     anchors.top: true
     margins.top: 6
     // design size, shrunk to fit a smaller screen; the tabs lay out to whatever this gives them
@@ -60,10 +60,6 @@ PanelWindow {
         id: content
 
         anchors.fill: parent
-        opacity: root.shown ? 1 : 0
-        y: root.shown ? 0 : -18
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
         HoverHandler {
             onHoveredChanged: Panels.dashHover.panelHovered = hovered
@@ -83,22 +79,28 @@ PanelWindow {
             }
         }
 
-        Frame {
+        Glitch {
+            id: tear
             anchors.fill: parent
-            title: "DASHBOARD"
-            subtitle: root.tabs[Panels.dashTab]
+            shown: root.shown
 
-            headerRight: Tabs {
-                labels: root.tabs
-                current: Panels.dashTab
-                onPicked: i => Panels.dashTab = i
-            }
-
-            // only the visible tab exists, so hidden tabs cost nothing
-            Loader {
+            Frame {
                 anchors.fill: parent
-                active: root.visible
-                sourceComponent: [overview, media, performance, weather][Panels.dashTab]
+                title: "DASHBOARD"
+                subtitle: root.tabs[Panels.dashTab]
+
+                headerRight: Tabs {
+                    labels: root.tabs
+                    current: Panels.dashTab
+                    onPicked: i => Panels.dashTab = i
+                }
+
+                // only the visible tab exists, so hidden tabs cost nothing
+                Loader {
+                    anchors.fill: parent
+                    active: root.visible
+                    sourceComponent: [overview, media, performance, weather][Panels.dashTab]
+                }
             }
         }
     }
