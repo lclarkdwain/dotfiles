@@ -170,9 +170,8 @@ if command -v "$HOME/.local/bin/overdrive-theme" >/dev/null 2>&1; then
     echo "${WARN} overdrive-theme failed; run it by hand to see why." 2>&1 | log PIPE
 
   overdrive_wall="${XDG_STATE_HOME:-$HOME/.local/state}/overdrive/wallpaper"
-  default_wall="$WALLPAPER_DIR/art-room-01.jpg" # from the wallpapers repo
+  default_wall="$WALLPAPER_DIR/art-room-01.jpg"
   if [ ! -e "$overdrive_wall" ]; then
-    # Fall back to the first image when the default is missing (wallpapers download skipped or renamed)
     if [ -f "$default_wall" ]; then
       first=$default_wall
     else
@@ -192,6 +191,10 @@ if command -v "$HOME/.local/bin/overdrive-theme" >/dev/null 2>&1; then
   "$HOME/.local/bin/overdrive-zen" >/dev/null 2>&1 &&
     echo "${OK} Zen styled." 2>&1 | log PIPE ||
     echo "${NOTE} No Zen profile yet; after first launching Zen, run overdrive-zen." 2>&1 | log PIPE
+
+  mkdir -p "$HOME/.vscode/extensions"
+  ln -sfn "${XDG_CONFIG_HOME:-$HOME/.config}/overdrive/vscode" "$HOME/.vscode/extensions/overdrive.overdrive-theme-1.0.0" &&
+    echo "${OK} Overdrive VS Code theme linked." 2>&1 | log PIPE
 fi
 
 printf "\n%.0s" {1..2}

@@ -4,6 +4,7 @@
 # I also need to make sure that the packages are being installed from trusted sources.
 application_pkgs=(
   zen-browser-bin
+  visual-studio-code-bin
   google-chrome
   slack-desktop
   zoom
