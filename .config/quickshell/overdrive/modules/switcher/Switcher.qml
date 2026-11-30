@@ -1,4 +1,5 @@
-// Window switcher: cards for every window; Tab or arrows move, Enter or 1-9 focuses
+// Window switcher: cards for every window; Tab or arrows move, Enter or 1-9 focuses.
+// Held from Super+Tab it works like alt-tab: Tab steps, releasing Super focuses the selection.
 import QtQuick
 import QtQuick.Shapes
 import Quickshell
@@ -55,10 +56,43 @@ Scope {
         onPressed: Panels.toggle("switcher")
     }
 
+    // opened by these while the modifier is held, so its release picks the window
+    property bool holding: false
+    // open on the last window instead of the previous one, for the backward shortcut
+    property bool startBack: false
+
+    function step(d) {
+        if (open) {
+            win.move(d);
+            return;
+        }
+        holding = true;
+        startBack = d < 0;
+        Panels.open = "switcher";
+    }
+
+    onOpenChanged: if (!open) holding = false
+
+    GlobalShortcut {
+        appid: "overdrive"
+        name: "switcherNext"
+        description: "Open the window switcher on the previous window, or step forward while held"
+        onPressed: root.step(1)
+    }
+
+    GlobalShortcut {
+        appid: "overdrive"
+        name: "switcherPrev"
+        description: "Open the window switcher on the last window, or step back while held"
+        onPressed: root.step(-1)
+    }
+
     PanelWindow {
         id: win
 
         property int sel: 0
+        // a quick tap-and-release switches without the switcher flashing up
+        property bool revealed: false
 
         function go(i) {
             const t = root.windows[i];
@@ -78,7 +112,7 @@ Scope {
         anchors.bottom: true
         anchors.left: true
         anchors.right: true
-        color: Qt.alpha(Theme.crust, 0.8)
+        color: Qt.alpha(Theme.crust, revealed ? 0.8 : 0)
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "overdrive-switcher"
@@ -86,9 +120,17 @@ Scope {
 
         onVisibleChanged: {
             if (visible) {
-                // start on the previous window, like alt-tab
-                sel = Math.min(1, Math.max(0, root.windows.length - 1));
+                // start on the previous window, like alt-tab, or the last one when stepping back
+                const n = root.windows.length;
+                sel = root.startBack ? Math.max(0, n - 1) : Math.min(1, Math.max(0, n - 1));
                 keys.forceActiveFocus();
+                if (root.holding)
+                    revealTimer.restart();
+                else
+                    revealed = true;
+            } else {
+                revealTimer.stop();
+                revealed = false;
             }
         }
 
@@ -108,6 +150,12 @@ Scope {
             Keys.onLeftPressed: win.move(-1)
             Keys.onReturnPressed: win.go(win.sel)
             Keys.onEnterPressed: win.go(win.sel)
+            Keys.onReleased: e => {
+                if (root.holding && (e.key === Qt.Key_Meta || e.key === Qt.Key_Super_L || e.key === Qt.Key_Super_R)) {
+                    win.go(win.sel);
+                    e.accepted = true;
+                }
+            }
             Keys.onPressed: e => {
                 if (e.key >= Qt.Key_1 && e.key <= Qt.Key_9 && e.key - Qt.Key_1 < root.windows.length) {
                     win.go(e.key - Qt.Key_1);
@@ -116,9 +164,16 @@ Scope {
             }
         }
 
+        Timer {
+            id: revealTimer
+            interval: 140
+            onTriggered: win.revealed = true
+        }
+
         Column {
             anchors.centerIn: parent
             spacing: 22
+            opacity: win.revealed ? 1 : 0
 
             Column {
                 anchors.horizontalCenter: parent.horizontalCenter
