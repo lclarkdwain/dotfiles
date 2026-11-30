@@ -4,7 +4,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
-import Quickshell.Wayland
 
 Singleton {
     id: root
@@ -49,28 +48,10 @@ Singleton {
         }
     }
 
-    // keep-awake: an idle inhibitor needs a surface, so hold an invisible one on every screen;
-    // Variants rebuilds them when a monitor reconnects, which destroys the old surface
-    Variants {
-        model: root.keepAwake ? Quickshell.screens : []
-
-        Scope {
-            id: holder
-
-            required property var modelData
-
-            IdleInhibitor {
-                enabled: true
-                window: PanelWindow {
-                    screen: holder.modelData
-                    implicitWidth: 0
-                    implicitHeight: 0
-                    color: "transparent"
-                    mask: Region {}
-                    WlrLayershell.namespace: "overdrive-inhibitor"
-                }
-            }
-        }
+    // keep-awake: hold a logind idle lock, which hypridle honours
+    Process {
+        running: root.keepAwake
+        command: ["systemd-inhibit", "--what=idle", "--who=overdrive", "--why=Keep-awake toggle", "sleep", "infinity"]
     }
 
     IpcHandler {
