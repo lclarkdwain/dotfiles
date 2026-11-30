@@ -23,6 +23,12 @@ is_package_installed() {
   pacman -Q "$1" &>/dev/null
 }
 
+# A package already installed as another one's dependency stays one, and goes with it on
+# pacman -Rns (caelestia-cli took fuzzel and gpu-screen-recorder). Asked for by name, it is ours.
+keep_explicit() {
+  pacman -Qqe "$1" &>/dev/null || sudo pacman -D --asexplicit "$1" >/dev/null 2>&1 || true
+}
+
 spinner() {
   local pid=$1
   local package_name=$2
@@ -79,6 +85,7 @@ install_pacman_package() {
       return 1
     }
   else
+    keep_explicit "$pkg"
     log "{BLUE}[1/1]{RESET} Package {GOLD}$pkg{RESET} is already installed. Skipping."
   fi
 }
@@ -117,6 +124,7 @@ install_aur_package() {
       return 1
     }
   else
+    keep_explicit "$pkg"
     log "{BLUE}[1/1]{RESET} Package {GOLD}$pkg{RESET} is already installed. Skipping."
   fi
 }
@@ -162,6 +170,7 @@ install_pacman_packages() {
         failed_pkgs+=("$pkg")
       }
     else
+      keep_explicit "$pkg"
       log "{BLUE}[$count/$total]{RESET} Package {GOLD}$pkg{RESET} is already installed. Skipping."
     fi
   done
@@ -199,6 +208,7 @@ install_aur_packages() {
         failed_pkgs+=("$pkg")
       }
     else
+      keep_explicit "$pkg"
       log "{BLUE}[$count/$total]{RESET} Package {GOLD}$pkg{RESET} is already installed. Skipping."
     fi
   done
