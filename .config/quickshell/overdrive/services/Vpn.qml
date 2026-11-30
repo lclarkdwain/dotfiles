@@ -76,8 +76,26 @@ Singleton {
         run.running = true;
     }
 
-    // the sidebar's quick toggle: the default provider, else the first NetworkManager VPN
+    // set by toggle() while it waits for fresh NetworkManager and interface lists
+    property bool toggleQueued: false
+    property int listsPending: 0
+
+    // the sidebar's quick toggle and IPC: decide on fresh state, since the lists only refresh quickly while viewed
     function toggle() {
+        toggleQueued = true;
+        listsPending = 2;
+        refresh();
+    }
+
+    function listDone() {
+        if (!toggleQueued || --listsPending > 0)
+            return;
+        toggleQueued = false;
+        toggleNow();
+    }
+
+    // the default provider, else the first NetworkManager VPN
+    function toggleNow() {
         if (defaultProvider) {
             toggleProvider(defaultProvider);
             return;
@@ -146,6 +164,7 @@ Singleton {
                     const f = l.replace(/\\:/g, "\u0001").split(":").map(s => s.replace(/\u0001/g, ":"));
                     return { name: f[0], type: f[1], active: f[2] === "yes" };
                 }).filter(c => c.type === "vpn" || c.type === "wireguard");
+                root.listDone();
             }
         }
     }
@@ -154,7 +173,10 @@ Singleton {
         id: listIfaces
         command: ["ls", "/sys/class/net"]
         stdout: StdioCollector {
-            onStreamFinished: root.ifaces = text.trim().split("\n")
+            onStreamFinished: {
+                root.ifaces = text.trim().split("\n");
+                root.listDone();
+            }
         }
     }
 
@@ -173,10 +195,11 @@ Singleton {
 
     onViewersChanged: if (viewers > 0) listTools.running = true
 
+    // quick while a panel shows VPN state; slow otherwise, so IPC status is never far behind
     Timer {
-        interval: 3000
+        interval: root.viewers > 0 ? 3000 : 20000
         repeat: true
-        running: root.viewers > 0
+        running: true
         triggeredOnStart: true
         onTriggered: root.refresh()
     }
