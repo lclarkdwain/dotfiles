@@ -11,6 +11,10 @@ PanelWindow {
     property bool exclusiveKeys: false
 
     visible: Panels.open === name
+    Component.onCompleted: {
+        if (!Panels.names.includes(name))
+            console.warn(`PanelOverlay: "${name}" is missing from Panels.names`);
+    }
     anchors.top: true
     anchors.bottom: true
     anchors.left: true

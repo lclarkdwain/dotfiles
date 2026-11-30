@@ -8,6 +8,13 @@ Singleton {
     id: root
 
     property string open: ""
+    // every panel open can name; a typo otherwise just closes everything with no error
+    readonly property var names: ["launcher", "power", "switcher", "wallpaper", "sidebar", "net", "bt", "sound", "dashboard"]
+
+    onOpenChanged: {
+        if (open !== "" && !names.includes(open))
+            console.warn(`Panels: no panel named "${open}"`);
+    }
 
     // dashboard: which screen and which tab
     property string dashScreen: ""
