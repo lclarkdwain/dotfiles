@@ -8,8 +8,22 @@ Singleton {
     id: root
 
     readonly property string city: Config.weather.city
+    // the geocoder matches only the town name, so "Town, Province" is split and the rest picks the result
+    readonly property var cityParts: city.split(",").map(s => s.trim().toLowerCase()).filter(s => s !== "")
     readonly property bool fahrenheit: Config.weather.fahrenheit
+
+    // First result whose province, region or country matches every part after the town name
+    function pick(results) {
+        const want = cityParts.slice(1);
+        const match = results.find(r => {
+            const areas = [r.admin1, r.admin2, r.admin3, r.admin4, r.country, r.country_code].filter(a => a).map(a => a.toLowerCase());
+            return want.every(w => areas.some(a => a.includes(w)));
+        });
+        return match || results[0];
+    }
     property string place: ""
+    // province or region of the matched place
+    property string area: ""
     property real lat: NaN
     property real lon: NaN
     property bool ready: false
@@ -21,7 +35,7 @@ Singleton {
     property real wind: 0
     property int code: 0
     property bool day: true
-    // [{ time, code, temp }] for the next 12 hours; [{ date, code, max, min }] for 7 days
+    // [{ time, code, temp, day }] for the next 12 hours; [{ date, code, max, min }] for 7 days
     property var hourly: []
     property var daily: []
 
@@ -76,7 +90,7 @@ Singleton {
 
     Process {
         id: geocode
-        command: ["curl", "-fsS", "--max-time", "10", "https://geocoding-api.open-meteo.com/v1/search?count=1&format=json&name=" + encodeURIComponent(root.city)]
+        command: ["curl", "-fsS", "--max-time", "10", "https://geocoding-api.open-meteo.com/v1/search?count=20&format=json&name=" + encodeURIComponent(root.cityParts[0] || "")]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -85,9 +99,11 @@ Singleton {
                         root.error = "CITY NOT FOUND";
                         return;
                     }
-                    root.lat = r[0].latitude;
-                    root.lon = r[0].longitude;
-                    root.place = r[0].name + (r[0].country_code ? ", " + r[0].country_code : "");
+                    const p = root.pick(r);
+                    root.lat = p.latitude;
+                    root.lon = p.longitude;
+                    root.place = p.name + (p.country_code ? ", " + p.country_code : "");
+                    root.area = p.admin2 || p.admin1 || "";
                     forecast.running = true;
                 } catch (e) {
                     root.error = "OFFLINE";
@@ -101,7 +117,7 @@ Singleton {
         command: ["curl", "-fsS", "--max-time", "10", "https://api.open-meteo.com/v1/forecast?timezone=auto&forecast_days=7&forecast_hours=12"
             + "&latitude=" + root.lat + "&longitude=" + root.lon
             + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day"
-            + "&hourly=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min"
+            + "&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min"
             + (root.fahrenheit ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "")]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -114,7 +130,7 @@ Singleton {
                     root.wind = c.wind_speed_10m;
                     root.code = c.weather_code;
                     root.day = c.is_day === 1;
-                    root.hourly = d.hourly.time.map((t, i) => ({ time: t.slice(11, 16), code: d.hourly.weather_code[i], temp: d.hourly.temperature_2m[i] }));
+                    root.hourly = d.hourly.time.map((t, i) => ({ time: t.slice(11, 16), code: d.hourly.weather_code[i], temp: d.hourly.temperature_2m[i], day: d.hourly.is_day[i] === 1 }));
                     root.daily = d.daily.time.map((t, i) => ({ date: t, code: d.daily.weather_code[i], max: d.daily.temperature_2m_max[i], min: d.daily.temperature_2m_min[i] }));
                     root.error = "";
                     root.ready = true;

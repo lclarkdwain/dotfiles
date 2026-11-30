@@ -6,6 +6,9 @@ import Quickshell.Io
 import qs.services
 
 Scope {
+    // fetch weather at launch, so the first open already has it
+    Component.onCompleted: Weather.refresh()
+
     Variants {
         model: Quickshell.screens
 
