@@ -23,7 +23,7 @@ PanelWindow {
         anchors.fill: parent
 
         HoverHandler {
-            onHoveredChanged: Panels.hoverCorner(hovered)
+            onHoveredChanged: Panels.sidebarHover.hoverTrigger(hovered)
         }
     }
 }

@@ -30,7 +30,7 @@ PanelOverlay {
         width: 432 + 24
 
         HoverHandler {
-            onHoveredChanged: Panels.sidebarHovered = hovered
+            onHoveredChanged: Panels.sidebarHover.panelHovered = hovered
         }
     }
 

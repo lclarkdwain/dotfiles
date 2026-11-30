@@ -1,5 +1,5 @@
 pragma Singleton
-// Which full-screen panel is open; opening one closes the others. Also the dashboard's hover state.
+// Which full-screen panel is open; opening one closes the others. Also the dashboard's and sidebar's hover state.
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -9,13 +9,20 @@ Singleton {
 
     property string open: ""
 
-    // dashboard: which screen, which tab, and whether a key or click pinned it open
+    // dashboard: which screen and which tab
     property string dashScreen: ""
     property int dashTab: 0
     readonly property var dashTabs: ["OVERVIEW", "MEDIA", "PERFORMANCE", "WEATHER"]
-    property bool dashPinned: false
-    property bool clockHovered: false
-    property bool dashHovered: false
+
+    // the bar's clock opens the dashboard on hover; the screen's bottom-right corner opens the sidebar
+    readonly property HoverOpen dashHover: HoverOpen {
+        name: "dashboard"
+        enabled: Config.dashboard.hover
+    }
+    readonly property HoverOpen sidebarHover: HoverOpen {
+        name: "sidebar"
+        enabled: Config.sidebar.hover
+    }
 
     // settings is a normal window, so it sits outside the one-panel-at-a-time rule
     property bool settingsOpen: false
@@ -34,44 +41,18 @@ Singleton {
 
     function toggle(name) {
         open = open === name ? "" : name;
-        sidebarPinned = open === "sidebar";
+        sidebarHover.pinned = open === "sidebar";
     }
 
     function close() {
         open = "";
-        dashPinned = false;
-        sidebarPinned = false;
-    }
-
-    // sidebar: a key or click pins it open; the screen's bottom-right corner opens it on hover
-    property bool sidebarPinned: false
-    property bool cornerHovered: false
-    property bool sidebarHovered: false
-
-    function hoverCorner(hovered) {
-        cornerHovered = hovered;
-        if (hovered && open !== "sidebar" && Config.sidebar.hover) {
-            sidebarPinned = false;
-            open = "sidebar";
-        }
-    }
-
-    onCornerHoveredChanged: sidebarClose.restart()
-    onSidebarHoveredChanged: sidebarClose.restart()
-
-    // close a hover-opened sidebar shortly after the pointer leaves both corner and panel
-    Timer {
-        id: sidebarClose
-        interval: 350
-        onTriggered: {
-            if (root.open === "sidebar" && !root.sidebarPinned && !root.cornerHovered && !root.sidebarHovered)
-                root.open = "";
-        }
+        dashHover.pinned = false;
+        sidebarHover.pinned = false;
     }
 
     // key or click: pin it open on the focused screen, or close it when already showing that tab
     function toggleDash(tab) {
-        if (open === "dashboard" && dashPinned && (tab === undefined || tab === dashTab)) {
+        if (open === "dashboard" && dashHover.pinned && (tab === undefined || tab === dashTab)) {
             close();
             return;
         }
@@ -79,30 +60,14 @@ Singleton {
         if (tab !== undefined && tab >= 0 && tab < dashTabs.length)
             dashTab = tab;
         dashScreen = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
-        dashPinned = true;
+        dashHover.pinned = true;
         open = "dashboard";
     }
 
-    // the bar's clock reports hover; hovering opens the dashboard on that screen
+    // hovering a clock opens the dashboard on that clock's screen
     function hoverClock(screen, hovered) {
-        clockHovered = hovered;
-        if (hovered && open !== "dashboard" && Config.dashboard.hover) {
+        if (hovered && open !== "dashboard")
             dashScreen = screen;
-            dashPinned = false;
-            open = "dashboard";
-        }
-    }
-
-    onClockHoveredChanged: hoverClose.restart()
-    onDashHoveredChanged: hoverClose.restart()
-
-    // close a hover-opened dashboard shortly after the pointer leaves both clock and dashboard
-    Timer {
-        id: hoverClose
-        interval: 350
-        onTriggered: {
-            if (root.open === "dashboard" && !root.dashPinned && !root.clockHovered && !root.dashHovered)
-                root.open = "";
-        }
+        dashHover.hoverTrigger(hovered);
     }
 }

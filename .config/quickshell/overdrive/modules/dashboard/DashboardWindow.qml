@@ -54,7 +54,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "overdrive-dashboard"
     // hover-opened: never takes the keyboard; pinned: Esc, the tab's number and Tab work
-    WlrLayershell.keyboardFocus: shown && Panels.dashPinned ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: shown && Panels.dashHover.pinned ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     Item {
         id: content
@@ -66,7 +66,7 @@ PanelWindow {
         Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
         HoverHandler {
-            onHoveredChanged: Panels.dashHovered = hovered
+            onHoveredChanged: Panels.dashHover.panelHovered = hovered
         }
 
         Item {
