@@ -56,3 +56,6 @@ claude/.claude-personal/settings.json
 .config/yazi/theme.toml
 .config/zed/themes/overdrive.json
 .config/zsh/.zshrc.d/overdrive-colors.zsh
+
+# Written by cava from its built-in shaders
+.config/cava/shaders/orion_*.frag
