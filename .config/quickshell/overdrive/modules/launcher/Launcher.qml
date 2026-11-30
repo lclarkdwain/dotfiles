@@ -1,8 +1,9 @@
-// App launcher: numbered list with a staircase offset, type to search
+// App launcher: numbered rows curving around the pick, type to search, Tab focuses an app already open
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import Quickshell.Wayland
 import qs.components
 import qs.services
 import qs.theme
@@ -77,6 +78,50 @@ Scope {
                 Science: "SCI"
             })
 
+        // open windows per desktop entry id, for the RUNNING tag and Tab
+        readonly property var running: {
+            const out = {};
+            for (const t of ToplevelManager.toplevels.values) {
+                const e = DesktopEntries.heuristicLookup(t.appId);
+                if (e)
+                    (out[e.id] = out[e.id] || []).push(t);
+            }
+            return out;
+        }
+        // 1 -> 0 after each keystroke; names scramble while it is above 0
+        property real scramble: 0
+        readonly property string glyphs: "!<>-_/[]{}=+*^?#"
+
+        function windowsOf(e) {
+            return e ? (running[e.id] || []) : [];
+        }
+
+        function focusRunning(i) {
+            const w = windowsOf(apps[i]);
+            if (w.length === 0)
+                return;
+            Panels.close();
+            w[0].activate();
+        }
+
+        function scrambled(name) {
+            if (scramble <= 0.03)
+                return name;
+            let out = "";
+            for (const c of name)
+                out += c === " " || Math.random() > scramble * 0.85 ? c : glyphs[Math.floor(Math.random() * glyphs.length)];
+            return out;
+        }
+
+        NumberAnimation {
+            id: scrambleAnim
+            target: win
+            property: "scramble"
+            from: 1
+            to: 0
+            duration: 220
+        }
+
         function launch(i) {
             const e = apps[i];
             if (!e)
@@ -106,6 +151,7 @@ Scope {
         backdrop: Qt.alpha(Theme.crust, 0.85)
 
         onAppsChanged: sel = 0
+        onQueryChanged: if (Config.style.glitch) scrambleAnim.restart()
         onVisibleChanged: {
             if (visible) {
                 input.text = "";
@@ -117,95 +163,80 @@ Scope {
         Item {
             id: panel
 
+            readonly property var cur: win.apps[win.sel] || null
+
             x: 90
-            width: 640
-            height: 640
+            width: 1000
+            height: 660
             anchors.verticalCenter: parent.verticalCenter
 
             // swallow clicks inside the panel
             MouseArea { anchors.fill: parent }
 
-            Rectangle {
-                x: -20
-                width: 3
-                height: panel.height * root.reveal(0, 0.7)
-                color: Theme.accent
-                opacity: 0.85
-            }
-
-            Hatch {
-                x: -20
-                y: -12
-                width: 52
-                height: 9
-                gap: 5
-                opacity: 0.75 * root.reveal(0.05, 0.3)
-            }
-
             Text {
                 id: status
-                text: "//  OVERDRIVE  —  READY"
+                text: "// OVERDRIVE : " + DesktopEntries.applications.values.filter(e => !e.noDisplay).length + " APPS INDEXED"
                 opacity: root.reveal(0, 0.35)
-                color: Theme.accent
+                color: Theme.glitch
                 font.family: Theme.mono
-                font.pixelSize: 11
-                font.letterSpacing: 2
+                font.pixelSize: 12
+                font.letterSpacing: 1.5
             }
 
             Text {
                 anchors.right: rule.right
                 text: win.pad(Math.min(win.sel + 1, 999)) + " / " + win.pad(win.apps.length)
                 opacity: root.reveal(0, 0.35)
-                color: Theme.dim
+                color: Theme.muted
                 font.family: Theme.mono
-                font.pixelSize: 11
-                font.letterSpacing: 2
+                font.pixelSize: 12
             }
 
             Row {
                 id: head
 
                 anchors.top: status.bottom
-                anchors.topMargin: 10
-                spacing: 14
+                anchors.topMargin: 8
+                spacing: 16
 
                 Text {
                     id: title
-                    text: "APPS"
-                    x: -(1 - root.reveal(0.05, 0.35)) * 20
-                    opacity: root.reveal(0.1, 0.25)
-                    color: Theme.fg
-                    font.family: Theme.ui
-                    font.pixelSize: 32
+                    text: "RUN"
+                    color: Theme.head
+                    font.family: Theme.text
+                    font.pixelSize: 34
                     font.bold: true
                     font.letterSpacing: 3
                 }
 
                 Row {
-                    anchors.baseline: title.baseline
-                    spacing: 6
+                    anchors.bottom: title.bottom
+                    anchors.bottomMargin: 6
+                    spacing: 8
 
                     Text {
-                        text: "›"
+                        text: ">"
                         color: Theme.accent
                         font.family: Theme.mono
-                        font.pixelSize: 15
+                        font.pixelSize: 17
                     }
 
                     TextInput {
                         id: input
 
-                        width: 340
+                        width: 400
                         color: Theme.fg
                         selectionColor: Theme.selection
-                        font.family: Theme.text
-                        font.pixelSize: 15
+                        cursorVisible: false
+                        font.family: Theme.mono
+                        font.pixelSize: 17
                         onTextChanged: win.query = text
                         Keys.onEscapePressed: Panels.close()
                         Keys.onDownPressed: win.sel = Math.min(win.sel + 1, win.apps.length - 1)
                         Keys.onUpPressed: win.sel = Math.max(win.sel - 1, 0)
                         Keys.onReturnPressed: win.launch(win.sel)
                         Keys.onEnterPressed: win.launch(win.sel)
+                        Keys.onTabPressed: win.focusRunning(win.sel)
                         Keys.onPressed: e => {
                             if (e.key === Qt.Key_PageDown) {
                                 win.sel = Math.min(win.sel + 8, win.apps.length - 1);
@@ -221,9 +252,26 @@ Scope {
 
                         Text {
                             visible: !parent.text
-                            text: "SEARCH_"
+                            text: "SEARCH"
                             color: Theme.dim
                             font: parent.font
+                        }
+
+                        // block cursor after the text
+                        Text {
+                            x: parent.contentWidth + (parent.text ? 2 : 62)
+                            text: "_"
+                            color: Theme.accent
+                            font: parent.font
+
+                            SequentialAnimation on opacity {
+                                running: win.visible
+                                loops: Animation.Infinite
+                                NumberAnimation { to: 0; duration: 1; }
+                                PauseAnimation { duration: 500 }
+                                NumberAnimation { to: 1; duration: 1; }
+                                PauseAnimation { duration: 500 }
+                            }
                         }
                     }
                 }
@@ -233,47 +281,23 @@ Scope {
                 id: rule
                 anchors.top: head.bottom
                 anchors.topMargin: 8
-                width: 540 * root.reveal(0.08, 0.5)
+                width: 560 * root.reveal(0.05, 0.4)
                 height: 1
-                color: Theme.accent
-                opacity: 0.6
-            }
-
-            Repeater {
-                model: 55
-
-                Rectangle {
-                    required property int index
-                    x: index * 10
-                    y: rule.y + 1
-                    width: 1
-                    height: index % 5 === 0 ? 6 : 3
-                    color: Theme.accent
-                    opacity: x < rule.width ? 0.5 : 0
-                }
-            }
-
-            Rectangle {
-                x: 586
-                y: rule.y + 22
-                width: 1
-                height: 170 * root.reveal(0.15, 0.55)
-                color: Theme.dim
-                opacity: 0.6
+                color: Theme.line
             }
 
             ListView {
                 id: list
 
-                // rows are 40px apart by 8px of spacing
-                readonly property int firstShown: Math.max(0, Math.round(contentY / 48))
+                // rows are 50px apart by 8px of spacing
+                readonly property int firstShown: Math.max(0, Math.round(contentY / 58))
 
                 anchors.top: rule.bottom
-                anchors.topMargin: 16
+                anchors.topMargin: 18
                 anchors.left: parent.left
                 anchors.bottom: foot.top
-                anchors.bottomMargin: 16
-                width: 580
+                anchors.bottomMargin: 18
+                width: 600
                 clip: true
                 spacing: 8
                 model: win.apps
@@ -291,140 +315,104 @@ Scope {
                     required property var modelData
                     required property int index
                     readonly property bool cur: index === win.sel
+                    readonly property int windows: win.windowsOf(modelData).length
                     // position among the rows on screen, 0 at the top
-                    readonly property int slot: Math.max(0, index - list.firstShown)
-                    // rows bow outward from the middle of the list, like a curved display
-                    property real shift: 3 + 1.6 * Math.pow(Math.min(slot, 8) - 3.5, 2)
+                    readonly property int slot: index - list.firstShown
+                    // rows bend away from the pick, like a curved display
+                    readonly property int away: index - win.sel
+                    property real shift: Math.min(60, 4 * away * away)
                     // each row starts its slide a little after the one above
-                    readonly property real prog: root.reveal(0.06 + Math.min(slot, 8) * 0.04, 0.38)
+                    readonly property real prog: root.reveal(0.04 + Math.min(Math.max(slot, 0), 8) * 0.035, 0.34)
 
                     width: list.width
-                    height: 40
-                    Behavior on shift { NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
+                    height: 50
+                    Behavior on shift { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
                     Item {
                         width: parent.width
                         height: parent.height
-                        x: -64 * (1 - row.prog)
-                        opacity: row.prog
+                        x: -40 * (1 - row.prog)
+                        opacity: row.prog * (row.cur ? 1 : Math.max(0.5, 1 - Math.abs(row.away) * 0.09))
 
                         Rectangle {
                             id: num
                             x: row.shift
-                            width: 26
-                            height: 26
+                            width: 28
+                            height: 28
                             anchors.verticalCenter: parent.verticalCenter
-                            color: "transparent"
+                            color: row.cur ? Theme.accent : "transparent"
                             border.color: row.cur ? Theme.accent : Theme.line
 
                             Text {
                                 anchors.centerIn: parent
-                                text: row.index + 1
-                                color: row.cur ? Theme.fg : Theme.dim
+                                text: row.slot >= 0 && row.slot < 9 ? row.slot + 1 : ""
+                                color: row.cur ? Theme.bg : Theme.accent
                                 font.family: Theme.mono
-                                font.pixelSize: 12
+                                font.pixelSize: 15
                             }
                         }
 
                         Item {
                             id: plate
 
-                            x: num.x + num.width + 10 + (row.cur ? 12 : 0)
-                            width: 440
+                            x: num.x + num.width + 12
+                            width: 460
                             height: parent.height
-                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                             Chamfer {
                                 anchors.fill: parent
-                                topRight: 12
-                                fill: row.cur ? Qt.alpha(Theme.accent, 0.16) : Qt.alpha(Theme.bg, 0.8)
-                                stroke: row.cur ? Theme.accent : Qt.alpha(Theme.accent, 0.3)
-                            }
-
-                            Rectangle {
-                                visible: row.cur
-                                width: 3
-                                height: parent.height
-                                color: Theme.accent
-                            }
-
-                            Hatch {
-                                visible: row.cur
-                                x: plate.width - 110
-                                y: plate.height - 8
-                                width: 56
-                                height: 5
-                                gap: 4
-                                opacity: 0.55
+                                topRight: 8
+                                notch: 6
+                                fill: row.cur ? Theme.surface : Qt.alpha(Theme.bg, 0.85)
+                                stroke: row.cur ? Theme.accent : Theme.line
                             }
 
                             AppIcon {
-                                x: 12
+                                x: 20
                                 anchors.verticalCenter: parent.verticalCenter
-                                size: 22
+                                size: 24
                                 appId: row.modelData.id
                             }
 
                             Text {
-                                x: 44
-                                y: 5
-                                width: parent.width - 190
+                                x: 56
+                                y: 7
+                                width: parent.width - 170
                                 elide: Text.ElideRight
-                                text: row.modelData.name
+                                text: win.scrambled(row.modelData.name)
                                 color: row.cur ? Theme.bright : Theme.fg
-                                font.family: Theme.text
-                                font.pixelSize: 14
-                                font.weight: Font.DemiBold
-                            }
-
-                            Rectangle {
-                                x: 44
-                                y: 24
-                                width: source.implicitWidth + 10
-                                height: 12
-                                color: "transparent"
-                                border.color: row.cur ? Theme.accent : Theme.dim
-
-                                Text {
-                                    id: source
-                                    anchors.centerIn: parent
-                                    text: win.sourceOf(row.modelData)
-                                    color: row.cur ? Theme.accent : Theme.dim
-                                    font.family: Theme.ui
-                                    font.pixelSize: 8
-                                    font.bold: true
-                                    font.letterSpacing: 1
-                                }
+                                font.family: Theme.ui
+                                font.pixelSize: 18
+                                font.bold: true
                             }
 
                             Text {
-                                anchors.right: code.left
-                                anchors.rightMargin: 12
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: (row.modelData.genericName || "").toUpperCase().slice(0, 20)
-                                color: Theme.dim
-                                font.family: Theme.text
-                                font.pixelSize: 9
-                                font.letterSpacing: 1
+                                x: 56
+                                y: 29
+                                width: parent.width - 170
+                                elide: Text.ElideRight
+                                text: row.modelData.genericName || win.codeOf(row.modelData)
+                                color: Theme.muted
+                                font.family: Theme.ui
+                                font.pixelSize: 13
                             }
 
                             Rectangle {
-                                id: code
                                 anchors.right: parent.right
                                 anchors.rightMargin: 16
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 52
-                                height: 20
-                                color: row.cur ? Theme.accent : "transparent"
-                                border.color: row.cur ? Theme.accent : Theme.dim
+                                width: tag.implicitWidth + 12
+                                height: 18
+                                color: "transparent"
+                                border.color: row.windows > 0 ? Theme.glitch : Theme.line
 
                                 Text {
+                                    id: tag
                                     anchors.centerIn: parent
-                                    text: win.codeOf(row.modelData)
-                                    color: row.cur ? Theme.bg : Theme.muted
-                                    font.family: Theme.ui
+                                    text: row.windows > 0 ? "RUNNING" : "READY"
+                                    color: row.windows > 0 ? Theme.glitch : Theme.muted
+                                    font.family: Theme.mono
                                     font.pixelSize: 11
-                                    font.bold: true
                                     font.letterSpacing: 1
                                 }
                             }
@@ -440,14 +428,113 @@ Scope {
                 }
             }
 
+            // the pick, in detail
+            Item {
+                id: detail
+
+                visible: panel.cur !== null
+                x: 640
+                y: rule.y + 18
+                width: 340
+                height: card.implicitHeight + 40
+                opacity: root.reveal(0.2, 0.4)
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.surface
+                    border.color: Theme.line
+                }
+
+                Ticks {
+                    anchors.fill: parent
+                    size: 12
+                }
+
+                Column {
+                    id: card
+
+                    x: 20
+                    y: 20
+                    width: parent.width - 40
+                    spacing: 10
+
+                    Text {
+                        text: "SELECTED // " + win.pad(win.sel + 1)
+                        color: Theme.muted
+                        font.family: Theme.mono
+                        font.pixelSize: 12
+                        font.letterSpacing: 1.5
+                    }
+
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        text: panel.cur ? panel.cur.name : ""
+                        color: Theme.head
+                        font.family: Theme.text
+                        font.pixelSize: 24
+                        font.bold: true
+                    }
+
+                    Text {
+                        width: parent.width
+                        visible: text !== ""
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                        text: panel.cur ? (panel.cur.comment || "") : ""
+                        color: Theme.fg
+                        font.family: Theme.ui
+                        font.pixelSize: 16
+                    }
+
+                    Grid {
+                        columns: 2
+                        columnSpacing: 16
+                        rowSpacing: 8
+                        topPadding: 6
+
+                        Repeater {
+                            model: {
+                                const e = panel.cur;
+                                if (!e)
+                                    return [];
+                                const n = win.windowsOf(e).length;
+                                return [
+                                    ["STATE", n > 0 ? "RUNNING" : "READY", n > 0 ? Theme.glitch : Theme.fg],
+                                    ["WINDOWS", n > 0 ? String(n) : "NONE", Theme.fg],
+                                    ["TYPE", win.sourceOf(e), Theme.fg],
+                                    ["CATEGORY", win.codeOf(e), Theme.fg],
+                                    ["EXEC", (e.command || []).join(" "), Theme.fg]
+                                ].reduce((out, r) => out.concat([{ t: r[0], c: Theme.muted, mono: false }, { t: r[1], c: r[2], mono: true }]), []);
+                            }
+
+                            Text {
+                                required property var modelData
+                                required property int index
+                                width: index % 2 === 0 ? 76 : 228
+                                elide: Text.ElideRight
+                                text: modelData.t
+                                color: modelData.c
+                                font.family: modelData.mono ? Theme.mono : Theme.ui
+                                font.pixelSize: 14
+                                font.bold: !modelData.mono
+                            }
+                        }
+                    }
+                }
+            }
+
             Text {
                 id: foot
                 anchors.bottom: parent.bottom
                 opacity: root.reveal(0.3, 0.4)
-                text: "[TYPE] SEARCH    [↑ ↓] NAVIGATE    [ENTER] LAUNCH    [ESC] CLOSE        " + win.apps.length + " ENTRIES"
-                color: Theme.dim
+                text: "[TYPE] FILTER   [↑↓] PICK   [ENTER] LAUNCH   [ALT+1-9] LAUNCH ROW   [TAB] FOCUS IF RUNNING   [ESC] CLOSE"
+                color: Theme.glitch
                 font.family: Theme.mono
-                font.pixelSize: 10
+                font.pixelSize: 12
                 font.letterSpacing: 1
             }
         }
