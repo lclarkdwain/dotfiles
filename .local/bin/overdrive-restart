@@ -1,4 +1,8 @@
 #!/bin/sh
 # Restart the overdrive shell; hyprlock runs on its own, so a locked session stays locked.
+# One restart at a time, so the crash watchdog cannot start a second copy mid-restart
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/overdrive-restart.lock"
+flock -n 9 || exit 0
 "$HOME/.local/bin/overdrive-stop"
-qs -c overdrive -n -d
+# the shell must not inherit the lock, or every later restart would bow out
+qs -c overdrive -n -d 9>&-
