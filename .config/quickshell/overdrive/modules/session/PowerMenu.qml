@@ -59,6 +59,14 @@ Scope {
             }
         }
 
+        // session uptime for the header, read each time the menu opens
+        FileView {
+            id: uptime
+            path: "/proc/uptime"
+        }
+
+        onWantedChanged: if (wanted) uptime.reload()
+
         Item {
             id: keys
             anchors.fill: parent
@@ -66,6 +74,8 @@ Scope {
             Keys.onEscapePressed: Panels.close()
             Keys.onLeftPressed: win.move(-1)
             Keys.onRightPressed: win.move(1)
+            Keys.onUpPressed: win.move(-1)
+            Keys.onDownPressed: win.move(1)
             Keys.onReturnPressed: win.run(win.sel)
             Keys.onEnterPressed: win.run(win.sel)
             Keys.onPressed: e => {
@@ -78,31 +88,44 @@ Scope {
             }
         }
 
+        // swallow clicks inside the menu
+        MouseArea {
+            anchors.fill: menu
+        }
+
         Column {
+            id: menu
+
+            readonly property string up: {
+                const secs = Math.floor(parseFloat(uptime.text() || "0"));
+                const h = Math.floor(secs / 3600), m = Math.floor(secs % 3600 / 60);
+                return (h > 0 ? h + "H" : "") + String(m).padStart(h > 0 ? 2 : 1, "0") + "M";
+            }
+
             anchors.centerIn: parent
-            spacing: 28
+            spacing: 26
 
             Column {
                 anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 6
+                spacing: 4
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "//  SESSION"
-                    color: Theme.accent
+                    text: "// SESSION : UP " + menu.up
+                    color: Theme.glitch
                     font.family: Theme.mono
-                    font.pixelSize: 11
-                    font.letterSpacing: 3
+                    font.pixelSize: 12
+                    font.letterSpacing: 1.5
                 }
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "POWER"
-                    color: Theme.fg
-                    font.family: Theme.ui
+                    color: Theme.head
+                    font.family: Theme.text
                     font.pixelSize: 34
                     font.bold: true
-                    font.letterSpacing: 4
+                    font.letterSpacing: 3
                 }
             }
 
@@ -120,7 +143,8 @@ Scope {
                         required property int index
                         readonly property bool cur: index === win.sel
                         readonly property bool armed: index === win.armed
-                        readonly property color edge: armed || (cur && modelData.danger) ? Theme.alert : cur ? Theme.accent : Theme.line
+                        // the sign's colour: coral for reboot and shut down, cyan otherwise, red once armed
+                        readonly property color sign: armed ? Theme.alert : modelData.danger ? Theme.glitch : Theme.accent
 
                         width: 180
                         height: 220
@@ -129,44 +153,75 @@ Scope {
                             anchors.fill: parent
                             topRight: 16
                             bottomLeft: 16
-                            fill: tile.armed ? Qt.alpha(Theme.alert, 0.2) : tile.cur ? Qt.alpha(Theme.accent, 0.14) : Qt.alpha(Theme.bg, 0.9)
-                            stroke: tile.edge
+                            fill: tile.cur ? Theme.surface : Qt.alpha(Theme.bg, 0.9)
+                            stroke: tile.armed ? Theme.alert : tile.cur ? tile.sign : Theme.line
+                        }
+
+                        // hazard band across the foot of an armed tile
+                        Hatch {
+                            visible: tile.armed
+                            x: 18
+                            y: parent.height - 22
+                            width: parent.width - 36
+                            height: 8
+                            gap: 6
+                            lineWidth: 2
+                            stripe: Theme.alert
                         }
 
                         Rectangle {
-                            width: parent.width - 16
-                            height: 3
-                            color: tile.edge
-                        }
-
-                        Text {
                             x: 14
                             y: 14
-                            text: "[" + tile.modelData.key + "]"
-                            color: tile.cur ? Theme.accent : Theme.dim
-                            font.family: Theme.mono
-                            font.pixelSize: 12
+                            width: 26
+                            height: 26
+                            color: tile.armed ? Theme.alert : tile.cur ? tile.sign : "transparent"
+                            border.color: tile.armed ? Theme.alert : tile.cur ? tile.sign : Theme.line
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: tile.modelData.key
+                                color: tile.cur || tile.armed ? Theme.bg : Theme.accent
+                                font.family: Theme.mono
+                                font.pixelSize: 14
+                            }
                         }
 
-                        Text {
-                            anchors.centerIn: parent
-                            anchors.verticalCenterOffset: -22
-                            text: tile.modelData.glyph
-                            color: tile.armed ? Theme.alert : tile.cur ? Theme.fg : Theme.muted
-                            font.family: Theme.mono
-                            font.pixelSize: 54
-                        }
+                        Neon {
+                            anchors.fill: parent
+                            lit: tile.cur && !tile.armed
+                            buzz: tile.armed
+                            color: tile.sign
 
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: 40
-                            text: tile.armed ? "CONFIRM?" : tile.modelData.label
-                            color: tile.armed ? Theme.alert : Theme.fg
-                            font.family: Theme.ui
-                            font.pixelSize: 20
-                            font.bold: true
-                            font.letterSpacing: 3
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 66
+                                text: tile.modelData.glyph
+                                color: tile.armed ? Theme.alert : tile.modelData.danger ? Theme.glitch : tile.cur ? Theme.bright : Theme.fg
+                                font.family: Theme.mono
+                                font.pixelSize: 54
+                            }
+
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 150
+                                text: tile.armed ? tile.modelData.label + "?" : tile.modelData.label
+                                color: tile.armed ? Theme.alert : tile.modelData.danger ? Theme.glitch : tile.cur ? Theme.bright : Theme.fg
+                                font.family: Theme.text
+                                font.pixelSize: 18
+                                font.bold: true
+                                font.letterSpacing: 2
+                            }
+
+                            Text {
+                                visible: tile.armed
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 176
+                                text: "PRESS AGAIN"
+                                color: Theme.alert
+                                font.family: Theme.mono
+                                font.pixelSize: 11
+                                font.letterSpacing: 2
+                            }
                         }
 
                         MouseArea {
@@ -186,10 +241,10 @@ Scope {
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "[← →] SELECT    [ENTER] RUN    [L O S R P] DIRECT    [ESC] CLOSE"
-                color: Theme.dim
+                text: "[← →] PICK   [ENTER] RUN   [L O S R P] DIRECT   [ESC] CLOSE"
+                color: Theme.glitch
                 font.family: Theme.mono
-                font.pixelSize: 10
+                font.pixelSize: 12
                 font.letterSpacing: 1
             }
         }

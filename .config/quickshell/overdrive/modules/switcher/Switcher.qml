@@ -39,7 +39,8 @@ Scope {
 
     function workspaceOf(t) {
         const w = Hyprland.workspaces.values.find(w => w.toplevels.values.some(x => x.wayland === t));
-        return w ? w.id : "–";
+        // special workspaces have negative ids; show their name instead
+        return !w ? "–" : w.id < 0 ? w.name.replace("special:", "").toUpperCase() : w.id;
     }
 
     ShellAction {
@@ -107,21 +108,21 @@ Scope {
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "//  " + root.windows.length + " OPEN"
-                    color: Theme.accent
+                    text: "// " + root.windows.length + " OPEN"
+                    color: Theme.glitch
                     font.family: Theme.mono
-                    font.pixelSize: 11
-                    font.letterSpacing: 3
+                    font.pixelSize: 12
+                    font.letterSpacing: 1.5
                 }
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "WINDOWS"
-                    color: Theme.fg
-                    font.family: Theme.ui
-                    font.pixelSize: 30
+                    color: Theme.head
+                    font.family: Theme.text
+                    font.pixelSize: 32
                     font.bold: true
-                    font.letterSpacing: 4
+                    font.letterSpacing: 3
                 }
             }
 
@@ -145,33 +146,26 @@ Scope {
 
                         Chamfer {
                             anchors.fill: parent
-                            topRight: 16
-                            bottomLeft: 16
-                            fill: card.cur ? Qt.alpha(Theme.accent, 0.14) : Qt.alpha(Theme.bg, 0.9)
+                            topRight: 14
+                            bottomLeft: 14
+                            fill: card.cur ? Theme.surface : Qt.alpha(Theme.bg, 0.9)
                             stroke: card.cur ? Theme.accent : Theme.line
-                        }
-
-                        Rectangle {
-                            visible: card.cur
-                            width: parent.width - 16
-                            height: 3
-                            color: Theme.accent
                         }
 
                         Rectangle {
                             x: 12
                             y: 14
                             width: 24
-                            height: 20
-                            color: "transparent"
-                            border.color: card.cur ? Theme.accent : Theme.dim
+                            height: 24
+                            color: card.cur ? Theme.accent : "transparent"
+                            border.color: card.cur ? Theme.accent : Theme.line
 
                             Text {
                                 anchors.centerIn: parent
-                                text: card.index + 1
-                                color: card.cur ? Theme.fg : Theme.dim
+                                text: card.index < 9 ? card.index + 1 : ""
+                                color: card.cur ? Theme.bg : Theme.accent
                                 font.family: Theme.mono
-                                font.pixelSize: 11
+                                font.pixelSize: 13
                             }
                         }
 
@@ -181,42 +175,48 @@ Scope {
                             anchors.top: parent.top
                             anchors.topMargin: 16
                             text: "WS " + root.workspaceOf(card.modelData)
-                            color: Theme.dim
+                            color: Theme.muted
                             font.family: Theme.mono
-                            font.pixelSize: 10
-                        }
-
-                        AppIcon {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 42
-                            size: 48
-                            appId: card.modelData.appId
-                        }
-
-                        Text {
-                            x: 14
-                            y: 104
-                            width: parent.width - 28
-                            elide: Text.ElideRight
-                            horizontalAlignment: Text.AlignHCenter
-                            text: card.modelData.title || card.modelData.appId
-                            color: card.cur ? Theme.bright : Theme.fg
-                            font.family: Theme.text
                             font.pixelSize: 12
-                            font.weight: Font.DemiBold
                         }
 
-                        Text {
-                            x: 14
-                            y: 124
-                            width: parent.width - 28
-                            elide: Text.ElideRight
-                            horizontalAlignment: Text.AlignHCenter
-                            text: (card.modelData.appId || "").toUpperCase()
-                            color: Theme.dim
-                            font.family: Theme.ui
-                            font.pixelSize: 10
-                            font.letterSpacing: 2
+                        Neon {
+                            anchors.fill: parent
+                            lit: card.cur
+                            color: Theme.accent
+
+                            AppIcon {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 42
+                                size: 48
+                                appId: card.modelData.appId
+                            }
+
+                            Text {
+                                x: 14
+                                y: 104
+                                width: parent.width - 28
+                                elide: Text.ElideRight
+                                horizontalAlignment: Text.AlignHCenter
+                                text: card.modelData.title || card.modelData.appId
+                                color: card.cur ? Theme.bright : Theme.fg
+                                font.family: Theme.ui
+                                font.pixelSize: 15
+                                font.bold: true
+                            }
+
+                            Text {
+                                x: 14
+                                y: 124
+                                width: parent.width - 28
+                                elide: Text.ElideRight
+                                horizontalAlignment: Text.AlignHCenter
+                                text: (card.modelData.appId || "").toUpperCase()
+                                color: Theme.muted
+                                font.family: Theme.mono
+                                font.pixelSize: 11
+                                font.letterSpacing: 1
+                            }
                         }
 
                         MouseArea {
@@ -230,9 +230,13 @@ Scope {
                 }
             }
 
-            Note {
+            Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "[TAB / ← →] SELECT    [ENTER] FOCUS    [1-9] DIRECT    [ESC] CLOSE"
+                text: "[TAB / ← →] PICK   [ENTER] FOCUS   [1-9] DIRECT   [ESC] CLOSE"
+                color: Theme.glitch
+                font.family: Theme.mono
+                font.pixelSize: 12
+                font.letterSpacing: 1
             }
         }
     }
