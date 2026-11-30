@@ -160,7 +160,7 @@ Item {
                             width: parent.width
                             height: 32
                             active: modelData === Media.player
-                            onClicked: Media.pick = index
+                            onClicked: Media.pick = modelData.dbusName
 
                             Text {
                                 x: 12
