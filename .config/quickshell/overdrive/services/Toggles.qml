@@ -49,15 +49,27 @@ Singleton {
         }
     }
 
-    // keep-awake: an idle inhibitor needs a surface, so hold an invisible one
-    IdleInhibitor {
-        enabled: root.keepAwake
-        window: PanelWindow {
-            implicitWidth: 0
-            implicitHeight: 0
-            color: "transparent"
-            mask: Region {}
-            WlrLayershell.namespace: "overdrive-inhibitor"
+    // keep-awake: an idle inhibitor needs a surface, so hold an invisible one on every screen;
+    // Variants rebuilds them when a monitor reconnects, which destroys the old surface
+    Variants {
+        model: root.keepAwake ? Quickshell.screens : []
+
+        Scope {
+            id: holder
+
+            required property var modelData
+
+            IdleInhibitor {
+                enabled: true
+                window: PanelWindow {
+                    screen: holder.modelData
+                    implicitWidth: 0
+                    implicitHeight: 0
+                    color: "transparent"
+                    mask: Region {}
+                    WlrLayershell.namespace: "overdrive-inhibitor"
+                }
+            }
         }
     }
 
