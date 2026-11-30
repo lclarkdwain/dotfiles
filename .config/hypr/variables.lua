@@ -147,8 +147,7 @@ return {
     kbSession                  = "CTRL + ALT + Delete",
     kbNotifications            = "SUPER + N",
     kbClearNotifs              = "CTRL + ALT + C",
-    kbSwitcher                 = "SUPER + Tab",       -- hold Super, tap Tab to step, release to switch
-    kbSwitcherPrev             = "SHIFT + SUPER + Tab",
+    kbSwitcher                 = "SUPER + Tab",
     kbMedia                    = "CTRL + SUPER + M",
     kbDashboard                = "SUPER + K",
     kbSettings                 = "SUPER + Grave",
