@@ -67,7 +67,7 @@ create_bind(
 
 -- Shell panels
 create_bind(vars.kbSession, shell("power"))
-create_bind(vars.kbNotifications, shell("notifications"))
+create_bind(vars.kbSidebar, shell("sidebar"))
 create_bind(vars.kbClearNotifs, shell("clearNotifications"), locked)
 create_bind(vars.kbSwitcher, shell("switcher"))
 create_bind(vars.kbMedia, shell("media"))

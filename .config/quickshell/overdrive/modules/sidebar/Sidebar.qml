@@ -21,6 +21,12 @@ PanelOverlay {
 
     name: "sidebar"
 
+    ShellAction {
+        name: "sidebar"
+        description: "Toggle the sidebar: quick toggles, recordings and notifications"
+        onTriggered: Panels.toggle("sidebar")
+    }
+
     // the panel plus its margins down to the screen corner, so the pointer can travel from corner to panel
     Item {
         anchors.right: parent.right

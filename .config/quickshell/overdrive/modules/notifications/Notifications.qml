@@ -11,7 +11,6 @@ Scope {
     IpcHandler {
         target: "notifications"
         function clear(): void { Notifs.clearPopups(); }
-        function toggle(): void { Panels.toggle("sidebar"); }
     }
 
     GlobalShortcut {
@@ -19,13 +18,6 @@ Scope {
         name: "clearNotifications"
         description: "Dismiss all notification pop-ups"
         onPressed: Notifs.clearPopups()
-    }
-
-    GlobalShortcut {
-        appid: "overdrive"
-        name: "notifications"
-        description: "Toggle the sidebar: quick toggles, recordings and notifications"
-        onPressed: Panels.toggle("sidebar")
     }
 
     PanelWindow {
