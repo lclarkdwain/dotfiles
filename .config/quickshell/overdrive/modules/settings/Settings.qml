@@ -6,23 +6,23 @@ import Quickshell.Io
 import qs.components
 import qs.services
 import qs.theme
-import "pages"
 
 Scope {
     id: root
 
+    // each page's title and its file in pages/; order here is the nav order and the page index
     readonly property var groups: [
-        { name: "STYLE", pages: ["WALLPAPER & STYLE", "PANELS"] },
-        { name: "CONNECTIONS", pages: ["NETWORK", "DEVICES", "AUDIO"] },
-        { name: "SYSTEM", pages: ["UPDATES", "SERVICES", "APPS"] },
-        { name: "GENERAL", pages: ["LANGUAGE & REGION", "ABOUT"] }
+        { name: "STYLE", pages: [{ name: "WALLPAPER & STYLE", file: "StylePage" }, { name: "PANELS", file: "PanelsPage" }] },
+        { name: "CONNECTIONS", pages: [{ name: "NETWORK", file: "NetworkPage" }, { name: "DEVICES", file: "DevicesPage" }, { name: "AUDIO", file: "AudioPage" }] },
+        { name: "SYSTEM", pages: [{ name: "UPDATES", file: "UpdatesPage" }, { name: "SERVICES", file: "ServicesPage" }, { name: "APPS", file: "AppsPage" }] },
+        { name: "GENERAL", pages: [{ name: "LANGUAGE & REGION", file: "RegionPage" }, { name: "ABOUT", file: "AboutPage" }] }
     ]
     readonly property var pages: groups.reduce((all, g) => all.concat(g.pages), [])
 
     IpcHandler {
         target: "settings"
         function toggle(): void { Panels.toggleSettings(); }
-        function page(name: string): void { Panels.openSettings(root.pages.indexOf(name.toUpperCase())); }
+        function page(name: string): void { Panels.openSettings(root.pages.findIndex(p => p.name === name.toUpperCase())); }
     }
 
     GlobalShortcut {
@@ -103,8 +103,8 @@ Scope {
                                 ListRow {
                                     id: entry
 
-                                    required property string modelData
-                                    readonly property int pageIndex: root.pages.indexOf(modelData)
+                                    required property var modelData
+                                    readonly property int pageIndex: root.pages.findIndex(p => p.name === modelData.name)
 
                                     width: group.width
                                     height: 30
@@ -121,7 +121,7 @@ Scope {
                                     Text {
                                         x: 12
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: entry.modelData
+                                        text: entry.modelData.name
                                         color: entry.active ? Theme.bright : Theme.muted
                                         font.family: Theme.ui
                                         font.pixelSize: 12
@@ -149,25 +149,14 @@ Scope {
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 anchors.margins: 14
-                title: root.pages[Panels.settingsPage] || ""
-                subtitle: (root.groups.find(g => g.pages.includes(root.pages[Panels.settingsPage])) || { name: "" }).name
+                title: root.pages[Panels.settingsPage]?.name ?? ""
+                subtitle: (root.groups.find(g => g.pages.some(p => p.name === root.pages[Panels.settingsPage]?.name)) || { name: "" }).name
 
                 Loader {
                     anchors.fill: parent
-                    sourceComponent: [style, panels, network, devices, audio, updates, services, apps, region, about][Panels.settingsPage]
+                    source: root.pages[Panels.settingsPage] ? "pages/" + root.pages[Panels.settingsPage].file + ".qml" : ""
                 }
             }
-
-            Component { id: style; StylePage {} }
-            Component { id: panels; PanelsPage {} }
-            Component { id: network; NetworkPage {} }
-            Component { id: devices; DevicesPage {} }
-            Component { id: audio; AudioPage {} }
-            Component { id: updates; UpdatesPage {} }
-            Component { id: services; ServicesPage {} }
-            Component { id: apps; AppsPage {} }
-            Component { id: region; RegionPage {} }
-            Component { id: about; AboutPage {} }
         }
     }
 }
