@@ -12,6 +12,7 @@ Singleton {
     // dashboard: which screen, which tab, and whether a key or click pinned it open
     property string dashScreen: ""
     property int dashTab: 0
+    readonly property var dashTabs: ["OVERVIEW", "MEDIA", "PERFORMANCE", "WEATHER"]
     property bool dashPinned: false
     property bool clockHovered: false
     property bool dashHovered: false
@@ -74,8 +75,8 @@ Singleton {
             close();
             return;
         }
-        // the dashboard has tabs 0-3; anything else would open it blank
-        if (tab !== undefined && tab >= 0 && tab <= 3)
+        // an index past the last tab would open it blank
+        if (tab !== undefined && tab >= 0 && tab < dashTabs.length)
             dashTab = tab;
         dashScreen = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
         dashPinned = true;

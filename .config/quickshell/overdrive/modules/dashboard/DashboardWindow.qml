@@ -11,7 +11,7 @@ PanelWindow {
 
     required property var modelData
     readonly property bool shown: Panels.open === "dashboard" && (Panels.dashScreen === "" || Panels.dashScreen === modelData.name)
-    readonly property var tabs: ["OVERVIEW", "MEDIA", "PERFORMANCE", "WEATHER"]
+    readonly property var tabs: Panels.dashTabs
 
     // tell the services someone is watching, so they only poll while the dashboard is open
     readonly property bool watching: shown
@@ -53,7 +53,7 @@ PanelWindow {
     exclusionMode: ExclusionMode.Normal
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "overdrive-dashboard"
-    // hover-opened: never takes the keyboard; pinned: Esc, 1-4 and Tab work
+    // hover-opened: never takes the keyboard; pinned: Esc, the tab's number and Tab work
     WlrLayershell.keyboardFocus: shown && Panels.dashPinned ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     Item {
@@ -76,7 +76,7 @@ PanelWindow {
             Keys.onTabPressed: Panels.dashTab = (Panels.dashTab + 1) % root.tabs.length
             Keys.onBacktabPressed: Panels.dashTab = (Panels.dashTab + root.tabs.length - 1) % root.tabs.length
             Keys.onPressed: e => {
-                if (e.key >= Qt.Key_1 && e.key <= Qt.Key_4) {
+                if (e.key >= Qt.Key_1 && e.key < Qt.Key_1 + root.tabs.length) {
                     Panels.dashTab = e.key - Qt.Key_1;
                     e.accepted = true;
                 }
