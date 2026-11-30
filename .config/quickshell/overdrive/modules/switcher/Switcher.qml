@@ -13,7 +13,30 @@ Scope {
     id: root
 
     readonly property bool open: Panels.open === "switcher"
-    readonly property var windows: ToplevelManager.toplevels.values
+    // focused windows, most recent first; updated as focus moves, closed windows dropped
+    property var recent: []
+    // most recently used first, then windows never focused since the shell started, in creation order
+    readonly property var windows: {
+        const all = ToplevelManager.toplevels.values;
+        return [...recent.filter(t => all.includes(t)), ...all.filter(t => !recent.includes(t))];
+    }
+
+    function noteActive() {
+        const t = ToplevelManager.activeToplevel;
+        if (!t)
+            return;
+        const all = ToplevelManager.toplevels.values;
+        recent = [t, ...recent.filter(x => x !== t && all.includes(x))];
+    }
+
+    Component.onCompleted: noteActive()
+
+    Connections {
+        target: ToplevelManager
+        function onActiveToplevelChanged() {
+            root.noteActive();
+        }
+    }
 
     function workspaceOf(t) {
         const w = Hyprland.workspaces.values.find(w => w.toplevels.values.some(x => x.wayland === t));
