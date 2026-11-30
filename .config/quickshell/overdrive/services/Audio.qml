@@ -19,6 +19,8 @@ Singleton {
         if (!ready)
             return;
         const v = Math.max(0, Math.min(100, percent)) / 100;
+        // choosing a level means wanting to hear it
+        sink.audio.muted = false;
         sink.audio.volume = v;
         setDeviceVolume(sink, v);
     }
@@ -44,7 +46,8 @@ Singleton {
     // Quickshell drops route volume writes when a route has no volumeStep (Bluetooth, for one),
     // so device-backed nodes are also set with wpctl (Quickshell #807); batched every 50ms
     function setDeviceVolume(node, v) {
-        if (node.properties["card.profile.device"] === undefined)
+        // properties stay unset until the node is bound, e.g. a device that just connected
+        if (!node || !node.properties || node.properties["card.profile.device"] === undefined)
             return;
         pendingDeviceVolumes[node.id] = v;
         if (!deviceVolumeTimer.running)
