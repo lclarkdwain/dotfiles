@@ -11,7 +11,7 @@ Item {
 
     readonly property int n: auth.buffer.length
     readonly property bool live: n > 0 || auth.busy || auth.granted
-    readonly property color edge: auth.denied ? Theme.alert : auth.busy ? Theme.sign.power : Theme.accent
+    readonly property color edge: auth.granted ? auth.success : auth.denied ? Theme.alert : auth.busy ? Theme.sign.power : Theme.accent
 
     width: 400
     height: 240
@@ -78,7 +78,7 @@ Item {
     Item {
         id: iris
 
-        readonly property color tone: root.auth.denied ? Theme.alert : root.auth.busy ? Theme.sign.power : Theme.accent
+        readonly property color tone: root.auth.granted ? root.auth.success : root.auth.denied ? Theme.alert : root.auth.busy ? Theme.sign.power : Theme.accent
 
         anchors.fill: parent
         opacity: root.live ? 1 : 0

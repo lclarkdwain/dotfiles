@@ -61,11 +61,6 @@ Item {
         anchors.fill: parent
         transformOrigin: Item.Center
 
-        // the vault opens outward once PAM says yes
-        scale: root.auth.granted ? 1.5 : 1
-        opacity: root.auth.granted ? 0 : 1
-        Behavior on scale { NumberAnimation { duration: 900; easing.type: Easing.InCubic } }
-        Behavior on opacity { NumberAnimation { duration: 900; easing.type: Easing.InCubic } }
 
         transform: Translate { id: joltShift }
 
@@ -340,7 +335,7 @@ Item {
             for (let i = 0; i < 24; i++) {
                 let col = Theme.selection, w = 6;
                 if (vault.auth.granted)
-                    col = Theme.accent;
+                    col = vault.auth.success;
                 else if (vault.auth.denied)
                     col = Qt.alpha(Theme.alert, 0.6);
                 else if (vault.auth.busy)

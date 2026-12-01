@@ -24,6 +24,10 @@ Canvas {
     property var wave: null
     property real last: 0
     property var capFlash: [0, 0]
+    property real floodAt: 0
+    property real lastSpawn: 0
+    // the unlock's progress, 0..1; the green network surges near the end
+    property real opening: 0
 
     onLiveChanged: live ? plant() : uproot()
 
@@ -87,28 +91,22 @@ Canvas {
             const ci = anchorCount + s, cap = nodes[ci], side = cap.side;
             const beyond = j => (nodes[j].ax - origin.x) * side > Math.abs(cap.ax - origin.x) - 10;
             cap.nb = nodes.slice(0, anchorCount).map((n, j) => [j, Math.hypot(n.ax - cap.ax, n.ay - cap.ay)]).filter(p => beyond(p[0]) && p[1] < 260).sort((p, q) => p[1] - q[1]).slice(0, 5).map(p => p[0]);
+            // a two-node trunk leaning sideways: outward along x, little up or down, a bit of noise
             const trunk = [ci], used = new Set([ci]);
-            // random lean per tree: -1 up .. 1 down
-            const lean = Math.random() * 2 - 1;
-            while (trunk.length < 12) {
-                const here = trunk[trunk.length - 1];
-                if (here !== ci && away(nodes[here]) > reach + 60)
-                    break;
-                // any outward neighbour; the lean and noise choose
-                const h = nodes[here];
-                const score = j => lean * (nodes[j].ay - h.ay) + Math.random() * 70;
-                const next = h.nb.filter(j => !used.has(j) && (nodes[j].ax - origin.x) * side > -40 && (here === ci || away(nodes[j]) > away(h) + 5)).sort((a, b) => score(b) - score(a));
+            const sideways = (h, j) => side * (nodes[j].ax - h.ax) - 1.2 * Math.abs(nodes[j].ay - cap.ay) + Math.random() * 40;
+            while (trunk.length < 3) {
+                const h = nodes[trunk[trunk.length - 1]];
+                const next = h.nb.filter(j => !used.has(j) && side * (nodes[j].ax - h.ax) > 0).sort((a, b) => sideways(h, b) - sideways(h, a));
                 if (!next.length)
                     break;
-                const j = next[0];
-                trunk.push(j);
-                used.add(j);
+                trunk.push(next[0]);
+                used.add(next[0]);
             }
             for (let k = 0; k + 1 < trunk.length; k++) {
                 links.push({ a: trunk[k], b: trunk[k + 1], c: -1, tree: true, phase: "grow", t: now + k * 150, dur: 380 });
-                if (k === 0 || Math.random() > 0.55)
+                if (k === 0 || Math.random() > 0.5)
                     continue;
-                const free = nodes[trunk[k]].nb.filter(j => !used.has(j));
+                const free = nodes[trunk[k]].nb.filter(j => !used.has(j) && side * (nodes[j].ax - nodes[trunk[k]].ax) > 0);
                 if (!free.length)
                     continue;
                 const j = free[Math.floor(Math.random() * free.length)];
@@ -127,6 +125,89 @@ Canvas {
                 l.t = now;
                 l.dur = 350;
             }
+    }
+
+    // access granted: the other wires reel in and green wires run from each tree's tips sideways to that side's edge
+    function flood() {
+        const now = Date.now();
+        for (const l of links)
+            if (!l.tree && l.phase !== "retract") {
+                l.phase = "retract";
+                l.t = now + Math.random() * 200;
+                l.dur = 300 + Math.random() * 250;
+            }
+        packets = [];
+        const kids = new Map(), lit = new Set();
+        for (const l of links)
+            if (l.tree && l.phase !== "retract") {
+                if (!kids.has(l.a))
+                    kids.set(l.a, []);
+                kids.get(l.a).push(l.b);
+                lit.add(l.a);
+                lit.add(l.b);
+            }
+        for (let s = 0; s < 2; s++) {
+            const cap = anchorCount + s, side = nodes[cap].side;
+            const edge = j => side < 0 ? nodes[j].ax < 70 : nodes[j].ax > width - 70;
+            // the tree's tips: nodes it reaches that grow nothing further
+            const tips = [], stack = [cap], seen = new Set([cap]);
+            while (stack.length) {
+                const i = stack.pop(), next = (kids.get(i) || []).filter(j => !seen.has(j));
+                if (!next.length && i !== cap)
+                    tips.push(i);
+                next.forEach(j => {
+                    seen.add(j);
+                    stack.push(j);
+                });
+            }
+            if (!tips.length)
+                tips.push(cap);
+            // a step costs its length, plus a lot for moving up or down and more for doubling back
+            const cost = (i, j) => {
+                const dx = side * (nodes[j].ax - nodes[i].ax), dy = Math.abs(nodes[j].ay - nodes[i].ay);
+                return Math.hypot(dx, dy) + 1.6 * dy + (dx < 0 ? 400 : 0) + Math.random() * 20;
+            };
+            tips.forEach((tip, n) => {
+                // cheapest route (Dijkstra) to an anchor on this side's edge
+                const dist = new Map([[tip, 0]]), from = new Map([[tip, -1]]), done = new Set();
+                let goal = -1;
+                while (goal < 0) {
+                    let i = -1, best = Infinity;
+                    for (const [k, d] of dist)
+                        if (!done.has(k) && d < best) {
+                            best = d;
+                            i = k;
+                        }
+                    if (i < 0)
+                        break;
+                    done.add(i);
+                    if (edge(i)) {
+                        goal = i;
+                        break;
+                    }
+                    for (const j of nodes[i].nb) {
+                        const d = best + cost(i, j);
+                        if (!dist.has(j) || d < dist.get(j)) {
+                            dist.set(j, d);
+                            from.set(j, i);
+                        }
+                    }
+                }
+                if (goal < 0)
+                    return;
+                const path = [];
+                for (let i = goal; i !== -1; i = from.get(i))
+                    path.unshift(i);
+                for (let k = 0; k + 1 < path.length; k++) {
+                    links.push({ a: path[k], b: path[k + 1], c: -1, tree: true, phase: "grow", t: now + k * 90 + n * 30, dur: 220 });
+                    // merge into a branch that already lit this node
+                    if (lit.has(path[k + 1]) && k + 1 < path.length - 1)
+                        break;
+                    lit.add(path[k + 1]);
+                }
+            });
+        }
+        floodAt = now;
     }
 
     // each keystroke: a packet out of each cap along its tree
@@ -276,7 +357,7 @@ Canvas {
         const cpu = stats.cpu.length ? stats.cpu[stats.cpu.length - 1] : 10;
         const net = stats.net.length ? stats.net[stats.net.length - 1] : 1;
         const red = auth.denied, busy = auth.busy;
-        const want = Math.round(26 + cpu * 0.9);
+        const want = auth.granted ? 0 : Math.round(26 + cpu * 0.9);
         const speed = Math.min(320, 50 + net * 30) * (busy ? 2.5 : 1);
         const w = wave, wr = w ? (now - w.t) * 1.1 : -1;
         if (w && wr > Math.max(width, height))
@@ -297,7 +378,17 @@ Canvas {
         g.clearRect(0, 0, width, height);
         const cyan = Theme.accent, coral = Theme.glitch, alert = Theme.alert;
         // the box's colour: tree wires, their nodes and the packets they send out
-        const tone = red ? alert : busy ? Theme.sign.power : cyan;
+        const won = auth.granted;
+        const tone = won ? auth.success : red ? alert : busy ? Theme.sign.power : cyan;
+        // the surge: every green wire flares as the branches reach the edges
+        const surge = won ? Math.max(0, 1 - Math.abs(opening - 0.8) / 0.08) : 0;
+        // green packets keep leaving the caps while the branches spread
+        if (won && opening < 0.75 && now - (lastSpawn || 0) > 70) {
+            lastSpawn = now;
+            for (let s = 0; s < 2; s++)
+                for (const l of links.filter(m => m.tree && m.a === anchorCount + s && m.phase === "hold"))
+                    packets.push({ link: l, k: 0, dir: 1, out: true, coral: false });
+        }
         const base = 0.18 + cpu / 100 * 0.3;
         const tips = new Map();
         for (const l of links) {
@@ -316,10 +407,10 @@ Canvas {
             if (hot > 0.05)
                 g.strokeStyle = rgba(w.red ? alert : cyan, 0.3 + hot * 0.7);
             else if (l.tree)
-                g.strokeStyle = rgba(tone, moving ? 0.75 : 0.55);
+                g.strokeStyle = rgba(tone, Math.min(1, (moving ? 0.75 : 0.55) + surge * 0.45));
             else
                 g.strokeStyle = rgba(red ? alert : moving ? Theme.fg : Theme.muted, moving ? base + 0.15 : base);
-            g.lineWidth = hot > 0.05 ? 1.4 : 1;
+            g.lineWidth = hot > 0.05 ? 1.4 : l.tree ? 1 + surge * 0.8 : 1;
             g.beginPath();
             g.moveTo(A.x, A.y);
             g.lineTo(T.x, T.y);

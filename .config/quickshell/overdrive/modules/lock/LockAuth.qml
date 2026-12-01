@@ -17,6 +17,8 @@ Scope {
     readonly property bool busy: state === "busy"
     readonly property bool denied: state === "denied"
     readonly property bool granted: state === "granted"
+    // the scheme's ANSI green; the shell palette has none
+    readonly property color success: "#3dffa0"
 
     signal keyed
     signal failed
@@ -113,7 +115,7 @@ Scope {
 
     Timer {
         id: opening
-        interval: 900
+        interval: 1500
         onTriggered: root.unlocked()
     }
 }
