@@ -152,6 +152,7 @@ return {
     kbDashboard                = "SUPER + K",
     kbSettings                 = "SUPER + Grave",
     kbCheatSheet               = "SUPER + Slash",
+    kbKillMode                 = "SUPER + SHIFT + K",
     kbWallpaper                = "SUPER + ALT + W",
     kbLock                     = "SUPER + L",
     kbRestoreLock              = "SUPER + ALT + L",

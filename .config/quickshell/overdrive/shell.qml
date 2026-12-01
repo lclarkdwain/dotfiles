@@ -5,6 +5,7 @@ import qs.modules.bar
 import qs.modules.dashboard
 import qs.modules.hud
 import qs.modules.keys
+import qs.modules.kill
 import qs.modules.launcher
 import qs.modules.media
 import qs.modules.notifications
@@ -27,6 +28,7 @@ ShellRoot {
     Switcher {}
     WallpaperPicker {}
     CheatSheet {}
+    KillMode {}
     NetPanel {}
     BtPanel {}
     SoundPanel {}
