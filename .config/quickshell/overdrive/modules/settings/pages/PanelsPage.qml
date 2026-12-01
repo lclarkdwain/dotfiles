@@ -23,6 +23,7 @@ Page {
     SettingRow { label: "MEDIA"; description: "Track title while something plays; opens the dashboard's media tab."; Switch { section: "bar"; key: "media" } }
     SettingRow { label: "TRAY"; description: "System tray icons, after the open windows."; Switch { section: "bar"; key: "tray" } }
     SettingRow { label: "UPDATES"; description: "Pending update count beside the clock, only when there are some."; Switch { section: "bar"; key: "updates" } }
+    SettingRow { label: "AUDIO VISUALISER"; description: "A solid coral audio waveform behind the clock while something plays."; Switch { section: "bar"; key: "visualiser" } }
     SettingRow { label: "CPU"; description: "Processor load meter."; Switch { section: "bar"; key: "cpu" } }
     SettingRow { label: "MEMORY"; description: "Memory use meter."; Switch { section: "bar"; key: "mem" } }
     SettingRow { label: "VOLUME"; description: "Volume meter; scroll to change, click for the audio panel."; Switch { section: "bar"; key: "vol" } }

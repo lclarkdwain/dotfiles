@@ -54,6 +54,8 @@ Singleton {
                 property bool net: true
                 property bool bt: true
                 property bool bat: true
+                // audio bars behind the clock while something plays
+                property bool visualiser: true
             }
 
             // bar plates that stay in the bar when it overflows; the rest move under +N

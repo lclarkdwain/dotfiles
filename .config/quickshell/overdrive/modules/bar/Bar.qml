@@ -25,6 +25,26 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "overdrive-bar"
 
+    // the waveform is showing, so the labels around it get a Halo
+    readonly property bool waving: Config.bar.visualiser && Media.playing
+
+    // in Media's viewer count while the visualiser is on, so cava runs whenever something plays
+    property bool counted: false
+    function syncViewer() {
+        const want = Config.bar.visualiser;
+        if (want === counted)
+            return;
+        Media.viewers += want ? 1 : -1;
+        counted = want;
+    }
+    Component.onCompleted: syncViewer()
+    Component.onDestruction: if (counted) Media.viewers -= 1
+
+    Connections {
+        target: Config.bar
+        function onVisualiserChanged() { bar.syncViewer(); }
+    }
+
     SystemClock {
         id: clock
         precision: SystemClock.Minutes
@@ -110,11 +130,28 @@ PanelWindow {
             interactive: true
             onClicked: Updates.update()
 
-            Key { text: "UPD" }
+            Key {
+                text: "UPD"
+                layer.enabled: bar.waving
+                layer.effect: Halo {}
+            }
             Value {
                 text: Updates.total
                 color: Theme.warn
+                layer.enabled: bar.waving
+                layer.effect: Halo {}
             }
+        }
+
+        // solid coral audio waveform behind the clock; cava runs only while something plays
+        GlitchVisualiser {
+            visible: Config.bar.visualiser && Media.playing
+            x: clockPlate.x + clockPlate.width / 2 - width / 2
+            y: -4
+            // wider than the clock group; its faint outer lobes pass behind the neighbouring labels
+            width: clockPlate.width + 160
+            height: 44
+            z: -1
         }
 
         Plate {
@@ -128,9 +165,14 @@ PanelWindow {
             x: Math.round((parent.width - width) / 2)
             anchors.verticalCenter: parent.verticalCenter
 
+            // a dark outline keeps the time readable over the waveform behind it
             Text {
                 text: Qt.formatDateTime(clock.date, Config.timeFormat)
                 color: Theme.bright
+                style: Text.Outline
+                styleColor: Theme.bg
+                layer.enabled: bar.waving
+                layer.effect: Halo {}
                 font.family: Theme.ui
                 font.pixelSize: 20
                 font.bold: true
@@ -140,7 +182,11 @@ PanelWindow {
 
             Text {
                 text: Qt.formatDateTime(clock.date, "ddd dd.MM").toUpperCase()
-                color: Theme.muted
+                style: Text.Outline
+                styleColor: Theme.bg
+                layer.enabled: bar.waving
+                layer.effect: Halo {}
+                color: Theme.fg
                 font.family: Theme.ui
                 font.pixelSize: 13
                 font.bold: true
@@ -288,6 +334,8 @@ PanelWindow {
                 Value {
                     text: "+" + right.plan.count
                     color: right.open ? Theme.accentHi : Theme.muted
+                    layer.enabled: bar.waving
+                    layer.effect: Halo {}
                 }
             }
 
