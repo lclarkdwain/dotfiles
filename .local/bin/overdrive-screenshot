@@ -2,9 +2,12 @@
 # Screenshot: full focused screen to clipboard with Open/Save actions, or --region into swappy.
 set -euo pipefail
 
+# the shutter sound, if UI sounds are on in the shell; silent when the shell is not running
+shutter() { qs -c overdrive ipc call sounds play shutter >/dev/null 2>&1 || true; }
+
 if [[ ${1:-} == --region ]]; then
   geometry=$(slurp) || exit 0 # Esc cancels
-  grim -l 0 -g "$geometry" - | swappy -f -
+  grim -l 0 -g "$geometry" /dev/stdout | { shutter; swappy -f -; }
   exit 0
 fi
 
@@ -15,6 +18,7 @@ shot="$cache/$(date +%Y%m%d%H%M%S).png"
 
 mkdir -p "$cache"
 grim -o "$output" "$shot"
+shutter
 wl-copy <"$shot"
 
 action=$(notify-send -a overdrive -i image-x-generic-symbolic -h "string:image-path:$shot" \

@@ -13,6 +13,7 @@ Scope {
     property var windows: []
     property string screenName: ""
     property string armed: ""
+    onArmedChanged: if (armed !== "") Sounds.play("armed")
 
     function parse(text) {
         const [monitorsJson, clientsJson] = text.split("\u001e");

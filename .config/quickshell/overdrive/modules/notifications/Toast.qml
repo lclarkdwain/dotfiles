@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Services.Notifications
 import Quickshell.Widgets
 import qs.components
+import qs.services
 import qs.theme
 
 Item {
@@ -22,7 +23,11 @@ Item {
     // starts off to the right; "shown" slides it in, "leaving" slides it back out and then dismisses it
     x: width + 40
     opacity: 0
-    Component.onCompleted: state = "shown"
+    Component.onCompleted: {
+        state = "shown";
+        if (critical)
+            Sounds.play("alert");
+    }
 
     states: [
         State {

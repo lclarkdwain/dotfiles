@@ -70,6 +70,8 @@ Singleton {
                 property string scheme: "signal"
                 // tear panels in and out with the glitch shader; off leaves plain cuts
                 property bool glitch: true
+                // short sounds for a few events: screenshot, recording, critical notifications, arming a kill
+                property bool sounds: false
             }
 
             // VPN providers added in settings, and the one the sidebar toggle uses

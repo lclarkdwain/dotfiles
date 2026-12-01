@@ -30,6 +30,7 @@ Singleton {
         started = 0;
         if (recording)
             birth.running = true;
+        Sounds.play(recording ? "rec-start" : "rec-stop");
     }
 
     Process {

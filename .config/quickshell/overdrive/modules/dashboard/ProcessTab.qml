@@ -17,6 +17,7 @@ Item {
     property int picked: -1
     property var pinned: null
     property bool armed: false
+    onArmedChanged: if (armed) Sounds.play("armed")
     readonly property string me: Quickshell.env("USER") || ""
     // the session itself: ending any of these logs you out or breaks the desktop, so they get no END
     readonly property var essential: /^(Hyprland|Xwayland|qs|quickshell|\.quickshell.*|systemd.*|dbus-.*|pipewire.*|wireplumber|xdg-desktop-portal.*|hypridle|hyprlock|sddm.*|gnome-keyring.*|polkit.*|hyprpolkitagent)$/

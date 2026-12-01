@@ -388,5 +388,11 @@ Page {
             description: "Tear panels in and out with a colour split. Off opens and closes them instantly."
             Toggle { on: Config.style.glitch; onToggled: Config.style.glitch = !Config.style.glitch }
         }
+
+        SettingRow {
+            label: "UI SOUNDS"
+            description: "Short sounds for a screenshot, recording start and stop, critical notifications, and arming a kill."
+            Toggle { on: Config.style.sounds; onToggled: Config.style.sounds = !Config.style.sounds }
+        }
     }
 }

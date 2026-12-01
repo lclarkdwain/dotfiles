@@ -30,6 +30,7 @@ Scope {
 
         property int sel: 0
         property int armed: -1
+        onArmedChanged: if (armed >= 0) Sounds.play("armed")
 
         function run(i) {
             const it = root.items[i];

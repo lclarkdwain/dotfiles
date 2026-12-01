@@ -17,8 +17,12 @@ import qs.modules.settings
 import qs.modules.sidebar
 import qs.modules.switcher
 import qs.modules.wallpaper
+import qs.services
 
 ShellRoot {
+    // started here so scripts can reach `qs ipc call sounds` before any event has played
+    readonly property var sounds: Sounds
+
     Launcher {}
     Dashboard {}
     Notifications {}
