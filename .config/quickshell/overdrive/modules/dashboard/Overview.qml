@@ -130,8 +130,8 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             text: Weather.icon
                             color: Theme.accentHi
-                            font.family: Theme.mono
-                            font.pixelSize: 46
+                            font.family: Theme.icon
+                            font.pixelSize: 30
                         }
 
                         Column {
@@ -181,7 +181,7 @@ Item {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: Weather.glyph(parent.modelData.code, parent.modelData.day)
                                     color: Theme.accentHi
-                                    font.family: Theme.mono
+                                    font.family: Theme.icon
                                     font.pixelSize: 16
                                 }
                                 Text {
@@ -248,7 +248,7 @@ Item {
                             anchors.centerIn: parent
                             text: parent.modelData.glyph
                             color: Theme.accentHi
-                            font.family: Theme.mono
+                            font.family: Theme.icon
                             font.pixelSize: 14
                         }
 

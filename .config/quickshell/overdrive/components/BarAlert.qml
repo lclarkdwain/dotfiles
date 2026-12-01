@@ -42,7 +42,7 @@ Neon {
             visible: root.icon !== ""
             text: root.icon
             color: root.tone
-            font.family: Theme.mono
+            font.family: Theme.icon
             font.pixelSize: 14
             anchors.verticalCenter: parent.verticalCenter
         }

@@ -197,8 +197,8 @@ Scope {
                                 y: 66
                                 text: tile.modelData.glyph
                                 color: tile.armed ? Theme.alert : tile.modelData.danger ? Theme.glitch : tile.cur ? Theme.bright : Theme.fg
-                                font.family: Theme.mono
-                                font.pixelSize: 54
+                                font.family: Theme.icon
+                                font.pixelSize: 36
                             }
 
                             Text {

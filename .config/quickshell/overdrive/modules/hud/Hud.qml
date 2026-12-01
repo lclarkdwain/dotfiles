@@ -225,7 +225,7 @@ PanelWindow {
                     visible: box.glyph !== ""
                     text: box.glyph
                     color: box.sign
-                    font.family: Theme.mono
+                    font.family: Theme.icon
                     font.pixelSize: 12
                 }
 

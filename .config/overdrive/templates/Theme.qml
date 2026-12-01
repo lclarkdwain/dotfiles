@@ -37,5 +37,6 @@ QtObject {
 
     readonly property string ui: "{{font.ui}}" // body text and labels
     readonly property string text: "{{font.text}}" // headings and display
-    readonly property string mono: "{{font.mono}}" // numbers and icons
+    readonly property string mono: "{{font.mono}}" // numbers
+    readonly property string icon: "ShureTechMono Nerd Font" // icons
 }

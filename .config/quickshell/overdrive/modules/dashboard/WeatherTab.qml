@@ -47,8 +47,8 @@ Item {
                 Text {
                     text: Weather.icon
                     color: Theme.accentHi
-                    font.family: Theme.mono
-                    font.pixelSize: 110
+                    font.family: Theme.icon
+                    font.pixelSize: 72
                 }
 
                 Text {
@@ -122,7 +122,7 @@ Item {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: Weather.glyph(parent.modelData.code, parent.modelData.day)
                                 color: Theme.accentHi
-                                font.family: Theme.mono
+                                font.family: Theme.icon
                                 font.pixelSize: 22
                             }
 
@@ -177,7 +177,7 @@ Item {
                                 Layout.preferredWidth: 26
                                 text: Weather.glyph(day.modelData.code, true)
                                 color: Theme.accentHi
-                                font.family: Theme.mono
+                                font.family: Theme.icon
                                 font.pixelSize: 18
                             }
 

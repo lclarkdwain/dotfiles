@@ -22,7 +22,7 @@ Rectangle {
             visible: root.icon !== ""
             text: root.icon
             color: Theme.crust
-            font.family: Theme.mono
+            font.family: Theme.icon
             font.pixelSize: root.size
             anchors.verticalCenter: parent.verticalCenter
         }

@@ -62,7 +62,7 @@ Page {
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.modelData.connected ? "󰂱" : "󰂯"
                 color: row.modelData.connected ? Theme.accent : Theme.dim
-                font.family: Theme.mono
+                font.family: Theme.icon
                 font.pixelSize: 16
             }
 

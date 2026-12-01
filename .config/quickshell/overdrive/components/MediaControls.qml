@@ -33,7 +33,7 @@ Row {
                 anchors.centerIn: parent
                 text: button.modelData.glyph
                 color: Theme.fg
-                font.family: Theme.mono
+                font.family: Theme.icon
                 font.pixelSize: root.glyphSize
             }
 

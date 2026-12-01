@@ -35,7 +35,7 @@ Item {
             y: 8
             text: root.glyph
             color: root.on ? root.sign : Theme.fg
-            font.family: Theme.mono
+            font.family: Theme.icon
             font.pixelSize: 20
         }
 

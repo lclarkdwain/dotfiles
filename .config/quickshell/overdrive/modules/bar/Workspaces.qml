@@ -136,7 +136,7 @@ Plate {
                     anchors.centerIn: parent
                     text: root.glyphs[root.shownSpecial] || "◆"
                     color: Theme.bright
-                    font.family: Theme.mono
+                    font.family: Theme.icon
                     font.pixelSize: 14
                 }
             }

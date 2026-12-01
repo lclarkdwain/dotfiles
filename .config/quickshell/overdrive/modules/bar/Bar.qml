@@ -538,7 +538,7 @@ PanelWindow {
                     }
                     BarAlert {
                         visible: Battery.low
-                        icon: "\uf244"
+                        icon: "\U000f0083"
                         text: Battery.percent + "%"
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -559,7 +559,7 @@ PanelWindow {
                     Text {
                         text: "⏻"
                         color: Theme.alert
-                        font.family: Theme.mono
+                        font.family: Theme.icon
                         font.pixelSize: 16
                         anchors.verticalCenter: parent.verticalCenter
                     }
