@@ -28,7 +28,7 @@ Rectangle {
         width: parent.width - x - root.pad - (noteLabel.visible ? noteLabel.width + 10 : 0)
         elide: Text.ElideRight
         text: root.title
-        color: Theme.muted
+        color: Theme.head
         font.family: Theme.mono
         font.pixelSize: 11
         font.letterSpacing: 1.5

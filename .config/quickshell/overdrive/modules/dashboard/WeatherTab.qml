@@ -70,7 +70,10 @@ Item {
 
                 Item { width: 1; height: 6 }
 
-                Note { text: "FEELS LIKE  " + Math.round(Weather.feels) + Weather.unit }
+                Note {
+                    text: "FEELS LIKE  " + Math.round(Weather.feels) + Weather.unit
+                    color: Math.round(Weather.feels) > Math.round(Weather.temp) ? Theme.glitch : Theme.muted
+                }
                 Note { text: "HUMIDITY    " + Weather.humidity + "%" }
                 Note { text: "WIND        " + Math.round(Weather.wind) + (Weather.fahrenheit ? " MPH" : " KM/H") }
 
@@ -123,10 +126,11 @@ Item {
                                 font.pixelSize: 22
                             }
 
+                            // the hottest hour in coral
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: Math.round(parent.modelData.temp) + "°"
-                                color: Theme.fg
+                                color: Math.round(parent.modelData.temp) === Math.round(Math.max(...Weather.hourly.map(h => h.temp))) ? Theme.glitch : Theme.fg
                                 font.family: Theme.mono
                                 font.pixelSize: 13
                                 font.bold: true
@@ -182,7 +186,7 @@ Item {
                                 Layout.preferredWidth: 40
                                 horizontalAlignment: Text.AlignRight
                                 text: Math.round(day.modelData.min) + "°"
-                                color: Theme.muted
+                                color: Theme.accent
                                 font.family: Theme.mono
                                 font.pixelSize: 12
                             }
@@ -204,7 +208,7 @@ Item {
                                     gradient: Gradient {
                                         orientation: Gradient.Horizontal
                                         GradientStop { position: 0; color: Theme.accent }
-                                        GradientStop { position: 1; color: Theme.warn }
+                                        GradientStop { position: 1; color: Theme.glitch }
                                     }
                                 }
                             }
@@ -212,7 +216,7 @@ Item {
                             Text {
                                 Layout.preferredWidth: 40
                                 text: Math.round(day.modelData.max) + "°"
-                                color: Theme.fg
+                                color: Theme.glitch
                                 font.family: Theme.mono
                                 font.pixelSize: 12
                                 font.bold: true
@@ -222,7 +226,7 @@ Item {
                                 Layout.preferredWidth: 110
                                 elide: Text.ElideRight
                                 text: Weather.describe(day.modelData.code)
-                                color: Theme.dim
+                                color: Theme.muted
                                 font.family: Theme.ui
                                 font.pixelSize: 11
                                 font.bold: true
