@@ -9,7 +9,7 @@ Singleton {
 
     property string open: ""
     // every panel open can name; a typo otherwise just closes everything with no error
-    readonly property var names: ["launcher", "power", "switcher", "wallpaper", "sidebar", "net", "bt", "sound", "dashboard"]
+    readonly property var names: ["launcher", "power", "switcher", "wallpaper", "sidebar", "net", "bt", "sound", "dashboard", "keys"]
 
     onOpenChanged: {
         if (open !== "" && !names.includes(open))

@@ -151,6 +151,7 @@ return {
     kbMedia                    = "CTRL + SUPER + M",
     kbDashboard                = "SUPER + K",
     kbSettings                 = "SUPER + Grave",
+    kbCheatSheet               = "SUPER + Slash",
     kbWallpaper                = "SUPER + ALT + W",
     kbLock                     = "SUPER + L",
     kbRestoreLock              = "SUPER + ALT + L",

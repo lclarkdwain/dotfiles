@@ -74,6 +74,7 @@ create_bind(vars.kbMedia, shell("media"))
 create_bind(vars.kbDashboard, shell("dashboard"))
 create_bind(vars.kbSettings, shell("settings"))
 create_bind(vars.kbWallpaper, shell("wallpaper"))
+create_bind(vars.kbCheatSheet, shell("keys"))
 
 -- Lock; hypridle's lock_cmd starts hyprlock. Restore re-opens it if it died
 create_bind(vars.kbLock, hl.dsp.exec_cmd("loginctl lock-session"))

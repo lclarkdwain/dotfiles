@@ -4,6 +4,7 @@ import Quickshell
 import qs.modules.bar
 import qs.modules.dashboard
 import qs.modules.hud
+import qs.modules.keys
 import qs.modules.launcher
 import qs.modules.media
 import qs.modules.notifications
@@ -25,6 +26,7 @@ ShellRoot {
     Sidebar {}
     Switcher {}
     WallpaperPicker {}
+    CheatSheet {}
     NetPanel {}
     BtPanel {}
     SoundPanel {}
