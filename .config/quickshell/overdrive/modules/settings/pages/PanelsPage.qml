@@ -46,6 +46,19 @@ Page {
     SettingRow { label: "TELEMETRY HUD"; description: "Live system readouts and feeds on empty workspaces."; Switch { section: "desktop"; key: "hud" } }
     SettingRow { label: "MEDIA CARD"; description: "Now-playing card in the bottom left of empty workspaces."; Switch { section: "desktop"; key: "mediaCard" } }
 
+    Heading { text: "PRIVACY" }
+
+    SettingRow { label: "REDACT WHILE SHARING"; description: "Cover IP addresses, network and device names, notification text, your user and host, and your city while the screen is shared, recorded or captured."; Switch { section: "privacy"; key: "autoRedact" } }
+    SettingRow {
+        label: "ALWAYS REDACT"
+        description: "Keep them covered all the time. Resets at logout. Bindable: qs -c overdrive ipc call toggles redact"
+
+        Toggle {
+            on: Toggles.redact
+            onToggled: Toggles.redact = !Toggles.redact
+        }
+    }
+
     Heading { text: "DASHBOARD" }
 
     SettingRow { label: "OPEN ON HOVER"; description: "Drop the dashboard down when the pointer reaches the bar's clock. Off: click the clock or press Super+K."; Switch { section: "dashboard"; key: "hover" } }

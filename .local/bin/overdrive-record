@@ -7,7 +7,13 @@ saved="${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings"
 recording="$state/recording.mp4"
 
 # tell the shell the state changed so the bar indicator updates at once
-nudge_shell() { qs ipc -c overdrive call recorder refresh >/dev/null 2>&1 || true; }
+nudge_shell() { timeout 1 qs ipc -c overdrive call recorder refresh >/dev/null 2>&1 || true; }
+
+# cover private text in the shell until it sees the recorder
+redact() {
+  if [[ $(timeout 1 qs -c overdrive ipc call redact capture 2>/dev/null) == true ]]; then sleep 0.1; fi
+}
+release() { timeout 1 qs -c overdrive ipc call redact release >/dev/null 2>&1 || true; }
 
 close_notification() {
   gdbus call --session --dest=org.freedesktop.Notifications --object-path=/org/freedesktop/Notifications \
@@ -64,6 +70,8 @@ if ! command -v gpu-screen-recorder >/dev/null 2>&1; then
 fi
 
 mkdir -p "$state"
+trap release EXIT
+redact
 setsid -f gpu-screen-recorder "${args[@]}" -o "$recording" >"$state/recorder.log" 2>&1
 
 # it exits within a second when it cannot record (bad region, no encoder); say so instead of "started"
@@ -73,4 +81,6 @@ if ! pidof gpu-screen-recorder >/dev/null; then
   exit 1
 fi
 nudge_shell
+# the shell's capture timeout hands over to its recording state
+trap - EXIT
 notify-send -a overdrive -p "Recording started" "Run the same key again to stop" >"$state/notify-id"

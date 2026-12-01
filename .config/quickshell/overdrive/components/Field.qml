@@ -7,6 +7,8 @@ Rectangle {
 
     property alias text: input.text
     property string hint: ""
+    // covered while redacting, except while being edited
+    property bool secret: false
     signal accepted(string text)
 
     implicitWidth: 240
@@ -34,5 +36,7 @@ Rectangle {
             color: Theme.dim
             font: parent.font
         }
+
+        Redacted { when: root.secret && !input.activeFocus }
     }
 }

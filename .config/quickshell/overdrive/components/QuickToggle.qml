@@ -10,6 +10,8 @@ Item {
     property string detail: on ? "ON" : "OFF"
     property bool on: false
     property bool available: true
+    // detail covered while redacting, e.g. the Wi-Fi name
+    property bool secret: false
     property color sign: Theme.accent
     signal toggled
 
@@ -60,6 +62,8 @@ Item {
                 color: root.on ? root.sign : Theme.muted
                 font.family: Theme.mono
                 font.pixelSize: 10
+
+                Redacted { when: root.secret }
             }
         }
     }

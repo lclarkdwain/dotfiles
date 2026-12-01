@@ -48,6 +48,13 @@ Page {
         closeEditor();
     }
     property string status: ""
+    // network name after the status, masked while redacting
+    property string statusName: ""
+
+    function say(text, name) {
+        status = text;
+        statusName = name || "";
+    }
     readonly property var device: Net.wifiDevice
     readonly property var networks: device ? device.networks.values.filter(n => n.name).slice().sort((a, b) => (b.connected - a.connected) || (b.known - a.known) || (b.signalStrength - a.signalStrength)) : []
 
@@ -116,7 +123,7 @@ Page {
         SettingRow {
             label: "NAME"
             description: "Shown in this list and on the sidebar's VPN toggle. Empty: the provider's name."
-            Field { id: formName; hint: Vpn.presets[root.formPreset].label.toLowerCase() }
+            Field { id: formName; secret: true; hint: Vpn.presets[root.formPreset].label.toLowerCase() }
         }
 
         SettingRow {
@@ -130,13 +137,13 @@ Page {
         SettingRow {
             label: "CONNECT COMMAND"
             description: root.formPreset === "custom" ? "Shell command that brings the VPN up." : "Optional; replaces the built-in command."
-            Field { id: formUp; width: 340; hint: root.formPreset === "custom" ? "e.g. openvpn3 session-start --config work" : "built-in" }
+            Field { id: formUp; width: 340; secret: true; hint: root.formPreset === "custom" ? "e.g. openvpn3 session-start --config work" : "built-in" }
         }
 
         SettingRow {
             label: "DISCONNECT COMMAND"
             description: root.formPreset === "custom" ? "Shell command that takes it down." : "Optional; replaces the built-in command."
-            Field { id: formDown; width: 340; hint: root.formPreset === "custom" ? "e.g. openvpn3 session-manage --disconnect --config work" : "built-in" }
+            Field { id: formDown; width: 340; secret: true; hint: root.formPreset === "custom" ? "e.g. openvpn3 session-manage --disconnect --config work" : "built-in" }
         }
 
         Note {
@@ -182,7 +189,7 @@ Page {
 
         SettingRow {
             label: "WI-FI"
-            description: Net.wifi ? "Connected to " + Net.wifi.name + (Net.wired ? ", and wired" : "") : Net.wired ? "Wired connection" : "Not connected"
+            description: Net.wifi ? "Connected to " + Redact.mask(Net.wifi.name) + (Net.wired ? ", and wired" : "") : Net.wired ? "Wired connection" : "Not connected"
 
             Toggle {
                 on: Networking.wifiEnabled
@@ -192,7 +199,7 @@ Page {
 
         Note {
             visible: root.status !== ""
-            text: root.status
+            text: root.status + Redact.mask(root.statusName)
             color: root.status.startsWith("FAILED") ? Theme.warn : Theme.accentHi
         }
 
@@ -211,7 +218,7 @@ Page {
                 Connections {
                     target: row.modelData
                     function onConnectionFailed(reason) {
-                        root.status = "FAILED  //  " + ConnectionFailReason.toString(reason).toUpperCase();
+                        root.say("FAILED  //  " + ConnectionFailReason.toString(reason).toUpperCase());
                         if (root.secured(row.modelData))
                             root.askFor = row.modelData;
                     }
@@ -246,6 +253,8 @@ Page {
                     font.family: Theme.text
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
+
+                    Redacted {}
                 }
 
                 Row {
@@ -266,10 +275,10 @@ Page {
                             if (row.modelData.connected) {
                                 row.modelData.disconnect();
                             } else if (row.modelData.known || !root.secured(row.modelData)) {
-                                root.status = "CONNECTING  //  " + row.modelData.name.toUpperCase();
+                                root.say("CONNECTING  //  ", row.modelData.name.toUpperCase());
                                 row.modelData.connect();
                             } else {
-                                root.status = "PASSWORD NEEDED FOR " + row.modelData.name.toUpperCase();
+                                root.say("PASSWORD NEEDED FOR ", row.modelData.name.toUpperCase());
                                 root.askFor = row.modelData;
                             }
                         }
@@ -302,7 +311,7 @@ Page {
                 text: "CONNECT"
                 primary: true
                 onClicked: {
-                    root.status = "CONNECTING  //  " + root.askFor.name.toUpperCase();
+                    root.say("CONNECTING  //  ", root.askFor.name.toUpperCase());
                     root.askFor.connectWithPsk(password.text);
                     root.askFor = null;
                 }
@@ -323,7 +332,7 @@ Page {
                 readonly property string missing: Vpn.missingTool(modelData)
                 readonly property string error: Vpn.errors[modelData.id] || ""
 
-                label: Vpn.displayName(modelData).toUpperCase() + (Config.vpn.selected === modelData.id || (!Config.vpn.selected && index === 0) ? "  ·  DEFAULT" : "")
+                label: Redact.mask(Vpn.displayName(modelData).toUpperCase()) + (Config.vpn.selected === modelData.id || (!Config.vpn.selected && index === 0) ? "  ·  DEFAULT" : "")
                 description: missing !== "" ? missing + " is not installed"
                     : error !== "" ? error
                     : (Vpn.presets[modelData.preset] ? Vpn.presets[modelData.preset].label.toLowerCase() : "custom") + (Vpn.ifaceOf(modelData) ? "  ·  " + Vpn.ifaceOf(modelData) : "") + (Vpn.busy === modelData.id ? "  ·  working..." : up ? "  ·  connected" : "")
@@ -372,7 +381,7 @@ Page {
             SettingRow {
                 id: vpn
                 required property var modelData
-                label: modelData.name.toUpperCase()
+                label: Redact.mask(modelData.name.toUpperCase())
                 description: modelData.type === "wireguard" ? "WireGuard" : "VPN"
 
                 Toggle {

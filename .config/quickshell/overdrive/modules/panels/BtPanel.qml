@@ -72,6 +72,8 @@ DropWindow {
                     font.family: Theme.text
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
+
+                    Redacted {}
                 }
 
                 Row {

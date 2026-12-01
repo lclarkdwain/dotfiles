@@ -70,6 +70,8 @@ Item {
                             color: Theme.fg
                             font.family: Theme.ui
                             font.pixelSize: 15
+
+                            Redacted {}
                             font.bold: true
                             font.letterSpacing: 1
                         }
@@ -114,7 +116,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 title: "WEATHER"
-                note: Weather.place.toUpperCase()
+                note: Redact.mask(Weather.place.toUpperCase())
 
                 // now, centred in the space above; the next hours along the bottom
                 ColumnLayout {

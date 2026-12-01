@@ -104,7 +104,7 @@ Page {
 
     SettingRow {
         label: "CITY"
-        description: Weather.ready ? "Showing " + Weather.place + ". Only this city is sent to Open-Meteo." : Weather.error !== "" ? Weather.error : "Used for the dashboard's weather. Only this city is sent to Open-Meteo."
+        description: Weather.ready ? "Showing " + Redact.mask(Weather.place) + ". Only this city is sent to Open-Meteo." : Weather.error !== "" ? Weather.error : "Used for the dashboard's weather. Only this city is sent to Open-Meteo."
 
         Row {
             spacing: 8
@@ -113,6 +113,7 @@ Page {
                 id: cityField
                 width: 220
                 hint: "CITY NAME"
+                secret: true
                 text: Config.weather.city
                 onAccepted: t => Config.weather.city = t.trim()
             }

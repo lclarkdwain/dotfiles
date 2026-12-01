@@ -79,10 +79,12 @@ Page {
                     font.family: Theme.text
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
+
+                    Redacted {}
                 }
 
                 Note {
-                    text: row.modelData.address + (row.modelData.batteryAvailable ? "   BATTERY " + Math.round(row.modelData.battery * 100) + "%" : "")
+                    text: Redact.mask(row.modelData.address) + (row.modelData.batteryAvailable ? "   BATTERY " + Math.round(row.modelData.battery * 100) + "%" : "")
                 }
             }
 

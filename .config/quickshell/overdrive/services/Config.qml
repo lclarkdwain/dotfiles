@@ -18,6 +18,7 @@ Singleton {
     property alias pin: adapter.pin
     property alias style: adapter.style
     property alias vpn: adapter.vpn
+    property alias privacy: adapter.privacy
 
     // clock formats shared by the bar, dashboard and lock screen
     readonly property string timeFormat: clock.twelveHour ? "h:mm AP" : "HH:mm"
@@ -80,6 +81,11 @@ Singleton {
             property JsonObject vpn: JsonObject {
                 property var providers: []
                 property string selected: ""
+            }
+
+            // cover addresses, names and notification text while the screen is shared, recorded or captured
+            property JsonObject privacy: JsonObject {
+                property bool autoRedact: true
             }
 
             property JsonObject desktop: JsonObject {

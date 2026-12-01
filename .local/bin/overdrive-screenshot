@@ -3,11 +3,24 @@
 set -euo pipefail
 
 # the shutter sound, if UI sounds are on in the shell; silent when the shell is not running
-shutter() { qs -c overdrive ipc call sounds play shutter >/dev/null 2>&1 || true; }
+shutter() { timeout 1 qs -c overdrive ipc call sounds play shutter >/dev/null 2>&1 || true; }
+
+# cover private text in the shell for the capture
+redact() {
+  if [[ $(timeout 1 qs -c overdrive ipc call redact capture 2>/dev/null) == true ]]; then sleep 0.1; fi
+}
+release() { timeout 1 qs -c overdrive ipc call redact release >/dev/null 2>&1 || true; }
+trap release EXIT
 
 if [[ ${1:-} == --region ]]; then
   geometry=$(slurp) || exit 0 # Esc cancels
-  grim -l 0 -g "$geometry" /dev/stdout | { shutter; swappy -f -; }
+  tmp=$(mktemp --suffix=.png)
+  trap 'release; rm -f "$tmp"' EXIT
+  redact
+  grim -l 0 -g "$geometry" "$tmp"
+  release
+  shutter
+  swappy -f "$tmp"
   exit 0
 fi
 
@@ -17,7 +30,9 @@ output=$(hyprctl monitors -j | jq -r '.[] | select(.focused) | .name')
 shot="$cache/$(date +%Y%m%d%H%M%S).png"
 
 mkdir -p "$cache"
+redact
 grim -o "$output" "$shot"
+release
 shutter
 wl-copy <"$shot"
 

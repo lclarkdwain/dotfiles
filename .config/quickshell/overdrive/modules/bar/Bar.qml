@@ -492,6 +492,8 @@ PanelWindow {
 
                     Value {
                         text: Net.name.toUpperCase().slice(0, 12)
+
+                        Redacted { when: Net.wifi !== null; grow: true }
                         color: Net.online ? Theme.sign.network : Theme.dim
                     }
                 }

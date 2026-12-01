@@ -119,7 +119,7 @@ Item {
             Layout.preferredHeight: 1
             title: "NETWORK"
             edge: Theme.sign.network
-            note: Net.name.toUpperCase().slice(0, 18)
+            note: Net.wifi ? Redact.mask(Net.name.toUpperCase().slice(0, 18)) : Net.name.toUpperCase().slice(0, 18)
 
             Row {
                 spacing: 18

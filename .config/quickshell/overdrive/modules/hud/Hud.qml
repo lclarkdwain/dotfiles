@@ -79,7 +79,7 @@ PanelWindow {
         },
         {
             label: "VPN",
-            value: Vpn.active ? Vpn.active.name.toUpperCase() : "OFF",
+            value: Vpn.active ? Redact.mask(Vpn.active.name.toUpperCase()) : "OFF",
             level: "INFO"
         }
     ]
@@ -416,7 +416,7 @@ PanelWindow {
 
                             Cell { x: 0; width: 44; text: event.modelData.time; color: Theme.dim }
                             Cell { x: 50; width: 80; text: event.modelData.source; color: event.modelData.failed ? Theme.alert : Theme.accentHi; font.bold: true }
-                            Cell { x: 136; width: parent.width - 136; text: event.modelData.text; color: event.modelData.failed ? Theme.alert : Theme.fg }
+                            Cell { x: 136; width: parent.width - 136; text: event.modelData.text; color: event.modelData.failed ? Theme.alert : Theme.fg; Redacted {} }
                         }
                     }
 
@@ -464,7 +464,7 @@ PanelWindow {
 
                             Cell { x: 0; width: 40; text: port.modelData.proto; color: Theme.dim }
                             Cell { x: 44; width: 70; text: ":" + port.modelData.port; color: Theme.sign.network; font.bold: true }
-                            Cell { x: 118; width: 150; text: port.modelData.addr }
+                            Cell { x: 118; width: 150; text: port.modelData.addr; Redacted { when: port.modelData.scope !== "LOCAL" && !["0.0.0.0", "::", "*"].includes(port.modelData.addr) } }
                             Cell { x: 272; width: 140; text: port.modelData.proc || "(system)"; color: port.modelData.proc ? Theme.fg : Theme.dim }
                             Cell {
                                 anchors.right: parent.right
@@ -510,6 +510,8 @@ PanelWindow {
                                 x: 162
                                 width: parent.width - 162 - 76
                                 text: conn.modelData.remotes.slice(0, 2).join("   ") + (conn.modelData.remotes.length > 2 ? "  +" + (conn.modelData.remotes.length - 2) : "")
+
+                                Redacted {}
                             }
                             Cell {
                                 anchors.right: parent.right

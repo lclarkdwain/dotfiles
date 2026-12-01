@@ -36,7 +36,7 @@ Item {
         Card {
             Layout.preferredWidth: 300
             Layout.fillHeight: true
-            title: Weather.place.toUpperCase()
+            title: Redact.mask(Weather.place.toUpperCase())
             note: "NOW"
 
             Column {

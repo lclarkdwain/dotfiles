@@ -1,5 +1,5 @@
 pragma Singleton
-// Quick toggles: do-not-disturb, game mode (no animations, blur, shadows or gaps) and keep-awake
+// Quick toggles: do-not-disturb, game mode (no animations, blur, shadows or gaps), keep-awake and redaction
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -11,6 +11,7 @@ Singleton {
     property alias dnd: state.dnd
     property alias gameMode: state.gameMode
     property alias keepAwake: state.keepAwake
+    property alias redact: state.redact
 
     // runtime file: toggles survive a shell restart and reset at logout
     FileView {
@@ -29,6 +30,7 @@ Singleton {
             property bool dnd: false
             property bool gameMode: false
             property bool keepAwake: false
+            property bool redact: false
         }
     }
 
@@ -60,5 +62,6 @@ Singleton {
         function dnd(): void { root.dnd = !root.dnd; }
         function gameMode(): void { root.gameMode = !root.gameMode; }
         function keepAwake(): void { root.keepAwake = !root.keepAwake; }
+        function redact(): void { root.redact = !root.redact; }
     }
 }

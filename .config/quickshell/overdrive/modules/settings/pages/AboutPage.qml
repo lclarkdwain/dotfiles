@@ -72,7 +72,7 @@ Page {
                 font.letterSpacing: 3
             }
 
-            Note { text: "QUICKSHELL DESKTOP FOR HYPRLAND  //  " + Telemetry.user.toUpperCase() + " @ " + (root.info.HOST || "").toUpperCase() }
+            Note { text: "QUICKSHELL DESKTOP FOR HYPRLAND  //  " + Redact.mask(Telemetry.user.toUpperCase() + " @ " + (root.info.HOST || "").toUpperCase()) }
         }
     }
 

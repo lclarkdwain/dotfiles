@@ -10,6 +10,13 @@ DropWindow {
     id: root
 
     property string status: ""
+    // network name after the status, masked while redacting
+    property string statusName: ""
+
+    function say(text, name) {
+        status = text;
+        statusName = name || "";
+    }
     property var askFor: null
 
     readonly property var device: Net.wifiDevice
@@ -26,13 +33,13 @@ DropWindow {
     function activate(n) {
         askFor = null;
         if (n.connected) {
-            status = "DISCONNECTING  //  " + n.name.toUpperCase();
+            say("DISCONNECTING  //  ", n.name.toUpperCase());
             n.disconnect();
         } else if (n.known || !secured(n)) {
-            status = "CONNECTING  //  " + n.name.toUpperCase();
+            say("CONNECTING  //  ", n.name.toUpperCase());
             n.connect();
         } else {
-            status = "PASSWORD REQUIRED";
+            say("PASSWORD REQUIRED");
             askFor = n;
         }
     }
@@ -49,7 +56,7 @@ DropWindow {
             device.scannerEnabled = visible;
         if (!visible) {
             askFor = null;
-            status = "";
+            say("");
         }
     }
 
@@ -68,7 +75,7 @@ DropWindow {
             Connections {
                 target: modelData
                 function onConnectionFailed(reason) {
-                    root.status = "FAILED  //  " + ConnectionFailReason.toString(reason).toUpperCase();
+                    root.say("FAILED  //  " + ConnectionFailReason.toString(reason).toUpperCase());
                     if (root.secured(modelData))
                         root.askFor = modelData;
                 }
@@ -82,7 +89,7 @@ DropWindow {
 
         Note {
             width: parent.width
-            text: root.status !== "" ? root.status : !Networking.wifiEnabled ? "WI-FI OFF" : root.networks.length + " NETWORKS NEARBY"
+            text: root.status !== "" ? root.status + Redact.mask(root.statusName) : !Networking.wifiEnabled ? "WI-FI OFF" : root.networks.length + " NETWORKS NEARBY"
             color: root.status.startsWith("FAILED") || root.status.startsWith("PASSWORD") ? Theme.warn : Theme.dim
         }
 
@@ -127,6 +134,8 @@ DropWindow {
                     font.family: Theme.text
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
+
+                    Redacted {}
                 }
 
                 Row {
@@ -180,7 +189,7 @@ DropWindow {
                 id: password
 
                 function submit() {
-                    root.status = "CONNECTING  //  " + root.askFor.name.toUpperCase();
+                    root.say("CONNECTING  //  ", root.askFor.name.toUpperCase());
                     root.askFor.connectWithPsk(text);
                     root.askFor = null;
                 }

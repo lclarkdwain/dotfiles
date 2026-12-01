@@ -147,6 +147,8 @@ Item {
                     font.family: Theme.text
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
+
+                    Redacted {}
                 }
 
                 Text {
@@ -160,6 +162,8 @@ Item {
                     color: Theme.fg
                     font.family: Theme.ui
                     font.pixelSize: 15
+
+                    Redacted {}
                 }
 
                 // actions other than the default one, which a click on the toast runs

@@ -85,6 +85,7 @@ PanelOverlay {
                         sign: Theme.sign.network
                         on: Networking.wifiEnabled
                         detail: !Networking.wifiEnabled ? "OFF" : Net.wifi ? Net.wifi.name : "ON"
+                        secret: Networking.wifiEnabled && Net.wifi !== null
                         onToggled: Networking.wifiEnabled = !Networking.wifiEnabled
                     }
 
@@ -141,6 +142,7 @@ PanelOverlay {
                         on: Vpn.active !== null
                         available: Vpn.providers.length > 0 || Vpn.connections.length > 0
                         detail: Vpn.active ? Vpn.active.name : Vpn.providers.length || Vpn.connections.length ? "OFF" : "NONE"
+                        secret: Vpn.active !== null
                         onToggled: Vpn.toggle()
                     }
 
@@ -352,6 +354,8 @@ PanelOverlay {
                             font.family: Theme.ui
                             font.pixelSize: 16
                             font.bold: true
+
+                            Redacted {}
                         }
 
                         Text {
@@ -365,6 +369,8 @@ PanelOverlay {
                             color: Theme.muted
                             font.family: Theme.ui
                             font.pixelSize: 14
+
+                            Redacted {}
                         }
                     }
                 }
