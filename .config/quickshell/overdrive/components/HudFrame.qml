@@ -12,8 +12,10 @@ Item {
     property color sign: Theme.accent
     property color fill: Qt.alpha(Theme.bg, 0.95)
     property real cut: 16
+    // the top-right cut on its own, for a frame that holds something in that corner
+    property real cutTop: cut
 
-    readonly property var g: sub ? subGeometry(width, height) : mainGeometry(width, height, Math.min(cut, width / 3, height / 3))
+    readonly property var g: sub ? subGeometry(width, height) : mainGeometry(width, height, Math.min(cut, width / 3, height / 3), Math.min(cutTop, width / 3, height / 3))
 
     // slanted strokes standing in for a stretch of edge: ----/////----
     function hSlashes(x1, x2, y) {
@@ -24,7 +26,7 @@ Item {
     }
 
     // fill: the closed shape; runs: the outline as open stretches; slashes: slash runs and corner stripes
-    function mainGeometry(w, h, c) {
+    function mainGeometry(w, h, c, t) {
         const L = 0.5, T = 0.5, R = w - 0.5, B = h - 0.5;
         const P = (x, y) => Qt.point(x, y);
         const b = Math.round(0.84 * w), a = b - Math.min(Math.round(0.16 * w), 70);
@@ -33,8 +35,8 @@ Item {
         for (let k = 4; k < c - 2; k += 4)
             stripes.push([P(L, B - c + k), P(L + c - k, B)]);
         return {
-            fill: [P(L, T), P(R - c, T), P(R, T + c), P(R, B), P(L + c, B), P(L, B - c)],
-            runs: [[P(b + 2, B), P(R, B), P(R, T + c), P(R - c, T), P(L, T), P(L, B - c), P(L + c, B), P(a - 2, B)]],
+            fill: [P(L, T), P(R - t, T), P(R, T + t), P(R, B), P(L + c, B), P(L, B - c)],
+            runs: [[P(b + 2, B), P(R, B), P(R, T + t), P(R - t, T), P(L, T), P(L, B - c), P(L + c, B), P(a - 2, B)]],
             slashes: hSlashes(a + 2, b - 2, B).concat(stripes)
         };
     }

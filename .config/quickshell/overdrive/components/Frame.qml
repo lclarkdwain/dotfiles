@@ -7,14 +7,31 @@ Item {
 
     default property alias content: body.data
     property alias headerRight: header.data
+    // something small sitting in the triangle outside the top-right cut, such as a close button
+    property alias corner: cornerSlot.data
     property string title: ""
     property string subtitle: ""
     property color sign: Theme.accent
+    // size of the top-right cut, which can hold the corner item
+    property real cornerCut: 16
+    // how far the container's own corner lies beyond the frame, so the corner item centres on what shows
+    property real cornerOutset: 0
 
     HudFrame {
         anchors.fill: parent
+        cutTop: root.cornerCut
         sign: root.sign
         fill: Theme.bg
+    }
+
+    // centred on the circle inside the visible corner: the cut line out to the container's edges
+    Item {
+        id: cornerSlot
+        readonly property real leg: Math.min(root.cornerCut, root.width / 3, root.height / 3) + 2 * root.cornerOutset
+        x: root.width + root.cornerOutset - leg * 0.293 - width / 2
+        y: leg * 0.293 - root.cornerOutset - height / 2
+        width: 16
+        height: 16
     }
 
     Row {

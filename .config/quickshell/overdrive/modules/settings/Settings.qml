@@ -1,5 +1,6 @@
 // Settings window (Super+Grave): page list on the left, the page in a Frame on the right
 import QtQuick
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
@@ -157,7 +158,50 @@ Scope {
                     anchors.bottom: parent.bottom
                     anchors.margins: 14
                     title: root.pages[Panels.settingsPage]?.name ?? ""
-                    subtitle: (root.groups.find(g => g.pages.some(p => p.name === root.pages[Panels.settingsPage]?.name)) || { name: "" }).name
+                    // the page's group, unless the title already says it
+                    subtitle: {
+                        const g = (root.groups.find(g => g.pages.some(p => p.name === title)) || { name: "" }).name;
+                        return title.includes(g) ? "" : g;
+                    }
+
+                    cornerCut: 40
+                    cornerOutset: 14
+
+                    // the window has no title bar, so this is the mouse's way out; it sits outside the cut
+                    corner: Neon {
+                        anchors.fill: parent
+                        lit: closeArea.containsMouse
+                        color: Theme.glitch
+                        dimmed: 0.8
+
+                        // a solid X
+                        Shape {
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
+
+                            ShapePath {
+                                fillColor: "transparent"
+                                strokeColor: closeArea.containsMouse ? Theme.glitch : Theme.fg
+                                strokeWidth: 3
+                                capStyle: ShapePath.FlatCap
+                                PathMultiline {
+                                    paths: [
+                                        [Qt.point(2, 2), Qt.point(14, 14)],
+                                        [Qt.point(14, 2), Qt.point(2, 14)]
+                                    ]
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            id: closeArea
+                            anchors.fill: parent
+                            anchors.margins: -3
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Panels.settingsOpen = false
+                        }
+                    }
 
                     Loader {
                         anchors.fill: parent
