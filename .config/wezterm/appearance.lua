@@ -1,4 +1,5 @@
 local wezterm = require("wezterm") --[[@as Wezterm]]
+local shell = require("colors.overdrive_shell")
 local M = {}
 
 ---@param config Config
@@ -8,6 +9,16 @@ function M.setup(config)
 
   config.colors = {
     indexed = { [241] = "#65bcff" },
+    -- the fancy tab bar falls back to its own greys unless set here
+    tab_bar = {
+      background = shell.bg,
+      inactive_tab_edge = shell.bg,
+      active_tab = { bg_color = shell.selection, fg_color = shell.accent, intensity = "Bold" },
+      inactive_tab = { bg_color = shell.bg, fg_color = shell.label },
+      inactive_tab_hover = { bg_color = shell.surface, fg_color = shell.text },
+      new_tab = { bg_color = shell.bg, fg_color = shell.dim },
+      new_tab_hover = { bg_color = shell.surface, fg_color = shell.accent },
+    },
   }
 
   -- 0.55 * 0.9, from when a Hyprland window rule still multiplied in 0.9
@@ -16,6 +27,7 @@ function M.setup(config)
   config.win32_system_backdrop = "Acrylic"
   config.enable_tab_bar = true
   config.hide_tab_bar_if_only_one_tab = true
+  config.tab_max_width = 48
 
   config.window_padding = {
     left = 0,

@@ -1,6 +1,7 @@
 # Template (in templates/) -> output path(s) relative to $XDG_CONFIG_HOME.
 "Theme.qml"             = "quickshell/overdrive/theme/Theme.qml"
 "wezterm.toml"          = "wezterm/colors/overdrive.toml"
+"wezterm-shell.lua"     = "wezterm/colors/overdrive_shell.lua"
 "kitty.conf"            = "kitty/kitty-themes/overdrive.conf"
 "yazi.toml"             = "yazi/theme.toml"
 "nvim.lua"              = "nvim/lua/config/colors-overdrive.lua"

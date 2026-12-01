@@ -53,6 +53,7 @@ claude/.claude-personal/settings.json
 .config/spicetify/Themes/overdrive/user.css
 .config/starship/starship.toml
 .config/wezterm/colors/overdrive.toml
+.config/wezterm/colors/overdrive_shell.lua
 .config/yazi/theme.toml
 .config/zed/themes/overdrive.json
 .config/zsh/.zshrc.d/overdrive-colors.zsh
