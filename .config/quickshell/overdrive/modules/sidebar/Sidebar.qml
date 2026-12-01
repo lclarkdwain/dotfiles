@@ -291,6 +291,7 @@ PanelOverlay {
 
                 delegate: Item {
                     required property var model
+                    readonly property color tone: model.level === "critical" ? Theme.alert : Theme.warn
 
                     width: ListView.view.width
                     height: entry.implicitHeight + 18
@@ -299,7 +300,7 @@ PanelOverlay {
                         anchors.fill: parent
                         topRight: 8
                         fill: Theme.surface
-                        stroke: model.critical ? Theme.alert : Theme.line
+                        stroke: model.level !== "" ? tone : Theme.line
                     }
 
                     Column {
@@ -313,24 +314,29 @@ PanelOverlay {
                         Row {
                             spacing: 8
 
-                            AlertChip {
-                                visible: model.critical
-                                anchors.verticalCenter: parent.verticalCenter
-                                size: 10
-                                text: "CRITICAL"
+                            Text {
+                                id: level
+                                visible: model.level !== ""
+                                text: model.level.toUpperCase()
+                                color: tone
+                                font.family: Theme.text
+                                font.pixelSize: 13
+                                font.bold: true
+                                font.letterSpacing: 2
                             }
 
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: model.app
-                                color: model.critical ? Theme.fg : Theme.glitch
+                                id: app
+                                anchors.baseline: level.visible ? level.baseline : undefined
+                                text: (level.visible ? "// " : "") + model.app
+                                color: Theme.glitch
                                 font.family: Theme.mono
                                 font.pixelSize: 11
                                 font.letterSpacing: 1
                             }
 
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.baseline: app.baseline
                                 text: model.time
                                 color: Theme.muted
                                 font.family: Theme.mono

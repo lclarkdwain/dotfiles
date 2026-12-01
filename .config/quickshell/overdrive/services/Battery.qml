@@ -33,7 +33,7 @@ Singleton {
             Quickshell.execDetached(["sh", "-c", '[ "$(notify-send -a overdrive -u critical -i battery-empty -A suspend=Suspend "Battery critical" "$1% left. Plug in now or suspend.")" = suspend ] && systemctl suspend', "sh", String(percent)]);
         } else if (percent <= lowAt && warned < 1) {
             warned = 1;
-            Quickshell.execDetached(["notify-send", "-a", "overdrive", "-i", "battery-caution", "Battery low", percent + "% left (" + duration(timeLeft) + ")."]);
+            Quickshell.execDetached(["notify-send", "-a", "overdrive", "-i", "battery-caution", "-h", "string:x-overdrive-level:warning", "Battery low", percent + "% left (" + duration(timeLeft) + ")."]);
         }
     }
 

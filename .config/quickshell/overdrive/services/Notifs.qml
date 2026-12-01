@@ -15,6 +15,13 @@ Singleton {
             n.dismiss();
     }
 
+    // "critical", "warning" (x-overdrive-level hint) or ""
+    function level(n) {
+        if (n.urgency === NotificationUrgency.Critical)
+            return "critical";
+        return n.hints["x-overdrive-level"] === "warning" ? "warning" : "";
+    }
+
     function clearHistory() {
         history.clear();
     }
@@ -38,7 +45,7 @@ Singleton {
                 summary: n.summary,
                 body: n.body,
                 time: Qt.formatDateTime(new Date(), Config.timeFormat),
-                critical: critical
+                level: root.level(n)
             });
             if (history.count > 50)
                 history.remove(50);

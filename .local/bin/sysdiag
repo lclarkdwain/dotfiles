@@ -522,10 +522,11 @@ if [ "$NOTIFY" = 1 ]; then
 	[ "$overall" = ok ] && exit 0
 	body=$(awk -F'\t' '$2 != "ok" { printf "%s: %s\n", $1, $3 }' "$RESULTS")
 	case $overall in
-		crit) urg=critical; head="System check: problems found" ;;
-		*) urg=normal; head="System check: needs attention" ;;
+		crit) urg=critical; level=critical; head="System check: problems found" ;;
+		*) urg=normal; level=warning; head="System check: needs attention" ;;
 	esac
-	notify-send -u "$urg" -a sysdiag -i dialog-warning "$head" "$body"
+	# x-overdrive-level picks the overdrive toast style
+	notify-send -u "$urg" -a sysdiag -i dialog-warning -h "string:x-overdrive-level:$level" "$head" "$body"
 	exit 0
 fi
 

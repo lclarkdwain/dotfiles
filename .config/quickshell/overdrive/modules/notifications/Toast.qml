@@ -2,7 +2,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Services.Notifications
-import Quickshell.Widgets
 import qs.components
 import qs.services
 import qs.theme
@@ -11,15 +10,16 @@ Item {
     id: root
 
     required property var notif
-    readonly property bool critical: notif.urgency === NotificationUrgency.Critical
-    readonly property color accent: critical ? Theme.alert : Theme.accent
+    readonly property string level: Notifs.level(notif)
+    readonly property bool critical: level === "critical"
+    readonly property color accent: critical ? Theme.alert : level === "warning" ? Theme.warn : Theme.accent
 
     function close() {
         state = "leaving";
     }
 
     width: 400
-    height: Math.max(plate.height, icon.height)
+    height: Math.max(plate.height, icon.visible ? icon.height : 0)
     // starts off to the right; "shown" slides it in, "leaving" slides it back out and then dismisses it
     x: width + 40
     opacity: 0
@@ -69,45 +69,36 @@ Item {
         anchors.fill: parent
         shown: root.state === "shown"
 
+        // icon for critical and warning toasts only
         Rectangle {
             id: icon
 
-            readonly property string src: root.notif.image !== "" ? root.notif.image : root.notif.appIcon !== "" ? Quickshell.iconPath(root.notif.appIcon, true) : ""
-
+            visible: root.level !== ""
             width: 46
             height: 46
-            color: root.critical ? Theme.alert : Qt.alpha(Theme.bg, 0.9)
-            border.color: root.critical ? Theme.alert : root.accent
-
-            IconImage {
-                anchors.centerIn: parent
-                implicitSize: 28
-                visible: parent.src !== ""
-                source: parent.src
-            }
+            color: root.accent
 
             Text {
                 anchors.centerIn: parent
-                visible: parent.src === ""
-                text: root.critical ? "" : ""
-                color: root.critical ? Theme.crust : root.accent
-                font.family: Theme.mono
-                font.pixelSize: 20
+                text: root.critical ? "" : ""
+                color: Theme.crust
+                font.family: Theme.icon
+                font.pixelSize: 28
             }
         }
 
         Item {
             id: plate
 
-            anchors.left: icon.right
-            anchors.leftMargin: 8
+            anchors.left: icon.visible ? icon.right : parent.left
+            anchors.leftMargin: icon.visible ? 8 : 0
             anchors.right: parent.right
             height: col.implicitHeight + 20
 
             HudFrame {
                 anchors.fill: parent
                 cut: 12
-                sign: root.critical ? Theme.alert : Theme.accent
+                sign: root.accent
             }
 
             Column {
@@ -125,22 +116,26 @@ Item {
                     width: parent.width
                     spacing: 8
 
-                    AlertChip {
-                        visible: root.critical
-                        text: "CRITICAL"
-                        size: 10
-                        anchors.verticalCenter: parent.verticalCenter
+                    Text {
+                        id: levelText
+                        visible: root.level !== ""
+                        text: root.level.toUpperCase()
+                        color: root.accent
+                        font.family: Theme.text
+                        font.pixelSize: 13
+                        font.bold: true
+                        font.letterSpacing: 2
                     }
 
                     Text {
-                        width: parent.width - (root.critical ? x : 0)
+                        width: parent.width - (levelText.visible ? x : 0)
                         elide: Text.ElideRight
-                        text: (root.notif.appName || "SYSTEM").toUpperCase()
-                        color: root.critical ? Theme.fg : Theme.glitch
+                        anchors.baseline: levelText.visible ? levelText.baseline : undefined
+                        text: (levelText.visible ? "// " : "") + (root.notif.appName || "SYSTEM").toUpperCase()
+                        color: Theme.glitch
                         font.family: Theme.mono
                         font.pixelSize: 11
                         font.letterSpacing: 1
-                        anchors.verticalCenter: parent.verticalCenter
                     }
                 }
 
