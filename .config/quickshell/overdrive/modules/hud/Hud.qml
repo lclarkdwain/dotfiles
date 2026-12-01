@@ -1,4 +1,4 @@
-// Desktop HUD on an empty workspace, click-through; one panel per subject. Left: SYSTEM (sensors), then
+// Desktop HUD on an empty workspace, click-through; one framed panel per subject, in its area's colour. Left: SYSTEM (sensors), then
 // SECURITY (posture, auth events). Right: NETWORK (listening in, connections out), then DEV (worktrees).
 import QtQuick
 import Quickshell
@@ -114,7 +114,7 @@ PanelWindow {
     }
 
     screen: modelData
-    visible: shown || content.opacity > 0
+    visible: shown || content.present
     anchors.top: true
     anchors.bottom: true
     anchors.left: true
@@ -125,111 +125,96 @@ PanelWindow {
     WlrLayershell.namespace: "overdrive-desktop-hud"
     mask: Region {}
 
-    // a titled box: label and tag over a glowing slanted rule, then a framed body
-    component Section: Column {
+    // a panel: the circuit-trace frame in its area's colour, a coral title with a subtitle, a tag on the right
+    component Section: Item {
         id: section
 
         default property alias body: inner.data
         property string title: ""
+        property string subtitle: ""
         property string tag: ""
-        property color tagColor: Theme.accent
+        property color tagColor: Theme.muted
+        property color sign: Theme.accent
         // space between the rows, or between SubBoxes
         property int gap: 5
 
-        spacing: 0
+        implicitHeight: inner.implicitHeight + 62
 
-        Item {
-            width: section.width
-            height: 30
+        HudFrame {
+            anchors.fill: parent
+            sign: section.sign
+            fill: Qt.alpha(Theme.bg, 0.82)
+        }
+
+        Row {
+            x: 16
+            y: 13
+            spacing: 10
 
             Text {
-                x: 4
+                id: heading
                 text: section.title
-                color: Theme.fg
-                font.family: Theme.mono
-                font.pixelSize: 10
+                color: Theme.head
+                font.family: Theme.text
+                font.pixelSize: 16
+                font.bold: true
                 font.letterSpacing: 2
-                style: Text.Outline
-                styleColor: Qt.alpha(Theme.bg, 0.85)
             }
 
             Text {
-                anchors.right: parent.right
-                anchors.rightMargin: 4
-                text: section.tag
-                color: section.tagColor
+                visible: section.subtitle !== ""
+                anchors.baseline: heading.baseline
+                text: "// " + section.subtitle
+                color: section.sign
                 font.family: Theme.mono
-                font.pixelSize: 10
-                font.letterSpacing: 2
-                style: Text.Outline
-                styleColor: Qt.alpha(Theme.bg, 0.85)
-            }
-
-            // slanted rule with a soft glow
-            Canvas {
-                y: 14
-                width: parent.width
-                height: 16
-                onPaint: {
-                    const c = getContext("2d");
-                    c.reset();
-                    const a = Theme.accent;
-                    for (const [w, alpha] of [[7, 0.1], [3, 0.3], [1.2, 1]]) {
-                        const g = c.createLinearGradient(0, 0, width, 0);
-                        g.addColorStop(0, Qt.rgba(a.r, a.g, a.b, alpha));
-                        g.addColorStop(0.7, Qt.rgba(a.r, a.g, a.b, alpha * 0.6));
-                        g.addColorStop(1, Qt.rgba(a.r, a.g, a.b, 0));
-                        c.strokeStyle = g;
-                        c.lineWidth = w;
-                        c.beginPath();
-                        c.moveTo(0, 3);
-                        c.lineTo(width, 11);
-                        c.stroke();
-                    }
-                }
+                font.pixelSize: 11
+                font.letterSpacing: 1
             }
         }
 
-        Rectangle {
-            width: section.width
-            height: inner.implicitHeight + 24
-            color: Qt.alpha(Theme.bg, 0.72)
-            border.color: Qt.alpha(Theme.accent, 0.5)
+        Text {
+            anchors.right: parent.right
+            anchors.rightMargin: 26
+            y: 17
+            text: section.tag
+            color: section.tagColor
+            font.family: Theme.mono
+            font.pixelSize: 11
+            font.letterSpacing: 1
+        }
 
-            Rectangle {
-                width: parent.width
-                height: 2
-                color: Theme.accent
-                opacity: 0.8
-            }
-
-            Column {
-                id: inner
-                x: 12
-                y: 12
-                width: parent.width - 24
-                spacing: section.gap
-            }
+        Column {
+            id: inner
+            x: 16
+            y: 46
+            width: parent.width - 32
+            spacing: section.gap
         }
     }
 
-    // one part of a panel in its own lighter box, headed by a glyph and a label
-    component SubBox: Rectangle {
+    // one part of a panel in a plain sub frame, headed by an optional glyph and a label
+    component SubBox: Item {
         id: box
 
         default property alias body: boxBody.data
-        property string glyph: "◆"
+        property string glyph: ""
         property string label: ""
+        property color sign: Theme.accent
 
         width: parent ? parent.width : 0
-        height: boxBody.implicitHeight + 18
-        color: Qt.alpha(Theme.surface, 0.55)
-        border.color: Qt.alpha(Theme.accent, 0.28)
+        height: boxBody.implicitHeight + 20
+
+        HudFrame {
+            anchors.fill: parent
+            sub: true
+            sign: box.sign
+            fill: Qt.alpha(Theme.surface, 0.55)
+        }
 
         Column {
             id: boxBody
             x: 10
-            y: 9
+            y: 10
             width: parent.width - 20
             spacing: 5
 
@@ -237,22 +222,25 @@ PanelWindow {
                 spacing: 8
 
                 Text {
+                    visible: box.glyph !== ""
                     text: box.glyph
-                    color: Theme.accentHi
+                    color: box.sign
                     font.family: Theme.mono
                     font.pixelSize: 12
                 }
 
-                Key {
+                Text {
                     text: box.label
-                    color: Theme.fg
+                    color: Theme.muted
+                    font.family: Theme.mono
                     font.pixelSize: 11
+                    font.letterSpacing: 1
                 }
             }
         }
     }
 
-    // fixed-width status chip
+    // fixed-width status tag: outlined for OK and WARN, a filled red chip for ALERT
     component Status: Rectangle {
         id: chip
 
@@ -260,16 +248,15 @@ PanelWindow {
 
         width: 50
         height: 16
-        color: Qt.alpha(root.levelColor(level), 0.14)
-        border.color: root.levelColor(level)
+        color: level === "ALERT" ? Theme.alert : "transparent"
+        border.color: level === "ALERT" ? Theme.alert : root.levelColor(level)
 
         Text {
             anchors.centerIn: parent
             text: chip.level
-            color: root.levelColor(chip.level)
+            color: chip.level === "ALERT" ? Theme.crust : root.levelColor(chip.level)
             font.family: Theme.mono
-            font.pixelSize: 9
-            font.bold: true
+            font.pixelSize: 10
             font.letterSpacing: 1
         }
     }
@@ -283,12 +270,11 @@ PanelWindow {
         font.pixelSize: 11
     }
 
-    Item {
+    Glitch {
         id: content
 
         anchors.fill: parent
-        opacity: root.shown ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        shown: root.shown
 
         // ---- left: the machine, then whether it is safe
         Column {
@@ -299,7 +285,9 @@ PanelWindow {
 
             Section {
                 width: parent.width
-                title: "SYSTEM  //  SENSORS"
+                title: "SYSTEM"
+                subtitle: "SENSORS"
+                sign: Theme.sign.system
                 tag: SysStats.mem + "% MEM  //  UP " + Sensors.uptime.toUpperCase()
 
                 Repeater {
@@ -329,6 +317,7 @@ PanelWindow {
                             visible: sensor.modelData.load >= 0
                             count: 12
                             value: Math.max(0, sensor.modelData.load)
+                            on: Theme.sign.system
                             hot: sensor.modelData.hot
                         }
 
@@ -336,14 +325,14 @@ PanelWindow {
                             x: sensor.modelData.load >= 0 ? 164 : 70
                             width: parent.width - x - 130
                             text: sensor.modelData.value
-                            color: sensor.modelData.hot ? Theme.alert : Theme.fg
+                            color: sensor.modelData.hot ? Theme.warn : Theme.fg
                             font.bold: true
                         }
 
                         Cell {
                             anchors.right: parent.right
                             text: sensor.modelData.detail
-                            color: sensor.modelData.hot ? Theme.alert : Theme.dim
+                            color: sensor.modelData.hot ? Theme.warn : Theme.muted
                         }
                     }
                 }
@@ -355,14 +344,16 @@ PanelWindow {
                 readonly property int failures: Security.auth.filter(a => a.failed).length
 
                 width: parent.width
-                title: "SECURITY  //  HOST"
+                title: "SECURITY"
+                subtitle: "HOST"
+                sign: Theme.sign.security
                 gap: 8
                 tag: root.scored.length ? root.okCount + " / " + root.scored.length + " OK" + (failures > 0 ? "  //  " + failures + " FAILED AUTH" : "") : "SCANNING"
-                tagColor: failures > 0 || root.scored.some(p => p.level === "ALERT") ? Theme.alert : root.okCount === root.scored.length ? Theme.accent : Theme.warn
+                tagColor: failures > 0 || root.scored.some(p => p.level === "ALERT") ? Theme.alert : root.okCount === root.scored.length ? Theme.muted : Theme.warn
 
                 // posture: how the machine is set up
                 SubBox {
-                    glyph: "◆"
+                    sign: Theme.sign.security
                     label: "POSTURE  //  FIREWALL, EXPOSURE, PATCHES"
 
                     Repeater {
@@ -407,7 +398,7 @@ PanelWindow {
 
                 // auth: who asked for privileges, newest last
                 SubBox {
-                    glyph: "◆"
+                    sign: Theme.sign.security
                     label: "AUTH  //  SUDO, POLKIT, LOGIN, SSH"
 
                     Repeater {
@@ -448,12 +439,15 @@ PanelWindow {
 
             Section {
                 width: parent.width
-                title: "NETWORK  //  TRAFFIC"
+                title: "NETWORK"
+                subtitle: "TRAFFIC"
+                sign: Theme.sign.network
                 gap: 8
                 tag: "↓ " + Sensors.bytes(Sensors.rxRate) + "   ↑ " + Sensors.bytes(Sensors.txRate)
 
                 // inbound: what listens on this machine
                 SubBox {
+                    sign: Theme.sign.network
                     glyph: "↘"
                     label: "IN  //  LISTENING  //  " + Security.ports.length + " OPEN, " + Security.exposed + " EXPOSED"
 
@@ -469,7 +463,7 @@ PanelWindow {
                             height: 20
 
                             Cell { x: 0; width: 40; text: port.modelData.proto; color: Theme.dim }
-                            Cell { x: 44; width: 70; text: ":" + port.modelData.port; color: Theme.bright; font.bold: true }
+                            Cell { x: 44; width: 70; text: ":" + port.modelData.port; color: Theme.sign.network; font.bold: true }
                             Cell { x: 118; width: 150; text: port.modelData.addr }
                             Cell { x: 272; width: 140; text: port.modelData.proc || "(system)"; color: port.modelData.proc ? Theme.fg : Theme.dim }
                             Cell {
@@ -495,6 +489,7 @@ PanelWindow {
 
                 // outbound: who this machine is talking to
                 SubBox {
+                    sign: Theme.sign.network
                     glyph: "↗"
                     label: "OUT  //  CONNECTIONS  //  " + Security.connectionCount + " FROM " + Security.connections.length + " PROCESSES"
 
@@ -510,7 +505,7 @@ PanelWindow {
                             height: 20
 
                             Cell { x: 0; width: 120; text: conn.modelData.proc; color: conn.modelData.proc === "(system)" ? Theme.dim : Theme.bright; font.bold: true }
-                            Cell { x: 124; width: 34; text: "×" + conn.modelData.count; color: Theme.accentHi }
+                            Cell { x: 124; width: 34; text: "×" + conn.modelData.count; color: Theme.sign.network }
                             Cell {
                                 x: 162
                                 width: parent.width - 162 - 76
@@ -540,7 +535,9 @@ PanelWindow {
 
             Section {
                 width: parent.width
-                title: "DEV  //  WORKTREES"
+                title: "DEV"
+                subtitle: "WORKTREES"
+                sign: Theme.sign.dev
                 tag: Worktrees.ready ? Worktrees.repos.length + " PENDING  //  " + Worktrees.scanned + " REPOS" : "SCANNING"
 
                 Repeater {
@@ -559,13 +556,13 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             elide: Text.ElideRight
                             text: repo.modelData.name
-                            color: Theme.bright
+                            color: Theme.fg
                             font.family: Theme.text
                             font.pixelSize: 13
                             font.weight: Font.DemiBold
                         }
 
-                        Cell { x: 178; width: 150; text: repo.modelData.branch; color: Theme.accentHi }
+                        Cell { x: 178; width: 150; text: repo.modelData.branch; color: Theme.sign.dev }
 
                         Row {
                             anchors.right: parent.right
@@ -573,7 +570,7 @@ PanelWindow {
                             spacing: 12
 
                             Cell { visible: repo.modelData.changed > 0; text: "●" + repo.modelData.changed; color: Theme.warn }
-                            Cell { visible: repo.modelData.ahead > 0; text: "↑" + repo.modelData.ahead; color: Theme.accentHi }
+                            Cell { visible: repo.modelData.ahead > 0; text: "↑" + repo.modelData.ahead; color: Theme.sign.dev }
                             Cell { visible: repo.modelData.behind > 0; text: "↓" + repo.modelData.behind; color: Theme.muted }
                         }
                     }

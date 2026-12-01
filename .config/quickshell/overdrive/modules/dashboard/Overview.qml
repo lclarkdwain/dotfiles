@@ -363,7 +363,8 @@ Item {
                         Text {
                             width: parent.width
                             elide: Text.ElideRight
-                            text: Media.player ? (Media.player.trackTitle || "UNKNOWN TRACK") : ""
+                            text: Media.plain(Media.player ? (Media.player.trackTitle || "UNKNOWN TRACK") : "")
+                            textFormat: Text.PlainText
                             color: Theme.bright
                             font.family: Theme.text
                             font.pixelSize: 15
@@ -373,7 +374,7 @@ Item {
                         Text {
                             width: parent.width
                             elide: Text.ElideRight
-                            text: Media.player ? (Media.player.trackArtist || "") : ""
+                            text: Media.plain(Media.player ? (Media.player.trackArtist || "") : "")
                             color: Theme.muted
                             font.family: Theme.text
                             font.pixelSize: 12

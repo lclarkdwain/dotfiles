@@ -28,82 +28,60 @@ PanelWindow {
     Component.onDestruction: if (counted) Media.viewers -= 1
 
     screen: modelData
-    visible: shown || card.opacity > 0
+    visible: shown || card.present
     anchors.bottom: true
     anchors.left: true
     margins.left: 28
     margins.bottom: 28
     implicitWidth: 400
-    implicitHeight: 172
+    implicitHeight: 176
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Bottom
     WlrLayershell.namespace: "overdrive-desktop-media"
 
-    Item {
+    Glitch {
         id: card
 
         anchors.fill: parent
-        opacity: root.shown ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        shown: root.shown
 
-        Item {
-            id: head
+        HudFrame {
+            anchors.fill: parent
+            sign: Theme.sign.audio
+            fill: Qt.alpha(Theme.bg, 0.88)
+        }
 
-            width: parent.width
-            height: 26
-
-            Chamfer {
-                anchors.fill: parent
-                topRight: 14
-                fill: Theme.plate
-                stroke: Theme.accent
-            }
-
-            Rectangle {
-                width: 3
-                height: parent.height
-                color: Theme.accent
-            }
+        Row {
+            x: 14
+            y: 10
+            spacing: 10
 
             Text {
-                x: 12
-                anchors.verticalCenter: parent.verticalCenter
+                id: heading
                 text: "MEDIA"
-                color: Theme.fg
-                font.family: Theme.ui
-                font.pixelSize: 13
+                color: Theme.head
+                font.family: Theme.text
+                font.pixelSize: 15
                 font.bold: true
                 font.letterSpacing: 2
             }
 
-            Rectangle {
-                anchors.right: parent.right
-                anchors.rightMargin: 20
-                anchors.verticalCenter: parent.verticalCenter
-                width: 6
-                height: 6
-                color: Media.playing ? Theme.accent : Theme.dim
-
-                SequentialAnimation on opacity {
-                    running: Media.playing
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 0.25; duration: 600 }
-                    NumberAnimation { to: 1; duration: 600 }
-                }
+            Text {
+                anchors.baseline: heading.baseline
+                text: "// " + (Media.playing ? "PLAYING" : "PAUSED")
+                color: Theme.sign.audio
+                font.family: Theme.mono
+                font.pixelSize: 11
+                font.letterSpacing: 1
             }
         }
 
-        Rectangle {
+        Item {
             id: body
 
-            anchors.top: head.bottom
-            anchors.topMargin: 4
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            color: Qt.alpha(Theme.bg, 0.9)
-            border.color: Theme.line
+            anchors.fill: parent
+            anchors.topMargin: 36
 
             MouseArea {
                 anchors.fill: parent
@@ -113,47 +91,50 @@ PanelWindow {
 
             Cover {
                 id: cover
-                x: 10
-                y: 10
-                width: 76
-                height: 76
+                x: 14
+                y: 0
+                width: 72
+                height: 72
             }
 
             Column {
                 x: cover.x + cover.width + 12
-                y: 8
-                width: body.width - x - 10
+                y: 0
+                width: body.width - x - 14
                 spacing: 2
 
                 Text {
-                    text: Media.player ? (Media.player.identity || "PLAYER").toUpperCase() + "  //  " + (Media.playing ? "PLAYING" : "PAUSED") : ""
-                    color: Theme.accent
-                    font.family: Theme.ui
-                    font.pixelSize: 10
-                    font.bold: true
-                    font.letterSpacing: 2
-                }
-
-                Text {
                     width: parent.width
                     elide: Text.ElideRight
-                    text: Media.player ? (Media.player.trackTitle || "UNKNOWN TRACK") : ""
-                    color: Theme.bright
-                    font.family: Theme.text
-                    font.pixelSize: 15
-                    font.weight: Font.DemiBold
-                }
-
-                Text {
-                    width: parent.width
-                    elide: Text.ElideRight
-                    text: Media.player ? (Media.player.trackArtist || "") : ""
+                    text: Media.player ? (Media.player.identity || "PLAYER").toUpperCase() : ""
                     color: Theme.muted
-                    font.family: Theme.text
-                    font.pixelSize: 12
+                    font.family: Theme.mono
+                    font.pixelSize: 11
+                    font.letterSpacing: 1
                 }
 
-                Item { width: 1; height: 4 }
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    text: Media.plain(Media.player ? (Media.player.trackTitle || "UNKNOWN TRACK") : "")
+                    color: Theme.bright
+                    font.family: Theme.ui
+                    font.pixelSize: 16
+                    font.bold: true
+                }
+
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    text: Media.plain(Media.player ? (Media.player.trackArtist || "") : "")
+                    color: Theme.fg
+                    font.family: Theme.ui
+                    font.pixelSize: 13
+                }
+
+                Item { width: 1; height: 3 }
 
                 Row {
                     spacing: 6
@@ -162,22 +143,22 @@ PanelWindow {
                         text: Media.fmt(Media.player ? Media.player.position : 0)
                         color: Theme.muted
                         font.family: Theme.mono
-                        font.pixelSize: 9
+                        font.pixelSize: 10
                         anchors.verticalCenter: parent.verticalCenter
                     }
 
                     Seg {
                         count: 18
                         value: Media.player && Media.player.length > 0 ? Media.player.position / Media.player.length * 100 : 0
-                        on: Theme.accent
+                        on: Theme.sign.audio
                         anchors.verticalCenter: parent.verticalCenter
                     }
 
                     Text {
                         text: Media.fmt(Media.player ? Media.player.length : 0)
-                        color: Theme.dim
+                        color: Theme.muted
                         font.family: Theme.mono
-                        font.pixelSize: 9
+                        font.pixelSize: 10
                         anchors.verticalCenter: parent.verticalCenter
                     }
                 }
@@ -185,9 +166,9 @@ PanelWindow {
 
             MediaControls {
                 anchors.right: parent.right
-                anchors.rightMargin: 10
+                anchors.rightMargin: 14
                 anchors.top: cover.bottom
-                anchors.topMargin: -26
+                anchors.topMargin: -24
                 spacing: 6
                 buttonWidth: 28
                 buttonHeight: 22
@@ -195,11 +176,11 @@ PanelWindow {
             }
 
             Visualiser {
-                x: 10
-                width: body.width - 20
-                height: 34
+                x: 14
+                width: body.width - 28
+                height: 30
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: 8
+                anchors.bottomMargin: 14
             }
         }
     }

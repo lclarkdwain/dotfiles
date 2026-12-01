@@ -359,7 +359,8 @@ PanelWindow {
                     Text {
                         width: Math.min(implicitWidth, 180)
                         elide: Text.ElideRight
-                        text: Media.player ? (Media.player.trackTitle || Media.player.identity || "") : ""
+                        text: Media.plain(Media.player ? (Media.player.trackTitle || Media.player.identity || "") : "")
+                        textFormat: Text.PlainText
                         color: Theme.fg
                         font.family: Theme.text
                         font.pixelSize: 12

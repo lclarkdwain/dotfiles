@@ -19,6 +19,23 @@ Singleton {
     readonly property var player: players.length === 0 ? null : players.find(p => pick !== "" && p.dbusName === pick) ?? players.find(p => p.isPlaying) ?? players[0]
     readonly property bool playing: player !== null && player.isPlaying
 
+    // mathematical bold, italic and similar letters (fake styling in titles) back to plain ones
+    function plain(s) {
+        let out = "";
+        for (const ch of String(s || "")) {
+            const cp = ch.codePointAt(0);
+            if (cp >= 0x1D400 && cp <= 0x1D6A3) {
+                const i = (cp - 0x1D400) % 52;
+                out += String.fromCharCode(i < 26 ? 65 + i : 97 + i - 26);
+            } else if (cp >= 0x1D7CE && cp <= 0x1D7FF) {
+                out += String.fromCharCode(48 + (cp - 0x1D7CE) % 10);
+            } else {
+                out += ch;
+            }
+        }
+        return out;
+    }
+
     function fmt(s) {
         s = Math.max(0, Math.floor(s || 0));
         return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");

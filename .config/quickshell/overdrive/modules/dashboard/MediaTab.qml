@@ -59,7 +59,8 @@ Item {
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
-                        text: root.p ? (root.p.trackTitle || "UNKNOWN TRACK") : "NOTHING PLAYING"
+                        text: Media.plain(root.p ? (root.p.trackTitle || "UNKNOWN TRACK") : "NOTHING PLAYING")
+                        textFormat: Text.PlainText
                         color: Theme.bright
                         font.family: Theme.text
                         font.pixelSize: 24
@@ -69,7 +70,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: root.p ? (root.p.trackArtist || "") : "START MUSIC OR A VIDEO"
+                        text: Media.plain(root.p ? (root.p.trackArtist || "") : "START MUSIC OR A VIDEO")
                         color: Theme.fg
                         font.family: Theme.text
                         font.pixelSize: 15
@@ -169,7 +170,8 @@ Item {
                                 width: parent.width - 110
                                 anchors.verticalCenter: parent.verticalCenter
                                 elide: Text.ElideRight
-                                text: (row.modelData.identity || "PLAYER").toUpperCase() + (row.modelData.trackTitle ? "  —  " + row.modelData.trackTitle : "")
+                                text: Media.plain((row.modelData.identity || "PLAYER").toUpperCase() + (row.modelData.trackTitle ? "  —  " + row.modelData.trackTitle : ""))
+                                textFormat: Text.PlainText
                                 color: row.active ? Theme.bright : Theme.fg
                                 font.family: Theme.text
                                 font.pixelSize: 12

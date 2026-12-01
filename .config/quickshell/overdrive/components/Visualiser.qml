@@ -20,7 +20,7 @@ Row {
             width: (root.width - (root.count - 1) * root.spacing) / root.count
             height: Math.max(2, level * root.height)
             anchors.bottom: parent.bottom
-            color: Theme.accent
+            color: Theme.sign.audio
             opacity: 0.3 + 0.7 * level
         }
     }
