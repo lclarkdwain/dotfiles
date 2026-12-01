@@ -131,7 +131,7 @@ Page {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.choosing >= 0 ? "SET AS " + root.kinds[root.choosing].label : "LAUNCH"
                 primary: root.choosing >= 0
-                onClicked: root.choosing >= 0 ? root.setDefault(root.kinds[root.choosing], app.modelData) : app.modelData.execute()
+                onClicked: root.choosing >= 0 ? root.setDefault(root.kinds[root.choosing], app.modelData) : Apps.run(app.modelData)
             }
         }
     }
