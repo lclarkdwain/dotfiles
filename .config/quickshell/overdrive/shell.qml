@@ -10,6 +10,7 @@ import qs.modules.launcher
 import qs.modules.media
 import qs.modules.notifications
 import qs.modules.osd
+import qs.modules.packages
 import qs.modules.panels
 import qs.modules.session
 import qs.modules.settings
@@ -29,6 +30,7 @@ ShellRoot {
     WallpaperPicker {}
     CheatSheet {}
     KillMode {}
+    PackageWatch {}
     NetPanel {}
     BtPanel {}
     SoundPanel {}
