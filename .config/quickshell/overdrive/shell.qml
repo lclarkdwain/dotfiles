@@ -7,6 +7,7 @@ import qs.modules.hud
 import qs.modules.keys
 import qs.modules.kill
 import qs.modules.launcher
+import qs.modules.lock
 import qs.modules.media
 import qs.modules.notifications
 import qs.modules.osd
@@ -34,6 +35,7 @@ ShellRoot {
     WallpaperPicker {}
     CheatSheet {}
     KillMode {}
+    Lock {}
     PackageWatch {}
     NetPanel {}
     BtPanel {}
