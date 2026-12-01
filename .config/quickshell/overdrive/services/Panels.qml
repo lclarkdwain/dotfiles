@@ -19,7 +19,7 @@ Singleton {
     // dashboard: which screen and which tab
     property string dashScreen: ""
     property int dashTab: 0
-    readonly property var dashTabs: ["OVERVIEW", "MEDIA", "PERFORMANCE", "WEATHER"]
+    readonly property var dashTabs: ["OVERVIEW", "MEDIA", "PERFORMANCE", "WEATHER", "PROCESSES"]
 
     // the bar's clock opens the dashboard on hover; the screen's bottom-right corner opens the sidebar
     readonly property HoverOpen dashHover: HoverOpen {

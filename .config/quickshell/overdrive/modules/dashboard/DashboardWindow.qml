@@ -99,7 +99,7 @@ PanelWindow {
                 Loader {
                     anchors.fill: parent
                     active: root.visible
-                    sourceComponent: [overview, media, performance, weather][Panels.dashTab]
+                    sourceComponent: [overview, media, performance, weather, processes][Panels.dashTab]
                 }
             }
         }
@@ -109,4 +109,5 @@ PanelWindow {
     Component { id: media; MediaTab {} }
     Component { id: performance; PerformanceTab {} }
     Component { id: weather; WeatherTab {} }
+    Component { id: processes; ProcessTab {} }
 }
