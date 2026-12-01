@@ -1,5 +1,4 @@
-// Audio as a solid waveform behind the clock: a faint coral outer layer and an inner one running coral to a hot
-// amber core, cut by scanlines; a strong beat jolts the inner layer sideways and flashes it cyan
+// Solid audio waveform behind the clock: coral shades round an amber core, scanlines, a cyan jolt on beats
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
@@ -91,7 +90,6 @@ Item {
             blurMax: 12
         }
 
-        // the faint outer layer, strongest along the middle
         ShapePath {
             strokeColor: "transparent"
             fillGradient: LinearGradient {
@@ -106,7 +104,6 @@ Item {
             PathMultiline { paths: root.outer }
         }
 
-        // the inner layer: coral at the sides, a hot amber core in the middle, cyan for a moment on a beat
         ShapePath {
             strokeColor: "transparent"
             fillGradient: LinearGradient {
@@ -122,7 +119,6 @@ Item {
         }
     }
 
-    // scanlines cut through the shape, every third row, like the panel tear
     Repeater {
         model: Math.floor(root.height / 3)
 

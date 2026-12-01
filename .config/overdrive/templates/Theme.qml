@@ -25,7 +25,6 @@ QtObject {
     readonly property color warn: "{{ui.warn}}"
     readonly property color alert: "{{ui.alert}}"
 
-    // one colour per area of the shell
     readonly property QtObject sign: QtObject {
         readonly property color system: "{{sign.system}}"
         readonly property color memory: "{{sign.memory}}"

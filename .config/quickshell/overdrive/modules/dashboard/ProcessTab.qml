@@ -102,7 +102,6 @@ Item {
         onTriggered: root.refresh()
     }
 
-    // one process: pid, name, user, a CPU and a memory meter; the pinned one is outlined and lit
     component ProcRow: Item {
         id: row
 
@@ -255,7 +254,6 @@ Item {
         }
     }
 
-    // the pinned process, out of the sorting and with the only END
     Item {
         id: pinBox
         anchors.top: labels.bottom

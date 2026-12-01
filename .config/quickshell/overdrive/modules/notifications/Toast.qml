@@ -65,7 +65,6 @@ Item {
         onTriggered: root.close()
     }
 
-    // tears in as it slides in, and out as it leaves
     Glitch {
         anchors.fill: parent
         shown: root.state === "shown"

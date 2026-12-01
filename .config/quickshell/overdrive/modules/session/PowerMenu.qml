@@ -158,7 +158,6 @@ Scope {
                             stroke: tile.armed ? Theme.alert : tile.cur ? tile.sign : Theme.line
                         }
 
-                        // hazard band across the foot of an armed tile
                         Hatch {
                             visible: tile.armed
                             x: 18

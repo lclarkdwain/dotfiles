@@ -93,7 +93,6 @@ Scope {
                     border.color: Qt.alpha(Theme.alert, target.hot || target.armed ? 1 : 0.45)
                 }
 
-                // hazard band along the foot of an armed window
                 Hatch {
                     visible: target.armed
                     x: 12
@@ -105,7 +104,6 @@ Scope {
                     stripe: Theme.alert
                 }
 
-                // which window, top left
                 Rectangle {
                     x: 10
                     y: 10
@@ -176,7 +174,6 @@ Scope {
             }
         }
 
-        // what this mode is, top centre
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 56

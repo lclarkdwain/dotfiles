@@ -126,7 +126,6 @@ Item {
                                 font.pixelSize: 22
                             }
 
-                            // the hottest hour in coral
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: Math.round(parent.modelData.temp) + "°"

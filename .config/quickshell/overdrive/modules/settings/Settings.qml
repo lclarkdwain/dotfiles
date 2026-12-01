@@ -174,7 +174,6 @@ Scope {
                         color: Theme.glitch
                         dimmed: 0.8
 
-                        // a solid X
                         Shape {
                             anchors.fill: parent
                             preferredRendererType: Shape.CurveRenderer

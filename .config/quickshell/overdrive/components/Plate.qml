@@ -90,7 +90,6 @@ Item {
         anchors.centerIn: parent
         spacing: 8
         opacity: 0.3 + 0.7 * plate.flicker
-        // a softer halo than the slash, in the same colour
         layer.enabled: plate.lit
         layer.effect: MultiEffect {
             shadowEnabled: true

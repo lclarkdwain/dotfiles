@@ -257,7 +257,6 @@ Scope {
                             font: parent.font
                         }
 
-                        // block cursor after the text
                         Text {
                             x: parent.contentWidth + (parent.text ? 2 : 62)
                             text: "_"
@@ -426,7 +425,6 @@ Scope {
                 }
             }
 
-            // the pick, in detail
             Item {
                 id: detail
 

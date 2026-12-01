@@ -151,7 +151,6 @@ Scope {
                 text: "MUTED"
             }
 
-            // skewed segments, lit up to the level in the area's colour
             Row {
                 x: 24
                 y: 46

@@ -1,6 +1,4 @@
-// Panel outline drawn like a circuit trace: cut top-right and bottom-left corners, a slash run in the
-// bottom edge and stripes in the lower cut, in the panel's sign colour. A sub frame is a plain rectangle
-// with a short slash run in its top edge, for cards inside a panel.
+// Panel outline like a circuit trace: two cut corners, a slash run and corner stripes; `sub` is the card version
 import QtQuick
 import QtQuick.Shapes
 import qs.theme

@@ -211,7 +211,6 @@ Scope {
                                                 font.bold: true
                                             }
 
-                                            // each alternative on its own line, keys as caps
                                             Column {
                                                 id: caps
 

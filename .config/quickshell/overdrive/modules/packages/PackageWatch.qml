@@ -1,5 +1,4 @@
-// Follows pacman's log and posts one notification per finished transaction: what was installed, upgraded,
-// downgraded or removed, with a reboot hint when the kernel or a kernel module package changed
+// One notification per pacman transaction, read from its log, with a reboot hint for kernel and driver updates
 import QtQuick
 import Quickshell
 import Quickshell.Io

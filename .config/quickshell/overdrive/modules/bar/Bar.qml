@@ -57,7 +57,6 @@ PanelWindow {
         precision: SystemClock.Seconds
     }
 
-    // the rail: one dark band across the screen with a hairline under it
     Rectangle {
         anchors.fill: parent
         color: Qt.alpha(Theme.bg, 0.92)
@@ -143,7 +142,7 @@ PanelWindow {
             }
         }
 
-        // solid coral audio waveform behind the clock; cava runs only while something plays
+        // cava runs only while something plays
         GlitchVisualiser {
             visible: Config.bar.visualiser && Media.playing
             x: clockPlate.x + clockPlate.width / 2 - width / 2
