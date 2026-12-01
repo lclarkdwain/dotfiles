@@ -299,15 +299,13 @@ PanelWindow {
 
                 Plate {
                     edge: Recorder.recording ? Theme.alert : Theme.warn
-                    marked: true
 
                     // a click stops the recording
                     AlertSegment {
                         visible: Recorder.recording
                         onClicked: Recorder.run([])
 
-                        AlertChip {
-                            icon: "\uf111"
+                        BarAlert {
                             text: "REC " + Recorder.elapsed(recClock.date.getTime())
                             anchors.verticalCenter: parent.verticalCenter
                         }
@@ -491,7 +489,7 @@ PanelWindow {
                         text: (Battery.percent + (Battery.charging ? "+" : "")).padStart(4, " ")
                         color: Theme.sign.power
                     }
-                    AlertChip {
+                    BarAlert {
                         visible: Battery.low
                         icon: "\uf244"
                         text: Battery.percent + "%"

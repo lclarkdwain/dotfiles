@@ -88,11 +88,12 @@ PanelWindow {
                     width: list.width
                     height: separator ? 9 : 30
 
-                    Rule {
+                    Rectangle {
                         visible: entry.separator
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width
-                        strokes: 3
+                        height: 1
+                        color: Theme.line
                     }
 
                     Rectangle {
