@@ -40,7 +40,8 @@ PanelOverlay {
     Item {
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.topMargin: 64
+        // the same 12px gap under the bar as the drop-downs, matching the right margin
+        anchors.topMargin: 56
         anchors.bottom: parent.bottom
         width: 432 + 24
 
