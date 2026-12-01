@@ -21,8 +21,19 @@ function M.setup(config)
     },
   }
 
-  -- 0.55 * 0.9, from when a Hyprland window rule still multiplied in 0.9
+  -- background opacity from the shell's Settings > Windows page; reloads when it changes
   config.window_background_opacity = 0.495
+  local shell_json = (os.getenv("XDG_CONFIG_HOME") or wezterm.home_dir .. "/.config") .. "/overdrive/shell.json"
+  local file = io.open(shell_json)
+  if file then
+    local ok, settings = pcall(wezterm.json_parse, file:read("*a"))
+    file:close()
+    local terminal = ok and type(settings) == "table" and type(settings.windows) == "table" and tonumber(settings.windows.terminal)
+    if terminal then
+      config.window_background_opacity = terminal
+    end
+    wezterm.add_to_config_reload_watch_list(shell_json)
+  end
 
   config.win32_system_backdrop = "Acrylic"
   config.enable_tab_bar = true

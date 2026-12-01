@@ -35,11 +35,15 @@ return {
     shadowRenderPower          = 3,
     shadowColour               = "rgba(" .. c.crust .. "aa)",
 
-    -- Glow: a faint teal halo around the focused window
-    glowEnabled                = true,
-    glowRange                  = 10,
+    -- Glow: a neon halo around the focused window
+    glowEnabled                = false,
+    glowRange                  = 14,
     glowRenderPower            = 3,
-    glowColour                 = "rgba(" .. c.accent .. "40)",
+    glowColour                 = "rgba(" .. c.accent .. "66)",
+
+    -- Darken unfocused windows so the focused one stands out
+    dimInactive                = true,
+    dimStrength                = 0.12,
 
     -- Gaps
     workspaceGaps              = 20,
@@ -50,7 +54,9 @@ return {
     -- Window styling
     windowOpacity              = 1.0,
     inactiveWindowOpacity      = 0.92,
-    windowRounding             = 3,
+    -- per-app look from the shell's Settings > Windows: { class = "^(zen)$", opacity = 0.9, opaque = false }
+    appOverrides               = {},
+    windowRounding             = 0,
     windowBorderSize           = 2,
     -- teal edge fading into navy and back, like the panel frames
     activeWindowBorderColour   = { colors = { "rgba(" .. c.accent .. "ff)", "rgba(" .. c.line .. "ff)", "rgba(" .. c.accent .. "ff)" }, angle = 45 },

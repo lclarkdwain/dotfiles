@@ -35,6 +35,31 @@ if type(overrides) == "table" then
     end
 end
 
+-- Window look from the shell's Settings > Windows page (overdrive shell.json); missing values keep the defaults
+local shell_json = io.open((os.getenv("XDG_CONFIG_HOME") or home .. "/.config") .. "/overdrive/shell.json")
+if shell_json then
+    local ok, shell = pcall(require("utils.json").decode, shell_json:read("*a"))
+    shell_json:close()
+    local w = ok and type(shell) == "table" and shell.windows
+    if type(w) == "table" then
+        local vars = require("variables")
+        vars.windowOpacity         = tonumber(w.focused) or vars.windowOpacity
+        vars.inactiveWindowOpacity = tonumber(w.unfocused) or vars.inactiveWindowOpacity
+        vars.windowGapsIn          = tonumber(w.gapsIn) or vars.windowGapsIn
+        vars.windowGapsOut         = tonumber(w.gapsOut) or vars.windowGapsOut
+        vars.singleWindowGapsOut   = tonumber(w.gapsOut) or vars.singleWindowGapsOut
+        vars.windowBorderSize      = tonumber(w.border) or vars.windowBorderSize
+        if type(w.apps) == "table" then vars.appOverrides = w.apps end
+        if tonumber(w.dim) then
+            vars.dimInactive = tonumber(w.dim) > 0
+            vars.dimStrength = tonumber(w.dim)
+        end
+        if type(w.glow) == "boolean" then vars.glowEnabled = w.glow end
+        if type(w.blur) == "boolean" then vars.blurEnabled = w.blur end
+        if type(w.shadow) == "boolean" then vars.shadowEnabled = w.shadow end
+    end
+end
+
 -- Default monitor conf
 hl.monitor({
     output   = "",

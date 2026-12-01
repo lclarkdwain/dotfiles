@@ -4,6 +4,13 @@ hl.config({
     decoration = {
         rounding = vars.windowRounding,
 
+        active_opacity     = vars.windowOpacity,
+        inactive_opacity   = vars.inactiveWindowOpacity,
+        fullscreen_opacity = 1.0,
+
+        dim_inactive = vars.dimInactive,
+        dim_strength = vars.dimStrength,
+
         blur = {
             enabled           = vars.blurEnabled,
             xray              = vars.blurXray,

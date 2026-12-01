@@ -13,7 +13,7 @@ Scope {
 
     // each page's title and its file in pages/; order here is the nav order and the page index
     readonly property var groups: [
-        { name: "STYLE", pages: [{ name: "WALLPAPER & STYLE", file: "StylePage" }, { name: "PANELS", file: "PanelsPage" }] },
+        { name: "STYLE", pages: [{ name: "WALLPAPER & STYLE", file: "StylePage" }, { name: "WINDOWS", file: "WindowsPage" }, { name: "PANELS", file: "PanelsPage" }] },
         { name: "CONNECTIONS", pages: [{ name: "NETWORK", file: "NetworkPage" }, { name: "DEVICES", file: "DevicesPage" }, { name: "AUDIO", file: "AudioPage" }] },
         { name: "SYSTEM", pages: [{ name: "UPDATES", file: "UpdatesPage" }, { name: "SERVICES", file: "ServicesPage" }, { name: "APPS", file: "AppsPage" }] },
         { name: "GENERAL", pages: [{ name: "LANGUAGE & REGION", file: "RegionPage" }, { name: "ABOUT", file: "AboutPage" }] }

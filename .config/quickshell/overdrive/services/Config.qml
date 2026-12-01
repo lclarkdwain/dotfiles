@@ -19,6 +19,7 @@ Singleton {
     property alias style: adapter.style
     property alias vpn: adapter.vpn
     property alias privacy: adapter.privacy
+    property alias windows: adapter.windows
 
     // clock formats shared by the bar, dashboard and lock screen
     readonly property string timeFormat: clock.twelveHour ? "h:mm AP" : "HH:mm"
@@ -86,6 +87,23 @@ Singleton {
             // cover addresses, names and notification text while the screen is shared, recorded or captured
             property JsonObject privacy: JsonObject {
                 property bool autoRedact: true
+            }
+
+            // window look, read by Hyprland at load (hyprland.lua) and WezTerm; WindowStyle previews changes live
+            property JsonObject windows: JsonObject {
+                property real focused: 1.0
+                property real unfocused: 0.92
+                property real terminal: 0.495
+                // darkening of unfocused windows; 0 is off
+                property real dim: 0.12
+                property bool glow: false
+                property bool blur: true
+                property bool shadow: true
+                property int gapsIn: 6
+                property int gapsOut: 14
+                property int border: 2
+                // per-app look: [{ class: "^(zen)$", opacity: 0.9, opaque: false }]
+                property var apps: []
             }
 
             property JsonObject desktop: JsonObject {

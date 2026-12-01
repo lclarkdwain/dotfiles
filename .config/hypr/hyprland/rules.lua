@@ -39,8 +39,16 @@ local todo_app_tag = "todo_app"
 ---- Window rules ----
 ----------------------
 
--- Apply default opacity to all windows except fullscreen
-hl.window_rule({ match = { fullscreen = false }, opacity = vars.windowOpacity .. " override " .. vars.inactiveWindowOpacity .. " override" })
+-- Per-app overrides: opaque forces the window solid, opacity scales the focused and unfocused opacity
+for _, app in ipairs(vars.appOverrides) do
+    if type(app.class) == "string" and app.class ~= "" then
+        if app.opaque then
+            hl.window_rule({ match = { class = app.class }, opaque = true })
+        elseif tonumber(app.opacity) and tonumber(app.opacity) < 1 then
+            hl.window_rule({ match = { class = app.class, fullscreen = false }, opacity = app.opacity .. " " .. app.opacity })
+        end
+    end
+end
 
 -- Center all floating windows except xwayland windows (xwayland popups count as windows)
 hl.window_rule({ match = { float = true, xwayland = false }, center = true })
