@@ -17,7 +17,7 @@
   }
 }
 
-/* new tab and blank pages: navy, quiet, no widgets */
+/* new tab and blank pages: dark, quiet, no widgets */
 @-moz-document url("about:home"), url("about:newtab"), url("about:blank") {
   :root, body {
     background: {{ui.bg}} !important;
@@ -45,6 +45,31 @@
   }
   .weather, .widgets, .discovery-stream {
     display: none !important;
+  }
+}
+
+@-moz-document url("about:home"), url("about:newtab") {
+  /* "OVERDRIVE // NEW TAB" header, in the shell's title style */
+  body::before, body::after {
+    position: fixed;
+    top: 14vh;
+    letter-spacing: 0.12em;
+    pointer-events: none;
+  }
+  body::before {
+    content: "OVERDRIVE";
+    right: 50%;
+    margin-right: 6px;
+    color: {{shell.head}};
+    font: 700 30px "{{font.text}}", sans-serif;
+  }
+  body::after {
+    content: "// NEW TAB";
+    left: 50%;
+    margin-left: 6px;
+    margin-top: 12px;
+    color: {{ui.glitch}};
+    font: 14px "{{font.mono}}", monospace;
   }
 }
 
