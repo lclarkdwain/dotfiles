@@ -92,6 +92,27 @@ Scope {
         property real scramble: 0
         readonly property string glyphs: "!<>-_/[]{}=+*^?#"
 
+        // pinned entries in pin order; uninstalled apps drop out
+        readonly property var pinned: Config.launcher.pinned.map(id => DesktopEntries.applications.values.find(e => e.id === id)).filter(e => e)
+        readonly property int maxPins: 8
+
+        function togglePin(e) {
+            if (!e)
+                return;
+            const ids = Config.launcher.pinned;
+            if (ids.includes(e.id))
+                Config.launcher.pinned = ids.filter(id => id !== e.id);
+            else if (pinned.length < maxPins)
+                Config.launcher.pinned = ids.concat([e.id]);
+        }
+
+        function launchEntry(e) {
+            if (!e)
+                return;
+            Apps.run(e);
+            Panels.close();
+        }
+
         function windowsOf(e) {
             return e ? (running[e.id] || []) : [];
         }
@@ -123,11 +144,7 @@ Scope {
         }
 
         function launch(i) {
-            const e = apps[i];
-            if (!e)
-                return;
-            e.execute();
-            Panels.close();
+            launchEntry(apps[i]);
         }
 
         function codeOf(e) {
@@ -166,7 +183,7 @@ Scope {
             readonly property var cur: win.apps[win.sel] || null
 
             x: 90
-            width: 1000
+            width: 1360
             height: 660
             anchors.verticalCenter: parent.verticalCenter
 
@@ -246,6 +263,12 @@ Scope {
                                 e.accepted = true;
                             } else if (e.key >= Qt.Key_1 && e.key <= Qt.Key_9 && (e.modifiers & Qt.AltModifier)) {
                                 win.launch(list.firstShown + e.key - Qt.Key_1);
+                                e.accepted = true;
+                            } else if (e.key === Qt.Key_P && (e.modifiers & Qt.ControlModifier)) {
+                                win.togglePin(win.apps[win.sel]);
+                                e.accepted = true;
+                            } else if (e.key >= Qt.Key_1 && e.key <= Qt.Key_8 && (e.modifiers & Qt.ControlModifier)) {
+                                win.launchEntry(win.pinned[e.key - Qt.Key_1]);
                                 e.accepted = true;
                             }
                         }
@@ -415,11 +438,13 @@ Scope {
                             }
                         }
 
+                        // right-click pins or unpins, like Ctrl+P
                         MouseArea {
                             anchors.fill: plate
                             hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onEntered: win.sel = row.index
-                            onClicked: win.launch(row.index)
+                            onClicked: m => m.button === Qt.RightButton ? win.togglePin(row.modelData) : win.launch(row.index)
                         }
                     }
                 }
@@ -492,11 +517,13 @@ Scope {
                                 if (!e)
                                     return [];
                                 const n = win.windowsOf(e).length;
+                                const pinned = Config.launcher.pinned.includes(e.id);
                                 return [
                                     ["STATE", n > 0 ? "RUNNING" : "READY", n > 0 ? Theme.glitch : Theme.fg],
                                     ["WINDOWS", n > 0 ? String(n) : "NONE", Theme.fg],
                                     ["TYPE", win.sourceOf(e), Theme.fg],
                                     ["CATEGORY", win.codeOf(e), Theme.fg],
+                                    ["PIN", pinned ? "PINNED" : "NOT PINNED", pinned ? Theme.accent : Theme.fg],
                                     ["EXEC", (e.command || []).join(" "), Theme.fg]
                                 ].reduce((out, r) => out.concat([{ t: r[0], c: Theme.muted, mono: false }, { t: r[1], c: r[2], mono: true }]), []);
                             }
@@ -517,11 +544,144 @@ Scope {
                 }
             }
 
+            // pinned apps beside the info card; click launches, right-click unpins
+            Item {
+                id: pins
+
+                x: detail.x + detail.width + 20
+                y: detail.y
+                width: 340
+                height: pinCol.implicitHeight + 36
+                opacity: root.reveal(0.25, 0.4)
+
+                HudFrame {
+                    anchors.fill: parent
+                    fill: Qt.alpha(Theme.bg, 0.9)
+                }
+
+                Column {
+                    id: pinCol
+
+                    x: 20
+                    y: 18
+                    width: parent.width - 40
+                    spacing: 10
+
+                    Row {
+                        spacing: 8
+
+                        Text {
+                            id: pinsTitle
+                            text: "PINNED"
+                            color: Theme.head
+                            font.family: Theme.text
+                            font.pixelSize: 15
+                            font.bold: true
+                            font.letterSpacing: 2
+                        }
+
+                        Text {
+                            anchors.baseline: pinsTitle.baseline
+                            text: "// " + win.pinned.length + " / " + win.maxPins
+                            color: Theme.glitch
+                            font.family: Theme.mono
+                            font.pixelSize: 11
+                            font.letterSpacing: 1
+                        }
+                    }
+
+                    Note {
+                        visible: win.pinned.length === 0
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        text: "NO PINNED APPS"
+                    }
+
+                    Grid {
+                        visible: win.pinned.length > 0
+                        columns: 4
+                        spacing: 8
+
+                        Repeater {
+                            model: win.pinned
+
+                            Item {
+                                id: tile
+
+                                required property var modelData
+                                required property int index
+
+                                width: (pinCol.width - 24) / 4
+                                height: 78
+
+                                Chamfer {
+                                    anchors.fill: parent
+                                    topRight: 8
+                                    fill: tileArea.containsMouse ? Theme.surface : Qt.alpha(Theme.bg, 0.85)
+                                    stroke: tileArea.containsMouse ? Theme.accent : Theme.line
+                                }
+
+                                Text {
+                                    x: 6
+                                    y: 4
+                                    text: tile.index + 1
+                                    color: Theme.accent
+                                    font.family: Theme.mono
+                                    font.pixelSize: 11
+                                }
+
+                                AppIcon {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: 14
+                                    size: 32
+                                    appId: tile.modelData.id
+                                }
+
+                                Text {
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 6
+                                    x: 4
+                                    width: parent.width - 8
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                    text: tile.modelData.name
+                                    color: tileArea.containsMouse ? Theme.bright : Theme.fg
+                                    font.family: Theme.ui
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                }
+
+                                MouseArea {
+                                    id: tileArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: m => m.button === Qt.RightButton ? win.togglePin(tile.modelData) : win.launchEntry(tile.modelData)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text {
+                anchors.top: pins.bottom
+                anchors.topMargin: 10
+                x: pins.x
+                opacity: root.reveal(0.3, 0.4)
+                text: "[CTRL+1-8] LAUNCH   [RMB] UNPIN"
+                color: Theme.glitch
+                font.family: Theme.mono
+                font.pixelSize: 12
+                font.letterSpacing: 1
+            }
+
             Text {
                 id: foot
                 anchors.bottom: parent.bottom
                 opacity: root.reveal(0.3, 0.4)
-                text: "[TYPE] FILTER   [↑↓] PICK   [ENTER] LAUNCH   [ALT+1-9] LAUNCH ROW   [TAB] FOCUS IF RUNNING   [ESC] CLOSE"
+                text: "[TYPE] FILTER   [↑↓] PICK   [ENTER] LAUNCH   [ALT+1-9] LAUNCH ROW   [TAB] FOCUS IF RUNNING   [CTRL+P / RMB] PIN   [ESC] CLOSE"
                 color: Theme.glitch
                 font.family: Theme.mono
                 font.pixelSize: 12

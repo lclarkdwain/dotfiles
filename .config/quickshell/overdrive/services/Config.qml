@@ -20,6 +20,7 @@ Singleton {
     property alias vpn: adapter.vpn
     property alias privacy: adapter.privacy
     property alias windows: adapter.windows
+    property alias launcher: adapter.launcher
 
     // clock formats shared by the bar, dashboard and lock screen
     readonly property string timeFormat: clock.twelveHour ? "h:mm AP" : "HH:mm"
@@ -104,6 +105,11 @@ Singleton {
                 property int border: 2
                 // per-app look: [{ class: "^(zen)$", opacity: 0.9, opaque: false }]
                 property var apps: []
+            }
+
+            // desktop entry ids pinned in the launcher, in pin order
+            property JsonObject launcher: JsonObject {
+                property var pinned: []
             }
 
             property JsonObject desktop: JsonObject {
