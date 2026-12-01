@@ -13,8 +13,8 @@ Scope {
     property var cpu: []
     property var net: []
     property real lockedAt: Date.now()
-    property int notifsAtLock: 0
-    readonly property int held: Math.max(0, Notifs.history.count - notifsAtLock)
+    // notifications that arrived since locking; the history itself is capped at 50
+    property int held: 0
 
     property bool caps: false
     property string layout: ""
@@ -27,7 +27,7 @@ Scope {
             cpu = [];
             net = [];
             lockedAt = Date.now();
-            notifsAtLock = Notifs.history.count;
+            held = 0;
             keyboard.running = true;
         }
         if (active !== watching) {
@@ -42,6 +42,14 @@ Scope {
         if (watching) {
             Media.viewers--;
             Telemetry.viewers--;
+        }
+    }
+
+    Connections {
+        target: Notifs.history
+        function onRowsInserted() {
+            if (root.active)
+                root.held++;
         }
     }
 

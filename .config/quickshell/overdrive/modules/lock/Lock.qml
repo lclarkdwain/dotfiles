@@ -10,39 +10,71 @@ Scope {
     property bool preview: false
     readonly property string flag: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/overdrive-locked"
 
+    // survives hot reloads: a reloaded WlSessionLock that starts unlocked would unlock the session
+    PersistentProperties {
+        id: persist
+        reloadableId: "overdriveLock"
+        property bool locked: false
+
+        // a reload while locked brings a fresh LockAuth: point it back at the lock
+        onReloaded: if (locked) lockAuth.reset("lock")
+    }
+
     function engage() {
-        if (session.locked)
+        // locking again during the unlock animation cancels it
+        if (persist.locked) {
+            if (lockAuth.granted)
+                lockAuth.reset("lock");
             return;
+        }
         preview = false;
-        lockAuth.reset();
-        Quickshell.execDetached(["touch", flag]);
-        session.locked = true;
+        lockAuth.reset("lock");
+        lockAuth.fails = 0;
+        persist.locked = true;
     }
 
-    // only ever called after PAM accepts the password
+    // only ever called after PAM accepted the password for this lock
     function release() {
-        session.locked = false;
+        persist.locked = false;
         Quickshell.execDetached(["rm", "-f", flag]);
-        lockAuth.reset();
-    }
-
-    LockAuth {
-        id: lockAuth
-        onUnlocked: root.preview ? root.closePreview() : root.release()
-    }
-
-    LockData {
-        id: lockData
-        active: session.locked || root.preview
+        lockAuth.reset("");
     }
 
     function closePreview() {
         preview = false;
-        lockAuth.reset();
+        lockAuth.reset("");
+    }
+
+    LockAuth {
+        id: lockAuth
+        onUnlocked: realm => {
+            if (realm === "preview")
+                root.closePreview();
+            else if (persist.locked)
+                root.release();
+        }
+    }
+
+    LockData {
+        id: lockData
+        active: persist.locked || root.preview
     }
 
     WlSessionLock {
         id: session
+
+        locked: persist.locked
+
+        // the flag follows the compositor's confirmation, not the request
+        onSecureChanged: if (secure) Quickshell.execDetached(["touch", root.flag])
+        // refused or ended from outside: forget it, so the next start does not lock for nothing
+        onLockedChanged: {
+            if (!locked && persist.locked) {
+                persist.locked = false;
+                Quickshell.execDetached(["rm", "-f", root.flag]);
+                lockAuth.reset("");
+            }
+        }
 
         WlSessionLockSurface {
             color: "black"
@@ -91,11 +123,18 @@ Scope {
             root.engage();
         }
         function preview(): void {
-            if (!session.locked)
-                root.preview ? root.closePreview() : (lockAuth.reset(), root.preview = true);
+            if (persist.locked)
+                return;
+            if (root.preview) {
+                root.closePreview();
+            } else {
+                lockAuth.reset("preview");
+                root.preview = true;
+            }
         }
+        // true only once the compositor confirms the lock
         function isLocked(): bool {
-            return session.locked;
+            return session.secure;
         }
     }
 }

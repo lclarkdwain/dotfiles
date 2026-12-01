@@ -13,6 +13,9 @@ Scope {
     // counts every keystroke, so animations can alternate
     property int hits: 0
     property string message: ""
+    // what a success unlocks: "lock" or "preview", set by reset()
+    property string realm: ""
+    property string grantedRealm: ""
 
     readonly property bool busy: state === "busy"
     readonly property bool denied: state === "denied"
@@ -22,8 +25,8 @@ Scope {
 
     signal keyed
     signal failed
-    // the check passed and the opening animation has played
-    signal unlocked
+    // the check passed and the opening animation has played; realm is what it was granted for
+    signal unlocked(string realm)
 
     function type(text) {
         if (busy || granted)
@@ -48,21 +51,37 @@ Scope {
             buffer = "";
     }
 
+    function deny(why) {
+        state = "denied";
+        buffer = "";
+        message = why;
+        fails++;
+        failed();
+    }
+
     function submit() {
         if (busy || granted || buffer === "")
             return;
         state = "busy";
         message = "";
-        pam.start();
+        if (!pam.start()) {
+            deny("PAM START FAILED");
+            return;
+        }
         timeout.restart();
     }
 
-    function reset() {
+    // stops every check and timer, so nothing from before can unlock what comes after
+    function reset(newRealm) {
+        opening.stop();
+        timeout.stop();
         pam.abort();
         buffer = "";
         state = "idle";
         message = "";
         hits = 0;
+        realm = newRealm;
+        grantedRealm = "";
     }
 
     PamContext {
@@ -77,26 +96,16 @@ Scope {
                 root.message = message;
         }
 
+        // also runs after onError, with PamResult.Error
         onCompleted: result => {
             timeout.stop();
             if (result === PamResult.Success) {
                 root.state = "granted";
+                root.grantedRealm = root.realm;
                 opening.restart();
             } else {
-                root.state = "denied";
-                root.fails++;
-                root.buffer = "";
-                root.failed();
+                root.deny(result === PamResult.Error ? "PAM ERROR" : "");
             }
-        }
-
-        // PAM itself failed
-        onError: error => {
-            timeout.stop();
-            root.state = "denied";
-            root.buffer = "";
-            root.message = "PAM ERROR";
-            root.failed();
         }
     }
 
@@ -106,16 +115,13 @@ Scope {
         interval: 10000
         onTriggered: {
             pam.abort();
-            root.state = "denied";
-            root.buffer = "";
-            root.message = "TIMED OUT";
-            root.failed();
+            root.deny("TIMED OUT");
         }
     }
 
     Timer {
         id: opening
         interval: 1500
-        onTriggered: root.unlocked()
+        onTriggered: root.unlocked(root.grantedRealm)
     }
 }

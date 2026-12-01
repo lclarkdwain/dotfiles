@@ -5,6 +5,9 @@ import qs.theme
 Canvas {
     id: root
 
+    renderTarget: Canvas.FramebufferObject
+    renderStrategy: Canvas.Cooperative
+
     required property var auth
     required property var stats
     // where the waves start: the vault's centre
@@ -232,7 +235,7 @@ Canvas {
 
     // true if a and b are already wired together, either way round
     function wired(a, b, skip) {
-        return links.some(l => l !== skip && ((l.a === a && (l.b === b || l.c === b)) || (l.a === b && l.b === a)));
+        return links.some(l => l !== skip && ((l.a === a && (l.b === b || l.c === b)) || (l.a === b && (l.b === a || l.c === a))));
     }
 
     // a neighbour of a that nothing wires to it yet
@@ -267,8 +270,10 @@ Canvas {
             if (now - l.t < l.dur)
                 continue;
             if (l.phase === "grow" || l.phase === "swing") {
-                if (l.phase === "swing")
+                if (l.phase === "swing") {
                     l.b = l.c;
+                    l.c = -1;
+                }
                 l.phase = "hold";
                 l.t = now;
                 l.dur = busy ? 400 + Math.random() * 700 : 2200 + Math.random() * 4800;

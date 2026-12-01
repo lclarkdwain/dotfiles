@@ -14,8 +14,8 @@ Item {
     readonly property real c: 450
     readonly property bool twelve: Config.clock.twelveHour
     readonly property color hot: auth.denied ? Theme.alert : Theme.accent
-    // extra rotation while PAM checks
-    property real spin: 0
+    // one full extra turn while PAM checks
+    readonly property real spin: 360
     readonly property Item body: body
 
     width: 900
@@ -27,7 +27,7 @@ Item {
 
     // monotonic counts, so the rings never turn backwards at the wrap
     function totals(d) {
-        const day = Math.floor(d.getTime() / 86400000) - 20000;
+        const day = Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 86400000) - 20000;
         const h = day * 24 + d.getHours(), m = h * 60 + d.getMinutes();
         return { h, m, s: m * 60 + d.getSeconds() };
     }
@@ -36,10 +36,6 @@ Item {
 
     Connections {
         target: root.auth
-        function onStateChanged() {
-            if (root.auth.busy)
-                root.spin += 360;
-        }
         function onKeyed() {
             ghostAnim.restart();
             jolt.restart();
@@ -60,7 +56,6 @@ Item {
         id: body
         anchors.fill: parent
         transformOrigin: Item.Center
-
 
         transform: Translate { id: joltShift }
 
@@ -196,16 +191,17 @@ Item {
             transform: Translate { id: ghostShift }
 
             Repeater {
-                model: [[168, 62, root.twelve ? (root.now.getHours() % 12 || 12) : root.now.getHours()], [238, 40, root.now.getMinutes()], [296, 24, root.now.getSeconds()]]
+                model: 3
                 Text {
-                    required property var modelData
+                    required property int index
+                    readonly property var row: [[168, 62], [238, 40], [296, 24]][index]
                     anchors.horizontalCenter: parent.horizontalCenter
-                    y: root.c + modelData[0] - height / 2
-                    text: root.pad(modelData[2])
+                    y: root.c + row[0] - height / 2
+                    text: root.pad([root.twelve ? (root.now.getHours() % 12 || 12) : root.now.getHours(), root.now.getMinutes(), root.now.getSeconds()][index])
                     color: ghosts.tint
                     font.family: Theme.text
                     font.weight: Font.DemiBold
-                    font.pixelSize: modelData[1]
+                    font.pixelSize: row[1]
                 }
             }
 
@@ -453,6 +449,9 @@ Item {
     component Waveform: Canvas {
         required property Item vault
         id: wave
+
+        renderTarget: Canvas.FramebufferObject
+        renderStrategy: Canvas.Cooperative
 
         Timer {
             interval: Media.playing ? 33 : 200

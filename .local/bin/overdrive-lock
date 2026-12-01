@@ -1,5 +1,8 @@
 #!/bin/sh
-# Lock with the overdrive shell; hyprlock unless the shell confirms it locked
+# Lock with the overdrive shell; hyprlock unless the compositor confirms the shell's lock within a second
 qs -c overdrive ipc call lock lock >/dev/null 2>&1
-[ "$(qs -c overdrive ipc call lock isLocked 2>/dev/null)" = true ] && exit 0
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+	[ "$(qs -c overdrive ipc call lock isLocked 2>/dev/null)" = true ] && exit 0
+	sleep 0.1
+done
 pidof hyprlock >/dev/null || exec hyprlock

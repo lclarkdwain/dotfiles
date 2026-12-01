@@ -77,7 +77,7 @@ Item {
                 (event.modifiers & Qt.ControlModifier) ? root.auth.clear() : root.auth.erase();
             else if (event.key === Qt.Key_Escape)
                 root.preview && root.auth.buffer === "" ? root.closePreview() : root.auth.clear();
-            else if (event.text.length === 1 && event.text.charCodeAt(0) >= 32)
+            else if (event.text !== "" && Array.from(event.text).length === 1 && event.text.charCodeAt(0) >= 32)
                 root.auth.type(event.text);
             event.accepted = true;
         }
@@ -155,7 +155,7 @@ Item {
                 capL: Qt.point(width / 2 - 166 * vault.scale, height / 2)
                 capR: Qt.point(width / 2 + 166 * vault.scale, height / 2)
                 reach: 412 * vault.scale
-            opening: root.opening
+                opening: root.opening
                 live: root.auth.buffer.length > 0 || root.auth.busy || root.auth.granted
             }
 

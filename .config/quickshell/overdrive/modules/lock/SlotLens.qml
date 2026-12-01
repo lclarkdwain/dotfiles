@@ -48,7 +48,7 @@ Item {
     readonly property var mTrace: arc(256)
     readonly property var sTrace: arc(308)
     readonly property var bus: [at(190, busAt), at(junctionR, busAt)]
-    readonly property var junction: at(junctionR, busAt)
+    readonly property var junctionAt: at(junctionR, busAt)
     readonly property var struts: [[[420, 572], [428, 547]], [[480, 572], [472, 547]]]
 
     Shape {
@@ -109,8 +109,8 @@ Item {
     // the junction: a small diamond that flashes and throws a ring when a pulse arrives
     Item {
         id: junction
-        x: lens.junction[0]
-        y: lens.junction[1]
+        x: lens.junctionAt[0]
+        y: lens.junctionAt[1]
 
         property real flash: 0
         property real size: 7
@@ -183,7 +183,7 @@ Item {
             path: Path {
                 startX: rider.trace[0][0]
                 startY: rider.trace[0][1]
-                PathPolyline { path: rider.host.pts(rider.trace.concat([rider.host.junction])) }
+                PathPolyline { path: rider.host.pts(rider.trace.concat([rider.host.junctionAt])) }
             }
         }
 

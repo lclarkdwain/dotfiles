@@ -16,7 +16,6 @@ Item {
     width: 400
     height: 240
 
-
     function pad(v) {
         return String(v).padStart(2, "0");
     }
@@ -221,7 +220,7 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     visible: !piece.modelData.kind || piece.modelData.kind === "cap"
-                    color: piece.modelData.kind === "cap" ? (root.auth.denied ? Theme.alert : Theme.glitch) : piece.modelData.kind === "dim" ? Theme.raised : root.edge
+                    color: piece.modelData.kind === "cap" ? (root.auth.denied ? Theme.alert : Theme.glitch) : root.edge
                 }
 
                 Shape {
@@ -239,28 +238,16 @@ Item {
 
                 Shape {
                     anchors.fill: parent
-                    visible: piece.modelData.kind === "line" || piece.modelData.kind === "trace"
+                    visible: piece.modelData.kind === "line"
                     preferredRendererType: Shape.CurveRenderer
                     ShapePath {
                         fillColor: "transparent"
-                        strokeColor: piece.modelData.tone === "mark" ? (root.auth.denied ? Theme.alert : Theme.glitch) : piece.modelData.kind === "trace" ? Qt.alpha(root.edge, 0.45) : root.edge
-                        strokeWidth: piece.modelData.tone === "mark" ? 2 : piece.modelData.kind === "trace" ? 0.8 : 1.2
+                        strokeColor: root.edge
+                        strokeWidth: 1.2
                         joinStyle: ShapePath.MiterJoin
                         PathMultiline {
                             paths: (piece.modelData.pts || []).map(line => line.map(p => Qt.point(p[0], p[1])))
                         }
-                    }
-                }
-
-                Repeater {
-                    model: piece.modelData.pads || []
-                    Rectangle {
-                        required property var modelData
-                        x: modelData[0] - 1.5
-                        y: modelData[1] - 1.5
-                        width: 3
-                        height: 3
-                        color: root.edge
                     }
                 }
 
@@ -294,7 +281,7 @@ Item {
                 Item {
                     id: cell
                     required property int index
-                    readonly property bool newest: index === root.n - 1
+                    readonly property bool newest: index === Math.min(root.n, 22) - 1
                     property bool fresh: true
 
                     width: 9
