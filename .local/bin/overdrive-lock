@@ -1,0 +1,5 @@
+#!/bin/sh
+# Lock with the overdrive shell; hyprlock unless the shell confirms it locked
+qs -c overdrive ipc call lock lock >/dev/null 2>&1
+[ "$(qs -c overdrive ipc call lock isLocked 2>/dev/null)" = true ] && exit 0
+pidof hyprlock >/dev/null || exec hyprlock

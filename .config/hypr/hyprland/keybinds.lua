@@ -77,9 +77,9 @@ create_bind(vars.kbWallpaper, shell("wallpaper"))
 create_bind(vars.kbCheatSheet, shell("keys"))
 create_bind(vars.kbKillMode, shell("kill"))
 
--- Lock; hypridle's lock_cmd starts hyprlock. Restore re-opens it if it died
+-- Lock via hypridle's overdrive-lock; restore falls back to hyprlock and clears the shell's re-lock flag
 create_bind(vars.kbLock, hl.dsp.exec_cmd("loginctl lock-session"))
-create_bind(vars.kbRestoreLock, hl.dsp.exec_cmd("pidof hyprlock || hyprlock"), locked)
+create_bind(vars.kbRestoreLock, hl.dsp.exec_cmd('pidof hyprlock || { hyprlock && rm -f "${XDG_RUNTIME_DIR:-/tmp}/overdrive-locked"; }'), locked)
 
 -- Stop/restart the shell
 create_bind("CTRL + SUPER + SHIFT + R", hl.dsp.exec_cmd(bin .. "overdrive-stop"), release)
