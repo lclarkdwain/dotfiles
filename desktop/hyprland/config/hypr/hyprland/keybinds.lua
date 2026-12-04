@@ -1,12 +1,11 @@
 local vars = require("variables")
-local fn   = require("utils.functions")
-
+local fn = require("utils.functions")
 
 -- Flags
-local locked           = { locked = true }
-local mouse            = { mouse = true }
-local release          = { release = true }
-local repeating        = { repeating = true }
+local locked = { locked = true }
+local mouse = { mouse = true }
+local release = { release = true }
+local repeating = { repeating = true }
 local locked_repeating = { locked = true, repeating = true }
 
 local function normalise_keybind(key)
@@ -57,13 +56,9 @@ local bin = "$HOME/.local/bin/"
 
 -- Launcher: a lone Super tap fires on release so Super+key combos still work
 local launcher_default = normalise_keybind("SUPER + SUPER_L")
-create_bind(
-    vars.kbLauncher,
-    shell("launcher"),
-    function(key)
-        return normalise_keybind(key) == launcher_default and release or nil
-    end
-)
+create_bind(vars.kbLauncher, shell("launcher"), function(key)
+    return normalise_keybind(key) == launcher_default and release or nil
+end)
 
 -- Shell panels
 create_bind(vars.kbSession, shell("power"))
@@ -80,7 +75,13 @@ create_bind(vars.kbKillMode, shell("kill"))
 -- Lock via hypridle's `overdrive lock`; restore stops a stuck shell, unlocks with hyprlock, then restarts it.
 -- Restore uses systemctl, not overdrive, so it works even when the overdrive binary is what broke.
 create_bind(vars.kbLock, hl.dsp.exec_cmd("loginctl lock-session"))
-create_bind(vars.kbRestoreLock, hl.dsp.exec_cmd('pidof hyprlock || { systemctl --user stop overdrive-shell.service; hyprlock && rm -f "${XDG_RUNTIME_DIR:-/tmp}/overdrive-locked"; systemctl --user reset-failed overdrive-shell.service; systemctl --user start overdrive-shell.service; }'), locked)
+create_bind(
+    vars.kbRestoreLock,
+    hl.dsp.exec_cmd(
+        'pidof hyprlock || { systemctl --user stop overdrive-shell.service; hyprlock && rm -f "${XDG_RUNTIME_DIR:-/tmp}/overdrive-locked"; systemctl --user reset-failed overdrive-shell.service; systemctl --user start overdrive-shell.service; }'
+    ),
+    locked
+)
 
 -- Stop/restart the shell
 create_bind("CTRL + SUPER + SHIFT + R", hl.dsp.exec_cmd("overdrive shell stop"), release)
@@ -141,7 +142,9 @@ create_bind(vars.kbWindowPip, function()
     local a = hl.get_active_window()
     if a then
         local pip = fn.move_actions(a) or {}
-        if not a.floating then table.insert(pip, 1, hl.dsp.window.float()) end
+        if not a.floating then
+            table.insert(pip, 1, hl.dsp.window.float())
+        end
         table.insert(pip, hl.dsp.window.pin({ action = "on", window = "address:" .. a.address }))
 
         for _, x in ipairs(pip) do
@@ -172,7 +175,10 @@ create_bind(vars.kbAudioSettings, hl.dsp.exec_cmd(vars.audioSettings))
 
 -- Utilities
 create_bind(vars.kbScreenshot, hl.dsp.exec_cmd(bin .. "overdrive-screenshot"), locked)
-create_bind({ vars.kbScreenshotFreeze, vars.kbScreenshotRegion }, hl.dsp.exec_cmd(bin .. "overdrive-screenshot --region"))
+create_bind(
+    { vars.kbScreenshotFreeze, vars.kbScreenshotRegion },
+    hl.dsp.exec_cmd(bin .. "overdrive-screenshot --region")
+)
 create_bind(vars.kbRecord, hl.dsp.exec_cmd(bin .. "overdrive-record"))
 create_bind(vars.kbRecordSound, hl.dsp.exec_cmd(bin .. "overdrive-record --sound"))
 create_bind(vars.kbRecordRegion, hl.dsp.exec_cmd(bin .. "overdrive-record --region"))
@@ -189,13 +195,20 @@ create_bind({ vars.kbMediaPrev, "XF86AudioPrev" }, shell("mediaPrev"), locked)
 create_bind({ vars.kbMediaStop, "XF86AudioStop" }, shell("mediaStop"), locked)
 
 -- Volume
-create_bind({ vars.kbVolumeMute, "XF86AudioMute" }, hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), locked)
+create_bind(
+    { vars.kbVolumeMute, "XF86AudioMute" },
+    hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),
+    locked
+)
 create_bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), locked)
 create_bind(
     "XF86AudioRaiseVolume",
     hl.dsp.exec_cmd(
-        "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l " ..
-        (vars.volumeMax / 100) .. " @DEFAULT_AUDIO_SINK@ " .. vars.volumeStep .. "%+"
+        "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l "
+            .. (vars.volumeMax / 100)
+            .. " @DEFAULT_AUDIO_SINK@ "
+            .. vars.volumeStep
+            .. "%+"
     ),
     locked_repeating
 )
@@ -224,8 +237,8 @@ create_bind(
 create_bind(
     "SUPER + ALT + F12",
     hl.dsp.exec_cmd(
-        "notify-send -u low -i dialog-information-symbolic 'Test notification' " ..
-        [["Here's a really long message to test truncation and wrapping\nYou can middle click or flick this notification to dismiss it!"]] ..
-        " -a 'Shell' -A 'Test1=I got it!' -A 'Test2=Another action'"
+        "notify-send -u low -i dialog-information-symbolic 'Test notification' "
+            .. [["Here's a really long message to test truncation and wrapping\nYou can middle click or flick this notification to dismiss it!"]]
+            .. " -a 'Shell' -A 'Test1=I got it!' -A 'Test2=Another action'"
     )
 )

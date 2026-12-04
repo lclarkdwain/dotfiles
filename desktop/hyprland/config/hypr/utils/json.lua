@@ -1,3 +1,5 @@
+-- LOCAL DEVIATION: vendored as-is; kept out of stylua so upstream diffs stay readable.
+-- stylua: ignore start
 --
 -- json.lua
 --
@@ -386,3 +388,4 @@ end
 
 
 return json
+-- stylua: ignore end

@@ -3,9 +3,9 @@ local function wsaction(action, range, i)
         local activews = hl.get_active_workspace()
         if activews then
             local id = activews.id
-            local s  = (i - 1) * 10 + (id % 10)
-            local t  = math.floor((id - 1) / 10) * 10 + i
-            local z  = (range == "group") and s or t
+            local s = (i - 1) * 10 + (id % 10)
+            local t = math.floor((id - 1) / 10) * 10 + i
+            local z = (range == "group") and s or t
 
             if action == "move" then
                 return hl.dispatch(hl.dsp.window.move({ workspace = z }))
@@ -66,20 +66,20 @@ local function move_actions(win)
 
     if screen and screen.width and screen.height and win and win.size then
         local monitor_height = screen.height / screen.scale
-        local monitor_width  = screen.width / screen.scale
+        local monitor_width = screen.width / screen.scale
 
-        local scale_factor   = (monitor_height / 4) / win.size.y
+        local scale_factor = (monitor_height / 4) / win.size.y
 
-        local target_width   = win.size.x * scale_factor
-        local target_height  = win.size.y * scale_factor
+        local target_width = win.size.x * scale_factor
+        local target_height = win.size.y * scale_factor
 
-        local x_resize       = math.floor(math.max(200, target_width))
-        local y_resize       = math.floor(math.max(150, target_height))
+        local x_resize = math.floor(math.max(200, target_width))
+        local y_resize = math.floor(math.max(150, target_height))
 
-        local offset         = math.min(monitor_width, monitor_height) * 0.03
+        local offset = math.min(monitor_width, monitor_height) * 0.03
 
-        local move_x         = math.floor(screen.x + monitor_width - x_resize - offset)
-        local move_y         = math.floor(screen.y + monitor_height - y_resize - offset)
+        local move_x = math.floor(screen.x + monitor_width - x_resize - offset)
+        local move_y = math.floor(screen.y + monitor_height - y_resize - offset)
 
         return {
             hl.dsp.window.resize({ x = x_resize, y = y_resize, window = win }),
@@ -88,29 +88,29 @@ local function move_actions(win)
     end
 end
 
-local home       = os.getenv("HOME")
+local home = os.getenv("HOME")
 local config_dir = os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")
-local json       = require("utils.json") -- rxi's peak library
+local json = require("utils.json") -- rxi's peak library
 
 local function default_config()
     return {
         communication = {
-            discord  = { enable = true, match = { { class = "discord" } }, command = { "discord" }, move = true },
+            discord = { enable = true, match = { { class = "discord" } }, command = { "discord" }, move = true },
             whatsapp = { enable = true, match = { { class = "whatsapp" } }, move = true },
         },
         music = {
             spotify = {
-                enable  = true,
-                match   = { { class = "Spotify" }, { initial_title = "Spotify" }, { initial_title = "Spotify Free" } },
+                enable = true,
+                match = { { class = "Spotify" }, { initial_title = "Spotify" }, { initial_title = "Spotify Free" } },
                 command = { "spicetify", "watch", "-s" },
-                move    = true,
+                move = true,
             },
             feishin = { enable = true, match = { { class = "feishin" } }, move = true },
         },
         sysmon = {
             btop = {
-                enable  = true,
-                match   = { { class = "btop", title = "btop", workspace = { name = "special:sysmon" } } },
+                enable = true,
+                match = { { class = "btop", title = "btop", workspace = { name = "special:sysmon" } } },
                 command = { "foot", "-a", "btop", "-T", "btop", "fish", "-C", "exec btop" },
             },
         },
@@ -213,8 +213,9 @@ local function load_toggle_config()
         -- Invalid toggles.json: notify and fall back to defaults.
         -- conf_or_error holds the parse error (string) or a non-table value on success.
         local reason = recognized and "Expected a JSON object" or tostring(conf_or_error):gsub("^.-:%d+: ", "")
-        hl.exec_cmd("notify-send -a hyprland -u critical " ..
-            shell_join({ "Failed to parse hypr/user/toggles.json", reason }))
+        hl.exec_cmd(
+            "notify-send -a hyprland -u critical " .. shell_join({ "Failed to parse hypr/user/toggles.json", reason })
+        )
     end
 
     return config
@@ -237,7 +238,9 @@ local function place_apps(apps, special_workspace)
             elseif app.move then
                 for _, target_client in ipairs(target_clients) do
                     if not target_client.is_in_place then
-                        hl.dispatch(hl.dsp.window.move({ window = target_client.window, workspace = target, follow = false }))
+                        hl.dispatch(
+                            hl.dsp.window.move({ window = target_client.window, workspace = target, follow = false })
+                        )
                     end
                 end
             end
@@ -275,10 +278,10 @@ local function toggle(special_workspace)
 end
 
 return {
-    resizer              = resizer,
-    resize_by_screen     = resize_by_screen,
+    resizer = resizer,
+    resize_by_screen = resize_by_screen,
     resize_active_window = resize_active_window,
-    wsaction             = wsaction,
-    move_actions         = move_actions,
-    toggle               = toggle,
+    wsaction = wsaction,
+    move_actions = move_actions,
+    toggle = toggle,
 }

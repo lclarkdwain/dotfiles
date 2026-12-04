@@ -1,5 +1,5 @@
 local vars = require("variables")
-local fn   = require("utils.functions")
+local fn = require("utils.functions")
 
 hl.on("hyprland.start", function()
     -- Keyring; the polkit agent is hyprpolkitagent's systemd unit
@@ -37,9 +37,9 @@ local function apply_resizer_rules(win)
     local pip_actions = fn.move_actions(win) or {}
 
     -- Bitwarden
-    fn.resizer(win, "Bitwarden", 20, 54, float_center, true, "class")                                       -- Native app
+    fn.resizer(win, "Bitwarden", 20, 54, float_center, true, "class") -- Native app
     fn.resizer(win, "^Extension: %(Bitwarden Password Manager%) %- Bitwarden", 20, 54, float_center, false) -- Firefox
-    fn.resizer(win, "nngceckbapebfimnlniiiahkandclblb", 20, 54, float_center, true, "class")                -- Chromium
+    fn.resizer(win, "nngceckbapebfimnlniiiahkandclblb", 20, 54, float_center, true, "class") -- Chromium
 
     -- Picture in picture
     fn.resizer(win, "Picture[- ]in[- ][Pp]icture", 0, 0, pip_actions, false)

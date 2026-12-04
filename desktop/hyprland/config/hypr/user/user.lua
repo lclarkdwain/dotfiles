@@ -5,7 +5,12 @@ local home = os.getenv("HOME")
 -- Monitors: "preferred" drops to 60 Hz and "highrr" to 1024x768
 hl.monitor({ output = "", mode = "highres", position = "auto", scale = 1 })
 
-hl.monitor({ output = "desc:HKC OVERSEAS LIMITED 34E6UC 0000000000001", mode = "3440x1440@180", position = "0x0", scale = 1 })
+hl.monitor({
+    output = "desc:HKC OVERSEAS LIMITED 34E6UC 0000000000001",
+    mode = "3440x1440@180",
+    position = "0x0",
+    scale = 1,
+})
 
 -- Main screen gets workspaces 1-10 and the cursor, side screen 11-20. Read from DRM.
 -- Laptop: the external is main, panel on its left. Desktop: the monitor whose EDID names main_model
@@ -14,20 +19,26 @@ local internal_prefixes = { "eDP", "LVDS", "DSI" }
 local function connected_outputs()
     local internal, external = {}, {}
     local ok, p = pcall(io.popen, "grep -lx connected /sys/class/drm/card*-*/status 2>/dev/null")
-    if not ok or not p then return internal, external end
+    if not ok or not p then
+        return internal, external
+    end
     local out = p:read("*a") or ""
     p:close()
     for dir, name in out:gmatch("(/sys/class/drm/card%d+%-([^/]+))/status") do
         local is_internal = false
         for _, prefix in ipairs(internal_prefixes) do
-            if name:sub(1, #prefix) == prefix then is_internal = true end
+            if name:sub(1, #prefix) == prefix then
+                is_internal = true
+            end
         end
         if is_internal then
             table.insert(internal, name)
         else
             local f = io.open(dir .. "/edid", "rb")
             local edid = f and f:read("*a") or ""
-            if f then f:close() end
+            if f then
+                f:close()
+            end
             -- The main model goes first, so external[1] is the main screen
             table.insert(external, edid:find(main_model, 1, true) and 1 or #external + 1, name)
         end
@@ -58,12 +69,16 @@ if #internal > 0 then
     for _, event in ipairs({ "monitor.added", "monitor.removed" }) do
         hl.on(event, function()
             local _, now_external = connected_outputs()
-            if (#now_external > 0) ~= has_external then hl.exec_cmd(on_hotplug) end
+            if (#now_external > 0) ~= has_external then
+                hl.exec_cmd(on_hotplug)
+            end
         end)
     end
 elseif #internal == 0 then
     -- Desktop: only move workspaces back to their screens when one reconnects
-    hl.on("monitor.added", function() hl.exec_cmd("overdrive hypr rehome") end)
+    hl.on("monitor.added", function()
+        hl.exec_cmd("overdrive hypr rehome")
+    end)
 end
 
 -- NVIDIA as the render GPU; skipped when uwsm/env-hyprland put the Intel iGPU first
@@ -87,9 +102,13 @@ hl.config({ render = { cm_auto_hdr = 0 } }) -- 34E6UC is HDR400-class; HDR fulls
 -- Execs: start graphical-session.target so session units run; uwsm does this itself
 hl.on("hyprland.start", function()
     local vars = "WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE HYPRLAND_INSTANCE_SIGNATURE"
-    hl.exec_cmd("uwsm check is-active 2>/dev/null || { dbus-update-activation-environment --systemd " .. vars ..
-        "; systemctl --user import-environment " .. vars ..
-        " && systemctl --user start hyprland-session.target; }")
+    hl.exec_cmd(
+        "uwsm check is-active 2>/dev/null || { dbus-update-activation-environment --systemd "
+            .. vars
+            .. "; systemctl --user import-environment "
+            .. vars
+            .. " && systemctl --user start hyprland-session.target; }"
+    )
 end)
 
 -- Stop the session target on exit; left active, it blocks the next uwsm login
@@ -101,9 +120,12 @@ end)
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("wezterm"))
 hl.bind("SUPER + SHIFT + Return", hl.dsp.exec_cmd("wezterm connect unix")) -- persistent sessions
 hl.bind("SUPER + CTRL + ALT + L", hl.dsp.exec_cmd("pidof hyprlock || hyprlock"), { locked = true }) -- recover a dead lock screen
-hl.bind("SUPER + SHIFT + Y", hl.dsp.exec_cmd(
-    "wezterm start --class sysdiag-report -- sh -c 'overdrive doctor -v; printf \"\\npress enter to close\"; read -r _'"
-))
+hl.bind(
+    "SUPER + SHIFT + Y",
+    hl.dsp.exec_cmd(
+        "wezterm start --class sysdiag-report -- sh -c 'overdrive doctor -v; printf \"\\npress enter to close\"; read -r _'"
+    )
+)
 
 -- Window rules
 local function to_workspace(ws, matches)
@@ -144,9 +166,9 @@ to_workspace("7", {
 
 -- Native Unity builds, which upstream's game tag misses
 hl.window_rule({
-    match        = { class = "^(.+\\.x86_64)$" },
-    opaque       = true,
-    immediate    = true,
+    match = { class = "^(.+\\.x86_64)$" },
+    opaque = true,
+    immediate = true,
     idle_inhibit = "always",
 })
 
@@ -160,10 +182,10 @@ hl.window_rule({ match = { class = "^(steam_app_[0-9]+)$", float = true }, cente
 hl.window_rule({ match = { class = "^(Emulator)$" }, workspace = "2", float = true })
 hl.window_rule({ match = { class = "^([Ss]team)$", title = "(Sign in to Steam)" }, float = true, center = true })
 hl.window_rule({
-    match  = { class = "^(sysdiag-report)$" },
-    float  = true,
+    match = { class = "^(sysdiag-report)$" },
+    float = true,
     center = true,
-    size   = "(monitor_w*0.5) (monitor_h*0.6)",
+    size = "(monitor_w*0.5) (monitor_h*0.6)",
 })
 
 -- Zoom: its Xwayland popups open as normal windows, so float all but the main ones
@@ -173,8 +195,8 @@ hl.window_rule({
 })
 hl.window_rule({ match = { class = "^(zoom)$", title = "^(menu window|confirm window)$" }, stay_focused = true }) -- menus close on mouse move otherwise
 hl.window_rule({
-    match            = { class = "^(zoom)$", title = "^(as_toolbar|zoom_linux_float_video_window)$" }, -- share toolbar, mini video
-    pin              = true,
+    match = { class = "^(zoom)$", title = "^(as_toolbar|zoom_linux_float_video_window)$" }, -- share toolbar, mini video
+    pin = true,
     no_initial_focus = true,
 })
 

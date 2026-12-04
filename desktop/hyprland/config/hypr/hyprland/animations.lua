@@ -21,9 +21,9 @@ hl.animation({ leaf = "fade", enabled = true, speed = 3, bezier = "almostLinear"
 hl.animation({ leaf = "layers", enabled = true, speed = 3.5, bezier = "easeOutQuint", style = "slide" })
 hl.animation({ leaf = "workspaces", enabled = true, speed = 2.5, bezier = "easeOutQuint", style = "slidefade 15%" })
 hl.animation({
-    leaf    = "specialWorkspace",
+    leaf = "specialWorkspace",
     enabled = true,
-    speed   = 4,
-    bezier  = "specialWorkSwitch",
-    style   = "slidefadevert 15%"
+    speed = 4,
+    bezier = "specialWorkSwitch",
+    style = "slidefadevert 15%",
 })
