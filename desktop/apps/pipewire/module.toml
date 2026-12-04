@@ -1,0 +1,2 @@
+summary = "PipeWire low-latency drop-ins"
+default = true

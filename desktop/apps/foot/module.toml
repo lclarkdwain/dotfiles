@@ -1,0 +1,5 @@
+summary = "foot terminal (the launcher's and btop toggle's terminal)"
+default = true
+
+[packages]
+repo = ["foot"]

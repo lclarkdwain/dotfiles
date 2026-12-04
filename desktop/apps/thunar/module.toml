@@ -1,0 +1,5 @@
+summary = "Thunar file manager with custom actions, volume handling and thumbnails"
+default = true
+
+[packages]
+repo = ["thunar", "thunar-volman", "tumbler", "ffmpegthumbnailer", "thunar-archive-plugin", "xarchiver"]
