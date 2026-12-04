@@ -43,3 +43,15 @@ func TestApplyExitCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitPackages(t *testing.T) {
+	pkgs := []string{"/c/overdrive-0.0.0.dev-1-x86_64.pkg.tar.zst", "/c/overdrive-pacman-0.0.0.dev-1-any.pkg.tar.zst",
+		"/c/overdrive-pacman-extra-1-1-any.pkg.tar.zst", "/c/overdrive-firewall-0.0.0.dev-1-any.pkg.tar.zst"}
+	first, rest := splitPackages(pkgs, "overdrive", "overdrive-pacman")
+	if len(first) != 2 || len(rest) != 2 {
+		t.Errorf("first %v rest %v", first, rest)
+	}
+	if first, _ := splitPackages([]string{"overdrive", "overdrive-pacman", "overdrive-zram"}, "overdrive", "overdrive-pacman"); len(first) != 2 {
+		t.Errorf("by name: %v", first)
+	}
+}

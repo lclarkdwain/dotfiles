@@ -1,0 +1,16 @@
+summary = "Fonts for the shell, terminals and every script"
+default = true
+sources = ["chakra-petch", "rajdhani"]
+
+[packages]
+repo = [
+  "noto-fonts",
+  "noto-fonts-cjk",
+  "noto-fonts-emoji",
+  "ttf-fantasque-nerd",
+  "ttf-fira-code",
+  "ttf-jetbrains-mono-nerd",
+  "ttf-nerd-fonts-symbols-mono",
+  "ttf-sharetech-mono-nerd",
+]
+aur = ["maplemono-nf-unhinted"]

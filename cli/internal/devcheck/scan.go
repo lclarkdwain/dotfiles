@@ -29,7 +29,8 @@ var (
 	hunkRe = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)`)
 	// "icon@2x.png" looks like an email; these endings are file names, not domains.
 	fileTLDs = map[string]bool{"png": true, "jpg": true, "jpeg": true, "svg": true, "webp": true, "gif": true,
-		"js": true, "ts": true, "json": true, "qml": true, "lua": true, "sh": true, "md": true, "toml": true}
+		"js": true, "ts": true, "json": true, "qml": true, "lua": true, "sh": true, "md": true, "toml": true,
+		"service": true, "timer": true, "socket": true, "path": true, "mount": true, "target": true} // unit@instance.timer
 )
 
 // Hit is one public-repo rule matched on a line, with the match already masked.

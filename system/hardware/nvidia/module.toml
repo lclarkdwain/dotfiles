@@ -1,0 +1,16 @@
+summary = "NVIDIA open kernel modules (DKMS), early KMS, nouveau off, 32-bit userspace"
+default = true
+requires = ["system/core/pacman"]
+
+[packages]
+# 32-bit halves first in the same transaction, so Steam's lib32-vulkan-driver resolves to them.
+repo = [
+  "nvidia-open-dkms", "linux-headers", "nvidia-utils", "nvidia-settings",
+  "libva", "libva-nvidia-driver",
+  "lib32-nvidia-utils", "lib32-vulkan-icd-loader",
+  "nvidia-prime",
+]
+conflicts = ["hyprland-git", "hyprland-nvidia", "hyprland-nvidia-git", "hyprland-nvidia-hidpi-git"]
+
+[when]
+gpu = "nvidia"

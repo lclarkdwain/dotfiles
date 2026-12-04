@@ -1,0 +1,9 @@
+summary = "Intel iGPU video decode (VA-API)"
+default = true
+
+# vulkan-intel stays out: on a hybrid laptop it gives games a second, slower Vulkan device.
+[packages]
+repo = ["libva", "intel-media-driver"]
+
+[when]
+gpu = "intel"

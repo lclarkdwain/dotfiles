@@ -1,0 +1,14 @@
+summary = "PipeWire for audio, with PulseAudio and ALSA compatibility"
+default = true
+
+[packages]
+repo = [
+  "pipewire",
+  "pipewire-alsa",
+  "pipewire-audio",
+  "pipewire-pulse",
+  "wireplumber",
+  "gst-plugin-pipewire",
+  "libpulse",
+  "sof-firmware",
+]

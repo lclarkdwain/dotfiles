@@ -1,0 +1,4 @@
+summary = "The Overdrive desktop on real hardware"
+# Hardware modules filter themselves on [when]; optional ones need naming in the host file.
+# desktop/** joins at the first desktop module's cutover (C1).
+modules = ["system/core/*", "system/hardware/*"]

@@ -42,6 +42,10 @@ type Module struct {
 	Theme    []ThemeTarget     `toml:"theme"`
 	Validate []Validate        `toml:"validate"`
 	Hooks    Hooks             `toml:"hooks"`
+	// Units are the system units the module's package enables through a preset (system scope).
+	Units []string `toml:"units"`
+	// Sources name entries of packaging/sources.toml (pinned downloads) the package ships.
+	Sources []string `toml:"sources"`
 	// Legacy lists the checkout-relative Stow paths this module replaces (".config/btop"),
 	// for `dev cutover`. Empty once the cutover is done.
 	Legacy []string `toml:"legacy"`

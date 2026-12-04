@@ -1,0 +1,9 @@
+summary = "btrfs snapshots: snapper timelines, and a pre/post pair around every pacman run"
+default = true
+units   = ["snapper-timeline.timer", "snapper-cleanup.timer"]
+
+[packages]
+repo = ["snapper", "snap-pac", "inotify-tools", "btrfs-progs"]
+
+[when]
+root_fs = "btrfs"

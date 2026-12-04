@@ -1,0 +1,561 @@
+// Package pkgbuild generates the split PKGBUILD that ships overdrive and one overdrive-<name>
+// package per enabled system module, so pacman owns every system file and package edge.
+package pkgbuild
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"overdrive/internal/manifest"
+)
+
+// SrcDir is the top directory of the checkout tarball, fixed so it never depends on pkgver.
+const SrcDir = "overdrive-src"
+
+// Tarball is the checkout tarball's file name in the build directory.
+const Tarball = "overdrive-src.tar.gz"
+
+// Source is one pinned download from packaging/sources.toml.
+type Source struct {
+	Version string        `toml:"version"`
+	URL     string        `toml:"url"`
+	SHA256  string        `toml:"sha256"`
+	Install []InstallRule `toml:"install"`
+}
+
+type InstallRule struct {
+	From string `toml:"from"` // glob under the unpacked source's top dir
+	To   string `toml:"to"`   // directory in the package
+}
+
+// Trust is one reviewed AUR package from packaging/aur-trust.toml.
+type Trust struct {
+	Maintainer string `toml:"maintainer"`
+	Reviewed   string `toml:"reviewed"`
+	Note       string `toml:"note"`
+	// Commit is the reviewed AUR git commit; install builds paru from it when paru is missing.
+	Commit string `toml:"commit"`
+}
+
+var (
+	nameRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	pkgRe      = regexp.MustCompile(`^[a-z0-9@_+][a-z0-9@._+-]*$`)
+	hexRe      = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	dateRe     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+	globRe     = regexp.MustCompile(`^[A-Za-z0-9._/*?\[\]-]+$`)
+	stampRe    = regexp.MustCompile(`^[A-Za-z0-9._+-]+$`)
+	archiveExt = []string{".tar.gz", ".tgz", ".tar.xz", ".tar.zst", ".tar.bz2", ".zip"}
+)
+
+// LoadSources reads sources.toml; a missing file is an empty set.
+func LoadSources(file string) (map[string]Source, error) {
+	out := map[string]Source{}
+	if err := decodeFile(file, &out); err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, n := range sortedKeys(out) {
+		s := out[n]
+		bad := func(f string, a ...any) {
+			errs = append(errs, fmt.Errorf("%s: source %s: "+f, append([]any{file, n}, a...)...))
+		}
+		if !nameRe.MatchString(n) {
+			bad("name must be lower-case letters, digits and dashes")
+		}
+		if !strings.HasPrefix(s.URL, "https://") {
+			bad("url must be https")
+		}
+		if !hexRe.MatchString(s.SHA256) {
+			bad("sha256 must be 64 lower-case hex digits")
+		}
+		if s.Version == "" || strings.ContainsAny(s.Version, " /'") {
+			bad("version must be set, without spaces, slashes or quotes")
+		}
+		if len(s.Install) == 0 {
+			bad("install lists nothing")
+		}
+		for _, r := range s.Install {
+			if !globRe.MatchString(r.From) || strings.Contains(r.From, "..") || path.IsAbs(r.From) {
+				bad("install from %q must be a relative glob without ..", r.From)
+			}
+			if path.Clean(r.To) != r.To || path.IsAbs(r.To) || !manifest.AllowedRoot(r.To+"/x") {
+				bad("install to %q is not an allowed package directory", r.To)
+			}
+		}
+	}
+	return out, errors.Join(errs...)
+}
+
+// LoadTrust reads aur-trust.toml; a missing file is an empty list.
+func LoadTrust(file string) (map[string]Trust, error) {
+	out := map[string]Trust{}
+	if err := decodeFile(file, &out); err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, n := range sortedKeys(out) {
+		t := out[n]
+		if !pkgRe.MatchString(n) || t.Maintainer == "" || !dateRe.MatchString(t.Reviewed) {
+			errs = append(errs, fmt.Errorf("%s: %s needs a package name, maintainer and reviewed = \"YYYY-MM-DD\"", file, n))
+		}
+	}
+	return out, errors.Join(errs...)
+}
+
+func decodeFile(file string, v any) error {
+	data, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	dec := toml.NewDecoder(strings.NewReader(string(data))).DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	return nil
+}
+
+type Input struct {
+	Repo       string             // absolute checkout root the tarball was made from
+	Modules    []*manifest.Module // the resolved enabled set, requirements included
+	Version    string             // e.g. "0.0.0-dev" or "1.2.0"
+	Commit     string
+	Date       string
+	Sources    map[string]Source
+	Trust      map[string]Trust
+	TarballSHA string
+}
+
+type Output struct {
+	PKGBUILD string
+	Install  map[string]string // scriptlet file name → text
+	AUR      []string          // to install first with paru --asdeps
+	Packages []string
+}
+
+// PkgName is the split package a system module becomes.
+func PkgName(m *manifest.Module) string { return "overdrive-" + path.Base(m.ID) }
+
+// PkgVer turns a version into a valid pkgver (no dashes).
+func PkgVer(v string) string { return strings.ReplaceAll(strings.TrimPrefix(v, "v"), "-", ".") }
+
+type sysPkg struct {
+	mod      *manifest.Module
+	name     string
+	depends  []string
+	files    []rootFile
+	backup   []string
+	install  string
+	preset   string
+	sources  []string
+	conflict []string
+}
+
+type rootFile struct {
+	rel  string // package-relative, slash-separated
+	mode fs.FileMode
+}
+
+// Generate builds the PKGBUILD text and scriptlets. It reads module directories under Repo
+// only to list their files.
+func Generate(in Input) (*Output, error) {
+	byID := map[string]*manifest.Module{}
+	for _, m := range in.Modules {
+		byID[m.ID] = m
+	}
+	out := &Output{Install: map[string]string{}, Packages: []string{"overdrive"}}
+	var errs []error
+	aur := map[string]bool{}
+	usedSrc := map[string]bool{}
+	owner := map[string]string{"overdrive": "the overdrive package"}
+
+	var pkgs []*sysPkg
+	for _, m := range sortedMods(in.Modules) {
+		if m.Scope != manifest.System {
+			continue
+		}
+		p := &sysPkg{mod: m, name: PkgName(m)}
+		if o, dup := owner[p.name]; dup {
+			errs = append(errs, fmt.Errorf("module %s: package name %s is also used by %s", m.ID, p.name, o))
+			continue
+		}
+		if !pkgRe.MatchString(p.name) {
+			errs = append(errs, fmt.Errorf("module %s: %s is not a valid package name", m.ID, p.name))
+			continue
+		}
+		owner[p.name] = "module " + m.ID
+		dep := map[string]bool{"overdrive": true}
+		for _, d := range m.Packages.Repo {
+			dep[d] = true
+		}
+		for _, d := range m.Packages.AUR {
+			if _, ok := in.Trust[d]; !ok {
+				errs = append(errs, fmt.Errorf("module %s: AUR package %s is not in packaging/aur-trust.toml", m.ID, d))
+				continue
+			}
+			dep[d], aur[d] = true, true
+		}
+		for _, r := range m.Requires {
+			rm, ok := byID[r]
+			if !ok {
+				errs = append(errs, fmt.Errorf("module %s: requires %s, which is not in the enabled set", m.ID, r))
+				continue
+			}
+			if rm.Scope == manifest.System {
+				dep[PkgName(rm)] = true
+			}
+		}
+		p.depends = sortedKeys(dep)
+		p.conflict = append([]string(nil), m.Packages.Conflicts...)
+		sort.Strings(p.conflict)
+		for _, s := range m.Sources {
+			if _, ok := in.Sources[s]; !ok {
+				errs = append(errs, fmt.Errorf("module %s: source %s is not in packaging/sources.toml", m.ID, s))
+				continue
+			}
+			usedSrc[s] = true
+			p.sources = append(p.sources, s)
+		}
+		sort.Strings(p.sources)
+		files, err := listRoot(m.Dir)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("module %s: %w", m.ID, err))
+		}
+		p.files = files
+		for _, f := range files {
+			if strings.HasPrefix(f.rel, "etc/") {
+				p.backup = append(p.backup, f.rel)
+			}
+		}
+		if len(m.Units) > 0 {
+			units := append([]string(nil), m.Units...)
+			sort.Strings(units)
+			p.install = p.name + ".install"
+			p.preset = "usr/lib/systemd/system-preset/80-" + p.name + ".preset"
+			out.Install[p.install] = scriptlet(units)
+		}
+		pkgs = append(pkgs, p)
+		out.Packages = append(out.Packages, p.name)
+	}
+
+	user, err := userFiles(in.Modules)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	for _, v := range []string{in.Version, in.Commit, in.Date} {
+		if !stampRe.MatchString(v) {
+			errs = append(errs, fmt.Errorf("version stamp %q must be letters, digits and ._+-", v))
+		}
+	}
+	if !hexRe.MatchString(in.TarballSHA) {
+		errs = append(errs, errors.New("the checkout tarball's sha256 is missing"))
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	dirs, manifests, err := shareDirs(in.Repo)
+	if err != nil {
+		return nil, err
+	}
+	out.AUR = sortedKeys(aur)
+	out.PKGBUILD = render(in, pkgs, user, dirs, manifests, sortedKeys(usedSrc))
+	return out, nil
+}
+
+func scriptlet(units []string) string {
+	u := strings.Join(units, " ")
+	return "post_install() {\n\tsystemctl preset " + u + "\n}\n\n" +
+		"post_upgrade() {\n\tpost_install\n}\n\n" +
+		"pre_remove() {\n\tsystemctl disable --now " + u + "\n}\n"
+}
+
+func listRoot(dir string) ([]rootFile, error) {
+	base := filepath.Join(dir, "root")
+	var out []rootFile
+	err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && p == base {
+			return filepath.SkipDir
+		}
+		if err != nil {
+			return err
+		}
+		if !d.Type().IsRegular() {
+			if d.IsDir() {
+				return nil
+			}
+			return fmt.Errorf("%s: only regular files can be packaged", p)
+		}
+		fi, err := d.Info()
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(base, p)
+		rel = filepath.ToSlash(rel)
+		if !manifest.AllowedRoot(rel) {
+			return fmt.Errorf("root/%s is outside the allowed system directories", rel)
+		}
+		mode := fs.FileMode(0o644)
+		if fi.Mode().Perm()&0o111 != 0 {
+			mode = 0o755
+		}
+		if strings.HasPrefix(rel, "etc/sudoers.d/") {
+			mode = 0o440 // sudo ignores drop-ins anyone else can write
+		}
+		out = append(out, rootFile{rel, mode})
+		return nil
+	})
+	sort.Slice(out, func(i, j int) bool { return out[i].rel < out[j].rel })
+	return out, err
+}
+
+type userFile struct {
+	src, dst string // src repo-relative to the module dir's base; dst package-relative
+	mode     fs.FileMode
+}
+
+// userFiles maps enabled user modules' bin/ and units/ into the overdrive package.
+func userFiles(mods []*manifest.Module) ([]userFile, error) {
+	var out []userFile
+	var errs []error
+	seen := map[string]string{"usr/bin/overdrive": "the overdrive binary"}
+	for _, m := range sortedMods(mods) {
+		if m.Scope != manifest.User {
+			continue
+		}
+		files, err := m.Files()
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, f := range files {
+			var dst string
+			mode := fs.FileMode(0o644)
+			switch f.Base {
+			case manifest.BaseBin:
+				dst, mode = "usr/bin/"+f.Rel, 0o755
+			case manifest.BaseUnits:
+				dst = "usr/lib/systemd/user/" + f.Rel
+			default:
+				continue
+			}
+			if o, dup := seen[dst]; dup {
+				errs = append(errs, fmt.Errorf("module %s: /%s is also shipped by %s", m.ID, dst, o))
+				continue
+			}
+			seen[dst] = "module " + m.ID
+			out = append(out, userFile{src: m.ID + "/" + string(f.Base) + "/" + f.Rel, dst: dst, mode: mode})
+		}
+	}
+	return out, errors.Join(errs...)
+}
+
+// shareDirs lists what /usr/share/overdrive gets: the user-scope trees, profiles and every
+// system module's manifest (so `module list` sees opt-ins that are not installed).
+func shareDirs(repo string) (dirs, manifests []string, err error) {
+	for _, d := range []string{"desktop", "personal", "profiles"} {
+		if fi, e := os.Stat(filepath.Join(repo, d)); e == nil && fi.IsDir() {
+			dirs = append(dirs, d)
+		}
+	}
+	sys := filepath.Join(repo, "system")
+	err = filepath.WalkDir(sys, func(p string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && p == sys {
+			return filepath.SkipDir
+		}
+		if err != nil {
+			return err
+		}
+		if d.Name() == "module.toml" && !d.IsDir() {
+			rel, _ := filepath.Rel(repo, p)
+			manifests = append(manifests, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	sort.Strings(manifests)
+	return dirs, manifests, err
+}
+
+func render(in Input, pkgs []*sysPkg, user []userFile, dirs, manifests, srcNames []string) string {
+	var b strings.Builder
+	w := func(f string, a ...any) { fmt.Fprintf(&b, f, a...) }
+	names := []string{"overdrive"}
+	for _, p := range pkgs {
+		names = append(names, p.name)
+	}
+	source, sums, noextract := []string{Tarball}, []string{in.TarballSHA}, []string{}
+	for _, n := range srcNames {
+		s := in.Sources[n]
+		file := srcFile(n, s)
+		source = append(source, file+"::"+s.URL)
+		sums = append(sums, s.SHA256)
+		if isArchive(s.URL) {
+			noextract = append(noextract, file)
+		}
+	}
+
+	w("# Generated by `overdrive build`; edit the modules, not this file.\n")
+	w("pkgbase=overdrive\n")
+	w("pkgname=%s\n", shList(names))
+	w("pkgver=%s\n", PkgVer(in.Version))
+	w("pkgrel=1\n")
+	w("pkgdesc='Overdrive: an Arch Linux desktop on Hyprland'\n")
+	w("arch=('x86_64')\n")
+	w("url='https://github.com/lclarkdwain/dotfiles'\n")
+	w("license=('MIT')\n")
+	w("makedepends=('go')\n")
+	w("options=('!debug')\n")
+	w("source=%s\n", shList(source))
+	w("sha256sums=%s\n", shList(sums))
+	if len(noextract) > 0 {
+		w("noextract=%s\n", shList(noextract))
+	}
+
+	w("\nprepare() {\n")
+	w("\tcd \"$srcdir/%s/cli\"\n", SrcDir)
+	w("\texport GOPATH=\"$srcdir/gopath\" GOFLAGS='-modcacherw'\n")
+	w("\tgo mod download\n")
+	for _, n := range srcNames {
+		s := in.Sources[n]
+		dir := shq("src-" + n)
+		w("\tmkdir -p \"$srcdir\"/%s\n", dir)
+		if isArchive(s.URL) {
+			w("\tbsdtar -xf \"$srcdir\"/%s -C \"$srcdir\"/%s --strip-components 1\n", shq(srcFile(n, s)), dir)
+		} else {
+			w("\tcp \"$srcdir\"/%s \"$srcdir\"/%s/%s\n", shq(srcFile(n, s)), dir, shq(path.Base(s.URL)))
+		}
+	}
+	w("}\n")
+
+	w("\nbuild() {\n")
+	w("\tcd \"$srcdir/%s/cli\"\n", SrcDir)
+	w("\texport GOPATH=\"$srcdir/gopath\"\n")
+	w("\texport CGO_CPPFLAGS=\"${CPPFLAGS}\" CGO_CFLAGS=\"${CFLAGS}\" CGO_CXXFLAGS=\"${CXXFLAGS}\" CGO_LDFLAGS=\"${LDFLAGS}\"\n")
+	w("\texport GOFLAGS='-buildmode=pie -trimpath -mod=readonly -modcacherw'\n")
+	w("\tgo build -ldflags '-linkmode=external -X overdrive/internal/version.Version=%s -X overdrive/internal/version.Commit=%s -X overdrive/internal/version.Date=%s' -o overdrive ./cmd/overdrive\n",
+		in.Version, in.Commit, in.Date)
+	w("}\n")
+
+	w("\npackage_overdrive() {\n")
+	w("\tpkgdesc='Overdrive CLI, desktop modules and user units'\n")
+	w("\tdepends=('glibc')\n")
+	w("\tcd \"$srcdir/%s\"\n", SrcDir)
+	w("\tinstall -Dm755 cli/overdrive \"$pkgdir/usr/bin/overdrive\"\n")
+	w("\tinstall -d \"$pkgdir/usr/share/overdrive\"\n")
+	if len(dirs) > 0 {
+		w("\tcp -r --preserve=mode %s \"$pkgdir/usr/share/overdrive/\"\n", strings.Join(quoteAll(dirs), " "))
+	}
+	for _, m := range manifests {
+		w("\tinstall -Dm644 %s \"$pkgdir/usr/share/overdrive/\"%s\n", shq(m), shq(m))
+	}
+	for _, f := range user {
+		w("\tinstall -Dm%o %s \"$pkgdir/\"%s\n", f.mode, shq(f.src), shq(f.dst))
+	}
+	w("}\n")
+
+	for _, p := range pkgs {
+		w("\npackage_%s() {\n", p.name)
+		desc := p.mod.Summary
+		if desc == "" {
+			desc = "Overdrive module " + p.mod.ID
+		}
+		w("\tpkgdesc=%s\n", shq(desc))
+		w("\tarch=('any')\n")
+		w("\tdepends=%s\n", shList(p.depends))
+		if len(p.conflict) > 0 {
+			w("\tconflicts=%s\n", shList(p.conflict))
+		}
+		if len(p.backup) > 0 {
+			w("\tbackup=%s\n", shList(p.backup))
+		}
+		if p.install != "" {
+			w("\tinstall=%s\n", shq(p.install))
+		}
+		if len(p.files) > 0 {
+			w("\tcd \"$srcdir/%s\"/%s\n", SrcDir, shq(p.mod.ID+"/root"))
+			for _, f := range p.files {
+				w("\tinstall -Dm%o %s \"$pkgdir/\"%s\n", f.mode, shq(f.rel), shq(f.rel))
+			}
+		}
+		for _, n := range p.sources {
+			for _, r := range in.Sources[n].Install {
+				// cp, not install -t: a match may be a directory (the SDDM theme's assets).
+				w("\tinstall -d \"$pkgdir/\"%s\n", shq(r.To))
+				w("\tcp -dr --no-preserve=ownership \"$srcdir\"/%s/%s \"$pkgdir/\"%s/\n", shq("src-"+n), r.From, shq(r.To))
+			}
+		}
+		if p.preset != "" {
+			units := append([]string(nil), p.mod.Units...)
+			sort.Strings(units)
+			w("\tinstall -d \"$pkgdir/usr/lib/systemd/system-preset\"\n")
+			w("\tprintf '%%s\\n' %s > \"$pkgdir/\"%s\n", strings.Join(quoteAll(presetLines(units)), " "), shq(p.preset))
+		}
+		w("}\n")
+	}
+	return b.String()
+}
+
+// srcFile is the name a source is saved under, unique per name and version.
+func srcFile(name string, s Source) string { return name + "-" + s.Version + "-" + path.Base(s.URL) }
+
+func quoteAll(items []string) []string {
+	q := make([]string, len(items))
+	for i, s := range items {
+		q[i] = shq(s)
+	}
+	return q
+}
+
+func isArchive(url string) bool {
+	for _, e := range archiveExt {
+		if strings.HasSuffix(url, e) {
+			return true
+		}
+	}
+	return false
+}
+
+// shq quotes s for bash.
+func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+func shList(items []string) string { return "(" + strings.Join(quoteAll(items), " ") + ")" }
+
+func sortedMods(mods []*manifest.Module) []*manifest.Module {
+	out := append([]*manifest.Module(nil), mods...)
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// presetLines turns "btrfs-scrub@-.timer" into "enable btrfs-scrub@.timer -": a preset names
+// the template and lists its instances.
+func presetLines(units []string) []string {
+	out := make([]string, len(units))
+	for i, u := range units {
+		out[i] = "enable " + u
+		if name, rest, ok := strings.Cut(u, "@"); ok {
+			if inst, typ, ok := strings.Cut(rest, "."); ok && inst != "" {
+				out[i] = "enable " + name + "@." + typ + " " + inst
+			}
+		}
+	}
+	return out
+}

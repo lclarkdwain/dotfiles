@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -45,11 +46,16 @@ var rootPrefixes = []string{
 	"usr/share/libalpm/hooks",
 	"usr/share/sddm/themes",
 	"usr/share/overdrive",
+	"usr/share/fonts",
 	"etc/sudoers.d",
 	"etc/pacman.d",
 	"etc/mkinitcpio.conf.d",
 	"etc/sddm.conf.d",
 	"etc/snapper/configs",
+	"usr/lib/modules-load.d",
+	// /etc only where the program reads no vendor directory.
+	"etc/scx_loader",
+	"etc/gamemode.ini",
 }
 
 var whenKeys = map[string]bool{"gpu": true, "chassis": true, "vendor": true, "root_fs": true, "battery": true}
@@ -255,6 +261,19 @@ func validateModule(m *Module) []error {
 		}
 	}
 
+	if len(m.Units) > 0 && m.Scope != System {
+		bad("units are for system modules; user units go in units/")
+	}
+	for _, u := range m.Units {
+		if !unitRe.MatchString(u) {
+			bad("unit %q must be a name like nftables.service", u)
+		}
+	}
+	for _, s := range m.Sources {
+		if !sourceRe.MatchString(s) {
+			bad("source %q must be a lower-case name from packaging/sources.toml", s)
+		}
+	}
 	for _, l := range m.Legacy {
 		if !cleanRel(l) || !hasAnyPrefix(l, legacyPrefixes) {
 			bad("legacy %q must be a clean relative path under .config/, .local/, zsh/ or claude/", l)
@@ -346,6 +365,13 @@ func LoadHost(file string) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseHost(file, data)
+}
+
+// LoadHostBytes checks a host file before it is written.
+func LoadHostBytes(data []byte) (*Host, error) { return parseHost("host.toml", data) }
+
+func parseHost(file string, data []byte) (*Host, error) {
 	h := &Host{}
 	if err := decode(file, data, h); err != nil {
 		return nil, err
@@ -368,9 +394,14 @@ func LoadHost(file string) (*Host, error) {
 	return h, nil
 }
 
+var (
+	unitRe   = regexp.MustCompile(`^[A-Za-z0-9@_.:-]+\.(service|timer|socket|path)$`)
+	sourceRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+)
+
 func underRootPrefix(rel string) bool {
 	for _, p := range rootPrefixes {
-		if strings.HasPrefix(rel, p+"/") {
+		if rel == p || strings.HasPrefix(rel, p+"/") { // a single file, like etc/gamemode.ini
 			return true
 		}
 	}
@@ -411,3 +442,7 @@ func sortedKeys[V any](m map[string]V) []string {
 	sort.Strings(keys)
 	return keys
 }
+
+// AllowedRoot reports whether a package-relative path ("usr/lib/sysctl.d/x.conf") is somewhere
+// a system module may install to.
+func AllowedRoot(rel string) bool { return underRootPrefix(rel) }

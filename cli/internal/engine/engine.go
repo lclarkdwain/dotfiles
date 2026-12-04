@@ -77,6 +77,9 @@ type Engine struct {
 	Mode   string // "dev" links into the checkout, "release" copies
 	Ledger *ledger.Ledger
 	Now    func() time.Time
+	// AllowLive lets Apply write outside a sandbox. Only install sets it, and only on a
+	// machine that has never been deployed by Stow or overdrive.
+	AllowLive bool
 }
 
 func (e *Engine) kind() ledger.Kind {
@@ -259,7 +262,7 @@ type Result struct {
 // plan with blocked paths. A file written but not yet recorded when it fails is found again
 // by the next plan as already right, so re-running apply completes the work.
 func (e *Engine) Apply(p *Plan, ledgerPath string) (*Result, error) {
-	if err := e.Roots.CheckWrite(); err != nil {
+	if err := e.Roots.CheckWrite(); err != nil && !e.AllowLive {
 		return nil, err
 	}
 	if b := p.Blocked(); len(b) > 0 {

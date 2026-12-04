@@ -7,10 +7,10 @@ func init() {
 }
 
 func checkLockFallback(env *Env) []Finding {
-	var missing []string
 	if !env.Run.LookPath("hyprlock") {
-		missing = append(missing, "hyprlock is not installed")
+		return []Finding{{Severity: Info, Title: "hyprlock is not installed: no fallback lock screen"}}
 	}
+	var missing []string
 	if !exists(env.Roots.SysPath("etc/pam.d/hyprlock")) {
 		missing = append(missing, "/etc/pam.d/hyprlock is missing")
 	}

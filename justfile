@@ -39,3 +39,7 @@ ci RANGE="HEAD~1..HEAD": lint test build
 setup:
     git config core.hooksPath .githooks
     @echo "hooks enabled from .githooks"
+
+# Install on a fresh Arch VM and check the result (needs qemu-base; about 20 minutes)
+vm-test:
+    cd cli && OVERDRIVE_VM_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/overdrive/vm" go test -tags vm -count=1 -timeout 45m -v ./internal/vmtest/

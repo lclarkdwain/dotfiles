@@ -1,0 +1,37 @@
+# Pinned downloads the split package ships. Each url is a commit archive, never a branch.
+
+# Shell headings. The designer's repo; Google Fonts builds from the same commit.
+[chakra-petch]
+version = "3fc2b8f9443f871cc431ec4feb7c1a538c30e634"
+url     = "https://github.com/cadsondemak/Chakra-Petch/archive/3fc2b8f9443f871cc431ec4feb7c1a538c30e634.tar.gz"
+sha256  = "26e66cc2e152026e524a745c073062cf2497b59d150a8cca72f072a033d0ffbe"
+install = [
+  { from = "fonts/ChakraPetch-Regular.ttf", to = "usr/share/fonts/overdrive" },
+  { from = "fonts/ChakraPetch-Medium.ttf", to = "usr/share/fonts/overdrive" },
+  { from = "fonts/ChakraPetch-SemiBold.ttf", to = "usr/share/fonts/overdrive" },
+  { from = "fonts/ChakraPetch-Bold.ttf", to = "usr/share/fonts/overdrive" },
+  { from = "OFL.txt", to = "usr/share/overdrive/licenses/chakra-petch" },
+]
+
+# Shell body text; the v2.000 tag's commit. Its AUR package has no votes, so it is pinned here.
+[rajdhani]
+version = "86cae0e9a63279efa076915a470049dd76c044f0"
+url     = "https://github.com/itfoundry/rajdhani/archive/86cae0e9a63279efa076915a470049dd76c044f0.tar.gz"
+sha256  = "18bc796caa9cca32de97d2a0f6a8524d1de4962737df9728a8af25ad0ff85560"
+install = [{ from = "build/Rajdhani-*.otf", to = "usr/share/fonts/overdrive" }]
+
+# SDDM theme; the commit the laptop runs today.
+[simple-sddm-2]
+version = "fa1ffbda06bc363a5a4103a155a4b65d4f910514"
+url     = "https://github.com/JaKooLit/simple-sddm-2/archive/fa1ffbda06bc363a5a4103a155a4b65d4f910514.tar.gz"
+sha256  = "b84840c18d0b805724a6dc19f86e1d4f01e6e41b5a663fe855568da0a82e1eaa"
+install = [
+  { from = "Main.qml", to = "usr/share/sddm/themes/simple_sddm_2" },
+  { from = "metadata.desktop", to = "usr/share/sddm/themes/simple_sddm_2" },
+  { from = "theme.conf", to = "usr/share/sddm/themes/simple_sddm_2" },
+  { from = "LICENSE", to = "usr/share/sddm/themes/simple_sddm_2" },
+  { from = "Assets", to = "usr/share/sddm/themes/simple_sddm_2" },
+  { from = "Backgrounds", to = "usr/share/sddm/themes/simple_sddm_2" },
+  { from = "Components", to = "usr/share/sddm/themes/simple_sddm_2" },
+  { from = "Fonts", to = "usr/share/sddm/themes/simple_sddm_2" },
+]

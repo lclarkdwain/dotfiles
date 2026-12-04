@@ -1,0 +1,15 @@
+summary = "SDDM login screen with the simple_sddm_2 theme, pinned and root-owned"
+default = true
+requires = ["system/core/session"]
+units   = ["sddm.service"]
+sources = ["simple-sddm-2"]
+
+[packages]
+repo = [
+  "sddm",
+  "qt6-declarative",
+  "qt6-svg",
+  "qt6-virtualkeyboard",
+  "qt6-multimedia-ffmpeg",
+  "qt6-5compat",
+]

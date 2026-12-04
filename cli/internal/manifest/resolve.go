@@ -68,6 +68,8 @@ func matchPattern(pat, id string) bool {
 func (m *Module) Matches(info hw.Info) (bool, string) {
 	for _, k := range sortedKeys(m.When) {
 		v := m.When[k]
+		want, negate := strings.CutPrefix(v, "!") // "!nvidia": anything but
+		v = want
 		var ok bool
 		switch k {
 		case "gpu":
@@ -81,8 +83,8 @@ func (m *Module) Matches(info hw.Info) (bool, string) {
 		case "battery":
 			ok = fmt.Sprint(info.Battery) == v
 		}
-		if !ok {
-			return false, k + " = " + v
+		if ok == negate {
+			return false, k + " = " + m.When[k]
 		}
 	}
 	return true, ""

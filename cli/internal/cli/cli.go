@@ -113,7 +113,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		usage(stderr)
 		return ExitUsage
 	}
-	if os.Geteuid() == 0 {
+	if os.Geteuid() == 0 && name != "priv" {
 		fmt.Fprintln(stderr, "overdrive: refusing to run as root; it runs as your user and uses sudo per step")
 		return ExitRefused
 	}

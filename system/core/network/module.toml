@@ -1,0 +1,6 @@
+summary = "NetworkManager, which the shell's network panel talks to"
+default = true
+units   = ["NetworkManager.service"]
+
+[packages]
+repo = ["networkmanager"]

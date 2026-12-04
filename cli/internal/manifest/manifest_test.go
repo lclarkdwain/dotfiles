@@ -371,3 +371,31 @@ func TestLoadHost(t *testing.T) {
 		}
 	}
 }
+
+func TestUnitsAndSources(t *testing.T) {
+	cases := []struct {
+		files map[string]string
+		ok    bool
+	}{
+		{map[string]string{"system/core/fw/module.toml": "units = [\"nftables.service\"]\nsources = [\"chakra-petch\"]\n"}, true},
+		{map[string]string{"desktop/apps/x/module.toml": "units = [\"x.service\"]\n"}, false},
+		{map[string]string{"system/core/fw/module.toml": "units = [\"rm -rf\"]\n"}, false},
+		{map[string]string{"system/core/fw/module.toml": "sources = [\"../x\"]\n"}, false},
+	}
+	for i, c := range cases {
+		_, err := LoadRepo(tree(t, c.files))
+		if (err == nil) != c.ok {
+			t.Errorf("case %d: err %v, want ok=%v", i, err, c.ok)
+		}
+	}
+}
+
+func TestNegatedWhen(t *testing.T) {
+	m := &Module{When: map[string]string{"gpu": "!nvidia"}}
+	if ok, _ := m.Matches(hw.Info{GPU: []string{"amd"}}); !ok {
+		t.Error("amd alone should match !nvidia")
+	}
+	if ok, why := m.Matches(hw.Info{GPU: []string{"amd", "nvidia"}}); ok || why != "gpu = !nvidia" {
+		t.Errorf("a hybrid matched !nvidia (%q)", why)
+	}
+}

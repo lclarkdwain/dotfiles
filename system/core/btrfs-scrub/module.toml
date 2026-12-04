@@ -1,0 +1,9 @@
+summary = "Monthly btrfs scrub of the root filesystem, to find corruption before it is read"
+default = true
+units   = ["btrfs-scrub@-.timer"]
+
+[packages]
+repo = ["btrfs-progs"]
+
+[when]
+root_fs = "btrfs"

@@ -1,0 +1,2 @@
+# insert, not add: an appended rule would land after the input chain's reject.
+insert rule inet filter input ct state new tcp dport ssh accept comment "allow sshd (optional/sshd)"

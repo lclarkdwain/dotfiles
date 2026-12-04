@@ -1,0 +1,4 @@
+summary = "nmap and lynis for auditing this machine and the LAN"
+
+[packages]
+repo = ["nmap", "lynis"]

@@ -1,0 +1,6 @@
+summary = "nftables firewall: inbound traffic is denied unless a module opens it"
+default = true
+units   = ["nftables.service"]
+
+[packages]
+repo = ["nftables"]

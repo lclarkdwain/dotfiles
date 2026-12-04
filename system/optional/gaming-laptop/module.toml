@@ -1,0 +1,5 @@
+summary = "Keep the laptop's CPU governor in games instead of GameMode's hotter \"performance\""
+requires = ["system/optional/gaming"]
+
+[when]
+chassis = "laptop"

@@ -1,0 +1,2 @@
+summary = "CPU package energy counters readable by wheel only (CVE-2020-8694)"
+default = true

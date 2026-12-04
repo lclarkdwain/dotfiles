@@ -1,0 +1,2 @@
+# The paste-latest bind types through ydotool; uaccess grants the seat's user, not the input group.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

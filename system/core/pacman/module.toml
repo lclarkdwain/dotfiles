@@ -1,0 +1,2 @@
+summary = "pacman options and the multilib repository, as include files"
+default = true

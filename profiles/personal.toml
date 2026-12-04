@@ -1,0 +1,4 @@
+summary = "The desktop plus the owner's own modules"
+extends = "desktop"
+# personal/** joins at C9.
+modules = []

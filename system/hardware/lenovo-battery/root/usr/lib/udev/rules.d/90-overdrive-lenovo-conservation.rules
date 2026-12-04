@@ -1,0 +1,2 @@
+# Reapplied each time ideapad_acpi binds; charge_types is current, conservation_mode the older interface.
+ACTION=="bind", SUBSYSTEM=="platform", DRIVER=="ideapad_acpi", RUN+="/usr/bin/sh -c 'for f in /sys/class/power_supply/BAT*/charge_types; do grep -q Long_Life $$f 2>/dev/null && echo Long_Life > $$f && exit 0; done; [ -w /sys%p/conservation_mode ] && echo 1 > /sys%p/conservation_mode'"

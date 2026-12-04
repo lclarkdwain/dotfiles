@@ -1,0 +1,25 @@
+# AUR packages a module may depend on (packages.aur). `overdrive build` refuses any other.
+# Add one only after reading its PKGBUILD and the maintainer's history; re-review on a
+# maintainer change.
+#
+# [package-name]
+# maintainer = "AUR user name at review time"
+# reviewed   = "YYYY-MM-DD"
+# note       = "what was checked, why it is needed"
+# commit     = "AUR git commit reviewed"   (paru only: install builds it from this commit)
+
+[paru]
+maintainer = "Morganamilo"
+reviewed   = "2026-12-04"
+note       = "the upstream author; builds tagged release v2.2.1 from GitHub, sha256 pinned; system/core/aur"
+commit     = "f8bb12fcd306aef6a6a8f8790d63e729a76849c9"
+
+[maplemono-nf-unhinted]
+maintainer = "Cyberczy"
+reviewed   = "2026-12-04"
+note       = "split from pkgbase maplemono; copies fonts from upstream release zips v7.9, sha256 pinned; system/core/fonts (wezterm)"
+
+[protonplus]
+maintainer = "yochananmarqos"
+reviewed   = "2026-12-04"
+note       = "builds tagged release v0.6.9 from GitHub with meson, sha256 pinned; system/optional/gaming"

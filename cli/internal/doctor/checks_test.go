@@ -153,8 +153,8 @@ func TestLockFallback(t *testing.T) {
 	env, fake := sandbox(t, map[string]string{"etc/pam.d/hyprlock": "auth include login\n"})
 	fake.Paths["hyprlock"] = true
 	one(t, checkLockFallback(env), OK)
-	fake.Paths["hyprlock"] = false
-	one(t, checkLockFallback(env), Error)
+	fake.Paths["hyprlock"] = false // nothing installed: nothing broken
+	one(t, checkLockFallback(env), Info)
 	env, fake = sandbox(t, nil)
 	fake.Paths["hyprlock"] = true
 	one(t, checkLockFallback(env), Error)

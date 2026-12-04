@@ -1,0 +1,5 @@
+summary = "arch-audit, which lists installed packages with known CVEs (shown on the HUD)"
+default = true
+
+[packages]
+repo = ["arch-audit"]

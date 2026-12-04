@@ -1,0 +1,5 @@
+summary = "uwsm, which runs Hyprland as a systemd-managed session"
+default = true
+
+[packages]
+repo = ["uwsm"]

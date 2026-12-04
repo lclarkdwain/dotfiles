@@ -1,0 +1,10 @@
+summary = "GRUB menu entries for booting snapshots (grub-btrfs)"
+default = false
+requires = ["system/core/snapshots"]
+units   = ["grub-btrfsd.service"]
+
+[packages]
+repo = ["grub-btrfs"]
+
+[when]
+root_fs = "btrfs"
