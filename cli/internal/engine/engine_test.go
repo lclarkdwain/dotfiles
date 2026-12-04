@@ -599,3 +599,78 @@ func TestCutoverRefusesAnEmptyUnfoldedPath(t *testing.T) {
 		t.Error("an untracked path that is not a Stow folder link was accepted")
 	}
 }
+
+func TestCutoverWholeFolderLink(t *testing.T) {
+	f := newFixture(t, "dev")
+	legacy := filepath.Join(f.checkout, ".config", "hypr")
+	f.write(filepath.Join(legacy, "hyprland.lua"), "tracked")
+	f.write(filepath.Join(legacy, "colors.lua"), "generated")
+	f.write(filepath.Join(legacy, "user", "local.lua"), "local")
+	deployed := filepath.Join(f.roots.Config, "hypr")
+	os.Symlink(legacy, deployed)
+	m := f.module("desktop/hyprland", nil)
+	m.Legacy = []string{".config/hypr"}
+	m.LinkDirs = []string{"config/hypr"}
+
+	steps, err := f.eng.Cutover(f.checkout, m, map[string]bool{".config/hypr/hyprland.lua": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if steps[0].Swap != "exchanged for a folder link" {
+		t.Errorf("steps %+v", steps)
+	}
+	newSrc := filepath.Join(m.Dir, "config", "hypr")
+	if tgt, _ := os.Readlink(deployed); tgt != newSrc {
+		t.Errorf("deployed links to %q", tgt)
+	}
+	for f2, want := range map[string]string{"hyprland.lua": "tracked", "colors.lua": "generated", "user/local.lua": "local"} {
+		if readFile(t, filepath.Join(deployed, f2)) != want {
+			t.Errorf("%s not reachable through the folder link", f2)
+		}
+	}
+	p := f.plan(m)
+	if n := p.Changes(); n != 0 || len(p.Blocked()) != 0 {
+		t.Errorf("plan after cutover: %d changes, blocked %v", n, p.Blocked())
+	}
+	if _, err := f.eng.Cutover(f.checkout, m, nil); err != nil {
+		t.Errorf("a repeated cutover failed: %v", err)
+	}
+
+	os.WriteFile(filepath.Join(newSrc, "colors.lua"), []byte("rerendered"), 0o644)
+	if _, err := f.eng.UndoCutover(f.checkout, m); err != nil {
+		t.Fatal(err)
+	}
+	if tgt, _ := os.Readlink(deployed); tgt != legacy {
+		t.Errorf("undo left %q", tgt)
+	}
+	if readFile(t, filepath.Join(legacy, "colors.lua")) != "rerendered" || readFile(t, filepath.Join(legacy, "user", "local.lua")) != "local" {
+		t.Error("generated or local files did not come back")
+	}
+	if _, err := os.Lstat(newSrc); !os.IsNotExist(err) {
+		t.Error("the module copy is still there")
+	}
+}
+
+func TestCutoverUnitFileGoesToUnits(t *testing.T) {
+	f := newFixture(t, "dev")
+	src := filepath.Join(f.checkout, ".config", "systemd", "user", "x.target")
+	f.write(src, "[Unit]\n")
+	deployed := filepath.Join(f.roots.Config, "systemd", "user", "x.target")
+	os.MkdirAll(filepath.Dir(deployed), 0o755)
+	os.Symlink(src, deployed)
+	m := f.module("desktop/hyprland", nil)
+	m.Legacy = []string{".config/systemd/user/x.target"}
+	steps, err := f.eng.Cutover(f.checkout, m, map[string]bool{".config/systemd/user/x.target": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if steps[0].Moved != "desktop/hyprland/units/x.target" || steps[0].Swap != "relinked" {
+		t.Errorf("steps %+v", steps)
+	}
+	if tgt, _ := os.Readlink(deployed); resolve(deployed, tgt) != filepath.Join(m.Dir, "units", "x.target") {
+		t.Errorf("deployed links to %q", tgt)
+	}
+	if p := f.plan(m); p.Changes() != 0 || len(p.Blocked()) != 0 {
+		t.Errorf("plan after cutover: %d changes, blocked %v", p.Changes(), p.Blocked())
+	}
+}

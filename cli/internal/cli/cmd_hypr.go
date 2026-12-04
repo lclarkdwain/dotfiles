@@ -51,9 +51,8 @@ func cmdHypr(env *Env, args []string) int {
 	if code, ok := parse(fs, args[1:]); !ok {
 		return code
 	}
-	if err := env.Roots.CheckWrite(); err != nil {
-		env.Out.Note("error", "%v", err)
-		return env.Out.Finish(ExitRefused, nil)
+	if err := env.liveWritable("desktop/hyprland"); err != nil {
+		return env.refuseOrFail(err)
 	}
 	rn := env.ipc()
 	e := &hypr.Env{

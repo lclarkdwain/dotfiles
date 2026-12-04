@@ -30,6 +30,10 @@ func (e *Engine) moduleBase(legacy string) (sub, deployed string, err error) {
 	pkg, rest, _ := strings.Cut(legacy, "/")
 	switch pkg {
 	case ".config":
+		// A unit file belongs in units/, which deploys to the same place and is packaged.
+		if unit, ok := strings.CutPrefix(rest, "systemd/user/"); ok && !strings.Contains(unit, "/") && path.Ext(unit) != "" {
+			return filepath.Join("units", unit), filepath.Join(r.Config, rest), nil
+		}
 		return filepath.Join("config", rest), filepath.Join(r.Config, rest), nil
 	case ".local":
 		switch {
@@ -113,6 +117,7 @@ type legacyPlan struct {
 	src, local, linked, links              []string
 	folded, done                           bool
 	generated                              bool // git tracks nothing here: only generated files
+	whole                                  bool // link_dirs names this path: one folder link
 }
 
 func (e *Engine) prepareLegacy(checkout string, m *manifest.Module, legacy string, tracked map[string]bool) (legacyPlan, error) {
@@ -150,6 +155,14 @@ func (e *Engine) prepareLegacy(checkout string, m *manifest.Module, legacy strin
 	link, linkErr := os.Readlink(deployed)
 	lp.link = link
 	lp.folded = linkErr == nil && resolve(deployed, link) == lp.oldSrc && files[0] != "."
+	if slices.Contains(m.LinkDirs, filepath.ToSlash(sub)) {
+		if !lp.folded {
+			return lp, errors.New("link_dirs names this whole path, so it must be a folded Stow link")
+		}
+		// Everything moves, generated and local files too, as for any link_dirs directory.
+		lp.whole, lp.linked, lp.src, lp.local = true, append(append(lp.linked, lp.src...), lp.local...), nil, nil
+		return lp, nil
+	}
 	if len(lp.src) == 0 && len(lp.linked) == 0 {
 		if !lp.folded || len(lp.local) == 0 {
 			return lp, errors.New("git tracks no file here")
@@ -214,6 +227,14 @@ func (e *Engine) cutoverOne(m *manifest.Module, lp legacyPlan) (CutoverStep, err
 	if err := copyFiles(lp.oldSrc, lp.newSrc, append(append([]string{}, lp.src...), lp.linked...)); err != nil {
 		dropCopy(lp.newSrc, m.Dir)
 		return st, err
+	}
+	if lp.whole {
+		if err := e.swapWhole(m.ID, lp); err != nil {
+			dropCopy(lp.newSrc, m.Dir)
+			return st, err
+		}
+		st.Swap = "exchanged for a folder link"
+		return st, os.RemoveAll(lp.oldSrc)
 	}
 	if lp.folded {
 		if err := e.swapFolded(m.ID, lp.deployed, lp.link, lp.oldSrc, lp.newSrc, lp.src, lp.local, lp.links); err != nil {
@@ -292,6 +313,22 @@ func (e *Engine) swapFolded(module, deployed, link, oldSrc, newSrc string, src, 
 	for _, en := range entries {
 		e.Ledger.Put(en)
 	}
+	return nil
+}
+
+// swapWhole exchanges the Stow folder link for one link to the module's copy.
+func (e *Engine) swapWhole(module string, lp legacyPlan) error {
+	tmp := fsops.TempName(filepath.Dir(lp.deployed), filepath.Base(lp.deployed))
+	if err := os.Symlink(lp.newSrc, tmp); err != nil {
+		return err
+	}
+	if err := fsops.Exchange(tmp, lp.deployed); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	os.Remove(tmp) // now the old Stow link
+	e.Ledger.Put(ledger.Entry{Path: e.Roots.ContractVars(lp.deployed), Kind: ledger.KindLink, Module: module,
+		Source: e.Roots.ContractVars(lp.newSrc), ReplacedLink: lp.link, WrittenAt: e.Now().UTC()})
 	return nil
 }
 

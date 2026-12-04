@@ -92,3 +92,20 @@ func TestHyprRehomeInSandboxOnlyQueries(t *testing.T) {
 		t.Errorf("output: %s", out)
 	}
 }
+
+func TestHyprRunsLiveWhenHyprlandIsLive(t *testing.T) {
+	home := fakeLiveHome(t)
+	os.MkdirAll(filepath.Join(home, ".config/overdrive"), 0o755)
+	os.WriteFile(filepath.Join(home, ".config/overdrive/host.toml"), []byte("schema = 1\nprofile = \"p\"\ncheckout = \"~/co\"\n[live]\nmodules = [\"desktop/hyprland\"]\n"), 0o644)
+	f := &run.Fake{Outputs: map[string]string{"hyprctl -j workspacerules": "[]", "hyprctl -j monitors": "[]", "hyprctl -j workspaces": "[]"}, Errors: map[string]error{}, Paths: map[string]bool{}}
+	withFake(t, f)
+	prev := hyprSleep
+	hyprSleep = func(time.Duration) {}
+	t.Cleanup(func() { hyprSleep = prev })
+	if code, _, errOut := runCLI(t, "hypr", "rehome"); code != ExitOK {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if len(f.Calls) == 0 {
+		t.Error("rehome queried nothing")
+	}
+}
