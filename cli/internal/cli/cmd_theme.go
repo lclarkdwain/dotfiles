@@ -56,7 +56,19 @@ func (env *Env) themeWritable() error {
 	if env.Global.DryRun {
 		return nil
 	}
-	return env.Roots.CheckWrite()
+	return env.liveWritable("desktop/theme")
+}
+
+// liveWritable allows a live write for a module listed in the host file's [live].
+func (env *Env) liveWritable(module string) error {
+	if env.Roots.CheckWrite() == nil {
+		return nil
+	}
+	h, err := manifest.LoadHost(filepath.Join(env.Roots.Config, "overdrive", "host.toml"))
+	if err != nil || !h.IsLive(module) {
+		return root.ErrLiveWrite
+	}
+	return nil
 }
 
 func (env *Env) refuseOrFail(err error) int {
@@ -187,7 +199,7 @@ func (env *Env) setShellScheme(name string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return fsops.WriteFile(theme.WriteThrough(path), out.Bytes(), fileMode(path))
+	return fsops.WriteInPlace(theme.WriteThrough(path), out.Bytes(), fileMode(path))
 }
 
 var schemeName = regexp.MustCompile(`^[a-z0-9-]+$`)
@@ -246,7 +258,7 @@ func themeNew(env *Env, args []string) int {
 		env.Out.Printf("would write %s\n", data["path"])
 		return env.Out.Finish(ExitOK, data)
 	}
-	if err := fsops.WriteFile(theme.WriteThrough(path), s.Marshal(a[0]), fileMode(path)); err != nil {
+	if err := fsops.WriteInPlace(theme.WriteThrough(path), s.Marshal(a[0]), fileMode(path)); err != nil {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitFailed, data)
 	}
@@ -265,6 +277,7 @@ func parseHue(s string) (float64, error) {
 func themeRenderCmd(env *Env, args []string) int {
 	fs := env.flags("theme render")
 	noReload := fs.Bool("no-reload", false, "render only; do not reload Hyprland, kitty or Zen")
+	scheme := fs.String("scheme", "", "render this scheme without saving the choice (the shell saves its own)")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -275,7 +288,11 @@ func themeRenderCmd(env *Env, args []string) int {
 	if err := env.themeWritable(); err != nil {
 		return env.refuseOrFail(err)
 	}
-	return env.themeRenderReport(env.selectedScheme(), !*noReload)
+	name := *scheme
+	if name == "" {
+		name = env.selectedScheme()
+	}
+	return env.themeRenderReport(name, !*noReload)
 }
 
 // themeRenderIfDynamic re-renders after the wallpaper changed, when the scheme follows it.
@@ -505,7 +522,7 @@ func (env *Env) writeThemeFile(base, dest string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
-	return fsops.WriteFile(theme.WriteThrough(dest), data, fileMode(dest))
+	return fsops.WriteInPlace(theme.WriteThrough(dest), data, fileMode(dest))
 }
 
 // fileMode keeps an existing file's permissions; new files are 0644.

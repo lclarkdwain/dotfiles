@@ -303,3 +303,21 @@ func TestAncestorLink(t *testing.T) {
 		t.Fatal("path outside root")
 	}
 }
+
+func TestWriteInPlaceKeepsTheFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "f")
+	if err := WriteInPlace(p, []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.Stat(p)
+	if err := WriteInPlace(p, []byte("two"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := os.Stat(p)
+	if !os.SameFile(before, after) {
+		t.Error("the file was replaced, not rewritten")
+	}
+	if b, _ := os.ReadFile(p); string(b) != "two" {
+		t.Errorf("content %q", b)
+	}
+}

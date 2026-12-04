@@ -291,3 +291,23 @@ func AncestorLink(root, path string) (string, bool) {
 	}
 	return "", false
 }
+
+// WriteInPlace rewrites an existing file's contents without replacing it, so file watchers
+// (Quickshell's hot reload, editors) see a change rather than a deleted file. Not atomic; a
+// missing file is created atomically instead.
+func WriteInPlace(path string, data []byte, mode fs.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return WriteFile(path, data, mode)
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}

@@ -39,10 +39,7 @@ func cmdBuild(env *Env, args []string) int {
 		return ExitUsage
 	}
 	o := env.Out
-	if err := env.Roots.CheckWrite(); err != nil {
-		o.Note("error", "%v", err)
-		return o.Finish(ExitRefused, nil)
-	}
+	// Live is fine: build writes only to $XDG_CACHE_HOME/overdrive.
 	s, code := env.load(false)
 	if s == nil {
 		return code
