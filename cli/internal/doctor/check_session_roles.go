@@ -1,6 +1,9 @@
 package doctor
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 func init() {
 	Register(Check{ID: "session.roles", Category: "session", Run: checkRoles})
@@ -8,7 +11,21 @@ func init() {
 	Register(Check{ID: "session.qt-theme", Category: "session", Run: checkQtTheme})
 }
 
+// desktopRunning reports whether this user has a Hyprland session; over SSH, on a TTY or before
+// the first login there is none, and the session checks have nothing to judge.
+func desktopRunning(env *Env) bool {
+	_, err := env.Run.Output(env.Ctx, "pgrep", "-u", strconv.Itoa(env.UID), "-x", "Hyprland")
+	return err == nil
+}
+
+func noDesktop() []Finding {
+	return []Finding{{Severity: Info, Title: "No desktop session running: session checks skipped"}}
+}
+
 func checkRoles(env *Env) []Finding {
+	if !desktopRunning(env) {
+		return noDesktop()
+	}
 	var missing []string
 	if !active(env, true, "overdrive-shell.service") && len(shellPIDs(env)) == 0 {
 		missing = append(missing, "bar (overdrive shell)")
@@ -33,6 +50,9 @@ func checkRoles(env *Env) []Finding {
 }
 
 func checkGraphicalTarget(env *Env) []Finding {
+	if !desktopRunning(env) {
+		return noDesktop()
+	}
 	if active(env, true, "graphical-session.target") {
 		return ok("graphical-session.target active")
 	}

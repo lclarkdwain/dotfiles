@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -65,7 +67,9 @@ func TestDoctorDismiss(t *testing.T) {
 
 func TestDoctorDismissRefusesErrors(t *testing.T) {
 	dir := t.TempDir()
-	withFake(t, emptyFake()) // graphical-session.target reads inactive: an error
+	f := emptyFake() // graphical-session.target reads inactive: an error
+	f.Outputs[fmt.Sprintf("pgrep -u %d -x Hyprland", os.Getuid())] = "1\n"
+	withFake(t, f)
 	code, _, errOut := runCLI(t, "--root", dir, "doctor", "dismiss", "session.graphical-target")
 	if code != ExitUsage || !strings.Contains(errOut, "cannot be dismissed") {
 		t.Fatalf("exit %d: %s", code, errOut)

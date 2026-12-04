@@ -93,6 +93,9 @@ func TestBootBaseline(t *testing.T) {
 
 func TestSessionRoles(t *testing.T) {
 	env, fake := booted(t, nil)
+	one(t, checkRoles(env), Info) // over SSH or before the first login
+	one(t, checkGraphicalTarget(env), Info)
+	fake.Outputs[fmt.Sprintf("pgrep -u %d -x Hyprland", env.UID)] = "1\n"
 	fake.Outputs["systemctl --user is-active overdrive-shell.service"] = "active\n"
 	fake.Outputs["busctl --user status org.freedesktop.Notifications"] = ""
 	fake.Outputs["pgrep -x hypridle"] = "1\n"
@@ -278,6 +281,14 @@ func TestFirewall(t *testing.T) {
 	if f := one(t, checkFirewall(env), Warn); !f.Fixable {
 		t.Error("want fixable")
 	}
+	show := "systemctl show nftables.service -p Result -p ExecMainStatus -p ExecMainStartTimestampMonotonic"
+	fake.Outputs[show] = "Result=exit-code\nExecMainStatus=1\nExecMainStartTimestampMonotonic=5079433\n"
+	one(t, checkFirewall(env), Warn) // ran and failed
+	fake.Outputs[show] = "Result=success\nExecMainStatus=0\nExecMainStartTimestampMonotonic=0\n"
+	one(t, checkFirewall(env), Warn) // never ran this boot
+	fake.Outputs[show] = "Result=success\nExecMainStatus=0\nExecMainStartTimestampMonotonic=5079433\n"
+	one(t, checkFirewall(env), OK) // Arch's oneshot: inactive, rules loaded
+	delete(fake.Outputs, show)
 	fake.Outputs["systemctl is-active ufw.service"] = "active\n"
 	one(t, checkFirewall(env), OK)
 }
