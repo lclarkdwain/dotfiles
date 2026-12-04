@@ -253,6 +253,22 @@ func Generate(in Input) (*Output, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
+	userDep := map[string]bool{"glibc": true}
+	for _, m := range sortedMods(in.Modules) {
+		if m.Scope != manifest.User {
+			continue
+		}
+		for _, d := range m.Packages.Repo {
+			userDep[d] = true
+		}
+		for _, d := range m.Packages.AUR {
+			if _, ok := in.Trust[d]; !ok {
+				errs = append(errs, fmt.Errorf("module %s: AUR package %s is not in packaging/aur-trust.toml", m.ID, d))
+				continue
+			}
+			userDep[d], aur[d] = true, true
+		}
+	}
 	for _, v := range []string{in.Version, in.Commit, in.Date} {
 		if !stampRe.MatchString(v) {
 			errs = append(errs, fmt.Errorf("version stamp %q must be letters, digits and ._+-", v))
@@ -269,7 +285,7 @@ func Generate(in Input) (*Output, error) {
 		return nil, err
 	}
 	out.AUR = sortedKeys(aur)
-	out.PKGBUILD = render(in, pkgs, user, dirs, manifests, sortedKeys(usedSrc))
+	out.PKGBUILD = render(in, pkgs, user, sortedKeys(userDep), dirs, manifests, sortedKeys(usedSrc))
 	return out, nil
 }
 
@@ -277,7 +293,8 @@ func scriptlet(units []string) string {
 	u := strings.Join(units, " ")
 	return "post_install() {\n\tsystemctl preset " + u + "\n}\n\n" +
 		"post_upgrade() {\n\tpost_install\n}\n\n" +
-		"pre_remove() {\n\tsystemctl disable --now " + u + "\n}\n"
+		// No --now: removing overdrive-sddm or -network must not end the session or cut the network.
+		"pre_remove() {\n\tsystemctl disable " + u + "\n}\n"
 }
 
 func listRoot(dir string) ([]rootFile, error) {
@@ -386,7 +403,7 @@ func shareDirs(repo string) (dirs, manifests []string, err error) {
 	return dirs, manifests, err
 }
 
-func render(in Input, pkgs []*sysPkg, user []userFile, dirs, manifests, srcNames []string) string {
+func render(in Input, pkgs []*sysPkg, user []userFile, userDeps, dirs, manifests, srcNames []string) string {
 	var b strings.Builder
 	w := func(f string, a ...any) { fmt.Fprintf(&b, f, a...) }
 	names := []string{"overdrive"}
@@ -448,7 +465,7 @@ func render(in Input, pkgs []*sysPkg, user []userFile, dirs, manifests, srcNames
 
 	w("\npackage_overdrive() {\n")
 	w("\tpkgdesc='Overdrive CLI, desktop modules and user units'\n")
-	w("\tdepends=('glibc')\n")
+	w("\tdepends=%s\n", shList(userDeps))
 	w("\tcd \"$srcdir/%s\"\n", SrcDir)
 	w("\tinstall -Dm755 cli/overdrive \"$pkgdir/usr/bin/overdrive\"\n")
 	w("\tinstall -d \"$pkgdir/usr/share/overdrive\"\n")

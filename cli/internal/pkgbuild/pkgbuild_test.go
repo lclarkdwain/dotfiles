@@ -62,11 +62,12 @@ func fixture(t *testing.T) (string, []*manifest.Module) {
 	pac.Sources = []string{"chakra-petch"}
 	pac.Packages.AUR = []string{"paru"}
 	sudo := mod("system/core/sudo", manifest.System)
-	return repo, []*manifest.Module{
-		fw, pac, sudo,
-		mod("desktop/apps/btop", manifest.User),
-		mod("desktop/session", manifest.User),
-	}
+	btop := mod("desktop/apps/btop", manifest.User)
+	btop.Packages.Repo = []string{"btop"}
+	session := mod("desktop/session", manifest.User)
+	session.Packages.Repo = []string{"hyprpaper", "btop"}
+	session.Packages.AUR = []string{"paru"}
+	return repo, []*manifest.Module{fw, pac, sudo, btop, session}
 }
 
 func input(repo string, mods []*manifest.Module) Input {
@@ -99,6 +100,7 @@ func TestGenerate(t *testing.T) {
 		"\tprintf '%s\\n' 'enable nftables.service' > \"$pkgdir/\"'usr/lib/systemd/system-preset/80-overdrive-firewall.preset'",
 		"\tdepends=('overdrive' 'paru')",
 		"\tbackup=('etc/pacman.d/overdrive-options.conf')",
+		"\tdepends=('btop' 'glibc' 'hyprpaper' 'paru')",
 		"\tcp -dr --no-preserve=ownership \"$srcdir\"/'src-chakra-petch'/ofl/*.ttf \"$pkgdir/\"'usr/share/fonts/overdrive'/",
 		"\tinstall -Dm440 'etc/sudoers.d/10-overdrive'",
 		"\tinstall -Dm755 'desktop/apps/btop/bin/btop-x' \"$pkgdir/\"'usr/bin/btop-x'",
@@ -116,7 +118,7 @@ func TestGenerate(t *testing.T) {
 	if strings.Contains(pb, "btop.conf") {
 		t.Error("config/ files belong in the share tree only, not /usr/bin or units")
 	}
-	if got := out.Install["overdrive-firewall.install"]; !strings.Contains(got, "systemctl preset nftables.service") || !strings.Contains(got, "systemctl disable --now nftables.service") {
+	if got := out.Install["overdrive-firewall.install"]; !strings.Contains(got, "systemctl preset nftables.service") || !strings.Contains(got, "systemctl disable nftables.service\n") {
 		t.Errorf("scriptlet:\n%s", got)
 	}
 	if strings.Join(out.AUR, " ") != "paru" {
@@ -145,8 +147,11 @@ func TestGenerateErrors(t *testing.T) {
 			in.Modules = append(in.Modules, &manifest.Module{ID: "system/optional/firewall", Dir: in.Repo, Scope: manifest.System})
 		},
 		"missing require": func(in *Input) { in.Modules = in.Modules[:1] },
-		"bad stamp":       func(in *Input) { in.Commit = "a b" },
-		"no tarball sum":  func(in *Input) { in.TarballSHA = "" },
+		"untrusted desktop AUR": func(in *Input) {
+			in.Modules[4].Packages.AUR = []string{"unreviewed"}
+		},
+		"bad stamp":      func(in *Input) { in.Commit = "a b" },
+		"no tarball sum": func(in *Input) { in.TarballSHA = "" },
 		"bin collision": func(in *Input) {
 			d := filepath.Join(in.Repo, "desktop/apps/other")
 			os.MkdirAll(filepath.Join(d, "bin"), 0o755)
