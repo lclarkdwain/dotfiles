@@ -51,9 +51,9 @@ end
 
 -- Hotplug, laptops only: reload when an external comes or goes (no loop); restart shell, its bar breaks
 -- when an output vanishes. Not on desktops: their monitors drop off DRM in power-save, and a shell
--- restart under the lock screen kills it. hypr-hotplug waits for the outputs to settle
+-- restart under the lock screen kills it. `overdrive hypr hotplug` waits for the outputs to settle
 if #internal > 0 then
-    local on_hotplug = "\"$HOME/.local/bin/hypr-hotplug\""
+    local on_hotplug = "overdrive hypr hotplug"
     local has_external = #external > 0
     for _, event in ipairs({ "monitor.added", "monitor.removed" }) do
         hl.on(event, function()
@@ -63,7 +63,7 @@ if #internal > 0 then
     end
 elseif #internal == 0 then
     -- Desktop: only move workspaces back to their screens when one reconnects
-    hl.on("monitor.added", function() hl.exec_cmd("\"$HOME/.local/bin/hypr-rehome-workspaces\"") end)
+    hl.on("monitor.added", function() hl.exec_cmd("overdrive hypr rehome") end)
 end
 
 -- NVIDIA as the render GPU; skipped when uwsm/env-hyprland put the Intel iGPU first

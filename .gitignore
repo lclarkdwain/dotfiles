@@ -48,6 +48,9 @@ claude/.claude-personal/settings.json
 .config/qt5ct/colors/Overdrive.conf
 .config/qt6ct/colors/Overdrive.conf
 desktop/shell/config/quickshell/overdrive/theme/Theme.qml
+desktop/hyprland/config/hypr/overdrive-colors.conf
+desktop/hyprland/config/hypr/overdrive-colors.lua
+desktop/hyprland/config/hypr/user/local.lua
 .config/spicetify/Themes/overdrive/color.ini
 .config/spicetify/Themes/overdrive/user.css
 .config/starship/starship.toml
