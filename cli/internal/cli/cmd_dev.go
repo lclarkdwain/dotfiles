@@ -61,7 +61,11 @@ func devCheck(env *Env, args []string) int {
 		return ExitFailed
 	}
 
-	res := devcheck.Check(env.Ctx, env.Run, devcheck.Options{Repo: repo, Files: files, Strict: *strict})
+	opts := devcheck.Options{Repo: repo, Files: files, Strict: *strict}
+	if qt6 := env.Roots.SysPath("usr/lib/qt6/bin/qmllint"); env.Run.LookPath(qt6) {
+		opts.QMLLint = qt6
+	}
+	res := devcheck.Check(env.Ctx, env.Run, opts)
 	if *staged || *rng != "" {
 		diff, err := devcheck.Diff(env.Ctx, env.Run, repo, *rng)
 		if err != nil {

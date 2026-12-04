@@ -304,3 +304,19 @@ func TestIsTemplate(t *testing.T) {
 		}
 	}
 }
+
+func TestQMLLintChoice(t *testing.T) {
+	repo := t.TempDir()
+	qml := write(t, repo, "desktop/shell/config/x/A.qml", "import QtQuick\nItem {}\n")
+	f := &run.Fake{
+		Paths:  map[string]bool{"qmllint": true, "qt6/qmllint": true},
+		Errors: map[string]error{"qt6/qmllint " + qml: &run.ExitError{Cmd: "qmllint", Code: 255}},
+	}
+	res := Check(context.Background(), f, Options{Repo: repo, Files: []string{"desktop/shell/config/x/A.qml"}, QMLLint: "qt6/qmllint"})
+	if len(f.Calls) != 1 || f.Calls[0] != "qt6/qmllint "+qml {
+		t.Errorf("ran %v, want the configured qmllint", f.Calls)
+	}
+	if len(res.Problems) != 1 || res.Problems[0].Tool != "qmllint" {
+		t.Errorf("problems %+v", res.Problems)
+	}
+}

@@ -54,9 +54,10 @@ func (r Result) Count(sev string) int {
 }
 
 type Options struct {
-	Repo   string   // absolute repo root
-	Files  []string // repo-relative paths
-	Strict bool     // a missing tool is an error
+	Repo    string   // absolute repo root
+	Files   []string // repo-relative paths
+	Strict  bool     // a missing tool is an error
+	QMLLint string   // qmllint to run; Arch's /usr/bin/qmllint is Qt 5's and rejects Qt 6 QML
 }
 
 type checker struct {
@@ -109,7 +110,11 @@ func Check(ctx context.Context, r run.Runner, opts Options) Result {
 			checked = strict
 		case KindQML:
 			if strict {
-				c.lint(rel, abs, "qmllint", abs)
+				tool := c.opts.QMLLint
+				if tool == "" {
+					tool = "qmllint"
+				}
+				c.lint(rel, abs, tool, abs)
 			}
 			checked = strict
 		}
@@ -157,7 +162,7 @@ func (c *checker) lint(rel, abs, tool string, args ...string) {
 		text = err.Error()
 	}
 	line, msg := locate(firstNonEmpty(text), abs, rel)
-	c.add(Problem{Path: rel, Line: line, Tool: tool, Severity: SevError, Message: msg})
+	c.add(Problem{Path: rel, Line: line, Tool: filepath.Base(tool), Severity: SevError, Message: msg})
 }
 
 var gccRe = regexp.MustCompile(`^.*?:(\d+):\d+: (\w+): (.*)$`)
