@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 )
 
@@ -24,6 +25,12 @@ func (m *Module) Files() ([]File, error) {
 				return err
 			}
 			if d.IsDir() {
+				rel, err := filepath.Rel(m.Dir, p)
+				if err == nil && slices.Contains(m.LinkDirs, filepath.ToSlash(rel)) {
+					brel, _ := filepath.Rel(dir, p)
+					files = append(files, File{Module: m.ID, Base: b, Rel: filepath.ToSlash(brel), Src: p, Mode: 0o755, Dir: true})
+					return fs.SkipDir
+				}
 				return nil
 			}
 			if !d.Type().IsRegular() {

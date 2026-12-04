@@ -37,7 +37,7 @@ func cmdWallpaper(env *Env, args []string) int {
 		return code
 	}
 	o := env.Out
-	if err := env.Roots.CheckWrite(); err != nil {
+	if err := env.liveWritable("desktop/session"); err != nil {
 		o.Note("error", "%v", err)
 		return o.Finish(ExitRefused, nil)
 	}

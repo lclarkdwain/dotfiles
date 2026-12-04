@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -269,9 +270,28 @@ func validateModule(m *Module) []error {
 			bad("unit %q must be a name like nftables.service", u)
 		}
 	}
+	if len(m.UserUnits) > 0 && m.Scope == System {
+		bad("user_units are for user modules")
+	}
+	for _, u := range m.UserUnits {
+		if !unitRe.MatchString(u) {
+			bad("user unit %q must be a name like hypridle.service", u)
+		}
+	}
 	for _, s := range m.Sources {
 		if !sourceRe.MatchString(s) {
 			bad("source %q must be a lower-case name from packaging/sources.toml", s)
+		}
+	}
+	for _, d := range m.LinkDirs {
+		base, rest, _ := strings.Cut(d, "/")
+		if !cleanRel(d) || rest == "" || !slices.Contains([]string{"config", "home", "data"}, base) {
+			bad("link_dirs %q must be a directory under config/, home/ or data/", d)
+		}
+	}
+	for _, u := range m.Unfold {
+		if !cleanRel(u) || !hasAnyPrefix(u, legacyPrefixes) {
+			bad("unfold %q must be a clean relative path under .config/, .local/, zsh/ or claude/", u)
 		}
 	}
 	for _, l := range m.Legacy {

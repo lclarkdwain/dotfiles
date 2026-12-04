@@ -1,12 +1,14 @@
 package engine
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"overdrive/internal/fsops"
@@ -53,14 +55,38 @@ func (e *Engine) Cutover(checkout string, m *manifest.Module, tracked map[string
 	if err := e.cutoverAllowed(checkout); err != nil {
 		return nil, err
 	}
-	if len(m.Legacy) == 0 {
-		return nil, fmt.Errorf("%s lists no legacy paths: nothing to cut over", m.ID)
+	if len(m.Legacy) == 0 && len(m.Unfold) == 0 {
+		return nil, fmt.Errorf("%s lists no legacy or unfold paths: nothing to cut over", m.ID)
+	}
+	// Check every path before changing any, so a bad one cannot leave a half-done cutover.
+	var unfolds []unfoldPlan
+	for _, u := range m.Unfold {
+		up, err := e.prepareUnfold(checkout, u)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", u, err)
+		}
+		unfolds = append(unfolds, up)
+	}
+	var plans []legacyPlan
+	for _, l := range m.Legacy {
+		lp, err := e.prepareLegacy(checkout, m, l, tracked)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", l, err)
+		}
+		plans = append(plans, lp)
 	}
 	var steps []CutoverStep
-	for _, l := range m.Legacy {
-		st, err := e.cutoverOne(checkout, m, l, tracked)
+	for _, up := range unfolds {
+		st, err := e.unfold(m, up)
 		if err != nil {
-			return steps, fmt.Errorf("%s: %w", l, err)
+			return steps, fmt.Errorf("%s: %w", up.legacy, err)
+		}
+		steps = append(steps, st)
+	}
+	for _, lp := range plans {
+		st, err := e.cutoverOne(m, lp)
+		if err != nil {
+			return steps, fmt.Errorf("%s: %w", lp.legacy, err)
 		}
 		steps = append(steps, st)
 	}
@@ -80,72 +106,149 @@ func (e *Engine) cutoverAllowed(checkout string) error {
 	return nil
 }
 
-func (e *Engine) cutoverOne(checkout string, m *manifest.Module, legacy string, tracked map[string]bool) (CutoverStep, error) {
+// legacyPlan is one legacy path, checked and classified before anything changes.
+type legacyPlan struct {
+	legacy, deployed, oldSrc, newSrc, link string
+	st                                     CutoverStep
+	src, local, linked, links              []string
+	folded, done                           bool
+}
+
+func (e *Engine) prepareLegacy(checkout string, m *manifest.Module, legacy string, tracked map[string]bool) (legacyPlan, error) {
 	sub, deployed, err := e.moduleBase(legacy)
 	if err != nil {
-		return CutoverStep{}, err
+		return legacyPlan{}, err
 	}
-	oldSrc := filepath.Join(checkout, filepath.FromSlash(legacy))
-	newSrc := filepath.Join(m.Dir, sub)
-	st := CutoverStep{Legacy: legacy, Moved: filepath.ToSlash(rel(checkout, newSrc)), Deployed: e.Roots.ContractVars(deployed), Swap: "none"}
-	if _, err := os.Lstat(oldSrc); err != nil {
-		return st, fmt.Errorf("not in the checkout (already cut over?): %w", err)
+	lp := legacyPlan{legacy: legacy, deployed: deployed, oldSrc: filepath.Join(checkout, filepath.FromSlash(legacy)), newSrc: filepath.Join(m.Dir, sub)}
+	lp.st = CutoverStep{Legacy: legacy, Moved: filepath.ToSlash(rel(checkout, lp.newSrc)), Deployed: e.Roots.ContractVars(deployed), Swap: "none"}
+	if e.cutOver(m.ID, lp.st.Deployed) {
+		lp.done = true // an earlier run swapped it; finish what it left
+		return lp, nil
 	}
-	if _, err := os.Lstat(newSrc); err == nil {
-		return st, fmt.Errorf("%s already exists in the module", st.Moved)
+	if _, err := os.Lstat(lp.oldSrc); err != nil {
+		return lp, fmt.Errorf("not in the checkout (already cut over?): %w", err)
 	}
-	files, err := treeFiles(oldSrc)
+	if _, err := os.Lstat(lp.newSrc); err == nil {
+		return lp, fmt.Errorf("%s already exists in the module", lp.st.Moved)
+	}
+	files, err := treeFiles(lp.oldSrc)
 	if err != nil {
-		return st, err
+		return lp, err
 	}
-	var src, local []string
+	lp.links = linkDirsUnder(m, sub)
 	for _, f := range files {
-		if tracked[path.Join(legacy, filepath.ToSlash(f))] {
-			src = append(src, f)
-		} else {
-			local = append(local, f)
+		switch {
+		case inAny(f, lp.links):
+			lp.linked = append(lp.linked, f) // the whole directory moves, generated files too
+		case tracked[path.Join(legacy, filepath.ToSlash(f))]:
+			lp.src = append(lp.src, f)
+		default:
+			lp.local = append(lp.local, f)
 		}
 	}
-	if len(src) == 0 {
-		return st, errors.New("git tracks no file here")
+	if len(lp.src) == 0 && len(lp.linked) == 0 {
+		return lp, errors.New("git tracks no file here")
 	}
-	if err := copyFiles(oldSrc, newSrc, src); err != nil {
-		os.RemoveAll(newSrc)
+	link, linkErr := os.Readlink(deployed)
+	lp.link = link
+	lp.folded = linkErr == nil && resolve(deployed, link) == lp.oldSrc && files[0] != "."
+	if lp.folded {
+		return lp, nil
+	}
+	if len(lp.local) > 0 || len(lp.linked) > 0 {
+		return lp, fmt.Errorf("untracked files or link_dirs in a per-file-linked path (%s); move them first", append(lp.local, lp.linked...)[0])
+	}
+	// An unfold in this run links every file to the checkout, so it will be relinkable then.
+	for _, u := range m.Unfold {
+		if strings.HasPrefix(legacy, u+"/") {
+			return lp, nil
+		}
+	}
+	for _, f := range lp.src {
+		p := deployed
+		if f != "." {
+			p = filepath.Join(deployed, f)
+		}
+		if t, err := os.Readlink(p); err == nil && resolve(p, t) == filepath.Join(lp.oldSrc, f) {
+			return lp, nil
+		}
+	}
+	// Nothing links here: removing the source would delete the live file (a folded parent?).
+	return lp, fmt.Errorf("%s is not a Stow link to this source; is a parent directory folded? (unfold it first)", lp.st.Deployed)
+}
+
+// cutOver reports whether the ledger already records a module's link at or under a deployed path.
+func (e *Engine) cutOver(module, deployed string) bool {
+	for _, en := range e.Ledger.ByModule(module) {
+		if en.Path == deployed || strings.HasPrefix(en.Path, deployed+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) cutoverOne(m *manifest.Module, lp legacyPlan) (CutoverStep, error) {
+	st := lp.st
+	if lp.done {
+		// Repoint any link an interrupted relink missed, then drop the old source.
+		if files, err := treeFiles(lp.newSrc); err == nil {
+			if _, err := e.relink(m.ID, lp.deployed, lp.oldSrc, lp.newSrc, files); err != nil {
+				return st, err
+			}
+		}
+		st.Swap = "finished"
+		if err := sameFiles(lp.oldSrc, lp.newSrc); err != nil {
+			return st, err
+		}
+		return st, os.RemoveAll(lp.oldSrc)
+	}
+	if err := copyFiles(lp.oldSrc, lp.newSrc, append(append([]string{}, lp.src...), lp.linked...)); err != nil {
+		dropCopy(lp.newSrc, m.Dir)
 		return st, err
 	}
-
-	link, linkErr := os.Readlink(deployed)
-	folded := linkErr == nil && resolve(deployed, link) == oldSrc && files[0] != "."
-	if folded {
-		if err := e.swapFolded(m.ID, deployed, link, oldSrc, newSrc, src, local); err != nil {
-			os.RemoveAll(newSrc)
+	if lp.folded {
+		if err := e.swapFolded(m.ID, lp.deployed, lp.link, lp.oldSrc, lp.newSrc, lp.src, lp.local, lp.links); err != nil {
+			dropCopy(lp.newSrc, m.Dir)
 			return st, err
 		}
 		st.Swap = "exchanged"
-		return st, os.RemoveAll(oldSrc)
+		return st, os.RemoveAll(lp.oldSrc)
 	}
-	if len(local) > 0 {
-		os.RemoveAll(newSrc)
-		return st, fmt.Errorf("untracked files in a per-file-linked path (%s); move them first", local[0])
+	relinked, err := e.relink(m.ID, lp.deployed, lp.oldSrc, lp.newSrc, lp.src)
+	if !relinked && err == nil {
+		dropCopy(lp.newSrc, m.Dir)
+		return st, fmt.Errorf("%s is not a Stow link to this source", st.Deployed)
 	}
-	relinked, err := e.relink(m.ID, deployed, oldSrc, newSrc, src)
 	if relinked {
 		st.Swap = "relinked"
 	}
 	if err != nil {
-		return st, err
+		return st, err // the ledger holds what was relinked; a re-run finishes
 	}
-	return st, os.RemoveAll(oldSrc)
+	return st, os.RemoveAll(lp.oldSrc)
 }
 
 // swapFolded builds the real directory beside the Stow link, then exchanges the two.
-func (e *Engine) swapFolded(module, deployed, link, oldSrc, newSrc string, src, local []string) error {
+func (e *Engine) swapFolded(module, deployed, link, oldSrc, newSrc string, src, local, links []string) error {
 	now := e.Now().UTC()
 	tmp := fsops.TempName(filepath.Dir(deployed), filepath.Base(deployed))
 	if err := os.Mkdir(tmp, 0o755); err != nil {
 		return err
 	}
 	var entries []ledger.Entry
+	for _, l := range links {
+		p := filepath.Join(tmp, l)
+		if _, err := fsops.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			os.RemoveAll(tmp)
+			return err
+		}
+		if err := os.Symlink(filepath.Join(newSrc, l), p); err != nil {
+			os.RemoveAll(tmp)
+			return err
+		}
+		entries = append(entries, ledger.Entry{Path: e.Roots.ContractVars(filepath.Join(deployed, l)), Kind: ledger.KindLink, Module: module,
+			Source: e.Roots.ContractVars(filepath.Join(newSrc, l)), WrittenAt: now})
+	}
 	for _, f := range src {
 		p := filepath.Join(tmp, f)
 		made, err := fsops.MkdirAll(filepath.Dir(p), 0o755)
@@ -217,6 +320,13 @@ func (e *Engine) UndoCutover(checkout string, m *manifest.Module) ([]CutoverStep
 		}
 		steps = append(steps, st)
 	}
+	for _, u := range slices.Backward(m.Unfold) {
+		st, err := e.undoUnfold(m, u)
+		if err != nil {
+			return steps, fmt.Errorf("%s: %w", u, err)
+		}
+		steps = append(steps, st)
+	}
 	for _, en := range e.Ledger.ByModule(m.ID) {
 		e.Ledger.Remove(en.Path)
 	}
@@ -232,7 +342,10 @@ func (e *Engine) undoOne(checkout string, m *manifest.Module, legacy string) (Cu
 	newSrc := filepath.Join(m.Dir, sub)
 	st := CutoverStep{Legacy: legacy, Moved: filepath.ToSlash(rel(checkout, newSrc)), Deployed: e.Roots.ContractVars(deployed), Swap: "none"}
 	if _, err := os.Lstat(oldSrc); err == nil {
-		return st, errors.New("the legacy source is already back in the checkout")
+		if _, err := os.Lstat(newSrc); os.IsNotExist(err) {
+			return st, nil // never cut over, or already undone
+		}
+		return st, errors.New("the source is both in the checkout and in the module; compare them and remove one")
 	}
 	files, err := treeFiles(newSrc)
 	if err != nil {
@@ -271,7 +384,8 @@ func (e *Engine) undoOne(checkout string, m *manifest.Module, legacy string) (Cu
 			return st, err
 		}
 		st.Swap = "exchanged"
-		if err := os.RemoveAll(tmp); err != nil {
+		// Kept, not deleted: an app may have saved an edit over one of its links.
+		if _, err := fsops.MoveAside(tmp, e.backupDir(), backupRel(st.Deployed)); err != nil {
 			return st, err
 		}
 	} else {
@@ -290,15 +404,20 @@ func (e *Engine) undoOne(checkout string, m *manifest.Module, legacy string) (Cu
 			st.Swap = "relinked"
 		}
 	}
+	return st, dropCopy(newSrc, m.Dir)
+}
+
+// dropCopy removes a module copy and the directories left empty above it, up to the module.
+func dropCopy(newSrc, moduleDir string) error {
 	if err := os.RemoveAll(newSrc); err != nil {
-		return st, err
+		return err
 	}
-	for d := filepath.Dir(newSrc); d != m.Dir && under(m.Dir, d); d = filepath.Dir(d) {
+	for d := filepath.Dir(newSrc); d != moduleDir && under(moduleDir, d); d = filepath.Dir(d) {
 		if os.Remove(d) != nil {
 			break // not empty
 		}
 	}
-	return st, nil
+	return nil
 }
 
 // copyFiles copies the listed files (relative to from; "." for from itself) to the same place under to.
@@ -356,4 +475,155 @@ func rel(base, p string) string {
 		return p
 	}
 	return r
+}
+
+// linkDirsUnder gives the module's link_dirs inside sub, relative to it.
+func linkDirsUnder(m *manifest.Module, sub string) []string {
+	var out []string
+	for _, d := range m.LinkDirs {
+		if rest, ok := strings.CutPrefix(filepath.FromSlash(d), sub+string(filepath.Separator)); ok {
+			out = append(out, rest)
+		}
+	}
+	return out
+}
+
+func inAny(f string, dirs []string) bool {
+	for _, d := range dirs {
+		if f == d || strings.HasPrefix(f, d+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+type unfoldPlan struct {
+	legacy, deployed, src, link string
+	done                        bool
+}
+
+func (e *Engine) prepareUnfold(checkout, legacy string) (unfoldPlan, error) {
+	_, deployed, err := e.moduleBase(legacy)
+	if err != nil {
+		return unfoldPlan{}, err
+	}
+	up := unfoldPlan{legacy: legacy, deployed: deployed, src: filepath.Join(checkout, filepath.FromSlash(legacy))}
+	if en, ok := e.Ledger.Get(e.Roots.ContractVars(deployed)); ok && en.ReplacedLink != "" {
+		if fi, err := os.Lstat(deployed); err == nil && fi.IsDir() {
+			up.done = true
+			return up, nil
+		}
+	}
+	link, err := os.Readlink(deployed)
+	if err != nil || resolve(deployed, link) != up.src {
+		return up, fmt.Errorf("%s is not a folded Stow link to %s", e.Roots.ContractVars(deployed), legacy)
+	}
+	up.link = link
+	return up, nil
+}
+
+// unfold turns a folded Stow link into a real directory tree, as Stow's tree unfolding does:
+// regular files link to the checkout, symlinks are copied in as local state.
+func (e *Engine) unfold(m *manifest.Module, up unfoldPlan) (CutoverStep, error) {
+	st := CutoverStep{Legacy: up.legacy, Moved: up.legacy, Deployed: e.Roots.ContractVars(up.deployed), Swap: "none"}
+	if up.done {
+		st.Swap = "already unfolded"
+		return st, nil
+	}
+	deployed, src := up.deployed, up.src
+	tmp := fsops.TempName(filepath.Dir(deployed), filepath.Base(deployed))
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(tmp, rel(src, p))
+		switch {
+		case d.IsDir():
+			return os.Mkdir(dst, 0o755)
+		case d.Type()&fs.ModeSymlink != 0:
+			t, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(t, dst)
+		default:
+			// Relative, as Stow writes it, so Stow still sees the link as its own.
+			target, err := filepath.Rel(filepath.Join(deployed, filepath.Dir(rel(src, p))), p)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(target, dst)
+		}
+	})
+	if err == nil {
+		err = fsops.Exchange(tmp, deployed)
+	}
+	if err != nil {
+		os.RemoveAll(tmp)
+		return st, err
+	}
+	os.Remove(tmp) // now the old Stow link
+	st.Swap = "unfolded"
+	e.Ledger.Put(ledger.Entry{Path: st.Deployed, Kind: ledger.KindDir, Module: m.ID, ReplacedLink: up.link, WrittenAt: e.Now().UTC()})
+	return st, nil
+}
+
+// undoUnfold swaps the Stow link back; the real tree, with any local state, goes to backups.
+func (e *Engine) undoUnfold(m *manifest.Module, legacy string) (CutoverStep, error) {
+	_, deployed, err := e.moduleBase(legacy)
+	if err != nil {
+		return CutoverStep{}, err
+	}
+	st := CutoverStep{Legacy: legacy, Moved: legacy, Deployed: e.Roots.ContractVars(deployed), Swap: "none"}
+	en, ok := e.Ledger.Get(st.Deployed)
+	if !ok || en.ReplacedLink == "" {
+		if fi, err := os.Lstat(deployed); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+			return st, nil // already folded back
+		}
+		return st, errors.New("the ledger has no unfold recorded here")
+	}
+	tmp := fsops.TempName(filepath.Dir(deployed), filepath.Base(deployed))
+	if err := os.Symlink(en.ReplacedLink, tmp); err != nil {
+		return st, err
+	}
+	if err := fsops.Exchange(tmp, deployed); err != nil {
+		os.Remove(tmp)
+		return st, err
+	}
+	if _, err := fsops.MoveAside(tmp, e.backupDir(), backupRel(st.Deployed)); err != nil {
+		return st, err
+	}
+	st.Swap = "folded"
+	return st, nil
+}
+
+func (e *Engine) backupDir() string {
+	return filepath.Join(e.Roots.State, "overdrive", "backups", e.Now().UTC().Format("20060102T150405Z"))
+}
+
+// sameFiles errors unless every regular file under old is byte-identical at the same place under
+// cur, so a resumed cutover never deletes a source that git or an editor brought back changed.
+func sameFiles(old, cur string) error {
+	files, err := treeFiles(old)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		a, b := old, cur
+		if f != "." {
+			a, b = filepath.Join(old, f), filepath.Join(cur, f)
+		}
+		x, err := os.ReadFile(a)
+		if err != nil {
+			return err
+		}
+		y, err := os.ReadFile(b)
+		if err != nil || !bytes.Equal(x, y) {
+			return fmt.Errorf("%s differs from the module copy; compare them and remove one", a)
+		}
+	}
+	return nil
 }

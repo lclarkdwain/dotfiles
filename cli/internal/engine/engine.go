@@ -113,6 +113,9 @@ func (e *Engine) Plan(mods []*manifest.Module) (*Plan, error) {
 			continue
 		}
 		files, err := m.Files()
+		if err == nil && e.Mode == "release" {
+			files, err = expandDirs(files)
+		}
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -423,4 +426,34 @@ func backupRel(p string) string {
 
 func under(dir, p string) bool {
 	return strings.HasPrefix(p, dir+string(filepath.Separator))
+}
+
+// expandDirs turns link_dirs entries into their files, for release mode, which copies.
+func expandDirs(files []manifest.File) ([]manifest.File, error) {
+	var out []manifest.File
+	for _, f := range files {
+		if !f.Dir {
+			out = append(out, f)
+			continue
+		}
+		err := filepath.WalkDir(f.Src, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			if !d.Type().IsRegular() {
+				return fmt.Errorf("module %s: %s is not a regular file", f.Module, p)
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(f.Src, p)
+			out = append(out, manifest.File{Module: f.Module, Base: f.Base, Rel: f.Rel + "/" + filepath.ToSlash(rel), Src: p, Mode: info.Mode().Perm()})
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }

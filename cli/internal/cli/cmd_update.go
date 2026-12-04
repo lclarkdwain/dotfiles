@@ -119,7 +119,7 @@ func updateCheck(env *Env) int {
 		o.Printf(" → %s available", st.Overdrive.Latest)
 	}
 	o.Printf("\n")
-	if err := env.Roots.CheckWrite(); err != nil || env.Global.DryRun {
+	if err := env.liveWritable("desktop/session"); err != nil || env.Global.DryRun {
 		why := "dry run"
 		if err != nil {
 			why = err.Error()
@@ -599,7 +599,7 @@ func (env *Env) deployQuiet(s *setup, data *applyData) int {
 		env.Out.Printf("applied %d of %d changes\n", len(r.Applied), p.Changes())
 	}
 	if err == nil && r != nil {
-		err = env.enableUserUnits(r)
+		err = env.enableUserUnits(r, s.userUnits(data.Modules))
 	}
 	if err != nil {
 		env.Out.Note("error", "%v", err)

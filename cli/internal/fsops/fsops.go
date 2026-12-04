@@ -298,6 +298,9 @@ func AncestorLink(root, path string) (string, bool) {
 func WriteInPlace(path string, data []byte, mode fs.FileMode) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
 	if errors.Is(err, fs.ErrNotExist) {
+		if fi, lerr := os.Lstat(path); lerr == nil && fi.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a broken link; not replacing it with a file", path)
+		}
 		return WriteFile(path, data, mode)
 	}
 	if err != nil {

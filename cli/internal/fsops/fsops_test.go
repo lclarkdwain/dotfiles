@@ -321,3 +321,15 @@ func TestWriteInPlaceKeepsTheFile(t *testing.T) {
 		t.Errorf("content %q", b)
 	}
 }
+
+func TestWriteInPlaceKeepsABrokenLink(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "f")
+	os.Symlink("missing", p)
+	if err := WriteInPlace(p, []byte("x"), 0o644); err == nil {
+		t.Error("a broken link was written through")
+	}
+	if fi, _ := os.Lstat(p); fi.Mode()&os.ModeSymlink == 0 {
+		t.Error("the broken link was replaced by a file")
+	}
+}

@@ -99,9 +99,11 @@ type filteredModule struct {
 func cmdApply(env *Env, args []string) int {
 	fs := env.flags("apply")
 	planOnly := fs.Bool("plan", false, "show what would change and exit (3 if anything would)")
+	noEnable := fs.Bool("no-enable", false, "deploy new user units without enabling them")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
+	env.noEnable = *noEnable
 	if fs.NArg() > 0 {
 		fmt.Fprintf(env.Stderr, "overdrive apply: unexpected argument %q\n", fs.Arg(0))
 		return ExitUsage
@@ -235,16 +237,28 @@ func (env *Env) deploy(s *setup, data *applyData, preview bool) int {
 		o.Note("error", "%v", err)
 		return o.Finish(ExitFailed, data)
 	}
-	if err := env.enableUserUnits(r); err != nil {
+	if err := env.enableUserUnits(r, s.userUnits(data.Modules)); err != nil {
 		o.Note("error", "%v", err)
 		return o.Finish(ExitFailed, data)
 	}
 	return o.Finish(ExitOK, data)
 }
 
+// userUnits gives the packaged user units the listed modules enable.
+func (s *setup) userUnits(ids []string) []string {
+	var units []string
+	for _, id := range ids {
+		if m := s.repo.Modules[id]; m != nil {
+			units = append(units, m.UserUnits...)
+		}
+	}
+	return units
+}
+
 // enableUserUnits reloads the user manager after unit files changed and enables the new ones
-// that have an [Install] section. Starting them is left to the session (or `shell start`).
-func (env *Env) enableUserUnits(r *engine.Result) error {
+// that have an [Install] section, plus the packaged units the modules list. Starting them is
+// left to the session (or `shell start`).
+func (env *Env) enableUserUnits(r *engine.Result, packaged []string) error {
 	var changed bool
 	var enable []string
 	for _, a := range r.Applied {
@@ -263,11 +277,12 @@ func (env *Env) enableUserUnits(r *engine.Result) error {
 			enable = append(enable, filepath.Base(abs))
 		}
 	}
-	if !changed {
+	enable = append(enable, packaged...)
+	if !changed && (len(packaged) == 0 || env.noEnable) {
 		return nil
 	}
 	steps := [][]string{{"--user", "daemon-reload"}}
-	if len(enable) > 0 {
+	if len(enable) > 0 && !env.noEnable {
 		steps = append(steps, append([]string{"--user", "enable"}, enable...))
 	}
 	for _, s := range steps {
@@ -337,8 +352,25 @@ func devCutover(env *Env, args []string) int {
 	if *undo {
 		verb = "undo the cutover of"
 	}
+	// In the order the engine runs them: unfolds first, and last on undo.
+	var lines []string
+	for _, u := range m.Unfold {
+		lines = append(lines, env.Out.paint(dim, "unfold")+" "+u)
+	}
 	for _, l := range m.Legacy {
-		env.Out.Printf("%s %s\n", env.Out.paint(dim, verb), l)
+		lines = append(lines, env.Out.paint(dim, verb)+" "+l)
+	}
+	if *undo {
+		lines = nil
+		for _, l := range m.Legacy {
+			lines = append(lines, env.Out.paint(dim, verb)+" "+l)
+		}
+		for _, u := range slices.Backward(m.Unfold) {
+			lines = append(lines, env.Out.paint(dim, "fold back")+" "+u)
+		}
+	}
+	for _, l := range lines {
+		env.Out.Printf("%s\n", l)
 	}
 	if env.Global.DryRun {
 		return env.Out.Finish(ExitOK, nil)

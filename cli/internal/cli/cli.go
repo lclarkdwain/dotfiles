@@ -64,14 +64,15 @@ func (c counter) IsBoolFlag() bool { return true }
 
 // Env is what a command runs with.
 type Env struct {
-	Ctx    context.Context
-	Global *Global
-	Roots  root.Roots
-	Run    run.Runner
-	Stdin  io.Reader
-	Stdout io.Writer
-	Stderr io.Writer
-	Out    *Output
+	noEnable bool // apply --no-enable
+	Ctx      context.Context
+	Global   *Global
+	Roots    root.Roots
+	Run      run.Runner
+	Stdin    io.Reader
+	Stdout   io.Writer
+	Stderr   io.Writer
+	Out      *Output
 }
 
 type command struct {

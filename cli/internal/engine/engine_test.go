@@ -3,6 +3,7 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -305,11 +306,24 @@ func TestCutoverFolded(t *testing.T) {
 	p := f.plan(m)
 	expect(t, p, map[string]Op{"$XDG_CONFIG_HOME/btop/btop.conf": OpKeep})
 
-	if _, err := f.eng.Cutover(f.checkout, m, tracked); err == nil {
-		t.Error("a second cutover was accepted")
+	// A second run finds the work done and changes nothing.
+	if _, err := f.eng.Cutover(f.checkout, m, tracked); err != nil {
+		t.Errorf("a repeated cutover failed: %v", err)
 	}
+	if readFile(t, filepath.Join(deployed, "btop.conf")) != "conf" {
+		t.Error("a repeated cutover changed the deployed file")
+	}
+	// A source git brought back changed is never deleted by a resume.
+	os.MkdirAll(legacy, 0o755)
+	os.WriteFile(filepath.Join(legacy, "btop.conf"), []byte("restored, changed"), 0o644)
+	if _, err := f.eng.Cutover(f.checkout, m, tracked); err == nil {
+		t.Error("a resume deleted a changed legacy source")
+	}
+	os.RemoveAll(legacy)
 
-	// Undo lands on the Stow layout again, generated file included.
+	// An app saved over its link: undo must keep that edit somewhere.
+	os.Remove(filepath.Join(deployed, "btop.conf"))
+	os.WriteFile(filepath.Join(deployed, "btop.conf"), []byte("saved by the app"), 0o644)
 	os.WriteFile(filepath.Join(m.Dir, "config", "btop", "btop.conf"), []byte("edited"), 0o644)
 	if _, err := f.eng.UndoCutover(f.checkout, m); err != nil {
 		t.Fatal(err)
@@ -328,6 +342,10 @@ func TestCutoverFolded(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(f.roots.Config); len(entries) != 1 {
 		t.Errorf("temporary files left in the config dir: %v", entries)
+	}
+	saved, _ := filepath.Glob(filepath.Join(f.roots.State, "overdrive", "backups", "*", "XDG_CONFIG_HOME", "btop", "btop.conf"))
+	if len(saved) != 1 || readFile(t, saved[0]) != "saved by the app" {
+		t.Errorf("the app's saved edit was not kept: %v", saved)
 	}
 }
 
@@ -386,5 +404,142 @@ func TestCutoverCheckoutOutsideSandbox(t *testing.T) {
 	m := &manifest.Module{ID: "desktop/apps/x", Legacy: []string{".config/x"}}
 	if _, err := f.eng.Cutover(t.TempDir(), m, nil); err == nil {
 		t.Error("a sandboxed cutover on an outside checkout was accepted")
+	}
+}
+
+func TestCutoverRefusesAFileInsideAFoldedParent(t *testing.T) {
+	f := newFixture(t, "dev")
+	legacy := filepath.Join(f.checkout, ".config", "x", "a.conf")
+	f.write(legacy, "a")
+	os.Symlink(filepath.Join(f.checkout, ".config", "x"), filepath.Join(f.roots.Config, "x"))
+	m := f.module("desktop/apps/x", nil)
+	m.Legacy = []string{".config/x/a.conf"}
+	if _, err := f.eng.Cutover(f.checkout, m, map[string]bool{".config/x/a.conf": true}); err == nil {
+		t.Fatal("cut over a file whose parent is folded")
+	}
+	if readFile(t, filepath.Join(f.roots.Config, "x", "a.conf")) != "a" {
+		t.Error("the live file is gone")
+	}
+	if _, err := os.Lstat(filepath.Join(m.Dir, "config")); !os.IsNotExist(err) {
+		t.Error("the module copy was left behind")
+	}
+}
+
+func TestUnfoldThenCutoverInside(t *testing.T) {
+	f := newFixture(t, "dev")
+	sd := filepath.Join(f.checkout, ".config", "systemd")
+	f.write(filepath.Join(sd, "user", "a.service"), "[Unit]\n")
+	f.write(filepath.Join(sd, "user", "x.service.d", "override.conf"), "[Service]\n")
+	os.MkdirAll(filepath.Join(sd, "user", "default.target.wants"), 0o755)
+	os.Symlink("../b.service", filepath.Join(sd, "user", "default.target.wants", "b.service"))
+	deployed := filepath.Join(f.roots.Config, "systemd")
+	os.Symlink(sd, deployed)
+
+	m := f.module("desktop/session", nil)
+	m.Unfold = []string{".config/systemd"}
+	m.Legacy = []string{".config/systemd/user/x.service.d"}
+	steps, err := f.eng.Cutover(f.checkout, m, map[string]bool{".config/systemd/user/x.service.d/override.conf": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 2 || steps[0].Swap != "unfolded" || steps[1].Swap != "relinked" {
+		t.Fatalf("steps %+v", steps)
+	}
+	if fi, _ := os.Lstat(filepath.Join(deployed, "user")); !fi.IsDir() {
+		t.Error("systemd/user is not a real directory")
+	}
+	if tgt, _ := os.Readlink(filepath.Join(deployed, "user", "a.service")); resolve(filepath.Join(deployed, "user", "a.service"), tgt) != filepath.Join(sd, "user", "a.service") || filepath.IsAbs(tgt) {
+		t.Errorf("a.service links to %q", tgt)
+	}
+	if tgt, _ := os.Readlink(filepath.Join(deployed, "user", "default.target.wants", "b.service")); tgt != "../b.service" {
+		t.Errorf("the enablement link was not copied: %q", tgt)
+	}
+	if tgt, _ := os.Readlink(filepath.Join(deployed, "user", "x.service.d", "override.conf")); !strings.HasPrefix(tgt, m.Dir) {
+		t.Errorf("the drop-in is not linked into the module: %q", tgt)
+	}
+
+	if _, err := f.eng.UndoCutover(f.checkout, m); err != nil {
+		t.Fatal(err)
+	}
+	if tgt, _ := os.Readlink(deployed); tgt != sd {
+		t.Errorf("undo left %q", tgt)
+	}
+	if readFile(t, filepath.Join(sd, "user", "x.service.d", "override.conf")) != "[Service]\n" {
+		t.Error("the drop-in did not come back")
+	}
+	if entries, _ := os.ReadDir(f.roots.Config); len(entries) != 1 {
+		t.Errorf("temporary files left in the config dir: %v", entries)
+	}
+}
+
+func TestCutoverLinkDir(t *testing.T) {
+	f := newFixture(t, "dev")
+	legacy := filepath.Join(f.checkout, ".config", "qs")
+	f.write(filepath.Join(legacy, "overdrive", "shell.qml"), "shell")
+	f.write(filepath.Join(legacy, "overdrive", "theme", "Theme.qml"), "generated")
+	deployed := filepath.Join(f.roots.Config, "qs")
+	os.Symlink(legacy, deployed)
+	m := f.module("desktop/shell", nil)
+	m.Legacy = []string{".config/qs"}
+	m.LinkDirs = []string{"config/qs/overdrive"}
+
+	if _, err := f.eng.Cutover(f.checkout, m, map[string]bool{".config/qs/overdrive/shell.qml": true}); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Lstat(deployed); !fi.IsDir() {
+		t.Fatal("qs is not a real directory")
+	}
+	if tgt, _ := os.Readlink(filepath.Join(deployed, "overdrive")); tgt != filepath.Join(m.Dir, "config", "qs", "overdrive") {
+		t.Errorf("overdrive links to %q", tgt)
+	}
+	if readFile(t, filepath.Join(deployed, "overdrive", "theme", "Theme.qml")) != "generated" {
+		t.Error("the generated file did not move with the linked directory")
+	}
+	expect(t, f.plan(m), map[string]Op{"$XDG_CONFIG_HOME/qs/overdrive": OpKeep})
+
+	if _, err := f.eng.UndoCutover(f.checkout, m); err != nil {
+		t.Fatal(err)
+	}
+	if tgt, _ := os.Readlink(deployed); tgt != legacy {
+		t.Errorf("undo left %q", tgt)
+	}
+	if readFile(t, filepath.Join(legacy, "overdrive", "theme", "Theme.qml")) != "generated" {
+		t.Error("undo lost the generated file")
+	}
+}
+
+func TestCutoverChecksEveryPathFirst(t *testing.T) {
+	f := newFixture(t, "dev")
+	sd := filepath.Join(f.checkout, ".config", "systemd")
+	f.write(filepath.Join(sd, "user", "a.service"), "[Unit]\n")
+	f.write(filepath.Join(sd, "user", "x.service.d", "override.conf"), "[Service]\n")
+	f.write(filepath.Join(sd, "user", "x.service.d", "override.conf~"), "editor backup")
+	deployed := filepath.Join(f.roots.Config, "systemd")
+	os.Symlink(sd, deployed)
+
+	m := f.module("desktop/session", nil)
+	m.Unfold = []string{".config/systemd"}
+	m.Legacy = []string{".config/systemd/user/x.service.d"}
+	tracked := map[string]bool{".config/systemd/user/x.service.d/override.conf": true}
+	if _, err := f.eng.Cutover(f.checkout, m, tracked); err == nil {
+		t.Fatal("an untracked file in a per-file path was accepted")
+	}
+	if tgt, err := os.Readlink(deployed); err != nil || tgt != sd {
+		t.Errorf("the unfold ran before the failing check: %q %v", tgt, err)
+	}
+	if len(f.eng.Ledger.ByModule(m.ID)) != 0 {
+		t.Error("the failed cutover left ledger entries")
+	}
+
+	// With the stray file gone the same cutover completes, and undo is clean.
+	os.Remove(filepath.Join(sd, "user", "x.service.d", "override.conf~"))
+	if _, err := f.eng.Cutover(f.checkout, m, tracked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.eng.UndoCutover(f.checkout, m); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.eng.UndoCutover(f.checkout, m); err != nil {
+		t.Errorf("a second undo failed: %v", err)
 	}
 }
