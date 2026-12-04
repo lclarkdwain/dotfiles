@@ -3,7 +3,7 @@
 # are stubs that only log, so the live theme is never rendered or reloaded.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-src=$(cd "$here/../.." && pwd)/.config/overdrive
+src=$(cd "$here/../.." && pwd)/desktop/theme/config/overdrive
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 

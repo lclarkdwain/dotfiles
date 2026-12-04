@@ -58,17 +58,17 @@ Page {
         command: [root.home + "/.local/bin/overdrive-wallpaper", "--thumbs"]
     }
 
-    // save the choice and render it; overdrive-theme also reloads Hyprland, kitty and Zen
+    // save the choice and render it; overdrive theme also reloads Hyprland, kitty and Zen
     function apply(name) {
         Config.style.scheme = name;
         status = "APPLYING " + name.toUpperCase() + "...";
-        render.command = [home + "/.local/bin/overdrive-theme", "--scheme", name];
+        render.command = ["overdrive", "theme", "render", "--scheme", name];
         render.running = true;
     }
 
     Process {
         id: render
-        onExited: code => root.status = code === 0 ? "SCHEME APPLIED  //  GTK, QT, BTOP, ZEN AND SPOTIFY ON THEIR NEXT LAUNCH" : "OVERDRIVE-THEME FAILED  //  RUN IT IN A TERMINAL"
+        onExited: code => root.status = code === 0 ? "SCHEME APPLIED  //  GTK, QT, BTOP, ZEN AND SPOTIFY ON THEIR NEXT LAUNCH" : "THEME RENDER FAILED  //  RUN overdrive theme render IN A TERMINAL"
     }
 
     FolderListModel {

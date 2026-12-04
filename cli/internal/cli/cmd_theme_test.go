@@ -20,7 +20,7 @@ import (
 
 var (
 	goldenDir   = filepath.Join("..", "..", "..", "tests", "golden")
-	themeSource = filepath.Join("..", "..", "..", ".config", "overdrive")
+	themeSource = filepath.Join("..", "..", "..", "desktop", "theme", "config", "overdrive")
 )
 
 // themeSandbox is a --root tree holding copies of the repo's schemes, templates and targets.

@@ -14,7 +14,7 @@ import (
 // the repo's templates and schemes; regenerate them with `just golden` after changing either.
 var (
 	golden = filepath.Join("..", "..", "..", "tests", "golden")
-	source = filepath.Join("..", "..", "..", ".config", "overdrive")
+	source = filepath.Join("..", "..", "..", "desktop", "theme", "config", "overdrive")
 )
 
 type goldenCase struct {

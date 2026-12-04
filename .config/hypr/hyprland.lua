@@ -17,12 +17,12 @@ local function maybe_create(file, content)
     end
 end
 
--- Generated colours, required below: render them if overdrive-theme never ran, e.g. on a fresh clone
+-- Generated colours, required below: render them if `overdrive theme` never ran, e.g. on a fresh clone
 local colours = io.open(hypr .. "/overdrive-colors.lua")
 if colours then
     colours:close()
 else
-    os.execute('"' .. home .. '/.local/bin/overdrive-theme" --no-reload')
+    os.execute("overdrive theme render --no-reload")
 end
 
 -- User variables
