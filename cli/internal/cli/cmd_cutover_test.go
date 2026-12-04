@@ -42,6 +42,11 @@ func TestLiveCutoverGate(t *testing.T) {
 		Errors: map[string]error{}, Paths: map[string]bool{}}
 	withFake(t, f)
 
+	os.MkdirAll(filepath.Join(home, ".dotfiles/desktop/c"), 0o755)
+	os.WriteFile(filepath.Join(home, ".dotfiles/desktop/c/module.toml"), []byte("summary = \"c\"\nlegacy = [\".config/c\"]\n"), 0o644)
+	if code, _, errOut := runCLI(t, "--yes", "dev", "cutover", "desktop/c"); code != ExitRefused || !strings.Contains(errOut, "not enabled") {
+		t.Errorf("module not enabled: exit %d %s", code, errOut)
+	}
 	if code, _, _ := runCLI(t, "--yes", "dev", "cutover", "desktop/b"); code != ExitRefused {
 		t.Errorf("module not in [live]: exit %d", code)
 	}
@@ -61,6 +66,19 @@ func TestLiveCutoverGate(t *testing.T) {
 	code, out, _ := runCLI(t, "-v", "apply", "--plan")
 	if strings.Contains(out, "b/b.conf") || !strings.Contains(out, "not live yet") || code != ExitOK {
 		t.Errorf("live apply planned a module outside [live] (exit %d):\n%s", code, out)
+	}
+
+	// A module file added after the cutover deploys live.
+	os.WriteFile(filepath.Join(home, ".dotfiles/desktop/a/config/a/new.conf"), []byte("n\n"), 0o644)
+	if code, _, errOut := runCLI(t, "apply"); code != ExitOK {
+		t.Fatalf("live apply: exit %d: %s", code, errOut)
+	}
+	if _, err := os.Readlink(filepath.Join(home, ".config/a/new.conf")); err != nil {
+		t.Error("live apply did not link the new file")
+	}
+	os.Remove(filepath.Join(home, ".dotfiles/desktop/a/config/a/new.conf"))
+	if code, _, errOut := runCLI(t, "apply"); code != ExitOK {
+		t.Fatalf("live apply: exit %d: %s", code, errOut)
 	}
 
 	// A cut-over module that leaves [live] keeps its files: live apply touches only [live].

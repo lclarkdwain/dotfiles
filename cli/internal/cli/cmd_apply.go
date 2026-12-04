@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -112,10 +113,7 @@ func cmdApply(env *Env, args []string) int {
 	}
 	defer s.unlock()
 
-	info := hw.Detect(env.Roots)
-	if s.host.Hardware != nil {
-		info = *s.host.Hardware
-	}
+	info := env.hardware(s)
 	res, err := s.repo.Resolve(s.host, info)
 	if err != nil {
 		env.Out.Note("error", "%v", err)
@@ -221,7 +219,7 @@ func (env *Env) deploy(s *setup, data *applyData, preview bool) int {
 		}
 		return o.Finish(ExitOK, data)
 	}
-	if err := env.Roots.CheckWrite(); err != nil {
+	if err := env.Roots.CheckWrite(); err != nil && !s.eng.AllowLive {
 		o.Note("error", "%v", err)
 		return o.Finish(ExitRefused, data)
 	}
@@ -316,6 +314,18 @@ func devCutover(env *Env, args []string) int {
 		env.Out.Note("error", "no module %s", fs.Arg(0))
 		return env.Out.Finish(ExitFailed, nil)
 	}
+	if !*undo {
+		// apply would remove the links of a module this host doesn't enable.
+		res, err := s.repo.Resolve(s.host, env.hardware(s))
+		if err != nil {
+			env.Out.Note("error", "%v", err)
+			return env.Out.Finish(ExitFailed, nil)
+		}
+		if !slices.ContainsFunc(res.Enabled, func(e *manifest.Module) bool { return e.ID == m.ID }) {
+			env.Out.Note("error", "%s is not enabled for this host; enable it in host.toml first", m.ID)
+			return env.Out.Finish(ExitRefused, nil)
+		}
+	}
 	if !env.Roots.Sandbox {
 		if !s.host.IsLive(m.ID) {
 			env.Out.Note("error", "%s is not in [live] modules in host.toml; add it there to cut it over", m.ID)
@@ -377,4 +387,12 @@ func (env *Env) trackedFiles(checkout string, legacy []string) (map[string]bool,
 		}
 	}
 	return set, nil
+}
+
+// hardware is the host file's override, else detection.
+func (env *Env) hardware(s *setup) hw.Info {
+	if s.host.Hardware != nil {
+		return *s.host.Hardware
+	}
+	return hw.Detect(env.Roots)
 }
