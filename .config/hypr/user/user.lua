@@ -102,7 +102,7 @@ hl.bind("SUPER + Return", hl.dsp.exec_cmd("wezterm"))
 hl.bind("SUPER + SHIFT + Return", hl.dsp.exec_cmd("wezterm connect unix")) -- persistent sessions
 hl.bind("SUPER + CTRL + ALT + L", hl.dsp.exec_cmd("pidof hyprlock || hyprlock"), { locked = true }) -- recover a dead lock screen
 hl.bind("SUPER + SHIFT + Y", hl.dsp.exec_cmd(
-    "wezterm start --class sysdiag-report -- sh -c '$HOME/.local/bin/sysdiag; printf \"\\npress enter to close\"; read -r _'"
+    "wezterm start --class sysdiag-report -- sh -c 'overdrive doctor -v; printf \"\\npress enter to close\"; read -r _'"
 ))
 
 -- Window rules

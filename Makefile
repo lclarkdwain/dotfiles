@@ -32,8 +32,13 @@ link: backup submodules
 	@$(MKDIR_CMD) -p $(XDG_CONFIG_HOME) $(HOME)/.local/share/applications
 	@$(STOW_CMD) -t $(HOME) zsh
 	@echo "Linking .config (removing any conflicts)..."
-	@for dir in .config/*/; do \
+	@ledger="$${XDG_STATE_HOME:-$$HOME/.local/state}/overdrive/ledger.json"; \
+	for dir in .config/*/; do \
 		folder=$$(basename $$dir); \
+		if [ -f "$$ledger" ] && grep -qF "\"\$$XDG_CONFIG_HOME/$$folder\"" "$$ledger"; then \
+			echo "Keeping $(XDG_CONFIG_HOME)/$$folder: overdrive manages it (see overdrive apply --plan)"; \
+			continue; \
+		fi; \
 		if [ -e "$(XDG_CONFIG_HOME)/$$folder" ] && [ ! -L "$(XDG_CONFIG_HOME)/$$folder" ]; then \
 			echo "Removing conflicting: $(XDG_CONFIG_HOME)/$$folder"; \
 			$(RM_CMD) "$(XDG_CONFIG_HOME)/$$folder"; \

@@ -77,13 +77,14 @@ create_bind(vars.kbWallpaper, shell("wallpaper"))
 create_bind(vars.kbCheatSheet, shell("keys"))
 create_bind(vars.kbKillMode, shell("kill"))
 
--- Lock via hypridle's overdrive-lock; restore stops a stuck shell, unlocks with hyprlock, then restarts the shell
+-- Lock via hypridle's `overdrive lock`; restore stops a stuck shell, unlocks with hyprlock, then restarts it.
+-- Restore uses systemctl, not overdrive, so it works even when the overdrive binary is what broke.
 create_bind(vars.kbLock, hl.dsp.exec_cmd("loginctl lock-session"))
-create_bind(vars.kbRestoreLock, hl.dsp.exec_cmd('pidof hyprlock || { ' .. bin .. 'overdrive-stop; hyprlock && rm -f "${XDG_RUNTIME_DIR:-/tmp}/overdrive-locked"; ' .. bin .. 'overdrive-restart; }'), locked)
+create_bind(vars.kbRestoreLock, hl.dsp.exec_cmd('pidof hyprlock || { systemctl --user stop overdrive-shell.service; hyprlock && rm -f "${XDG_RUNTIME_DIR:-/tmp}/overdrive-locked"; systemctl --user reset-failed overdrive-shell.service; systemctl --user start overdrive-shell.service; }'), locked)
 
 -- Stop/restart the shell
-create_bind("CTRL + SUPER + SHIFT + R", hl.dsp.exec_cmd(bin .. "overdrive-stop"), release)
-create_bind("CTRL + SUPER + ALT + R", hl.dsp.exec_cmd(bin .. "overdrive-restart"), release)
+create_bind("CTRL + SUPER + SHIFT + R", hl.dsp.exec_cmd("overdrive shell stop"), release)
+create_bind("CTRL + SUPER + ALT + R", hl.dsp.exec_cmd("overdrive shell restart"), release)
 
 for i = 1, 10 do
     local key = i % 10 -- 10 maps to key 0
