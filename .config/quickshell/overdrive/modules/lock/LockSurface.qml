@@ -66,9 +66,13 @@ Item {
 
     // keys feed the shared buffer, whichever screen has focus
     Item {
+        id: keyTarget
         anchors.fill: parent
         focus: true
         Component.onCompleted: forceActiveFocus()
+        // take key focus back whenever it's lost; nothing else on the lock takes keys
+        onActiveFocusChanged: if (!activeFocus)
+            Qt.callLater(() => keyTarget.forceActiveFocus())
 
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
