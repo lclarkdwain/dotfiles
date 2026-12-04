@@ -1,0 +1,5 @@
+summary = "yazi file manager with previews"
+default = true
+
+[packages]
+repo = ["yazi", "ffmpeg", "7zip", "jq", "poppler", "fd", "ripgrep", "fzf", "resvg", "imagemagick"]

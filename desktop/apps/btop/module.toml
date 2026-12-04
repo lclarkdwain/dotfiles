@@ -1,0 +1,5 @@
+summary = "btop resource monitor"
+default = true
+
+[packages]
+repo = ["btop"]
