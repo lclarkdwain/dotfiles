@@ -241,7 +241,7 @@ func TestLiveRefused(t *testing.T) {
 	if _, err := f.eng.Apply(&Plan{}, f.ledger); err != root.ErrLiveWrite {
 		t.Errorf("live apply: %v", err)
 	}
-	if _, err := f.eng.Cutover(f.checkout, &manifest.Module{}); err != root.ErrLiveWrite {
+	if _, err := f.eng.Cutover(f.checkout, &manifest.Module{}, nil); err != root.ErrLiveWrite {
 		t.Errorf("live cutover: %v", err)
 	}
 }
@@ -268,8 +268,9 @@ func TestCutoverFolded(t *testing.T) {
 	}
 	m := f.module("desktop/apps/btop", nil)
 	m.Legacy = []string{".config/btop"}
+	tracked := map[string]bool{".config/btop/btop.conf": true}
 
-	steps, err := f.eng.Cutover(f.checkout, m)
+	steps, err := f.eng.Cutover(f.checkout, m, tracked)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,8 +281,14 @@ func TestCutoverFolded(t *testing.T) {
 	if err != nil || !fi.IsDir() {
 		t.Fatalf("deployed path is not a real directory: %v", err)
 	}
-	if readFile(t, filepath.Join(deployed, "themes", "t.theme")) != "theme" {
-		t.Error("nested file not reachable after the swap")
+	if readFile(t, filepath.Join(deployed, "btop.conf")) != "conf" {
+		t.Error("tracked file not reachable after the swap")
+	}
+	if fi, err := os.Lstat(filepath.Join(deployed, "themes", "t.theme")); err != nil || !fi.Mode().IsRegular() {
+		t.Error("the generated file is not a real file after the swap")
+	}
+	if _, err := os.Lstat(filepath.Join(m.Dir, "config", "btop", "themes")); !os.IsNotExist(err) {
+		t.Error("the generated file was copied into the module")
 	}
 	if _, err := os.Lstat(legacy); !os.IsNotExist(err) {
 		t.Error("legacy source still in place")
@@ -296,10 +303,44 @@ func TestCutoverFolded(t *testing.T) {
 
 	// The engine now sees the cut-over files as its own, unchanged.
 	p := f.plan(m)
-	expect(t, p, map[string]Op{"$XDG_CONFIG_HOME/btop/btop.conf": OpKeep, "$XDG_CONFIG_HOME/btop/themes/t.theme": OpKeep})
+	expect(t, p, map[string]Op{"$XDG_CONFIG_HOME/btop/btop.conf": OpKeep})
 
-	if _, err := f.eng.Cutover(f.checkout, m); err == nil {
+	if _, err := f.eng.Cutover(f.checkout, m, tracked); err == nil {
 		t.Error("a second cutover was accepted")
+	}
+
+	// Undo lands on the Stow layout again, generated file included.
+	os.WriteFile(filepath.Join(m.Dir, "config", "btop", "btop.conf"), []byte("edited"), 0o644)
+	if _, err := f.eng.UndoCutover(f.checkout, m); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.Readlink(deployed); got != relTarget {
+		t.Errorf("deployed path is not the Stow link again: %q", got)
+	}
+	if readFile(t, filepath.Join(legacy, "btop.conf")) != "edited" || readFile(t, filepath.Join(legacy, "themes", "t.theme")) != "theme" {
+		t.Error("undo lost an edit or the generated file")
+	}
+	if _, err := os.Lstat(filepath.Join(m.Dir, "config")); !os.IsNotExist(err) {
+		t.Error("module copy left behind")
+	}
+	if len(f.eng.Ledger.ByModule(m.ID)) != 0 {
+		t.Error("ledger entries left behind")
+	}
+	if entries, _ := os.ReadDir(f.roots.Config); len(entries) != 1 {
+		t.Errorf("temporary files left in the config dir: %v", entries)
+	}
+}
+
+func TestCutoverNeedsATrackedFile(t *testing.T) {
+	f := newFixture(t, "dev")
+	f.write(filepath.Join(f.checkout, ".config", "x", "gen"), "g")
+	m := f.module("desktop/apps/x", nil)
+	m.Legacy = []string{".config/x"}
+	if _, err := f.eng.Cutover(f.checkout, m, nil); err == nil {
+		t.Error("a path with no tracked file was cut over")
+	}
+	if _, err := os.Lstat(filepath.Join(f.checkout, ".config", "x", "gen")); err != nil {
+		t.Error("the refused cutover touched the source")
 	}
 }
 
@@ -313,7 +354,7 @@ func TestCutoverPerFileLinks(t *testing.T) {
 	m := f.module("personal/claude", nil)
 	m.Legacy = []string{"claude/.claude-x/settings.json"}
 
-	steps, err := f.eng.Cutover(f.checkout, m)
+	steps, err := f.eng.Cutover(f.checkout, m, map[string]bool{"claude/.claude-x/settings.json": true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,12 +364,27 @@ func TestCutoverPerFileLinks(t *testing.T) {
 	if tgt, _ := os.Readlink(deployed); tgt != filepath.Join(m.Dir, "home", ".claude-x", "settings.json") {
 		t.Errorf("link points to %q", tgt)
 	}
+	if _, err := f.eng.UndoCutover(f.checkout, m); err != nil {
+		t.Fatal(err)
+	}
+	if tgt, _ := os.Readlink(deployed); resolve(deployed, tgt) != legacy || readFile(t, legacy) != "{}" {
+		t.Errorf("undo left the link at %q", tgt)
+	}
+}
+
+func TestLiveCutoverNeedsAllowLive(t *testing.T) {
+	f := newFixture(t, "dev")
+	f.eng.Roots.Sandbox = false
+	m := &manifest.Module{ID: "desktop/apps/x", Legacy: []string{".config/x"}}
+	if _, err := f.eng.UndoCutover(f.checkout, m); err != root.ErrLiveWrite {
+		t.Errorf("live undo: %v", err)
+	}
 }
 
 func TestCutoverCheckoutOutsideSandbox(t *testing.T) {
 	f := newFixture(t, "dev")
 	m := &manifest.Module{ID: "desktop/apps/x", Legacy: []string{".config/x"}}
-	if _, err := f.eng.Cutover(t.TempDir(), m); err == nil {
+	if _, err := f.eng.Cutover(t.TempDir(), m, nil); err == nil {
 		t.Error("a sandboxed cutover on an outside checkout was accepted")
 	}
 }

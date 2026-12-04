@@ -4,6 +4,7 @@ package manifest
 
 import (
 	"io/fs"
+	"slices"
 
 	"overdrive/internal/hw"
 )
@@ -104,6 +105,11 @@ type Host struct {
 // Live lists the modules allowed to write to the real system during the cutover.
 type Live struct {
 	Modules []string `toml:"modules"`
+}
+
+// IsLive reports whether a module may write to the real system before the end of the cutover.
+func (h *Host) IsLive(id string) bool {
+	return slices.Contains(h.Live.Modules, id)
 }
 
 // Repo is every module and profile in a checkout or in /usr/share/overdrive.

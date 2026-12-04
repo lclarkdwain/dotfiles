@@ -121,6 +121,17 @@ func cmdApply(env *Env, args []string) int {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitFailed, nil)
 	}
+	if !env.Roots.Sandbox {
+		var live []*manifest.Module
+		for _, m := range res.Enabled {
+			if s.host.IsLive(m.ID) {
+				live = append(live, m)
+			} else {
+				res.Filtered = append(res.Filtered, manifest.Filtered{Module: m, Reason: "not live yet ([live] in host.toml)"})
+			}
+		}
+		res.Enabled = live
+	}
 	data := applyData{Hardware: info}
 	for _, m := range res.Enabled {
 		data.Modules = append(data.Modules, m.ID)
@@ -131,6 +142,17 @@ func cmdApply(env *Env, args []string) int {
 	if data.Plan, err = s.eng.Plan(res.Enabled); err != nil {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitFailed, nil)
+	}
+	if !env.Roots.Sandbox {
+		// Before the end of the cutover, live writes stay inside [live] modules, removals too.
+		kept := data.Plan.Actions[:0]
+		for _, a := range data.Plan.Actions {
+			if a.Op == engine.OpKeep || s.host.IsLive(a.Module) {
+				kept = append(kept, a)
+			}
+		}
+		data.Plan.Actions = kept
+		s.eng.AllowLive = true
 	}
 	return env.deploy(s, &data, preview)
 }
@@ -276,6 +298,7 @@ func opColor(op engine.Op) string {
 
 func devCutover(env *Env, args []string) int {
 	fs := env.flags("dev cutover")
+	undo := fs.Bool("undo", false, "put the module's legacy Stow paths back")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -283,11 +306,7 @@ func devCutover(env *Env, args []string) int {
 		fmt.Fprintln(env.Stderr, "overdrive dev cutover: name exactly one module")
 		return ExitUsage
 	}
-	if err := env.Roots.CheckWrite(); err != nil {
-		env.Out.Note("error", "%v", err)
-		return env.Out.Finish(ExitRefused, nil)
-	}
-	s, code := env.load(true)
+	s, code := env.load(!env.Global.DryRun)
 	if s == nil {
 		return code
 	}
@@ -297,7 +316,37 @@ func devCutover(env *Env, args []string) int {
 		env.Out.Note("error", "no module %s", fs.Arg(0))
 		return env.Out.Finish(ExitFailed, nil)
 	}
-	steps, err := s.eng.Cutover(s.checkout, m)
+	if !env.Roots.Sandbox {
+		if !s.host.IsLive(m.ID) {
+			env.Out.Note("error", "%s is not in [live] modules in host.toml; add it there to cut it over", m.ID)
+			return env.Out.Finish(ExitRefused, nil)
+		}
+		s.eng.AllowLive = true
+	}
+	verb := "cut over"
+	if *undo {
+		verb = "undo the cutover of"
+	}
+	for _, l := range m.Legacy {
+		env.Out.Printf("%s %s\n", env.Out.paint(dim, verb), l)
+	}
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	if !env.Roots.Sandbox && !env.confirm(fmt.Sprintf("%s %s on the live system?", verb, m.ID)) {
+		env.Out.Note("error", "not confirmed (no terminal: pass --yes)")
+		return env.Out.Finish(ExitRefused, nil)
+	}
+	var steps []engine.CutoverStep
+	var err error
+	if *undo {
+		steps, err = s.eng.UndoCutover(s.checkout, m)
+	} else {
+		var tracked map[string]bool
+		if tracked, err = env.trackedFiles(s.checkout, m.Legacy); err == nil {
+			steps, err = s.eng.Cutover(s.checkout, m, tracked)
+		}
+	}
 	data := applyData{Modules: []string{m.ID}, Steps: steps}
 	for _, st := range steps {
 		env.Out.Printf("%s → %s (%s)\n", st.Legacy, st.Moved, st.Swap)
@@ -309,6 +358,23 @@ func devCutover(env *Env, args []string) int {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitFailed, data)
 	}
-	env.Out.Printf("remove the legacy list from %s/module.toml and run apply\n", m.ID)
+	if !*undo {
+		env.Out.Printf("next: remove the legacy list from %s/module.toml and run apply\n", m.ID)
+	}
 	return env.Out.Finish(ExitOK, data)
+}
+
+// trackedFiles asks git which files under the legacy paths are tracked.
+func (env *Env) trackedFiles(checkout string, legacy []string) (map[string]bool, error) {
+	out, err := env.Run.Output(env.Ctx, "git", append([]string{"-C", checkout, "ls-files", "-z", "--"}, legacy...)...)
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files: %w", err)
+	}
+	set := map[string]bool{}
+	for _, f := range strings.Split(out, "\x00") {
+		if f != "" {
+			set[f] = true
+		}
+	}
+	return set, nil
 }
