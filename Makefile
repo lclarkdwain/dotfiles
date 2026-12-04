@@ -102,9 +102,6 @@ ifeq ($(OS), darwin)
 else ifeq ($(DISTRO), arch)
 	@echo "detected arch linux"
 	@bash scripts/install-arch.sh
-else ifeq ($(DISTRO), ubuntu)
-	@echo "detected ubuntu"
-	@bash scripts/install-ubuntu.sh
 else ifeq ($(DISTRO), fedora)
 	@echo "detected fedora"
 	# TODO: @bash scripts/install-fedora.sh
