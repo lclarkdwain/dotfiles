@@ -112,6 +112,7 @@ type legacyPlan struct {
 	st                                     CutoverStep
 	src, local, linked, links              []string
 	folded, done                           bool
+	generated                              bool // git tracks nothing here: only generated files
 }
 
 func (e *Engine) prepareLegacy(checkout string, m *manifest.Module, legacy string, tracked map[string]bool) (legacyPlan, error) {
@@ -146,12 +147,16 @@ func (e *Engine) prepareLegacy(checkout string, m *manifest.Module, legacy strin
 			lp.local = append(lp.local, f)
 		}
 	}
-	if len(lp.src) == 0 && len(lp.linked) == 0 {
-		return lp, errors.New("git tracks no file here")
-	}
 	link, linkErr := os.Readlink(deployed)
 	lp.link = link
 	lp.folded = linkErr == nil && resolve(deployed, link) == lp.oldSrc && files[0] != "."
+	if len(lp.src) == 0 && len(lp.linked) == 0 {
+		if !lp.folded || len(lp.local) == 0 {
+			return lp, errors.New("git tracks no file here")
+		}
+		lp.generated = true // the deployed path becomes a real directory of the generated files
+		lp.st.Moved = legacy
+	}
 	if lp.folded {
 		return lp, nil
 	}
@@ -197,7 +202,11 @@ func (e *Engine) cutoverOne(m *manifest.Module, lp legacyPlan) (CutoverStep, err
 			}
 		}
 		st.Swap = "finished"
-		if err := sameFiles(lp.oldSrc, lp.newSrc); err != nil {
+		copied := lp.newSrc
+		if _, err := os.Lstat(copied); os.IsNotExist(err) {
+			copied = lp.deployed // generated only: the real files are in the deployed directory
+		}
+		if err := sameFiles(lp.oldSrc, copied); err != nil {
 			return st, err
 		}
 		return st, os.RemoveAll(lp.oldSrc)
@@ -212,6 +221,9 @@ func (e *Engine) cutoverOne(m *manifest.Module, lp legacyPlan) (CutoverStep, err
 			return st, err
 		}
 		st.Swap = "exchanged"
+		if lp.generated {
+			st.Swap = "generated files kept, made real"
+		}
 		return st, os.RemoveAll(lp.oldSrc)
 	}
 	relinked, err := e.relink(m.ID, lp.deployed, lp.oldSrc, lp.newSrc, lp.src)
@@ -348,6 +360,12 @@ func (e *Engine) undoOne(checkout string, m *manifest.Module, legacy string) (Cu
 		return st, errors.New("the source is both in the checkout and in the module; compare them and remove one")
 	}
 	files, err := treeFiles(newSrc)
+	if errors.Is(err, fs.ErrNotExist) {
+		// Generated only: nothing moved to the module; the files come back from the deployed directory.
+		if en, ok := e.Ledger.Get(st.Deployed); ok && en.ReplacedLink != "" {
+			files, err = nil, os.MkdirAll(oldSrc, 0o755)
+		}
+	}
 	if err != nil {
 		return st, err
 	}

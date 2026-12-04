@@ -543,3 +543,59 @@ func TestCutoverChecksEveryPathFirst(t *testing.T) {
 		t.Errorf("a second undo failed: %v", err)
 	}
 }
+
+func TestCutoverGeneratedOnly(t *testing.T) {
+	f := newFixture(t, "dev")
+	legacy := filepath.Join(f.checkout, ".config", "starship")
+	f.write(filepath.Join(legacy, "starship.toml"), "rendered")
+	deployed := filepath.Join(f.roots.Config, "starship")
+	os.Symlink(legacy, deployed)
+	m := f.module("desktop/home/starship", nil)
+	m.Legacy = []string{".config/starship"}
+
+	steps, err := f.eng.Cutover(f.checkout, m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if steps[0].Swap != "generated files kept, made real" || steps[0].Moved != ".config/starship" {
+		t.Errorf("steps %+v", steps)
+	}
+	if fi, err := os.Lstat(filepath.Join(deployed, "starship.toml")); err != nil || !fi.Mode().IsRegular() || readFile(t, filepath.Join(deployed, "starship.toml")) != "rendered" {
+		t.Error("the generated file is not a real file in a real directory")
+	}
+	if _, err := os.Lstat(legacy); !os.IsNotExist(err) {
+		t.Error("legacy source still in place")
+	}
+	if _, err := os.Lstat(filepath.Join(m.Dir, "config")); !os.IsNotExist(err) {
+		t.Error("a module copy was made of generated files")
+	}
+	if _, err := f.eng.Cutover(f.checkout, m, nil); err != nil {
+		t.Errorf("a repeated cutover failed: %v", err)
+	}
+
+	os.WriteFile(filepath.Join(deployed, "starship.toml"), []byte("rerendered"), 0o644)
+	if _, err := f.eng.UndoCutover(f.checkout, m); err != nil {
+		t.Fatal(err)
+	}
+	if tgt, _ := os.Readlink(deployed); tgt != legacy {
+		t.Errorf("undo left %q", tgt)
+	}
+	if readFile(t, filepath.Join(legacy, "starship.toml")) != "rerendered" {
+		t.Error("the generated file did not come back to the checkout")
+	}
+	if _, err := f.eng.UndoCutover(f.checkout, m); err != nil {
+		t.Errorf("a second undo failed: %v", err)
+	}
+}
+
+func TestCutoverRefusesAnEmptyUnfoldedPath(t *testing.T) {
+	f := newFixture(t, "dev")
+	legacy := filepath.Join(f.checkout, ".config", "starship")
+	f.write(filepath.Join(legacy, "starship.toml"), "rendered")
+	os.MkdirAll(filepath.Join(f.roots.Config, "starship"), 0o755)
+	m := f.module("desktop/home/starship", nil)
+	m.Legacy = []string{".config/starship"}
+	if _, err := f.eng.Cutover(f.checkout, m, nil); err == nil {
+		t.Error("an untracked path that is not a Stow folder link was accepted")
+	}
+}
