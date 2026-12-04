@@ -1,0 +1,5 @@
+summary   = "overdrive-shell: the Quickshell bar, launcher, panels and lock screen"
+default   = true
+requires  = ["desktop/session", "desktop/theme"]
+# One link, not a link per file: Quickshell's hot reload loses files that git or an editor replaces.
+link_dirs = ["config/quickshell/overdrive"]

@@ -26,7 +26,7 @@ Page {
     }
 
     function setWallpaper(path) {
-        Quickshell.execDetached([home + "/.local/bin/overdrive-wallpaper", path]);
+        Quickshell.execDetached(["overdrive", "wallpaper", "set", path]);
         current = path;
     }
 
@@ -55,7 +55,7 @@ Page {
 
     Process {
         id: buildThumbs
-        command: [root.home + "/.local/bin/overdrive-wallpaper", "--thumbs"]
+        command: ["overdrive", "wallpaper", "thumbs"]
     }
 
     // save the choice and render it; overdrive theme also reloads Hyprland, kitty and Zen

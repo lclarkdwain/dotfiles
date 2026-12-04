@@ -20,7 +20,7 @@ Scope {
     property int revision: 0
 
     function apply(path) {
-        Quickshell.execDetached([home + "/.local/bin/overdrive-wallpaper", path]);
+        Quickshell.execDetached(["overdrive", "wallpaper", "set", path]);
         current = path;
         Panels.close();
     }
@@ -60,7 +60,7 @@ Scope {
 
     Process {
         id: buildThumbs
-        command: [root.home + "/.local/bin/overdrive-wallpaper", "--thumbs"]
+        command: ["overdrive", "wallpaper", "thumbs"]
         onExited: root.revision++
     }
 

@@ -1,5 +1,5 @@
 pragma Singleton
-// Pending package updates, from the cache overdrive-updates writes (total, repo, AUR)
+// Pending package updates, from the cache `overdrive update --check` writes (total, repo, AUR)
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -13,7 +13,7 @@ Singleton {
 
     // open a terminal running paru, then recount once it closes
     function update() {
-        Quickshell.execDetached([...Config.terminal, "sh", "-c", "paru; \"$HOME/.local/bin/overdrive-updates\"; printf '\\npress enter to close'; read -r _"]);
+        Quickshell.execDetached([...Config.terminal, "sh", "-c", "paru; overdrive update --check; printf '\\npress enter to close'; read -r _"]);
     }
 
     FileView {

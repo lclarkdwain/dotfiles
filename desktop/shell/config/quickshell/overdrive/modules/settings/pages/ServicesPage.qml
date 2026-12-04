@@ -11,9 +11,9 @@ Page {
     id: root
 
     readonly property var units: [
-        { unit: "overdrive-updates.timer", label: "UPDATE CHECK", description: "Counts pending updates after login and every 6 hours." },
+        { unit: "overdrive-update-check.timer", label: "UPDATE CHECK", description: "Counts pending updates after login and every 6 hours." },
         { unit: "sddm-sync.path", label: "LOGIN SCREEN SYNC", description: "Copies the wallpaper and palette to the SDDM theme." },
-        { unit: "sysdiag.timer", label: "HEALTH CHECK", description: "Post-login system health report, notifies on problems." },
+        { unit: "overdrive-doctor.timer", label: "HEALTH CHECK", description: "Post-login system health report, notifies on problems." },
         { unit: "hyprpolkitagent.service", label: "POLKIT AGENT", description: "Password prompts for admin actions." },
         { unit: "ydotool.service", label: "YDOTOOL", description: "Types the latest clipboard entry (Ctrl+Shift+Alt+V)." },
         { unit: "pipewire.service", label: "PIPEWIRE", description: "Audio and screen sharing." }

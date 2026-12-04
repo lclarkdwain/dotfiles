@@ -48,7 +48,7 @@ claude/.claude-personal/settings.json
 .config/overdrive/zen/userContent.css
 .config/qt5ct/colors/Overdrive.conf
 .config/qt6ct/colors/Overdrive.conf
-.config/quickshell/overdrive/theme/Theme.qml
+desktop/shell/config/quickshell/overdrive/theme/Theme.qml
 .config/spicetify/Themes/overdrive/color.ini
 .config/spicetify/Themes/overdrive/user.css
 .config/starship/starship.toml

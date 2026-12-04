@@ -45,7 +45,7 @@ Scope {
         const body = shown.join("\n") + (reboot ? "\nReboot to use the new kernel and drivers." : "");
         Quickshell.execDetached(["notify-send", "-a", "pacman", "-i", "package-x-generic", summary, body]);
         // the bar's update count reads the cache this rewrites
-        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/overdrive-updates"]);
+        Quickshell.execDetached(["overdrive", "update", "--check"]);
     }
 
     // from the end of the log on; --pid ties tail to the shell, so a restart leaves none behind

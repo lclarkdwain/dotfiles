@@ -39,7 +39,7 @@ Page {
 
     Process {
         id: recount
-        command: [Quickshell.env("HOME") + "/.local/bin/overdrive-updates"]
+        command: ["overdrive", "update", "--check"]
         onExited: root.load()
     }
 
