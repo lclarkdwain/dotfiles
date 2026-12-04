@@ -1,9 +1,11 @@
-summary = "Intel iGPU video decode (VA-API)"
-default = true
+summary  = "Intel iGPU video decode (VA-API) and Vulkan"
+default  = true
+requires = ["system/core/pacman"] # lib32-vulkan-intel is in multilib
 
-# vulkan-intel stays out: on a hybrid laptop it gives games a second, slower Vulkan device.
+# On a hybrid laptop games can see the iGPU as a second Vulkan device; prime-run or
+# DXVK_FILTER_DEVICE_NAME picks the dGPU.
 [packages]
-repo = ["libva", "intel-media-driver"]
+repo = ["libva", "intel-media-driver", "vulkan-intel", "lib32-vulkan-intel"]
 
 [when]
 gpu = "intel"

@@ -47,3 +47,8 @@ vm-test:
 # Prove the shell unit's systemd behaviour on throwaway user units (under a minute)
 session-test:
     cd cli && go test -tags session -count=1 -timeout 3m -v ./internal/sessiontest/
+
+# Re-run the Python overdrive-theme on the repo's schemes into tests/golden, then compare the Go port
+golden:
+    sh tests/golden/generate.sh
+    cd cli && go test -count=1 -run 'Golden|Theme' ./internal/theme/ ./internal/cli/

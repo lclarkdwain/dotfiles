@@ -1,0 +1,50 @@
+[
+    {
+        "id": -98,
+        "name": "special:scratch",
+        "monitor": "DP-1",
+        "windows": 1,
+        "hasfullscreen": false,
+        "lastwindowtitle": "Example window"
+    },
+    {
+        "id": 2,
+        "name": "2",
+        "monitor": "HDMI-A-1",
+        "windows": 1,
+        "hasfullscreen": false,
+        "lastwindowtitle": "Example window"
+    },
+    {
+        "id": 3,
+        "name": "3",
+        "monitor": "DP-1",
+        "windows": 1,
+        "hasfullscreen": false,
+        "lastwindowtitle": "Example window"
+    },
+    {
+        "id": 11,
+        "name": "11",
+        "monitor": "HDMI-A-1",
+        "windows": 1,
+        "hasfullscreen": false,
+        "lastwindowtitle": "Example window"
+    },
+    {
+        "id": 12,
+        "name": "12",
+        "monitor": "DP-1",
+        "windows": 1,
+        "hasfullscreen": false,
+        "lastwindowtitle": "Example window"
+    },
+    {
+        "id": 25,
+        "name": "25",
+        "monitor": "DP-1",
+        "windows": 1,
+        "hasfullscreen": false,
+        "lastwindowtitle": "Example window"
+    }
+]

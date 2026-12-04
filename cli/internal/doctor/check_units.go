@@ -31,7 +31,7 @@ func checkUnits(env *Env) []Finding {
 		return ok("No failed units")
 	}
 	return []Finding{{
-		Severity: Warn,
+		Severity: Error,
 		Title:    fmt.Sprintf("%d failed unit(s)", len(failed)),
 		Detail:   strings.Join(failed, "\n"),
 		Remedy:   "Read why with `journalctl -u <unit>` (add --user for user units), then `systemctl reset-failed <unit>`",

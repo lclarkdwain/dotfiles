@@ -1,0 +1,11 @@
+[Unit]
+Description=Overdrive wallpaper
+PartOf=graphical-session.target
+After=graphical-session.target hyprpaper.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/overdrive wallpaper restore
+
+[Install]
+WantedBy=graphical-session.target

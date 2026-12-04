@@ -1,0 +1,609 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"overdrive/internal/doctor"
+	"overdrive/internal/hw"
+	"overdrive/internal/manifest"
+	"overdrive/internal/pkgbuild"
+	"overdrive/internal/snapshot"
+	"overdrive/internal/update"
+	"overdrive/internal/version"
+)
+
+func init() {
+	register(command{name: "update", summary: "update Overdrive, or with --system Arch (--check counts what is pending)", run: cmdUpdate})
+}
+
+// stepExec runs one system-changing step: with the terminal attached, or captured when its
+// output is needed. A sandbox prints it instead; tests replace it.
+var stepExec = func(env *Env, argv []string, capture bool) (string, error) {
+	if env.Roots.Sandbox {
+		env.Out.Printf("%s %s\n", env.Out.paint(dim, "sandbox, not run:"), strings.Join(argv, " "))
+		return "", nil
+	}
+	if capture {
+		return env.Run.Output(env.Ctx, argv[0], argv[1:]...)
+	}
+	fmt.Fprintf(env.Stdout, "==> %s\n", strings.Join(argv, " "))
+	c := exec.CommandContext(env.Ctx, argv[0], argv[1:]...)
+	c.Stdin, c.Stdout, c.Stderr = env.Stdin, env.Stdout, env.Stderr
+	return "", c.Run()
+}
+
+type updatePaths struct{ journal, news, progress, status, legacy, pkg string }
+
+func (env *Env) updatePaths() updatePaths {
+	st, cache := filepath.Join(env.Roots.State, "overdrive"), filepath.Join(env.Roots.Cache, "overdrive")
+	return updatePaths{
+		journal:  filepath.Join(st, "updates.json"),
+		news:     filepath.Join(st, "news.json"),
+		progress: filepath.Join(env.Roots.Runtime, "overdrive", "update.json"),
+		status:   filepath.Join(cache, "updates.json"),
+		legacy:   filepath.Join(cache, "updates"),
+		pkg:      filepath.Join(cache, "pkg"),
+	}
+}
+
+func cmdUpdate(env *Env, args []string) int {
+	fs := env.flags("update")
+	system := fs.Bool("system", false, "the Arch lane: news, pacman -Syu, trusted AUR upgrades, post-checks")
+	check := fs.Bool("check", false, "only count what is pending (exit 0, or 3 if anything is)")
+	ackNews := fs.Bool("ack-news", false, "mark the unread Arch news shown as read")
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(env.Stderr, "overdrive update: unexpected argument %q\n", fs.Arg(0))
+		return ExitUsage
+	}
+	if *check {
+		return updateCheck(env)
+	}
+	if err := env.Roots.CheckWrite(); err != nil {
+		env.Out.Note("error", "%v", err)
+		return env.Out.Finish(ExitRefused, nil)
+	}
+	s, code := env.load(!env.Global.DryRun)
+	if s == nil {
+		return code
+	}
+	defer s.unlock()
+	if *system {
+		return updateSystem(env, s, *ackNews)
+	}
+	return updateOverdrive(env, s)
+}
+
+// updateCheck replaces overdrive-updates. It needs no host file, and it writes only its caches.
+func updateCheck(env *Env) int {
+	p := env.updatePaths()
+	prev := update.LoadStatus(p.status)
+	if prev.Checked.IsZero() {
+		prev.Pending = update.ReadLegacy(p.legacy)
+	}
+	pend := update.Check(env.Ctx, env.Run, prev.Pending)
+	st := update.Status{Checked: time.Now().UTC(), Pending: pend, Stale: pend.RepoStale || pend.AURStale,
+		System: update.SystemStatus{Repo: pend.RepoCount, AUR: pend.AURCount, Kernel: update.KernelPending(pend.Repo)}}
+	st.System.NewsUnread = prev.System.NewsUnread
+	if items, err := update.FetchNews(env.Ctx); err == nil {
+		ns, _ := update.LoadNews(p.news, time.Now())
+		st.System.NewsUnread = len(update.Unread(items, ns))
+	} else {
+		st.Stale = true
+		env.Out.Note("warn", "arch news: %v", err)
+	}
+	st.Overdrive = env.overdriveAvailable()
+
+	o := env.Out
+	o.Printf("system: %d repo, %d aur", pend.RepoCount, pend.AURCount)
+	if st.System.Kernel {
+		o.Printf(", kernel")
+	}
+	if st.Stale {
+		o.Printf(" %s", o.paint(yellow, "(stale)"))
+	}
+	o.Printf("\nnews:   %d unread\n", st.System.NewsUnread)
+	o.Printf("overdrive: %s", st.Overdrive.Current)
+	if st.Overdrive.Available {
+		o.Printf(" → %s available", st.Overdrive.Latest)
+	}
+	o.Printf("\n")
+	if err := env.Roots.CheckWrite(); err != nil || env.Global.DryRun {
+		why := "dry run"
+		if err != nil {
+			why = err.Error()
+		}
+		o.Note("info", "caches not written: %s", why)
+	} else {
+		if err := st.Save(p.status); err != nil {
+			o.Note("error", "%v", err)
+			return o.Finish(ExitFailed, st)
+		}
+		if err := update.WriteLegacy(p.legacy, pend); err != nil {
+			o.Note("error", "%v", err)
+			return o.Finish(ExitFailed, st)
+		}
+	}
+	if pend.Total() > 0 || st.Overdrive.Available {
+		return o.Finish(ExitPending, st)
+	}
+	return o.Finish(ExitOK, st)
+}
+
+// overdriveAvailable asks the remote without fetching: dev mode compares the upstream branch
+// head with the local objects, release mode the newest v* tag with this build.
+func (env *Env) overdriveAvailable() update.OverdriveStatus {
+	st := update.OverdriveStatus{Current: version.Version, Latest: version.Version}
+	h, err := manifest.LoadHost(filepath.Join(env.Roots.Config, "overdrive", "host.toml"))
+	if err != nil {
+		return st
+	}
+	git := func(dir string, a ...string) (string, error) {
+		out, err := env.Run.Output(env.Ctx, "git", append([]string{"-C", dir}, a...)...)
+		return strings.TrimSpace(out), err
+	}
+	if h.Mode == "dev" {
+		dir := expandHome(env, h.Checkout)
+		up, err := git(dir, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+		remote, branch, ok := strings.Cut(up, "/")
+		if err != nil || !ok {
+			return st
+		}
+		out, err := git(dir, "ls-remote", remote, "refs/heads/"+branch)
+		if f := strings.Fields(out); err == nil && len(f) > 0 {
+			st.Latest = f[0][:min(12, len(f[0]))]
+			_, missing := git(dir, "cat-file", "-e", f[0]+"^{commit}")
+			st.Available = missing != nil
+		}
+		return st
+	}
+	out, err := git(filepath.Join(env.Roots.Data, "overdrive", "src"), "ls-remote", "--tags", "--refs", "origin", "v*")
+	if err != nil {
+		return st
+	}
+	var tags []string
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Fields(l); len(f) == 2 {
+			tags = append(tags, strings.TrimPrefix(f[1], "refs/tags/v"))
+		}
+	}
+	sort.Slice(tags, func(i, j int) bool { return versionLess(tags[i], tags[j]) })
+	if len(tags) > 0 {
+		st.Latest = tags[len(tags)-1]
+		st.Available = versionLess(st.Current, st.Latest)
+	}
+	return st
+}
+
+// versionLess compares dotted numeric versions; anything not numeric sorts first.
+func versionLess(a, b string) bool {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < max(len(pa), len(pb)); i++ {
+		var x, y int
+		if i < len(pa) {
+			x, _ = strconv.Atoi(pa[i])
+		}
+		if i < len(pb) {
+			y, _ = strconv.Atoi(pb[i])
+		}
+		if x != y {
+			return x < y
+		}
+	}
+	return false
+}
+
+func expandHome(env *Env, p string) string {
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		return filepath.Join(env.Roots.Home, rest)
+	}
+	return p
+}
+
+// run is one update run: its journal entry, its progress file and its snapshot pair.
+type updateRun struct {
+	env     *Env
+	paths   updatePaths
+	journal *update.Journal
+	entry   update.Entry
+	prog    *update.Progress
+	snapper bool
+}
+
+func (env *Env) startRun(lane update.Lane, steps int) (*updateRun, error) {
+	p := env.updatePaths()
+	j, err := update.LoadJournal(p.journal)
+	if err != nil {
+		return nil, err
+	}
+	_, err = os.Stat(env.Roots.SysPath("etc/snapper/configs/root"))
+	if env.Global.DryRun {
+		p.progress = ""
+	}
+	return &updateRun{env: env, paths: p, journal: j, snapper: err == nil,
+		entry: update.Entry{Lane: lane, Kind: "update", Started: time.Now().UTC(), Result: "running"},
+		prog:  update.NewProgress(p.progress, lane, steps, time.Now)}, nil
+}
+
+func (u *updateRun) desc() string {
+	if u.entry.Lane == update.LaneSystem {
+		return "overdrive update --system"
+	}
+	return "overdrive update"
+}
+
+// snap takes the pre (pre == 0) or post snapshot of the run; no snapper config means no pair.
+func (u *updateRun) snap(pre int) int {
+	if !u.snapper {
+		if pre == 0 {
+			u.env.Out.Note("warn", "no snapper root config: this run has no snapshot to roll back to")
+		}
+		return 0
+	}
+	typ := map[bool]string{true: "pre", false: "post"}[pre == 0]
+	out, err := stepExec(u.env, append([]string{"sudo"}, snapshot.CreateArgs(typ, u.desc(), pre)...), true)
+	if err != nil {
+		u.env.Out.Note("warn", "%s snapshot: %v", typ, err)
+		return 0
+	}
+	n, err := snapshot.ParseNumber(out)
+	if err != nil && !u.env.Roots.Sandbox {
+		u.env.Out.Note("warn", "%s snapshot: %v", typ, err)
+	}
+	return n
+}
+
+// installed is `pacman -Q`, recorded before and after so a run says what it changed.
+func (u *updateRun) installed() []string {
+	out, err := u.env.Run.Output(u.env.Ctx, "pacman", "-Q")
+	if err != nil {
+		return nil
+	}
+	return strings.Split(strings.TrimSpace(out), "\n")
+}
+
+// finish records the result; the journal write is what rollback reads, so its failure counts.
+func (u *updateRun) finish(code int, msg string) int {
+	o := u.env.Out
+	u.entry.Ended = time.Now().UTC()
+	result := "ok"
+	switch code {
+	case ExitOK:
+		u.entry.Result = "ok"
+	case ExitRefused, ExitPending:
+		result = "refused"
+		u.entry.Result = "refused: " + msg
+	default:
+		result = "failed"
+		u.entry.Result = "failed: " + msg
+	}
+	if u.entry.Pre > 0 || u.entry.OK() || result == "failed" {
+		u.journal.Runs = append(u.journal.Runs, u.entry)
+		if err := u.journal.Save(u.paths.journal); err != nil {
+			o.Note("error", "journal: %v", err)
+			code = ExitFailed
+		}
+	}
+	u.prog.Finish(result, msg)
+	if msg != "" && code != ExitOK {
+		o.Note("error", "%s", msg)
+	}
+	return o.Finish(code, u.entry)
+}
+
+func updateSystem(env *Env, s *setup, ackNews bool) int {
+	u, err := env.startRun(update.LaneSystem, 6)
+	if err != nil {
+		env.Out.Note("error", "%v", err)
+		return env.Out.Finish(ExitFailed, nil)
+	}
+	o := env.Out
+
+	u.prog.Set(update.PhaseNews, "Reading Arch news")
+	if code, msg := env.newsGate(u.paths.news, ackNews); code != ExitOK {
+		return u.finish(code, msg)
+	}
+	trust, err := pkgbuild.LoadTrust(filepath.Join(s.repo.Root, "packaging", "aur-trust.toml"))
+	if err != nil {
+		return u.finish(ExitFailed, err.Error())
+	}
+	pend := update.Check(env.Ctx, env.Run, update.Pending{})
+	aur, untrusted := update.SplitTrusted(pend.AUR, func(n string) bool { _, ok := trust[n]; return ok })
+	o.Printf("%d repo upgrades, %d AUR (%d on the trust list)\n", pend.RepoCount, pend.AURCount, len(aur))
+	for _, p := range untrusted {
+		o.Note("warn", "%s %s → %s is not on the AUR trust list; not built", p.Name, p.From, p.To)
+	}
+	if env.Global.DryRun {
+		return o.Finish(ExitOK, pend)
+	}
+	if !env.confirm("Upgrade the system?") {
+		return u.finish(ExitRefused, "not confirmed")
+	}
+
+	u.entry.Before = u.installed()
+	u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
+	u.entry.Pre = u.snap(0)
+	// SNAP_PAC_SKIP: the run's own pair replaces snap-pac's per-transaction pairs.
+	u.prog.Set(update.PhasePacman, fmt.Sprintf("Upgrading %d packages", pend.RepoCount))
+	pacman := []string{"sudo", "SNAP_PAC_SKIP=y", "pacman", "-Syu"}
+	if env.Global.Yes {
+		pacman = append(pacman, "--noconfirm")
+	}
+	if _, err := stepExec(env, pacman, false); err != nil {
+		return u.finish(ExitFailed, "pacman -Syu: "+err.Error())
+	}
+	u.prog.Set(update.PhaseAUR, fmt.Sprintf("Building %d AUR packages", len(aur)))
+	if len(aur) > 0 {
+		paru := append([]string{"env", "SNAP_PAC_SKIP=y", "paru", "--sudoflags", "--preserve-env=SNAP_PAC_SKIP", "-S", "--needed"}, update.Names(aur)...)
+		if env.Global.Yes {
+			paru = append(paru, "--noconfirm")
+		}
+		if _, err := stepExec(env, paru, false); err != nil {
+			return u.finish(ExitFailed, "paru: "+err.Error())
+		}
+	}
+	u.prog.Set(update.PhasePostChecks, "Checking the result")
+	env.postChecks()
+	u.prog.Set(update.PhaseSnapshotPost, "Taking the post snapshot")
+	if u.entry.Pre > 0 {
+		u.entry.Post = u.snap(u.entry.Pre)
+	}
+	u.entry.After = u.installed()
+	env.refreshCheck(u.paths)
+	return u.finish(ExitOK, "")
+}
+
+// newsGate stops the run on unread Arch news until --ack-news.
+func (env *Env) newsGate(path string, ack bool) (int, string) {
+	o := env.Out
+	items, err := update.FetchNews(env.Ctx)
+	if err != nil {
+		if ack {
+			o.Note("warn", "arch news: %v; going on because of --ack-news", err)
+			return ExitOK, ""
+		}
+		return ExitFailed, fmt.Sprintf("arch news: %v (read https://archlinux.org/news/, then rerun with --ack-news)", err)
+	}
+	st, err := update.LoadNews(path, time.Now())
+	if err != nil {
+		return ExitFailed, err.Error()
+	}
+	unread := update.Unread(items, st)
+	if len(unread) == 0 {
+		return ExitOK, ""
+	}
+	for _, it := range unread {
+		o.Printf("%s  %s\n  %s\n", it.Published.Local().Format("2006-01-02"), it.Title, o.paint(dim, it.Link))
+	}
+	if !ack {
+		return ExitPending, fmt.Sprintf("%d unread Arch news; read them, then rerun with --ack-news", len(unread))
+	}
+	if err := update.SaveNews(path, update.Ack(st, unread)); err != nil {
+		return ExitFailed, err.Error()
+	}
+	return ExitOK, ""
+}
+
+// postChecks reports, never fails the run: by now the upgrade has happened.
+func (env *Env) postChecks() {
+	o := env.Out
+	denv := &doctor.Env{Ctx: env.Ctx, Roots: env.Roots, Run: env.Run, Now: time.Now, UID: os.Getuid()}
+	rep := doctor.Run(denv, doctor.Checks(), []string{"packages", "kernel"})
+	for _, f := range rep.Findings {
+		if f.Severity == doctor.Warn || f.Severity == doctor.Error {
+			o.Note(string(f.Severity), "%s", f.Title)
+		}
+	}
+	for _, p := range update.DKMSProblems(env.Ctx, env.Run, env.Roots) {
+		o.Note("error", "%s: the next boot may have no driver", p)
+	}
+	if update.NvidiaMissing(env.Ctx, env.Run, env.Roots) {
+		o.Note("warn", "nvidia-utils is installed but the nvidia module is not loaded")
+	}
+}
+
+// refreshCheck rewrites the counts after a run, so the bar drops to zero at once.
+func (env *Env) refreshCheck(p updatePaths) {
+	pend := update.Check(env.Ctx, env.Run, update.Pending{})
+	st := update.LoadStatus(p.status)
+	st.Checked, st.Pending, st.Stale = time.Now().UTC(), pend, pend.RepoStale || pend.AURStale
+	st.System.Repo, st.System.AUR, st.System.Kernel = pend.RepoCount, pend.AURCount, update.KernelPending(pend.Repo)
+	st.Save(p.status)
+	update.WriteLegacy(p.legacy, pend)
+}
+
+func updateOverdrive(env *Env, s *setup) int {
+	if s.host.Mode != "dev" {
+		return updateRelease(env, s)
+	}
+	o := env.Out
+	git := func(a ...string) (string, error) {
+		out, err := env.Run.Output(env.Ctx, "git", append([]string{"-C", s.checkout}, a...)...)
+		return strings.TrimSpace(out), err
+	}
+	if dirty, err := git("status", "--porcelain"); err != nil || dirty != "" {
+		o.Note("error", "the checkout %s has uncommitted changes; commit or stash them first", env.Roots.Contract(s.checkout))
+		return o.Finish(ExitRefused, nil)
+	}
+	if _, err := git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"); err != nil {
+		o.Note("error", "the current branch has no upstream to update from")
+		return o.Finish(ExitRefused, nil)
+	}
+	u, err := env.startRun(update.LaneOverdrive, 7)
+	if err != nil {
+		o.Note("error", "%v", err)
+		return o.Finish(ExitFailed, nil)
+	}
+	if _, err := stepExec(env, []string{"git", "-C", s.checkout, "fetch", "--quiet"}, false); err != nil {
+		return u.finish(ExitFailed, "git fetch: "+err.Error())
+	}
+	incoming, _ := git("log", "--oneline", "HEAD..@{u}")
+	if incoming == "" {
+		o.Printf("already up to date\n")
+		return o.Finish(ExitOK, nil)
+	}
+	o.Printf("incoming:\n%s\n", indent(incoming))
+	if env.Global.DryRun {
+		return o.Finish(ExitOK, nil)
+	}
+	if !env.confirm("Pull, rebuild and apply?") {
+		return u.finish(ExitRefused, "not confirmed")
+	}
+	u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
+	u.entry.Pre = u.snap(0)
+	u.prog.Set(update.PhaseOverdrive, "Pulling")
+	if _, err := stepExec(env, []string{"git", "-C", s.checkout, "pull", "--ff-only"}, false); err != nil {
+		return u.finish(ExitFailed, "git pull --ff-only: "+err.Error())
+	}
+	return env.buildInstallApply(s, u)
+}
+
+// updateRelease follows signed tags in $XDG_DATA_HOME/overdrive/src. Without a tracked
+// allowed_signers file there is nothing to verify against, so it refuses.
+func updateRelease(env *Env, s *setup) int {
+	o := env.Out
+	signers := filepath.Join(s.repo.Root, "packaging", "allowed_signers")
+	if _, err := os.Stat(signers); errors.Is(err, fs.ErrNotExist) {
+		o.Note("error", "release updates verify tags against packaging/allowed_signers, which this build does not ship yet")
+		return o.Finish(ExitRefused, nil)
+	}
+	src := filepath.Join(env.Roots.Data, "overdrive", "src")
+	st := env.overdriveAvailable()
+	if !st.Available {
+		o.Printf("overdrive %s is the newest release\n", st.Current)
+		return o.Finish(ExitOK, st)
+	}
+	o.Printf("overdrive %s → %s\n", st.Current, st.Latest)
+	if env.Global.DryRun {
+		return o.Finish(ExitOK, st)
+	}
+	if !env.confirm("Install it?") {
+		return o.Finish(ExitRefused, st)
+	}
+	u, err := env.startRun(update.LaneOverdrive, 7)
+	if err != nil {
+		o.Note("error", "%v", err)
+		return o.Finish(ExitFailed, nil)
+	}
+	tag := "v" + st.Latest
+	for _, step := range [][]string{
+		{"git", "-C", src, "fetch", "--quiet", "--tags", "origin"},
+		{"git", "-C", src, "-c", "gpg.ssh.allowedSignersFile=" + signers, "verify-tag", tag},
+		{"git", "-C", src, "checkout", "--quiet", "--detach", tag},
+	} {
+		if _, err := stepExec(env, step, false); err != nil {
+			return u.finish(ExitFailed, strings.Join(step[3:], " ")+": "+err.Error())
+		}
+	}
+	u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
+	u.entry.Pre = u.snap(0)
+	s.checkout = src
+	return env.buildInstallApply(s, u)
+}
+
+// buildInstallApply rebuilds the split packages from s.checkout, installs them and applies.
+func (env *Env) buildInstallApply(s *setup, u *updateRun) int {
+	o := env.Out
+	data, err := env.resolvePlan(s)
+	if err != nil {
+		return u.finish(ExitFailed, err.Error())
+	}
+	u.prog.Set(update.PhaseOverdrive, "Building packages")
+	b, err := env.buildFor(s, data.res, !env.Roots.Sandbox)
+	if err != nil {
+		return u.finish(ExitFailed, err.Error())
+	}
+	u.entry.Version, u.entry.Builds = b.Version, b.Files
+	if len(b.paths) > 0 {
+		pacman := append([]string{"sudo", "SNAP_PAC_SKIP=y", "pacman", "-U", "--needed"}, b.paths...)
+		if env.Global.Yes {
+			pacman = append(pacman, "--noconfirm")
+		}
+		if _, err := stepExec(env, pacman, false); err != nil {
+			return u.finish(ExitFailed, "pacman -U: "+err.Error())
+		}
+	}
+	u.prog.Set(update.PhaseApply, "Applying")
+	if code := env.deployQuiet(s, data.applyData); code != ExitOK {
+		return u.finish(code, "apply failed")
+	}
+	u.prog.Set(update.PhasePostChecks, "Checking the result")
+	o.Printf("run overdrive doctor to check the result\n")
+	u.prog.Set(update.PhaseSnapshotPost, "Taking the post snapshot")
+	if u.entry.Pre > 0 {
+		u.entry.Post = u.snap(u.entry.Pre)
+	}
+	if removed, err := update.PruneBuilds(u.paths.pkg, update.KeepBuilds); err != nil {
+		o.Note("warn", "pruning old builds: %v", err)
+	} else if len(removed) > 0 && env.Global.Verbose > 0 {
+		o.Note("info", "pruned %d old package files", len(removed))
+	}
+	return u.finish(ExitOK, "")
+}
+
+type resolved struct {
+	*applyData
+	res *manifest.Resolution
+}
+
+// resolvePlan loads the modules from s.checkout, as the run just updated it, and plans them.
+func (env *Env) resolvePlan(s *setup) (resolved, error) {
+	repo, err := manifest.LoadRepo(s.checkout)
+	if err != nil {
+		return resolved{}, err
+	}
+	s.repo = repo
+	info := hw.Detect(env.Roots)
+	if s.host.Hardware != nil {
+		info = *s.host.Hardware
+	}
+	res, err := s.repo.Resolve(s.host, info)
+	if err != nil {
+		return resolved{}, err
+	}
+	data := &applyData{Hardware: info}
+	for _, m := range res.Enabled {
+		data.Modules = append(data.Modules, m.ID)
+	}
+	if data.Plan, err = s.eng.Plan(res.Enabled); err != nil {
+		return resolved{}, err
+	}
+	return resolved{data, res}, nil
+}
+
+// deployQuiet applies a plan inside a run without finishing the command's output.
+func (env *Env) deployQuiet(s *setup, data *applyData) int {
+	p := data.Plan
+	if len(p.Blocked()) > 0 {
+		for _, a := range p.Blocked() {
+			env.Out.Note("error", "blocked: %s (%s)", a.Path, a.Reason)
+		}
+		return ExitErrors
+	}
+	if p.Changes() == 0 {
+		return ExitOK
+	}
+	r, err := s.eng.Apply(p, s.ledgerPath)
+	if r != nil {
+		env.Out.Printf("applied %d of %d changes\n", len(r.Applied), p.Changes())
+	}
+	if err == nil && r != nil {
+		err = env.enableUserUnits(r)
+	}
+	if err != nil {
+		env.Out.Note("error", "%v", err)
+		return ExitFailed
+	}
+	return ExitOK
+}

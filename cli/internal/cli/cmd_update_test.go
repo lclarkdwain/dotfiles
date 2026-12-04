@@ -1,0 +1,188 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"overdrive/internal/run"
+	"overdrive/internal/update"
+)
+
+// updateSandbox lays out a dev-mode host with one module and a trust list naming paru.
+func updateSandbox(t *testing.T) string {
+	t.Helper()
+	sb := t.TempDir()
+	home := filepath.Join(sb, "home")
+	files := map[string]string{
+		".config/overdrive/host.toml":                "schema = 1\nprofile = \"p\"\ncheckout = \"~/co\"\n",
+		"co/profiles/p.toml":                         "modules = [\"desktop/apps/*\"]\n",
+		"co/desktop/apps/btop/module.toml":           "summary = \"btop\"\ndefault = true\n",
+		"co/desktop/apps/btop/config/btop/btop.conf": "x",
+		"co/packaging/aur-trust.toml":                "[paru]\nmaintainer = \"m\"\nreviewed = \"2026-12-04\"\nnote = \"n\"\n",
+	}
+	for p, c := range files {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	os.MkdirAll(filepath.Join(sb, "sysroot/etc/snapper/configs"), 0o755)
+	os.WriteFile(filepath.Join(sb, "sysroot/etc/snapper/configs/root"), nil, 0o644)
+	return sb
+}
+
+func withNews(t *testing.T, items []update.NewsItem, err error) {
+	prev := update.FetchNews
+	update.FetchNews = func(context.Context) ([]update.NewsItem, error) { return items, err }
+	t.Cleanup(func() { update.FetchNews = prev })
+}
+
+// withSteps records system-changing steps and answers snapper with numbers.
+func withSteps(t *testing.T) *[]string {
+	var calls []string
+	prev := stepExec
+	n := 40
+	stepExec = func(env *Env, argv []string, capture bool) (string, error) {
+		calls = append(calls, strings.Join(argv, " "))
+		if len(argv) > 2 && argv[1] == "snapper" {
+			n++
+			return strconv.Itoa(n) + "\n", nil
+		}
+		return "", nil
+	}
+	t.Cleanup(func() { stepExec = prev })
+	return &calls
+}
+
+func systemFake() *run.Fake {
+	return &run.Fake{Outputs: map[string]string{
+		"checkupdates": "linux 7.3.6-1 -> 7.3.7-1\nmesa 1 -> 2\n",
+		"paru -Qua":    "paru 2.2.0-1 -> 2.2.1-1\nsketchy-bin 1-1 -> 2-1\n",
+		"pacman -Q":    "linux 7.3.6-1\n",
+	}, Errors: map[string]error{}, Paths: map[string]bool{"paru": true}}
+}
+
+func TestUpdateCheckSandbox(t *testing.T) {
+	sb := updateSandbox(t)
+	f := systemFake()
+	f.Errors["git -C "+filepath.Join(sb, "home/co")+" rev-parse --abbrev-ref --symbolic-full-name @{u}"] = &run.ExitError{Code: 128}
+	withFake(t, f)
+	withNews(t, []update.NewsItem{{Title: "new", Published: time.Now().Add(-time.Hour)}}, nil)
+	code, out, errOut := runCLI(t, "--root", sb, "--json", "update", "--check")
+	if code != ExitPending {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	var env struct{ Data update.Status }
+	json.Unmarshal([]byte(out), &env)
+	if s := env.Data.System; s.Repo != 2 || s.AUR != 2 || !s.Kernel || s.NewsUnread != 1 {
+		t.Errorf("%+v", env.Data)
+	}
+	if b, _ := os.ReadFile(filepath.Join(sb, "home/.cache/overdrive/updates")); string(b) != "4 2 2\n" {
+		t.Errorf("legacy file %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(sb, "home/.cache/overdrive/updates.json")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestUpdateCheckLiveWritesNothing(t *testing.T) {
+	f := &run.Fake{Outputs: map[string]string{}, Errors: map[string]error{
+		"checkupdates": &run.ExitError{Code: 2},
+	}, Paths: map[string]bool{}}
+	withFake(t, f)
+	withNews(t, nil, nil)
+	if code, _, errOut := runCLI(t, "update", "--check"); code != ExitOK || !strings.Contains(errOut, "caches not written") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
+
+func TestUpdateSystemNewsGate(t *testing.T) {
+	sb := updateSandbox(t)
+	withFake(t, systemFake())
+	calls := withSteps(t)
+	withNews(t, []update.NewsItem{{Title: "Manual intervention needed", Published: time.Now().Add(-time.Hour)}}, nil)
+	code, out, _ := runCLI(t, "--root", sb, "--yes", "update", "--system")
+	if code != ExitPending || !strings.Contains(out, "Manual intervention") || len(*calls) != 0 {
+		t.Fatalf("exit %d, steps %v\n%s", code, *calls, out)
+	}
+
+	code, out, errOut := runCLI(t, "--root", sb, "--yes", "update", "--system", "--ack-news")
+	if code != ExitOK {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	want := []string{
+		"sudo snapper -c root create --type pre",
+		"sudo SNAP_PAC_SKIP=y pacman -Syu --noconfirm",
+		"env SNAP_PAC_SKIP=y paru --sudoflags --preserve-env=SNAP_PAC_SKIP -S --needed paru --noconfirm",
+		"sudo snapper -c root create --type post",
+	}
+	if len(*calls) != len(want) {
+		t.Fatalf("steps %v", *calls)
+	}
+	for i, w := range want {
+		if !strings.HasPrefix((*calls)[i], w) {
+			t.Errorf("step %d: %s\nwant %s", i, (*calls)[i], w)
+		}
+	}
+	if !strings.Contains(errOut, "sketchy-bin") {
+		t.Error("untrusted AUR upgrade not reported")
+	}
+	j, _ := update.LoadJournal(filepath.Join(sb, "home/.local/state/overdrive/updates.json"))
+	if len(j.Runs) != 1 || j.Runs[0].Pre != 41 || j.Runs[0].Post != 42 || !j.Runs[0].OK() {
+		t.Errorf("journal %+v", j.Runs)
+	}
+	b, _ := os.ReadFile(filepath.Join(sb, "run/overdrive/update.json"))
+	if !strings.Contains(string(b), `"result": "ok"`) {
+		t.Errorf("progress %s", b)
+	}
+	// news acknowledged: a third run passes the gate without --ack-news
+	if code, _, _ := runCLI(t, "--root", sb, "--yes", "update", "--system"); code != ExitOK {
+		t.Errorf("after ack: exit %d", code)
+	}
+}
+
+func TestUpdateFailedRunIsJournaled(t *testing.T) {
+	sb := updateSandbox(t)
+	withFake(t, systemFake())
+	withNews(t, nil, nil)
+	prev := stepExec
+	stepExec = func(env *Env, argv []string, capture bool) (string, error) {
+		if argv[1] == "snapper" {
+			return "7\n", nil
+		}
+		return "", &run.ExitError{Cmd: argv[0], Code: 1}
+	}
+	t.Cleanup(func() { stepExec = prev })
+	if code, _, _ := runCLI(t, "--root", sb, "--yes", "update", "--system"); code != ExitFailed {
+		t.Fatalf("exit %d", code)
+	}
+	j, _ := update.LoadJournal(filepath.Join(sb, "home/.local/state/overdrive/updates.json"))
+	if e, ok := j.LastSystemPre(); !ok || e.Pre != 7 || e.OK() {
+		t.Errorf("journal %+v", j.Runs)
+	}
+}
+
+func TestUpdateRefusesLiveAndDirty(t *testing.T) {
+	if code, _, _ := runCLI(t, "update", "--system"); code != ExitRefused {
+		t.Errorf("live update: exit %d", code)
+	}
+	sb := updateSandbox(t)
+	co := filepath.Join(sb, "home/co")
+	withFake(t, &run.Fake{Outputs: map[string]string{"git -C " + co + " status --porcelain": " M x\n"}})
+	if code, _, _ := runCLI(t, "--root", sb, "update"); code != ExitRefused {
+		t.Errorf("dirty tree: exit %d", code)
+	}
+}
+
+func TestVersionLess(t *testing.T) {
+	for _, c := range [][2]string{{"0.1.0", "0.2.0"}, {"0.9.0", "0.10.0"}, {"1.0", "1.0.1"}, {"0.0.0-dev", "0.1.0"}} {
+		if !versionLess(c[0], c[1]) || versionLess(c[1], c[0]) {
+			t.Errorf("%v", c)
+		}
+	}
+}

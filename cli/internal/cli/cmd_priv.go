@@ -11,25 +11,32 @@ import (
 )
 
 func init() {
-	register(command{name: "priv", summary: "root-side steps, run through sudo (pacman-include)", run: cmdPriv})
+	register(command{name: "priv", summary: "root-side steps, run through sudo (pacman-include, snapshot-restore, snapshot-cleanup)", run: cmdPriv})
 }
 
 // cmdPriv is the only command allowed to run as root. Live, it runs only as root and only from
 // the packaged binary, so sudo never executes a binary the user can write.
 func cmdPriv(env *Env, args []string) int {
-	if len(args) == 0 || args[0] != "pacman-include" {
-		return unknownSub(env, "priv", args, "pacman-include")
+	verbs := map[string]func(*Env, []string) int{
+		"pacman-include": privPacmanInclude, "snapshot-restore": privSnapshotRestore, "snapshot-cleanup": privSnapshotCleanup,
 	}
-	fs := env.flags("priv pacman-include")
-	remove := fs.Bool("remove", false, "take the include lines out again")
-	if code, ok := parse(fs, args[1:]); !ok {
-		return code
+	if len(args) == 0 || verbs[args[0]] == nil {
+		return unknownSub(env, "priv", args, "pacman-include", "snapshot-restore", "snapshot-cleanup")
 	}
 	if !env.Roots.Sandbox {
 		if err := packagedRoot(env); err != nil {
 			env.Out.Note("error", "%v", err)
 			return env.Out.Finish(ExitRefused, nil)
 		}
+	}
+	return verbs[args[0]](env, args[1:])
+}
+
+func privPacmanInclude(env *Env, args []string) int {
+	fs := env.flags("priv pacman-include")
+	remove := fs.Bool("remove", false, "take the include lines out again")
+	if code, ok := parse(fs, args); !ok {
+		return code
 	}
 	conf := env.Roots.SysPath("etc/pacman.conf")
 	data, err := os.ReadFile(conf)

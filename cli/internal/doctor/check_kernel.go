@@ -15,7 +15,7 @@ func checkReboot(env *Env) []Finding {
 		return ok("Running kernel " + release + " is installed")
 	}
 	return []Finding{{
-		Severity: Warn,
+		Severity: Error,
 		Title:    "Reboot required: the running kernel was replaced",
 		Detail:   "Running " + release + ", but its modules are no longer installed; new modules will fail to load",
 		Remedy:   "Reboot into the installed kernel",

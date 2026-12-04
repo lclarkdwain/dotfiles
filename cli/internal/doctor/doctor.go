@@ -37,18 +37,32 @@ type Finding struct {
 // Env is what a check may use. Checks read files only through Roots and run commands only
 // through Run, so tests can point both at fixtures.
 type Env struct {
-	Ctx   context.Context
-	Roots root.Roots
-	Run   run.Runner
-	Now   func() time.Time
-	UID   int
-	User  string
+	Ctx      context.Context
+	Roots    root.Roots
+	Run      run.Runner
+	Now      func() time.Time
+	UID      int
+	User     string
+	Baseline *Baseline // what is normal on this machine; nil until --save-baseline
 }
 
 type Check struct {
 	ID       string
 	Category string
 	Run      func(env *Env) []Finding
+	// Fix returns the commands that repair a failing finding (argv each, "sudo" first where root
+	// is needed). Only for findings marked Fixable; every fix must be safe to run twice.
+	Fix func(env *Env, f Finding) [][]string
+}
+
+// Lookup returns the registered check with this ID.
+func Lookup(id string) (Check, bool) {
+	for _, c := range registry {
+		if c.ID == id {
+			return c, true
+		}
+	}
+	return Check{}, false
 }
 
 var registry []Check
@@ -64,10 +78,11 @@ func Checks() []Check {
 }
 
 type Counts struct {
-	Error int `json:"error"`
-	Warn  int `json:"warn"`
-	Info  int `json:"info"`
-	OK    int `json:"ok"`
+	Error     int `json:"error"`
+	Warn      int `json:"warn"`
+	Info      int `json:"info"`
+	OK        int `json:"ok"`
+	Dismissed int `json:"dismissed"` // warnings hidden by `doctor dismiss`, not in Warn
 }
 
 type Report struct {
@@ -94,18 +109,9 @@ func Run(env *Env, checks []Check, categories []string) Report {
 				f.Category = c.Category
 			}
 			rep.Findings = append(rep.Findings, f)
-			switch f.Severity {
-			case Error:
-				rep.Counts.Error++
-			case Warn:
-				rep.Counts.Warn++
-			case Info:
-				rep.Counts.Info++
-			default:
-				rep.Counts.OK++
-			}
 		}
 	}
+	rep.recount()
 	sort.SliceStable(rep.Findings, func(i, j int) bool {
 		a, b := rep.Findings[i], rep.Findings[j]
 		if rank[a.Severity] != rank[b.Severity] {
@@ -114,4 +120,22 @@ func Run(env *Env, checks []Check, categories []string) Report {
 		return a.ID < b.ID
 	})
 	return rep
+}
+
+func (r *Report) recount() {
+	r.Counts = Counts{}
+	for _, f := range r.Findings {
+		switch {
+		case f.Dismissed:
+			r.Counts.Dismissed++
+		case f.Severity == Error:
+			r.Counts.Error++
+		case f.Severity == Warn:
+			r.Counts.Warn++
+		case f.Severity == Info:
+			r.Counts.Info++
+		default:
+			r.Counts.OK++
+		}
+	}
 }
