@@ -24,11 +24,11 @@ hl.on("hyprland.start", function()
     -- Forward bluetooth media commands to MPRIS
     hl.exec_cmd("mpris-proxy")
 
-    -- Wallpaper, idle/lock, then the shell; -n refuses a second shell instance
+    -- Wallpaper, idle/lock, then the shell, capped in its own scope (overdrive-launch)
     hl.exec_cmd("hyprpaper")
     hl.exec_cmd("$HOME/.local/bin/overdrive-wallpaper")
     hl.exec_cmd("hypridle")
-    hl.exec_cmd("qs -c overdrive -n -d")
+    hl.exec_cmd("$HOME/.local/bin/overdrive-launch")
     hl.exec_cmd("flock -n \"${XDG_RUNTIME_DIR:-/tmp}/overdrive-watchdog.lock\" \"$HOME/.local/bin/overdrive-watchdog\"") -- restart shell on crash
 end)
 

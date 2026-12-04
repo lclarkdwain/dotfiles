@@ -5,4 +5,4 @@ exec 9>"${XDG_RUNTIME_DIR:-/tmp}/overdrive-restart.lock"
 flock -n 9 || exit 0
 "$HOME/.local/bin/overdrive-stop"
 # the shell must not inherit the lock, or every later restart would bow out
-qs -c overdrive -n -d 9>&-
+"$HOME/.local/bin/overdrive-launch" 9>&-

@@ -1,11 +1,15 @@
 #!/bin/sh
-# Restart the overdrive shell after it crashes or the compositor restarts; leaves deliberate kills alone.
+# Restart the overdrive shell after it crashes, is OOM-killed in its capped scope, or the compositor
+# restarts; leaves deliberate kills alone.
 
 runtime="${XDG_RUNTIME_DIR:-/tmp}"
 crashes="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell/crashes"
 marker="$runtime/overdrive-watchdog.marker"
 
 running() { qs list --all 2>/dev/null | grep -q '/overdrive/shell\.qml$'; }
+
+# An OOM kill is a SIGKILL, so it leaves no crash report; its scope records it instead
+oom_killed() { [ "$(systemctl --user show overdrive-shell.scope -p Result --value 2>/dev/null)" = oom-kill ]; }
 
 # Succeed if the Hyprland instance with this signature is still running
 alive() {
@@ -35,7 +39,7 @@ while sleep 5; do
 		adopt || continue
 		sleep 5 # the new compositor's own autostart goes first
 		running && continue
-	elif [ -z "$(find "$crashes" -mindepth 1 -maxdepth 1 -newer "$marker" 2>/dev/null)" ]; then
+	elif ! oom_killed && [ -z "$(find "$crashes" -mindepth 1 -maxdepth 1 -newer "$marker" 2>/dev/null)" ]; then
 		continue
 	fi
 	touch "$marker"
