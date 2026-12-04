@@ -81,7 +81,7 @@ func Check(ctx context.Context, r run.Runner, opts Options) Result {
 			continue
 		}
 		kind := Classify(rel, firstLine(abs))
-		if kind == KindNone {
+		if kind == KindNone || IsTemplate(rel) {
 			continue
 		}
 		strict := InNewLayout(rel)
@@ -304,4 +304,16 @@ func firstLine(path string) string {
 		return sc.Text()
 	}
 	return ""
+}
+
+// IsTemplate reports a theme template: its layout is its rendered output, so formatters and
+// linters stay off it. Templates live in templates/ or in a module's theme/ directory.
+func IsTemplate(rel string) bool {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	for i, s := range parts[:len(parts)-1] {
+		if s == "templates" || (s == "theme" && i >= 2) {
+			return true
+		}
+	}
+	return false
 }

@@ -289,3 +289,18 @@ func TestLocate(t *testing.T) {
 		}
 	}
 }
+
+func TestIsTemplate(t *testing.T) {
+	for rel, want := range map[string]bool{
+		"desktop/theme/config/overdrive/templates/hypr-colors.lua": true,
+		"desktop/apps/btop/theme/btop.theme":                       true,
+		".config/overdrive/templates/nvim.lua":                     true,
+		"desktop/theme/module.toml":                                false,
+		"desktop/apps/wezterm/config/wezterm/wezterm.lua":          false,
+		"desktop/theme/config/overdrive/schemes/moss.toml":         false,
+	} {
+		if got := IsTemplate(rel); got != want {
+			t.Errorf("IsTemplate(%q) = %v", rel, got)
+		}
+	}
+}
