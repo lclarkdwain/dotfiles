@@ -10,7 +10,7 @@ b1f251ed5af1935dc656ee745c7c51b60b1890111ce7b259ea7ccae9e8039fcd  .config/gtk-4.
 5d6d9b4259271f4566e1b7fe9d596d920a382a5f6af053433267839ddd460591  .config/Kvantum/overdrive/overdrive.svg
 d65b0d19c333440f93ee8358ef32e73c7be592c317865e9ec4551e01183196f6  .config/mpv/mpv.conf
 9400e626a1c33bf3459e72409b98e7718568bc14c1d2c1c0182d66bb1a6dd910  .config/mpv/script-opts/osc.conf
-3834d4495659e8435ae42f6b620fb563531ff2ebe91f13db7597187eaf98bbd7  .config/nvim/lua/config/colors-overdrive.lua
+a19d0a4ee5eac11da77f584e81153475510d879cccfc8abe1c00009af1ba505f  .config/nvim/lua/config/colors-overdrive.lua
 7c862e080e66a697116df6c673a0c468ecc41f57ea531f72cf8193e66a69e433  .config/overdrive/sddm.conf
 957cfd2127a1f03d44c950355bc8dca04de4399a4cfaaf1632b5855b36fbb69a  .config/overdrive/vscode/themes/overdrive.json
 55fcb26ee79ff004e3f38f81c15b5ef66cf26b60da6ba6b0a8a63553fe43ceed  .config/overdrive/zen/userChrome.css
