@@ -60,3 +60,6 @@ claude/.claude-personal/settings.json
 
 # Written by cava from its built-in shaders
 .config/cava/shaders/orion_*.frag
+
+# Built by `just build` and the git hooks
+.build/

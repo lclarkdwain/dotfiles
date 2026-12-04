@@ -1,0 +1,6 @@
+#!/bin/sh
+# Go vet and tests before anything leaves the machine.
+set -eu
+cd "$(git rev-parse --show-toplevel)/cli"
+go vet ./...
+go test ./...
