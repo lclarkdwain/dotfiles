@@ -1,4 +1,8 @@
-# place this after nvm initialization!
+# nvm lives in $XDG_CONFIG_HOME/nvm; without it there is nothing to set up.
+export NVM_DIR=${NVM_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/nvm}
+[[ -s $NVM_DIR/nvm.sh ]] || return
+source $NVM_DIR/nvm.sh
+[[ -s $NVM_DIR/bash_completion ]] && autoload -U +X bashcompinit && bashcompinit && source $NVM_DIR/bash_completion
 autoload -U add-zsh-hook
 
 load-nvmrc() {

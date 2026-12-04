@@ -10,23 +10,12 @@ CLAUDE_PERSONAL_DIR ?= $(HOME)/.claude-personal
 DRY_RUN ?= false
 STOW_CMD = $(if $(filter $(DRY_RUN),true),echo stow,stow)
 RM_CMD = $(if $(filter $(DRY_RUN),true),echo rm -rf,rm -rf)
-GIT_CMD = $(if $(filter $(DRY_RUN),true),echo git,git)
 MKDIR_CMD = $(if $(filter $(DRY_RUN),true),echo mkdir,mkdir)
 XDG_MIME_CMD = $(if $(filter $(DRY_RUN),true),echo xdg-mime,xdg-mime)
 
 all: install link
 
-# antidote is a git submodule. A clone made without --recursive leaves
-# .config/zsh/.antidote as an empty directory, and every new zsh then fails to
-# source antidote.zsh.
-.PHONY: submodules
-submodules:
-	@if [ ! -e .config/zsh/.antidote/antidote.zsh ]; then \
-		echo "Initializing git submodules..."; \
-		$(GIT_CMD) submodule update --init; \
-	fi
-
-link: backup submodules
+link: backup
 	@echo "$(DOTFILES) Linking configurations..."
 	@# Real dirs, so stow doesn't fold ~/.local/share into the repo
 	@$(MKDIR_CMD) -p $(XDG_CONFIG_HOME) $(HOME)/.local/share/applications

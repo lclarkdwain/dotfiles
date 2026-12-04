@@ -57,7 +57,7 @@ Old (Stow), until its cutover:
   identical. Editing the wrong one loses the change silently.
   - *Generated* — a tool rewrites it. Edit the source, not the output.
     `overdrive-theme` renders `.config/overdrive/templates/` to the paths in
-    `.config/overdrive/targets.toml`; antidote owns `.zsh_plugins.zsh`.
+    `.config/overdrive/targets.toml`.
   - *Vendored* — copied from an upstream project, then customised. Local changes
     are marked `LOCAL DEVIATION` / `LOCAL FIX`; grep before touching. Never run
     an upstream sync or update script — they overwrite the whole subtree.

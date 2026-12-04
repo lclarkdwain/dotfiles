@@ -1,0 +1,6 @@
+summary = "zsh and its plugins: pinned ones under /usr/share/overdrive/zsh, the rest from pacman"
+default = true
+sources = ["ez-compinit", "zsh-utils", "fzf-tab", "fast-syntax-highlighting"]
+
+[packages]
+repo = ["zsh", "zsh-completions", "zsh-autosuggestions", "zsh-history-substring-search", "fzf"]

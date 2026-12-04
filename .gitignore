@@ -1,5 +1,4 @@
 .DS_Store
-.zsh_plugins.zsh
 logs
 
 # ~/.local/bin is a symlink into this repo, so the Claude Code installer writes its
