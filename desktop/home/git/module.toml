@@ -1,0 +1,5 @@
+summary = "git, with the identity's email and machine settings in a local config.local"
+default = true
+
+[packages]
+repo = ["git"]

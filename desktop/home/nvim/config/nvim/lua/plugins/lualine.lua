@@ -84,12 +84,15 @@ return {
           },
         },
         -- LazyVim status components, minus diff; colors dropped so they inherit the readable section fg
-        lualine_x = vim.tbl_map(function(c)
-          c.color = nil
-          return c
-        end, vim.tbl_filter(function(c)
-          return c[1] ~= "diff"
-        end, lazyvim_x)),
+        lualine_x = vim.tbl_map(
+          function(c)
+            c.color = nil
+            return c
+          end,
+          vim.tbl_filter(function(c)
+            return c[1] ~= "diff"
+          end, lazyvim_x)
+        ),
         lualine_y = {
           "searchcount",
           "selectioncount",

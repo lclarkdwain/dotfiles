@@ -8,4 +8,3 @@ vim.keymap.set({ "n", "x", "i" }, "<C-z>", "<Nop>", {
 
 vim.keymap.set("n", "q", "<Nop>", { noremap = true, silent = true })
 vim.keymap.set("x", "q", "<Nop>", { noremap = true, silent = true })
-

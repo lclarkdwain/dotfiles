@@ -1,0 +1,5 @@
+summary = "starship prompt; its whole config is rendered by the theme"
+default = true
+
+[packages]
+repo = ["starship"]

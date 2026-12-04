@@ -1,0 +1,6 @@
+summary = "Neovim with lazy.nvim; colours rendered by the theme"
+default = true
+
+[packages]
+# tree-sitter-cli builds parsers; ripgrep and fd back the pickers.
+repo = ["neovim", "tree-sitter-cli", "ripgrep", "fd"]
