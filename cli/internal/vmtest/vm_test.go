@@ -79,12 +79,30 @@ func TestFreshInstall(t *testing.T) {
 	}) {
 		return
 	}
+	// The installer ends with "reboot to start the system units"; doctor judges the booted system.
+	if !t.Run("reboot", func(t *testing.T) {
+		before, _ := vm.ssh("cat /proc/sys/kernel/random/boot_id").Output()
+		vm.ssh("sudo systemctl --no-block reboot").Run()
+		for deadline := time.Now().Add(5 * time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
+			if now, err := vm.ssh("cat /proc/sys/kernel/random/boot_id").Output(); err == nil && len(now) > 0 && string(now) != string(before) {
+				return
+			}
+		}
+		t.Fatal("the VM did not come back after the reboot")
+	}) {
+		return
+	}
 	t.Run("doctor", func(t *testing.T) { vm.run(t, "~/.cache/overdrive/bin/overdrive doctor --check") })
 	t.Run("idempotent", func(t *testing.T) { vm.run(t, "~/.cache/overdrive/bin/overdrive apply --plan") })
 	t.Run("pacman owns the drop-ins", func(t *testing.T) {
 		vm.run(t, "pacman -Qo /usr/share/overdrive/nftables.conf | grep -q overdrive-firewall")
 	})
 	t.Run("presets enabled the units", func(t *testing.T) { vm.run(t, "systemctl is-enabled nftables.service") })
+	t.Run("firewall is up and lets sshd in", func(t *testing.T) {
+		vm.run(t, "systemctl is-active nftables.service && sudo nft list chain inet filter input | grep -qE 'dport (22|ssh) accept'"+
+			" || { systemctl status nftables.service --no-pager; systemctl list-dependencies --reverse nftables.service --no-pager;"+
+			" sudo journalctl -b --no-pager -u nftables.service; sudo journalctl -b --no-pager | grep -iE 'nftables|nft ' | tail -20; exit 1; }")
+	})
 	t.Run("pacman.conf includes", func(t *testing.T) {
 		vm.run(t, "grep -qx 'Include = /etc/pacman.d/overdrive-options.conf' /etc/pacman.conf && pacman-conf >/dev/null")
 	})
@@ -101,7 +119,9 @@ type guest struct {
 func (g *guest) ssh(script string) *exec.Cmd {
 	return exec.CommandContext(g.ctx, "ssh", "-i", g.key, "-p", fmt.Sprint(g.port),
 		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
-		"-o", "ConnectTimeout=5", "arch@127.0.0.1", script)
+		// QEMU's port forward keeps the host side open when the guest goes down; keep-alives notice.
+		"-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
+		"arch@127.0.0.1", script)
 }
 
 // run fails t, the calling (sub)test, so a failed step does not kill the parent from a subtest.
