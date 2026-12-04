@@ -55,3 +55,26 @@ func TestSplitPackages(t *testing.T) {
 		t.Errorf("by name: %v", first)
 	}
 }
+
+func TestApplyEnablesUserUnits(t *testing.T) {
+	sb := t.TempDir()
+	home := filepath.Join(sb, "home")
+	for p, c := range map[string]string{
+		".config/overdrive/host.toml":             "schema = 1\nprofile = \"p\"\ncheckout = \"~/co\"\n",
+		"co/profiles/p.toml":                      "modules = [\"desktop/session\"]\n",
+		"co/desktop/session/module.toml":          "summary = \"s\"\n",
+		"co/desktop/session/units/x.service":      "[Service]\nExecStart=/bin/true\n\n[Install]\nWantedBy=default.target\n",
+		"co/desktop/session/units/helper.service": "[Service]\nExecStart=/bin/true\n",
+	} {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	code, out, errOut := runCLI(t, "--root", sb, "apply")
+	if code != ExitOK {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if !strings.Contains(out, "systemctl --user daemon-reload") || !strings.Contains(out, "systemctl --user enable x.service\n") {
+		t.Errorf("unit steps missing or wrong:\n%s", out)
+	}
+}

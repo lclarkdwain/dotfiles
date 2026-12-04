@@ -126,7 +126,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		Ctx:    context.Background(),
 		Global: g,
 		Roots:  roots,
-		Run:    run.Exec{},
+		Run:    newRunner(),
 		Stdin:  stdin,
 		Stdout: stdout,
 		Stderr: stderr,
@@ -177,3 +177,6 @@ func unknownSub(env *Env, cmd string, args []string, subs ...string) int {
 	}
 	return ExitUsage
 }
+
+// newRunner is replaced in tests so commands that call systemctl or qs never reach the machine.
+var newRunner = func() run.Runner { return run.Exec{} }

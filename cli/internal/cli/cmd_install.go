@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
+	"unsafe"
 
 	"overdrive/internal/doctor"
 	"overdrive/internal/fsops"
@@ -280,13 +282,15 @@ func enabled(res *manifest.Resolution, id string) bool {
 	return false
 }
 
+// isTTY asks the terminal driver: /dev/null is a character device too, but not a terminal.
 func isTTY(r any) bool {
 	f, ok := r.(*os.File)
 	if !ok {
 		return false
 	}
-	fi, err := f.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+	var t syscall.Termios
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), syscall.TCGETS, uintptr(unsafe.Pointer(&t)))
+	return errno == 0
 }
 
 func orNone(s string) string {

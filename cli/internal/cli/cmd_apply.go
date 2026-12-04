@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -214,7 +215,51 @@ func (env *Env) deploy(s *setup, data *applyData, preview bool) int {
 		o.Note("error", "%v", err)
 		return o.Finish(ExitFailed, data)
 	}
+	if err := env.enableUserUnits(r); err != nil {
+		o.Note("error", "%v", err)
+		return o.Finish(ExitFailed, data)
+	}
 	return o.Finish(ExitOK, data)
+}
+
+// enableUserUnits reloads the user manager after unit files changed and enables the new ones
+// that have an [Install] section. Starting them is left to the session (or `shell start`).
+func (env *Env) enableUserUnits(r *engine.Result) error {
+	var changed bool
+	var enable []string
+	for _, a := range r.Applied {
+		if !strings.HasPrefix(a.Path, "$XDG_CONFIG_HOME/systemd/user/") {
+			continue
+		}
+		changed = true
+		if a.Op == engine.OpRemove {
+			continue
+		}
+		abs, err := env.Roots.ExpandVars(a.Path)
+		if err != nil {
+			return err
+		}
+		if b, err := os.ReadFile(abs); err == nil && strings.Contains(string(b), "\n[Install]") {
+			enable = append(enable, filepath.Base(abs))
+		}
+	}
+	if !changed {
+		return nil
+	}
+	steps := [][]string{{"--user", "daemon-reload"}}
+	if len(enable) > 0 {
+		steps = append(steps, append([]string{"--user", "enable"}, enable...))
+	}
+	for _, s := range steps {
+		if env.Roots.Sandbox {
+			env.Out.Printf("%s systemctl %s\n", env.Out.paint(dim, "sandbox, not run:"), strings.Join(s, " "))
+			continue
+		}
+		if _, err := env.Run.Output(env.Ctx, "systemctl", s...); err != nil {
+			return fmt.Errorf("systemctl %s: %w", strings.Join(s, " "), err)
+		}
+	}
+	return nil
 }
 
 func opColor(op engine.Op) string {
