@@ -278,6 +278,9 @@ func validateModule(m *Module) []error {
 			bad("user unit %q must be a name like hypridle.service", u)
 		}
 	}
+	if len(m.Sources) > 0 && m.Scope != System {
+		bad("sources ship in a system module's package; move them to one")
+	}
 	for _, s := range m.Sources {
 		if !sourceRe.MatchString(s) {
 			bad("source %q must be a lower-case name from packaging/sources.toml", s)

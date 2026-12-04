@@ -96,6 +96,8 @@ func TestLoadRepoErrors(t *testing.T) {
 		{"theme dest", map[string]string{"desktop/a/m/module.toml": "[[theme]]\ntemplate = \"t\"\ndest = \"/etc/t\"\n", "desktop/a/m/theme/t": "x"}, "dest \"/etc/t\""},
 		{"theme dest dotdot", map[string]string{"desktop/a/m/module.toml": "[[theme]]\ntemplate = \"t\"\ndest = \"$HOME/../t\"\n", "desktop/a/m/theme/t": "x"}, "dest \"$HOME/../t\""},
 		{"when key", map[string]string{"desktop/a/m/module.toml": "[when]\ncpu = \"amd\"\n"}, "[when] key \"cpu\""},
+		{"user sources", map[string]string{"desktop/a/m/module.toml": "sources = [\"x\"]\n"}, "sources ship in a system module's package"},
+		{"system user_units", map[string]string{"system/a/m/module.toml": "user_units = [\"x.service\"]\n"}, "user_units are for user modules"},
 		{"when battery", map[string]string{"desktop/a/m/module.toml": "[when]\nbattery = \"yes\"\n"}, "battery must be"},
 		{"validate", map[string]string{"desktop/a/m/module.toml": "[[validate]]\nglob = \"[\"\nrun = []\n"}, "glob \"[\" is not a valid pattern"},
 		{"legacy abs", map[string]string{"desktop/a/m/module.toml": "legacy = [\"/srv/btop\"]\n"}, "legacy \"/srv/btop\""},
