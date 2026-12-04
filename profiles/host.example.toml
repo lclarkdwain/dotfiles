@@ -1,0 +1,17 @@
+# Copy to $XDG_CONFIG_HOME/overdrive/host.toml. Never tracked: it describes one machine.
+schema   = 1
+profile  = "desktop"
+mode     = "dev"            # dev links into the checkout; release copies from the package
+checkout = "~/.dotfiles"
+
+enable  = []                # opt-in modules, e.g. "system/optional/docker"
+disable = []
+
+# Overrides hardware detection; leave out to detect.
+# [hardware]
+# gpu     = ["intel", "nvidia"]
+# chassis = "laptop"
+
+# During the cutover, the modules allowed to write to the real $HOME.
+[live]
+modules = []

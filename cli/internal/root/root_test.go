@@ -72,3 +72,34 @@ func TestLiveHonoursXDG(t *testing.T) {
 		t.Errorf("Contract = %s", got)
 	}
 }
+
+func TestVarsRoundTrip(t *testing.T) {
+	r, err := Resolve(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{
+		filepath.Join(r.Config, "btop", "btop.conf"),
+		filepath.Join(r.Home, ".zshenv"),
+		filepath.Join(r.Home, ".local", "bin", "x"),
+		r.Config,
+	} {
+		v := r.ContractVars(p)
+		if !strings.HasPrefix(v, "$") {
+			t.Errorf("ContractVars(%s) = %s", p, v)
+		}
+		back, err := r.ExpandVars(v)
+		if err != nil || back != p {
+			t.Errorf("ExpandVars(%s) = %s, %v; want %s", v, back, err, p)
+		}
+	}
+	if got := r.ContractVars(filepath.Join(r.Data, "a")); got != "$XDG_DATA_HOME/a" {
+		t.Errorf("data path contracted to %s, not the most specific root", got)
+	}
+	if _, err := r.ExpandVars("$NOPE/x"); err == nil {
+		t.Error("unknown variable accepted")
+	}
+	if _, err := r.ExpandVars("relative/x"); err == nil {
+		t.Error("relative path accepted")
+	}
+}

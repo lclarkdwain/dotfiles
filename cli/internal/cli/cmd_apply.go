@@ -1,0 +1,269 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"overdrive/internal/engine"
+	"overdrive/internal/fsops"
+	"overdrive/internal/hw"
+	"overdrive/internal/ledger"
+	"overdrive/internal/manifest"
+)
+
+func init() {
+	register(command{name: "apply", summary: "deploy the enabled modules (--plan to preview)", run: cmdApply})
+	register(command{name: "uninstall", summary: "remove what overdrive deployed for modules", run: cmdUninstall})
+}
+
+// setup is what every deploying command loads: the host file, the modules, the ledger.
+type setup struct {
+	host       *manifest.Host
+	repo       *manifest.Repo
+	checkout   string
+	eng        *engine.Engine
+	ledgerPath string
+	unlock     func()
+}
+
+func (env *Env) load(lock bool) (*setup, int) {
+	hostPath := filepath.Join(env.Roots.Config, "overdrive", "host.toml")
+	h, err := manifest.LoadHost(hostPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		env.Out.Note("error", "no host file at %s; start from profiles/host.example.toml", env.Roots.ContractVars(hostPath))
+		return nil, ExitFailed
+	}
+	if err != nil {
+		env.Out.Note("error", "%v", err)
+		return nil, ExitFailed
+	}
+	s := &setup{host: h, ledgerPath: filepath.Join(env.Roots.State, "overdrive", "ledger.json"), unlock: func() {}}
+	dir := env.Roots.SysPath("usr/share/overdrive")
+	if h.Mode == "dev" {
+		s.checkout = h.Checkout
+		if rest, ok := strings.CutPrefix(s.checkout, "~/"); ok {
+			s.checkout = filepath.Join(env.Roots.Home, rest)
+		}
+		if !filepath.IsAbs(s.checkout) {
+			env.Out.Note("error", "%s: checkout must be absolute or start with ~/", env.Roots.ContractVars(hostPath))
+			return nil, ExitFailed
+		}
+		dir = s.checkout
+	}
+	if s.repo, err = manifest.LoadRepo(dir); err != nil {
+		env.Out.Note("error", "%v", err)
+		return nil, ExitFailed
+	}
+	if lock {
+		unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "lock"))
+		if errors.Is(err, fsops.ErrLocked) {
+			env.Out.Note("error", "another overdrive command is running")
+			return nil, ExitLocked
+		}
+		if err != nil {
+			env.Out.Note("error", "%v", err)
+			return nil, ExitFailed
+		}
+		s.unlock = unlock
+	}
+	l, err := ledger.Load(s.ledgerPath)
+	if err != nil {
+		s.unlock()
+		env.Out.Note("error", "%v", err)
+		return nil, ExitFailed
+	}
+	s.eng = &engine.Engine{Roots: env.Roots, Mode: h.Mode, Ledger: l, Now: time.Now}
+	return s, 0
+}
+
+type applyData struct {
+	Plan     *engine.Plan         `json:"plan"`
+	Result   *engine.Result       `json:"result,omitempty"`
+	Filtered []filteredModule     `json:"filtered,omitempty"`
+	Modules  []string             `json:"modules"`
+	Hardware hw.Info              `json:"hardware"`
+	Steps    []engine.CutoverStep `json:"steps,omitempty"`
+}
+
+type filteredModule struct {
+	Module string `json:"module"`
+	Reason string `json:"reason"`
+}
+
+func cmdApply(env *Env, args []string) int {
+	fs := env.flags("apply")
+	planOnly := fs.Bool("plan", false, "show what would change and exit (3 if anything would)")
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(env.Stderr, "overdrive apply: unexpected argument %q\n", fs.Arg(0))
+		return ExitUsage
+	}
+	preview := *planOnly || env.Global.DryRun
+	s, code := env.load(!preview)
+	if s == nil {
+		return code
+	}
+	defer s.unlock()
+
+	info := hw.Detect(env.Roots)
+	if s.host.Hardware != nil {
+		info = *s.host.Hardware
+	}
+	res, err := s.repo.Resolve(s.host, info)
+	if err != nil {
+		env.Out.Note("error", "%v", err)
+		return env.Out.Finish(ExitFailed, nil)
+	}
+	data := applyData{Hardware: info}
+	for _, m := range res.Enabled {
+		data.Modules = append(data.Modules, m.ID)
+	}
+	for _, f := range res.Filtered {
+		data.Filtered = append(data.Filtered, filteredModule{f.Module.ID, f.Reason})
+	}
+	if data.Plan, err = s.eng.Plan(res.Enabled); err != nil {
+		env.Out.Note("error", "%v", err)
+		return env.Out.Finish(ExitFailed, nil)
+	}
+	return env.deploy(s, &data, preview)
+}
+
+func cmdUninstall(env *Env, args []string) int {
+	fs := env.flags("uninstall")
+	planOnly := fs.Bool("plan", false, "show what would be removed and exit")
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() == 0 {
+		fmt.Fprintln(env.Stderr, "overdrive uninstall: name at least one module")
+		return ExitUsage
+	}
+	preview := *planOnly || env.Global.DryRun
+	s, code := env.load(!preview)
+	if s == nil {
+		return code
+	}
+	defer s.unlock()
+	for _, id := range fs.Args() {
+		if len(s.eng.Ledger.ByModule(id)) == 0 {
+			env.Out.Note("error", "%s: overdrive has deployed nothing for this module", id)
+			return env.Out.Finish(ExitFailed, nil)
+		}
+	}
+	data := applyData{Modules: fs.Args()}
+	var err error
+	if data.Plan, err = s.eng.PlanUninstall(fs.Args()); err != nil {
+		env.Out.Note("error", "%v", err)
+		return env.Out.Finish(ExitFailed, nil)
+	}
+	return env.deploy(s, &data, preview)
+}
+
+// deploy prints a plan, then applies it unless previewing.
+func (env *Env) deploy(s *setup, data *applyData, preview bool) int {
+	o, p := env.Out, data.Plan
+	for _, f := range data.Filtered {
+		if env.Global.Verbose > 0 {
+			o.Printf("%s %s (%s)\n", o.paint(dim, "skip   "), f.Module, f.Reason)
+		}
+	}
+	keep := 0
+	for _, a := range p.Actions {
+		if a.Op == engine.OpKeep {
+			keep++
+			if env.Global.Verbose == 0 {
+				continue
+			}
+		}
+		o.Printf("%s %s %s\n", o.paint(opColor(a.Op), fmt.Sprintf("%-7s", a.Op)), a.Path, o.paint(dim, a.Module))
+		if a.Reason != "" {
+			o.Printf("%s\n", indent(o.paint(dim, a.Reason)))
+		}
+	}
+	changes, blocked := p.Changes(), len(p.Blocked())
+	o.Printf("%d to change, %d blocked, %d unchanged\n", changes, blocked, keep)
+
+	switch {
+	case blocked > 0:
+		return o.Finish(ExitErrors, data)
+	case preview || changes == 0:
+		if preview && changes > 0 {
+			return o.Finish(ExitPending, data)
+		}
+		return o.Finish(ExitOK, data)
+	}
+	if err := env.Roots.CheckWrite(); err != nil {
+		o.Note("error", "%v", err)
+		return o.Finish(ExitRefused, data)
+	}
+	r, err := s.eng.Apply(p, s.ledgerPath)
+	data.Result = r
+	if r != nil {
+		for _, b := range r.Backups {
+			o.Note("info", "moved aside: %s", b)
+		}
+		o.Printf("applied %d of %d changes\n", len(r.Applied), p.Changes())
+	}
+	if err != nil {
+		o.Note("error", "%v", err)
+		return o.Finish(ExitFailed, data)
+	}
+	return o.Finish(ExitOK, data)
+}
+
+func opColor(op engine.Op) string {
+	switch op {
+	case engine.OpBlocked:
+		return red
+	case engine.OpBackup, engine.OpRemove:
+		return yellow
+	case engine.OpKeep:
+		return dim
+	}
+	return green
+}
+
+func devCutover(env *Env, args []string) int {
+	fs := env.flags("dev cutover")
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintln(env.Stderr, "overdrive dev cutover: name exactly one module")
+		return ExitUsage
+	}
+	if err := env.Roots.CheckWrite(); err != nil {
+		env.Out.Note("error", "%v", err)
+		return env.Out.Finish(ExitRefused, nil)
+	}
+	s, code := env.load(true)
+	if s == nil {
+		return code
+	}
+	defer s.unlock()
+	m, ok := s.repo.Modules[fs.Arg(0)]
+	if !ok {
+		env.Out.Note("error", "no module %s", fs.Arg(0))
+		return env.Out.Finish(ExitFailed, nil)
+	}
+	steps, err := s.eng.Cutover(s.checkout, m)
+	data := applyData{Modules: []string{m.ID}, Steps: steps}
+	for _, st := range steps {
+		env.Out.Printf("%s → %s (%s)\n", st.Legacy, st.Moved, st.Swap)
+	}
+	if serr := s.eng.Ledger.Save(s.ledgerPath); serr != nil {
+		err = errors.Join(err, serr)
+	}
+	if err != nil {
+		env.Out.Note("error", "%v", err)
+		return env.Out.Finish(ExitFailed, data)
+	}
+	env.Out.Printf("remove the legacy list from %s/module.toml and run apply\n", m.ID)
+	return env.Out.Finish(ExitOK, data)
+}

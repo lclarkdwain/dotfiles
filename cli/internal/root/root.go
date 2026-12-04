@@ -99,3 +99,46 @@ func (r Roots) Contract(p string) string {
 	}
 	return p
 }
+
+// vars lists each root with its variable name, most specific first.
+func (r Roots) vars() [][2]string {
+	return [][2]string{
+		{"$XDG_CONFIG_HOME", r.Config},
+		{"$XDG_DATA_HOME", r.Data},
+		{"$XDG_STATE_HOME", r.State},
+		{"$XDG_CACHE_HOME", r.Cache},
+		{"$XDG_RUNTIME_DIR", r.Runtime},
+		{"$HOME", r.Home},
+	}
+}
+
+// ContractVars writes an absolute path in variable form ("$XDG_CONFIG_HOME/btop/btop.conf"), so
+// state files hold no username. Paths under no root are returned unchanged.
+func (r Roots) ContractVars(p string) string {
+	for _, v := range r.vars() {
+		if p == v[1] {
+			return v[0]
+		}
+		if rest, ok := strings.CutPrefix(p, v[1]+string(filepath.Separator)); ok {
+			return v[0] + "/" + rest
+		}
+	}
+	return p
+}
+
+// ExpandVars reverses ContractVars.
+func (r Roots) ExpandVars(s string) (string, error) {
+	if !strings.HasPrefix(s, "$") {
+		if !filepath.IsAbs(s) {
+			return "", fmt.Errorf("path %q is neither absolute nor variable-led", s)
+		}
+		return s, nil
+	}
+	name, rest, _ := strings.Cut(s, "/")
+	for _, v := range r.vars() {
+		if v[0] == name {
+			return filepath.Join(v[1], rest), nil
+		}
+	}
+	return "", fmt.Errorf("path %q: unknown variable %s", s, name)
+}

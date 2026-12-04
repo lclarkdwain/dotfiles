@@ -13,11 +13,11 @@ import (
 )
 
 type Info struct {
-	GPU     []string `json:"gpu"`
-	Chassis string   `json:"chassis"`
-	Vendor  string   `json:"vendor"`
-	RootFS  string   `json:"root_fs"`
-	Battery bool     `json:"battery"`
+	GPU     []string `json:"gpu" toml:"gpu"`
+	Chassis string   `json:"chassis" toml:"chassis"`
+	Vendor  string   `json:"vendor" toml:"vendor"`
+	RootFS  string   `json:"root_fs" toml:"root_fs"`
+	Battery bool     `json:"battery" toml:"battery"`
 }
 
 var gpuVendors = map[string]string{"0x8086": "intel", "0x10de": "nvidia", "0x1002": "amd"}

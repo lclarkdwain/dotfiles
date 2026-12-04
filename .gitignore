@@ -63,3 +63,6 @@ claude/.claude-personal/settings.json
 
 # Built by `just build` and the git hooks
 .build/
+
+# The machine's host file; $XDG_CONFIG_HOME/overdrive is stowed into this checkout
+.config/overdrive/host.toml

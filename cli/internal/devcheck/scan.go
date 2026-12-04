@@ -14,8 +14,9 @@ type rule struct {
 
 var (
 	emailRe = regexp.MustCompile(`[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b`)
-	// Built from parts so the source holds no slash-led home literal.
-	homeRe = regexp.MustCompile(`(?:` + "/" + `home|` + "/" + `Users)/[A-Za-z0-9._-]+`)
+	// Built from parts so the source holds no slash-led home literal. It must start a path
+	// (a module's "x/home/" dir is not one) and name a user (usernames never start with a dot).
+	homeRe = regexp.MustCompile(`(?:^|[^A-Za-z0-9._-])((?:` + "/" + `home|` + "/" + `Users)/[A-Za-z_][A-Za-z0-9._-]*)`)
 	rules  = []rule{
 		{"home path", homeRe},
 		{"private key", regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----`)},
@@ -47,8 +48,8 @@ func ScanLine(line string, deny []string) []Hit {
 		hits = append(hits, Hit{"email address", mask(m[0])})
 	}
 	for _, r := range rules {
-		for _, m := range r.re.FindAllString(line, -1) {
-			hits = append(hits, Hit{r.name, mask(m)})
+		for _, m := range r.re.FindAllStringSubmatch(line, -1) {
+			hits = append(hits, Hit{r.name, mask(m[len(m)-1])}) // the group when the rule has one
 		}
 	}
 	lower := strings.ToLower(line)
