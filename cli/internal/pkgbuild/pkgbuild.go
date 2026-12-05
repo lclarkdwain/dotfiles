@@ -168,6 +168,21 @@ type rootFile struct {
 	link string // symlink target, when the file is a link
 }
 
+// dirModes are directories the system creates tighter than install -D's 755; a package that
+// owns one must match, or pacman warns on every upgrade.
+var dirModes = map[string]fs.FileMode{"etc/sudoers.d": 0o750}
+
+// dirModesUsed is the set of dirModes keys some file sits directly in.
+func dirModesUsed(files []rootFile) map[string]bool {
+	used := map[string]bool{}
+	for _, f := range files {
+		if _, ok := dirModes[path.Dir(f.rel)]; ok {
+			used[path.Dir(f.rel)] = true
+		}
+	}
+	return used
+}
+
 // Generate builds the PKGBUILD text and scriptlets. It reads module directories under Repo
 // only to list their files.
 func Generate(in Input) (*Output, error) {
@@ -516,6 +531,9 @@ func render(in Input, pkgs []*sysPkg, user []userFile, userDeps, dirs, manifests
 					continue
 				}
 				w("\tinstall -Dm%o %s \"$pkgdir/\"%s\n", f.mode, shq(f.rel), shq(f.rel))
+			}
+			for _, d := range sortedKeys(dirModesUsed(p.files)) {
+				w("\tchmod %o \"$pkgdir/\"%s\n", dirModes[d], shq(d))
 			}
 		}
 		for _, n := range p.sources {

@@ -102,6 +102,7 @@ func TestGenerate(t *testing.T) {
 		"\tdepends=('btop' 'glibc' 'hyprpaper')",
 		"\tcp -dr --no-preserve=ownership \"$srcdir\"/'src-chakra-petch'/ofl/*.ttf \"$pkgdir/\"'usr/share/fonts/overdrive'/",
 		"\tinstall -Dm440 'etc/sudoers.d/10-overdrive'",
+		"\tchmod 750 \"$pkgdir/\"'etc/sudoers.d'",
 		"\tinstall -Dm755 'desktop/apps/btop/bin/btop-x' \"$pkgdir/\"'usr/bin/btop-x'",
 		"\tinstall -Dm644 'desktop/session/units/overdrive-shell.service' \"$pkgdir/\"'usr/lib/systemd/user/overdrive-shell.service'",
 		"\tinstall -Dm644 'system/optional/gaming/module.toml' \"$pkgdir/usr/share/overdrive/\"'system/optional/gaming/module.toml'",
