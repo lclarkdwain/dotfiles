@@ -261,12 +261,9 @@ func Generate(in Input) (*Output, error) {
 		for _, d := range m.Packages.Repo {
 			userDep[d] = true
 		}
+		// The loader refuses these too; install puts this package before paru runs.
 		for _, d := range m.Packages.AUR {
-			if _, ok := in.Trust[d]; !ok {
-				errs = append(errs, fmt.Errorf("module %s: AUR package %s is not in packaging/aur-trust.toml", m.ID, d))
-				continue
-			}
-			userDep[d], aur[d] = true, true
+			errs = append(errs, fmt.Errorf("module %s: AUR package %s belongs in a system module", m.ID, d))
 		}
 	}
 	for _, v := range []string{in.Version, in.Commit, in.Date} {

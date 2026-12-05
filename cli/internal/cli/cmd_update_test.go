@@ -186,3 +186,14 @@ func TestVersionLess(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingPackages(t *testing.T) {
+	f := &run.Fake{Outputs: map[string]string{"pacman -T paru protonplus": "protonplus\n"}}
+	env := &Env{Ctx: context.Background(), Run: f}
+	if got := env.missingPackages([]string{"paru", "protonplus"}); strings.Join(got, " ") != "protonplus" {
+		t.Errorf("missing %v", got)
+	}
+	if got := env.missingPackages(nil); got != nil {
+		t.Errorf("no names: %v", got)
+	}
+}

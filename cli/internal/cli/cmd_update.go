@@ -526,6 +526,16 @@ func (env *Env) buildInstallApply(s *setup, u *updateRun) int {
 	}
 	u.entry.Version, u.entry.Builds = b.Version, b.Files
 	if len(b.paths) > 0 {
+		// pacman -U cannot fetch from the AUR: a module that gained an AUR package needs it first.
+		if missing := env.missingPackages(b.AUR); len(missing) > 0 {
+			paru := append([]string{"env", "SNAP_PAC_SKIP=y", "paru", "--sudoflags", "--preserve-env=SNAP_PAC_SKIP", "-S", "--needed", "--asdeps"}, missing...)
+			if env.Global.Yes {
+				paru = append(paru, "--noconfirm")
+			}
+			if _, err := stepExec(env, paru, false); err != nil {
+				return u.finish(ExitFailed, "paru: "+err.Error())
+			}
+		}
 		pacman := append([]string{"sudo", "SNAP_PAC_SKIP=y", "pacman", "-U", "--needed"}, b.paths...)
 		if env.Global.Yes {
 			pacman = append(pacman, "--noconfirm")
@@ -606,4 +616,13 @@ func (env *Env) deployQuiet(s *setup, data *applyData) int {
 		return ExitFailed
 	}
 	return ExitOK
+}
+
+// missingPackages lists the names no installed package satisfies, provides included.
+func (env *Env) missingPackages(names []string) []string {
+	if len(names) == 0 {
+		return nil
+	}
+	out, _ := env.Run.Output(env.Ctx, "pacman", append([]string{"-T"}, names...)...) // exit 127 when any is missing
+	return strings.Fields(out)
 }

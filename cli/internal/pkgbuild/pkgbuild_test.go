@@ -66,7 +66,6 @@ func fixture(t *testing.T) (string, []*manifest.Module) {
 	btop.Packages.Repo = []string{"btop"}
 	session := mod("desktop/session", manifest.User)
 	session.Packages.Repo = []string{"hyprpaper", "btop"}
-	session.Packages.AUR = []string{"paru"}
 	return repo, []*manifest.Module{fw, pac, sudo, btop, session}
 }
 
@@ -100,7 +99,7 @@ func TestGenerate(t *testing.T) {
 		"\tprintf '%s\\n' 'enable nftables.service' > \"$pkgdir/\"'usr/lib/systemd/system-preset/80-overdrive-firewall.preset'",
 		"\tdepends=('overdrive' 'paru')",
 		"\tbackup=('etc/pacman.d/overdrive-options.conf')",
-		"\tdepends=('btop' 'glibc' 'hyprpaper' 'paru')",
+		"\tdepends=('btop' 'glibc' 'hyprpaper')",
 		"\tcp -dr --no-preserve=ownership \"$srcdir\"/'src-chakra-petch'/ofl/*.ttf \"$pkgdir/\"'usr/share/fonts/overdrive'/",
 		"\tinstall -Dm440 'etc/sudoers.d/10-overdrive'",
 		"\tinstall -Dm755 'desktop/apps/btop/bin/btop-x' \"$pkgdir/\"'usr/bin/btop-x'",
@@ -147,8 +146,8 @@ func TestGenerateErrors(t *testing.T) {
 			in.Modules = append(in.Modules, &manifest.Module{ID: "system/optional/firewall", Dir: in.Repo, Scope: manifest.System})
 		},
 		"missing require": func(in *Input) { in.Modules = in.Modules[:1] },
-		"untrusted desktop AUR": func(in *Input) {
-			in.Modules[4].Packages.AUR = []string{"unreviewed"}
+		"AUR in a desktop module": func(in *Input) {
+			in.Modules[4].Packages.AUR = []string{"paru"}
 		},
 		"bad stamp":      func(in *Input) { in.Commit = "a b" },
 		"no tarball sum": func(in *Input) { in.TarballSHA = "" },

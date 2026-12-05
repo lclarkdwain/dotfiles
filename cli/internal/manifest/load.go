@@ -278,6 +278,10 @@ func validateModule(m *Module) []error {
 			bad("user unit %q must be a name like hypridle.service", u)
 		}
 	}
+	// install puts the overdrive package, which carries user modules' depends, before paru.
+	if len(m.Packages.AUR) > 0 && m.Scope != System {
+		bad("AUR packages go in a system module; user modules take repo packages only")
+	}
 	if len(m.Sources) > 0 && m.Scope != System {
 		bad("sources ship in a system module's package; move them to one")
 	}
