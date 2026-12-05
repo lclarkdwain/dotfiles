@@ -19,7 +19,6 @@
 "qtct-colors.conf"      = ["qt5ct/colors/Overdrive.conf", "qt6ct/colors/Overdrive.conf"]
 "kvantum.kvconfig"      = "Kvantum/overdrive/overdrive.kvconfig"
 "kvantum.svg"           = "Kvantum/overdrive/overdrive.svg"
-"zed.json"              = "zed/themes/overdrive.json"
 "zsh-colors.zsh"        = "zsh/.zshrc.d/overdrive-colors.zsh"
 "zen-userChrome.css"    = "overdrive/zen/userChrome.css"
 "zen-userContent.css"   = "overdrive/zen/userContent.css"

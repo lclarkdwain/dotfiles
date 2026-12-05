@@ -22,6 +22,5 @@ b52d7abf6dbd11daac9c1de791927cb0d61a8e0a95c67ae979006e147a13933d  .config/quicks
 464227134354f3400fc45a5a2ef077059a2f37efbae69694f1d1911190ac4a2b  .config/wezterm/colors/overdrive_shell.lua
 b678c776337ba29f0a9ac844db408afd4d52392586d6dbb2ca97a9c80973f17f  .config/wezterm/colors/overdrive.toml
 42504b5e1c96aace79dcaca5b56a4a23818a3cb5538624097c5f8a063e70caec  .config/yazi/theme.toml
-9c75e58cb22423404624cedfdb2d30425cc521578ae1ea5b4c6d8714f3226f62  .config/zed/themes/overdrive.json
 2ef8f36087291e52543bec9d603f5d30f66edfe740f9e1f715ffe315ab19f712  .config/zsh/.zshrc.d/overdrive-colors.zsh
 7dc59b454ed2ab63d7242a563376ddc37c1fe89cbd47b95c294f375a5e9f5ba5  .local/state/overdrive/palette.json

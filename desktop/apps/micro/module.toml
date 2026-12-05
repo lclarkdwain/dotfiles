@@ -1,5 +1,0 @@
-summary = "micro editor"
-default = true
-
-[packages]
-repo = ["micro"]
