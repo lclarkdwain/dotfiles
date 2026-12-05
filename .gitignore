@@ -26,8 +26,6 @@ claude/.claude-personal/settings.json
 .config/Thunar/accels.scm
 .config/micro/*
 !.config/micro/settings.json
-.config/spicetify/*
-!.config/spicetify/Themes/
 
 # Rendered by overdrive-theme from the active scheme; templates and schemes are the source
 .config/Kvantum/overdrive/overdrive.kvconfig
@@ -51,8 +49,6 @@ desktop/shell/config/quickshell/overdrive/theme/Theme.qml
 desktop/hyprland/config/hypr/overdrive-colors.conf
 desktop/hyprland/config/hypr/overdrive-colors.lua
 desktop/hyprland/config/hypr/user/local.lua
-.config/spicetify/Themes/overdrive/color.ini
-.config/spicetify/Themes/overdrive/user.css
 .config/starship/starship.toml
 .config/wezterm/colors/overdrive.toml
 .config/wezterm/colors/overdrive_shell.lua

@@ -13,8 +13,6 @@
 "gtk.css"               = ["gtk-3.0/gtk.css", "gtk-4.0/gtk.css"]
 "mpv.conf"              = "mpv/mpv.conf"
 "mpv-osc.conf"          = "mpv/script-opts/osc.conf"
-"spicetify.ini"         = "spicetify/Themes/overdrive/color.ini"
-"spicetify.css"         = "spicetify/Themes/overdrive/user.css"
 "starship.toml"         = "starship/starship.toml"
 "fastfetch.jsonc"       = "fastfetch/config.jsonc"
 "vscode-theme.json"     = "overdrive/vscode/themes/overdrive.json"
