@@ -3,8 +3,8 @@
 An Arch Linux desktop, overdrive-shell on Hyprland, and the `overdrive` CLI that takes a fresh
 Arch install to that desktop and keeps it healthy: install, apply, doctor, update, rollback.
 
-**Status: migrating.** The desktop still deploys with GNU Stow from `.config/`, `.local/`,
-`zsh/` and `claude/`; the CLI is being built beside it and takes over one module at a time.
+The desktop is a set of modules under `desktop/`, `system/` and `personal/`; the CLI deploys
+them, links in dev mode and packages in release mode.
 
 ```sh
 just build                 # .build/overdrive
