@@ -37,7 +37,7 @@ func TestLoadRepo(t *testing.T) {
 		"desktop/README.md":                                        "not a module",
 		"system/core/base/module.toml":                             "summary = \"base\"\n",
 		"system/core/base/root/usr/lib/sysctl.d/90-overdrive.conf": "x",
-		"personal/claude/module.toml":                              "legacy = [\"claude/.claude-personal/CLAUDE.md\"]\n",
+		"personal/claude/module.toml":                              "summary = \"c\"\n",
 		"profiles/desktop.toml":                                    "summary = \"d\"\nmodules = [\"desktop/**\"]\n",
 		"profiles/host.example.toml":                               "not = \"a profile\"\n",
 	})
@@ -101,9 +101,6 @@ func TestLoadRepoErrors(t *testing.T) {
 		{"system user_units", map[string]string{"system/a/m/module.toml": "user_units = [\"x.service\"]\n"}, "user_units are for user modules"},
 		{"when battery", map[string]string{"desktop/a/m/module.toml": "[when]\nbattery = \"yes\"\n"}, "battery must be"},
 		{"validate", map[string]string{"desktop/a/m/module.toml": "[[validate]]\nglob = \"[\"\nrun = []\n"}, "glob \"[\" is not a valid pattern"},
-		{"legacy abs", map[string]string{"desktop/a/m/module.toml": "legacy = [\"/srv/btop\"]\n"}, "legacy \"/srv/btop\""},
-		{"legacy prefix", map[string]string{"desktop/a/m/module.toml": "legacy = [\"cli/x\"]\n"}, "legacy \"cli/x\""},
-		{"legacy unclean", map[string]string{"desktop/a/m/module.toml": "legacy = [\".config/btop/\"]\n"}, "legacy \".config/btop/\""},
 		{"profile unknown key", map[string]string{"profiles/d.toml": "name = \"d\"\n"}, "profiles/d.toml: unknown key name"},
 		{"profile extends unknown", map[string]string{"profiles/d.toml": "extends = \"base\"\n"}, "extends unknown profile \"base\""},
 		{"profile extends cycle", map[string]string{"profiles/a.toml": "extends = \"b\"\n", "profiles/b.toml": "extends = \"a\"\n"}, "extends cycle"},

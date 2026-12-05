@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -62,12 +61,11 @@ func (env *Env) load(lock bool) (*setup, int) {
 }
 
 type applyData struct {
-	Plan     *engine.Plan         `json:"plan"`
-	Result   *engine.Result       `json:"result,omitempty"`
-	Filtered []filteredModule     `json:"filtered,omitempty"`
-	Modules  []string             `json:"modules"`
-	Hardware hw.Info              `json:"hardware"`
-	Steps    []engine.CutoverStep `json:"steps,omitempty"`
+	Plan     *engine.Plan     `json:"plan"`
+	Result   *engine.Result   `json:"result,omitempty"`
+	Filtered []filteredModule `json:"filtered,omitempty"`
+	Modules  []string         `json:"modules"`
+	Hardware hw.Info          `json:"hardware"`
 }
 
 type filteredModule struct {
@@ -272,111 +270,6 @@ func opColor(op engine.Op) string {
 		return dim
 	}
 	return green
-}
-
-func devCutover(env *Env, args []string) int {
-	fs := env.flags("dev cutover")
-	undo := fs.Bool("undo", false, "put the module's legacy Stow paths back")
-	if code, ok := parse(fs, args); !ok {
-		return code
-	}
-	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive dev cutover: name exactly one module")
-		return ExitUsage
-	}
-	s, code := env.load(!env.Global.DryRun)
-	if s == nil {
-		return code
-	}
-	defer s.unlock()
-	m, ok := s.repo.Modules[fs.Arg(0)]
-	if !ok {
-		env.Out.Note("error", "no module %s", fs.Arg(0))
-		return env.Out.Finish(ExitFailed, nil)
-	}
-	if !*undo {
-		// apply would remove the links of a module this host doesn't enable.
-		res, err := s.repo.Resolve(s.host, env.hardware(s))
-		if err != nil {
-			env.Out.Note("error", "%v", err)
-			return env.Out.Finish(ExitFailed, nil)
-		}
-		if !slices.ContainsFunc(res.Enabled, func(e *manifest.Module) bool { return e.ID == m.ID }) {
-			env.Out.Note("error", "%s is not enabled for this host; enable it in host.toml first", m.ID)
-			return env.Out.Finish(ExitRefused, nil)
-		}
-	}
-	verb := "cut over"
-	if *undo {
-		verb = "undo the cutover of"
-	}
-	// In the order the engine runs them: unfolds first, and last on undo.
-	var lines []string
-	for _, u := range m.Unfold {
-		lines = append(lines, env.Out.paint(dim, "unfold")+" "+u)
-	}
-	for _, l := range m.Legacy {
-		lines = append(lines, env.Out.paint(dim, verb)+" "+l)
-	}
-	if *undo {
-		lines = nil
-		for _, l := range m.Legacy {
-			lines = append(lines, env.Out.paint(dim, verb)+" "+l)
-		}
-		for _, u := range slices.Backward(m.Unfold) {
-			lines = append(lines, env.Out.paint(dim, "fold back")+" "+u)
-		}
-	}
-	for _, l := range lines {
-		env.Out.Printf("%s\n", l)
-	}
-	if env.Global.DryRun {
-		return env.Out.Finish(ExitOK, nil)
-	}
-	if !env.Roots.Sandbox && !env.confirm(fmt.Sprintf("%s %s on the live system?", verb, m.ID)) {
-		env.Out.Note("error", "not confirmed (no terminal: pass --yes)")
-		return env.Out.Finish(ExitRefused, nil)
-	}
-	var steps []engine.CutoverStep
-	var err error
-	if *undo {
-		steps, err = s.eng.UndoCutover(s.checkout, m)
-	} else {
-		var tracked map[string]bool
-		if tracked, err = env.trackedFiles(s.checkout, m.Legacy); err == nil {
-			steps, err = s.eng.Cutover(s.checkout, m, tracked)
-		}
-	}
-	data := applyData{Modules: []string{m.ID}, Steps: steps}
-	for _, st := range steps {
-		env.Out.Printf("%s → %s (%s)\n", st.Legacy, st.Moved, st.Swap)
-	}
-	if serr := s.eng.Ledger.Save(s.ledgerPath); serr != nil {
-		err = errors.Join(err, serr)
-	}
-	if err != nil {
-		env.Out.Note("error", "%v", err)
-		return env.Out.Finish(ExitFailed, data)
-	}
-	if !*undo {
-		env.Out.Printf("next: remove the legacy list from %s/module.toml and run apply\n", m.ID)
-	}
-	return env.Out.Finish(ExitOK, data)
-}
-
-// trackedFiles asks git which files under the legacy paths are tracked.
-func (env *Env) trackedFiles(checkout string, legacy []string) (map[string]bool, error) {
-	out, err := env.Run.Output(env.Ctx, "git", append([]string{"-C", checkout, "ls-files", "-z", "--"}, legacy...)...)
-	if err != nil {
-		return nil, fmt.Errorf("git ls-files: %w", err)
-	}
-	set := map[string]bool{}
-	for _, f := range strings.Split(out, "\x00") {
-		if f != "" {
-			set[f] = true
-		}
-	}
-	return set, nil
 }
 
 // loadRepo reads the host file and the module tree it points at.

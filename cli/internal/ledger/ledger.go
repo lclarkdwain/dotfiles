@@ -21,21 +21,20 @@ type Kind string
 const (
 	KindLink      Kind = "link"
 	KindCopy      Kind = "copy"
-	KindDir       Kind = "dir" // a directory we created, or a real dir that replaced a Stow link
+	KindDir       Kind = "dir" // a directory we created
 	KindGenerated Kind = "generated"
 )
 
 // Entry is one owned path, in variable form ("$XDG_CONFIG_HOME/btop/btop.conf").
 type Entry struct {
-	Path         string    `json:"path"`
-	Kind         Kind      `json:"kind"`
-	Module       string    `json:"module"`
-	Source       string    `json:"source,omitempty"`
-	SHA256       string    `json:"sha256,omitempty"`
-	Mode         string    `json:"mode,omitempty"`
-	WrittenAt    time.Time `json:"written_at"`
-	Backup       string    `json:"backup,omitempty"`
-	ReplacedLink string    `json:"replaced_link,omitempty"`
+	Path      string    `json:"path"`
+	Kind      Kind      `json:"kind"`
+	Module    string    `json:"module"`
+	Source    string    `json:"source,omitempty"`
+	SHA256    string    `json:"sha256,omitempty"`
+	Mode      string    `json:"mode,omitempty"`
+	WrittenAt time.Time `json:"written_at"`
+	Backup    string    `json:"backup,omitempty"`
 }
 
 type Ledger struct {

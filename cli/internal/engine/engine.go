@@ -169,7 +169,7 @@ func (e *Engine) planFile(f manifest.File, abs string) Action {
 	}
 	if under(e.Roots.Home, abs) {
 		if link, ok := fsops.AncestorLink(e.Roots.Home, abs); ok {
-			a.Op, a.Reason = OpBlocked, fmt.Sprintf("inside the Stow link %s; run `overdrive dev cutover %s`", e.Roots.ContractVars(link), f.Module)
+			a.Op, a.Reason = OpBlocked, fmt.Sprintf("inside the link %s; make it a real directory first", e.Roots.ContractVars(link))
 			return a
 		}
 	}
@@ -374,19 +374,11 @@ func (e *Engine) restore(a Action) error {
 	return os.Rename(src, a.abs)
 }
 
-// prune removes the directories overdrive created that are now empty, deepest first. A
-// directory that replaced a Stow link goes only once its module has no files left, and the
-// link comes back if what it pointed to still exists.
+// prune removes the directories overdrive created that are now empty, deepest first.
 func (e *Engine) prune() []string {
-	live := map[string]bool{}
-	for _, en := range e.Ledger.Entries {
-		if en.Kind != ledger.KindDir {
-			live[en.Module] = true
-		}
-	}
 	var dirs []ledger.Entry
 	for _, en := range e.Ledger.Entries {
-		if en.Kind == ledger.KindDir && (en.ReplacedLink == "" || !live[en.Module]) {
+		if en.Kind == ledger.KindDir {
 			dirs = append(dirs, en)
 		}
 	}
@@ -408,11 +400,6 @@ func (e *Engine) prune() []string {
 		if os.Remove(abs) == nil { // fails while the directory holds anything
 			e.Ledger.Remove(d.Path)
 			pruned = append(pruned, d.Path)
-			if d.ReplacedLink != "" {
-				if _, err := os.Stat(resolve(abs, d.ReplacedLink)); err == nil {
-					os.Symlink(d.ReplacedLink, abs)
-				}
-			}
 		}
 	}
 	return pruned

@@ -15,8 +15,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // ErrLocked is returned by Lock when another overdrive process holds the lock.
@@ -95,19 +93,6 @@ func Symlink(target, path string) error {
 		return err
 	}
 	return syncDir(dir)
-}
-
-// Exchange atomically swaps the entries at a and b (renameat2 RENAME_EXCHANGE).
-func Exchange(a, b string) error {
-	err := unix.Renameat2(unix.AT_FDCWD, a, unix.AT_FDCWD, b, unix.RENAME_EXCHANGE)
-	switch {
-	case err == nil:
-		return syncDir(filepath.Dir(b))
-	case errors.Is(err, unix.ENOSYS), errors.Is(err, unix.EINVAL):
-		return fmt.Errorf("exchange %s and %s: the filesystem does not support atomic exchange: %w", a, b, err)
-	default:
-		return fmt.Errorf("exchange %s and %s: %w", a, b, err)
-	}
 }
 
 // MoveAside moves path, unfollowed, to backupDir/rel (".1", ".2"... if taken) and returns where.
@@ -270,7 +255,7 @@ func Lock(path string) (unlock func(), err error) {
 }
 
 // AncestorLink returns the first symlink among path's ancestors below root (root excluded,
-// path's parent included): a Stow-folded directory.
+// path's parent included).
 func AncestorLink(root, path string) (string, bool) {
 	root, path = filepath.Clean(root), filepath.Clean(path)
 	rest, ok := strings.CutPrefix(path, root+string(filepath.Separator))

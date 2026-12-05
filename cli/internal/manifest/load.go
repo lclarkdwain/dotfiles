@@ -71,8 +71,6 @@ var whenKeys = map[string]bool{"gpu": true, "chassis": true, "vendor": true, "ro
 
 var themeDests = []string{"$XDG_CONFIG_HOME/", "$XDG_DATA_HOME/", "$HOME/"}
 
-var legacyPrefixes = []string{".config/", ".local/", "zsh/", "claude/"}
-
 // LoadRepo reads every module and profile under dir and validates them.
 func LoadRepo(dir string) (*Repo, error) {
 	abs, err := filepath.Abs(dir)
@@ -308,16 +306,6 @@ func validateModule(m *Module) []error {
 		base, rest, _ := strings.Cut(d, "/")
 		if !cleanRel(d) || rest == "" || !slices.Contains([]string{"config", "home", "data"}, base) {
 			bad("link_dirs %q must be a directory under config/, home/ or data/", d)
-		}
-	}
-	for _, u := range m.Unfold {
-		if !cleanRel(u) || !hasAnyPrefix(u, legacyPrefixes) {
-			bad("unfold %q must be a clean relative path under .config/, .local/, zsh/ or claude/", u)
-		}
-	}
-	for _, l := range m.Legacy {
-		if !cleanRel(l) || !hasAnyPrefix(l, legacyPrefixes) {
-			bad("legacy %q must be a clean relative path under .config/, .local/, zsh/ or claude/", l)
 		}
 	}
 	return errs

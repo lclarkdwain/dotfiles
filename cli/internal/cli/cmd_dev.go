@@ -16,17 +16,15 @@ func init() {
 
 func cmdDev(env *Env, args []string) int {
 	if len(args) == 0 {
-		return unknownSub(env, "dev", args, "check", "commit-msg", "cutover")
+		return unknownSub(env, "dev", args, "check", "commit-msg")
 	}
 	switch args[0] {
 	case "check":
 		return devCheck(env, args[1:])
 	case "commit-msg":
 		return devCommitMsg(env, args[1:])
-	case "cutover":
-		return devCutover(env, args[1:])
 	}
-	return unknownSub(env, "dev", args, "check", "commit-msg", "cutover")
+	return unknownSub(env, "dev", args, "check", "commit-msg")
 }
 
 func devCheck(env *Env, args []string) int {

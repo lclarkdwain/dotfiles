@@ -81,7 +81,7 @@ func (r Roots) SysPath(p string) string {
 	return filepath.Join(r.Sys, strings.TrimPrefix(p, "/"))
 }
 
-// CheckWrite refuses any write outside a sandbox. The live cutover lifts this per module.
+// CheckWrite refuses any write outside a sandbox; the engine lifts it once a host file exists.
 func (r Roots) CheckWrite() error {
 	if r.Sandbox {
 		return nil

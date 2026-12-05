@@ -48,15 +48,9 @@ type Module struct {
 	UserUnits []string `toml:"user_units"`
 	// Sources name entries of packaging/sources.toml (pinned downloads) the package ships.
 	Sources []string `toml:"sources"`
-	// Legacy lists the checkout-relative Stow paths this module replaces (".config/btop"),
-	// for `dev cutover`. Empty once the cutover is done.
-	Legacy []string `toml:"legacy"`
 	// LinkDirs are module directories ("config/quickshell/overdrive") deployed in dev mode as one
 	// link instead of a link per file, for apps whose file watches lose replaced files.
 	LinkDirs []string `toml:"link_dirs"`
-	// Unfold lists folded Stow links (".config/systemd") that cutover turns into real directories,
-	// keeping each file linked to the checkout and copying symlinks in as local state.
-	Unfold []string `toml:"unfold"`
 }
 
 type Packages struct {

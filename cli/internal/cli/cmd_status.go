@@ -72,36 +72,31 @@ func cmdStatus(env *Env, args []string) int {
 
 // deployMode reports how the desktop config is deployed today.
 func deployMode(env *Env) string {
-	link, err := os.Readlink(filepath.Join(env.Roots.Config, "hypr"))
-	if err == nil && strings.Contains(link, ".config/hypr") {
-		return "stow (before the cutover)"
-	}
 	if _, err := os.Stat(filepath.Join(env.Roots.State, "overdrive", "ledger.json")); err == nil {
 		return "overdrive"
 	}
 	return "unmanaged"
 }
 
-// shellState reads the shell's unit, falling back to the pre-cutover transient scope.
+// shellState reads the shell's unit.
 func shellState(env *Env) shellStatus {
+	const unit = "overdrive-shell.service"
 	if env.Roots.Sandbox {
 		return shellStatus{Unit: "overdrive-shell", State: "n/a in a sandbox"}
 	}
-	for _, unit := range []string{"overdrive-shell.service", "overdrive-shell.scope"} {
-		out, _ := env.Run.Output(env.Ctx, "systemctl", "--user", "show", unit, "-p", "ActiveState,LoadState,MemoryPeak,MemoryMax")
-		props := map[string]string{}
-		for _, line := range strings.Split(out, "\n") {
-			if k, v, ok := strings.Cut(line, "="); ok {
-				props[k] = v
-			}
-		}
-		if props["LoadState"] == "loaded" || props["ActiveState"] == "active" {
-			peak, _ := strconv.ParseUint(props["MemoryPeak"], 10, 64)
-			memMax, _ := strconv.ParseUint(props["MemoryMax"], 10, 64)
-			return shellStatus{Unit: unit, State: props["ActiveState"], MemoryPeak: peak, MemoryMax: memMax}
+	out, _ := env.Run.Output(env.Ctx, "systemctl", "--user", "show", unit, "-p", "ActiveState,LoadState,MemoryPeak,MemoryMax")
+	props := map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		if k, v, ok := strings.Cut(line, "="); ok {
+			props[k] = v
 		}
 	}
-	return shellStatus{Unit: "overdrive-shell", State: "not found"}
+	if props["LoadState"] != "loaded" && props["ActiveState"] != "active" {
+		return shellStatus{Unit: "overdrive-shell", State: "not found"}
+	}
+	peak, _ := strconv.ParseUint(props["MemoryPeak"], 10, 64)
+	memMax, _ := strconv.ParseUint(props["MemoryMax"], 10, 64)
+	return shellStatus{Unit: unit, State: props["ActiveState"], MemoryPeak: peak, MemoryMax: memMax}
 }
 
 func mib(b uint64) string { return strconv.FormatUint(b>>20, 10) + " MiB" }

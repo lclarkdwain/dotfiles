@@ -76,8 +76,8 @@ func Check(ctx context.Context, r run.Runner, prev Pending) Pending {
 	return p
 }
 
-// WriteLegacy writes "total repo aur" in place, not by rename, so the pre-cutover shell's
-// file watch on ~/.cache/overdrive/updates keeps working.
+// WriteLegacy writes "total repo aur" in place, not by rename, so the shell's file watch on
+// ~/.cache/overdrive/updates keeps working.
 func WriteLegacy(path string, p Pending) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

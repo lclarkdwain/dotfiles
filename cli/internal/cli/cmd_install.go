@@ -52,9 +52,9 @@ func cmdInstall(env *Env, args []string) int {
 	o := env.Out
 	data := &installData{Fresh: env.fresh()}
 
-	// Live, install only runs on a machine no deploy has touched; a migrating one uses cutover.
+	// Live, install only runs on a machine overdrive has never deployed to.
 	if !env.Roots.Sandbox && !data.Fresh {
-		o.Note("error", "this machine is already deployed (Stow or overdrive): install is for fresh machines; use `overdrive apply` or `dev cutover`")
+		o.Note("error", "this machine is already deployed: install is for fresh machines; use `overdrive apply`")
 		return o.Finish(ExitRefused, data)
 	}
 	if !env.Roots.Sandbox && !env.Global.Yes && !isTTY(env.Stdin) {
@@ -204,13 +204,10 @@ func cmdInstall(env *Env, args []string) int {
 	return ExitOK
 }
 
-// fresh reports a machine neither Stow nor overdrive has deployed to.
+// fresh reports a machine overdrive has never deployed to.
 func (env *Env) fresh() bool {
-	if _, err := os.Stat(filepath.Join(env.Roots.State, "overdrive", "ledger.json")); err == nil {
-		return false
-	}
-	link, err := os.Readlink(filepath.Join(env.Roots.Config, "hypr"))
-	return err != nil || !strings.Contains(link, ".config/hypr")
+	_, err := os.Stat(filepath.Join(env.Roots.State, "overdrive", "ledger.json"))
+	return err != nil
 }
 
 func writeHost(env *Env, path, profile, checkout string, enable, disable []string, h hw.Info) error {

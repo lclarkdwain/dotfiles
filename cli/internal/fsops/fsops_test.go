@@ -93,43 +93,6 @@ func TestReplaceFileAndLink(t *testing.T) {
 	noTemps(t, dir)
 }
 
-func TestExchangeLinkWithDir(t *testing.T) {
-	dir := t.TempDir()
-	legacy := filepath.Join(dir, "repo", "btop")
-	if err := os.MkdirAll(legacy, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(dir, "btop")
-	if err := os.Symlink(legacy, link); err != nil {
-		t.Fatal(err)
-	}
-	tmp := TempName(dir, "btop")
-	if err := os.Mkdir(tmp, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tmp, "new"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := Exchange(tmp, link); err != nil {
-		if strings.Contains(err.Error(), "does not support") {
-			t.Skip(err)
-		}
-		t.Fatal(err)
-	}
-	if fi, _ := os.Lstat(link); !fi.IsDir() {
-		t.Fatal("path is not a real directory after exchange")
-	}
-	if _, err := os.Stat(filepath.Join(link, "new")); err != nil {
-		t.Fatal(err)
-	}
-	if readLink(t, tmp) != legacy {
-		t.Fatal("temp name does not hold the old link")
-	}
-	if err := Exchange(filepath.Join(dir, "missing"), link); err == nil {
-		t.Fatal("exchanged with a missing path")
-	}
-}
-
 func TestMoveAside(t *testing.T) {
 	dir := t.TempDir()
 	backups := filepath.Join(dir, "backups")

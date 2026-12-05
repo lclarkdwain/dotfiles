@@ -18,7 +18,7 @@ func TestRoundTrip(t *testing.T) {
 	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	l.Put(Entry{Path: "$XDG_CONFIG_HOME/z", Kind: KindCopy, Module: "desktop/apps/b", SHA256: "ab", Mode: "0644", WrittenAt: at})
 	l.Put(Entry{Path: "$XDG_CONFIG_HOME/a", Kind: KindLink, Module: "desktop/apps/a", Source: "desktop/apps/a/config/a", WrittenAt: at})
-	l.Put(Entry{Path: "$XDG_CONFIG_HOME/hypr", Kind: KindDir, Module: "desktop/hypr", ReplacedLink: "../.dotfiles/.config/hypr", WrittenAt: at})
+	l.Put(Entry{Path: "$XDG_CONFIG_HOME/hypr", Kind: KindDir, Module: "desktop/hypr", WrittenAt: at})
 	if err := l.Save(p); err != nil {
 		t.Fatal(err)
 	}
