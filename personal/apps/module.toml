@@ -1,0 +1,8 @@
+summary = "The owner's everyday apps from the official repos; the AUR ones are installed by hand"
+default = true
+
+[packages]
+repo = [
+  "discord", "obsidian", "github-cli", "mpv-mpris", "nvtop",
+  "loupe", "mousepad", "qalculate-gtk",
+]
