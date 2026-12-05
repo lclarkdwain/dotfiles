@@ -1,4 +1,4 @@
-local vars = require("variables")
+local vars = require("defaults")
 
 -- Tags an array of window matches. If `field` is given, matches should be an
 -- array of strings. Otherwise, it should be an array of tables.

@@ -1,7 +1,7 @@
--- How windows look: gaps, borders, decoration and motion. Values come from variables.lua and
+-- How windows look: gaps, borders, decoration and motion. Values come from defaults.lua and
 -- the shell's Settings > Windows page; colours from the generated overdrive-colors.lua.
 local c = require("overdrive-colors")
-local d = require("variables")
+local d = require("defaults")
 
 local function rgba(hex, alpha)
     return "rgba(" .. hex .. alpha .. ")"

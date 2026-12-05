@@ -1,4 +1,4 @@
-// Keybind cheat sheet: every kb* setting in hypr/variables.lua, with user/vars.lua overrides, under its heading
+// Keybind cheat sheet: the binds hypr/keys/binds.lua registered, overrides included, in its groups
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -9,9 +9,8 @@ import qs.theme
 Scope {
     id: root
 
-    readonly property string hypr: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/hypr"
-    // these are a modifier only; the bind is that modifier plus a workspace number
-    readonly property var numbered: ["kbGoToWs", "kbGoToWsGroup", "kbMoveWinToWs", "kbMoveWinToWsGroup"]
+    // written by hypr/keys/binds.lua each time Hyprland loads its config
+    readonly property string source: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/overdrive-keybinds.json"
     readonly property var pretty: ({
             mouse_down: "WHEEL ↓",
             mouse_up: "WHEEL ↑",
@@ -34,14 +33,11 @@ Scope {
             right: "→"
         })
 
-    function words(name) {
-        return name.replace(/^kb/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\bWs\b/g, "Workspace").replace(/\bWin\b/g, "Window").toUpperCase();
-    }
-
-    function keysOf(name, value) {
-        return (value.match(/"[^"]*"/g) || []).map(q => {
-            const parts = q.slice(1, -1).split("+").map(k => k.trim()).filter(k => k !== "").map(k => root.pretty[k.toLowerCase()] || k.toUpperCase()).filter((k, i, all) => k !== all[i - 1]);
-            if (root.numbered.includes(name))
+    // one row of key caps per combo; a numbered bind is its modifier plus 1-9
+    function keysOf(keys, numbered) {
+        return keys.map(combo => {
+            const parts = combo.split("+").map(k => k.trim()).filter(k => k !== "").map(k => root.pretty[k.toLowerCase()] || k.toUpperCase()).filter((k, i, all) => k !== all[i - 1]);
+            if (numbered)
                 parts.push("1-9");
             return parts;
         });
@@ -49,46 +45,19 @@ Scope {
 
     // [{ name, items: [{ label, keys: [[cap, ...], ...] }] }]
     readonly property var groups: {
-        const over = {};
-        for (const line of user.text().split("\n")) {
-            const m = line.match(/^\s*(kb\w+)\s*=\s*(.+)$/);
-            if (m)
-                over[m[1]] = m[2];
+        let data;
+        try {
+            data = JSON.parse(binds.text());
+        } catch (e) {
+            return [];
         }
-        const out = [];
-        let cur = null;
-        let started = false;
-        for (const line of base.text().split("\n")) {
-            // only the keybind section; the first binds there are workspace modifiers with no heading
-            if (line.includes("KEYBINDS")) {
-                started = true;
-                cur = {
-                    name: "WORKSPACE NUMBERS",
-                    items: []
-                };
-                out.push(cur);
-                continue;
-            }
-            if (!started)
-                continue;
-            const h = line.match(/^\s*--\s+([A-Za-z][A-Za-z ,&]{2,34})\s*$/);
-            if (h && !h[1].includes(",")) {
-                cur = {
-                    name: h[1].toUpperCase(),
-                    items: []
-                };
-                out.push(cur);
-                continue;
-            }
-            const m = line.match(/^\s*(kb\w+)\s*=\s*(.+)$/);
-            if (!m)
-                continue;
-            cur.items.push({
-                label: root.words(m[1]),
-                keys: root.keysOf(m[1], over[m[1]] || m[2])
-            });
-        }
-        return out.filter(g => g.items.length > 0);
+        return data.map(g => ({
+                    name: g.name.toUpperCase(),
+                    items: g.binds.map(b => ({
+                                label: b.label.toUpperCase(),
+                                keys: root.keysOf(b.keys, b.numbered)
+                            }))
+                }));
     }
 
     // the groups dealt into three columns, each to whichever is shortest so far
@@ -109,13 +78,8 @@ Scope {
     }
 
     FileView {
-        id: base
-        path: root.hypr + "/variables.lua"
-    }
-
-    FileView {
-        id: user
-        path: root.hypr + "/user/vars.lua"
+        id: binds
+        path: root.source
     }
 
     PanelOverlay {
@@ -126,8 +90,7 @@ Scope {
 
         onWantedChanged: {
             if (wanted) {
-                base.reload();
-                user.reload();
+                binds.reload();
                 list.contentY = 0;
             }
         }
@@ -139,7 +102,7 @@ Scope {
             width: Math.min(parent.width - 80, 1320)
             height: parent.height - 100
             title: "KEYBINDS"
-            subtitle: "FROM HYPR/VARIABLES.LUA"
+            subtitle: "FROM HYPR/KEYS/BINDS.LUA"
 
             // swallow clicks inside the sheet
             MouseArea {

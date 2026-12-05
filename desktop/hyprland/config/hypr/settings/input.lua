@@ -1,5 +1,5 @@
 -- Keyboard, mouse, touchpad and touchpad gestures.
-local d = require("variables")
+local d = require("defaults")
 local fn = require("utils.functions")
 
 hl.config({

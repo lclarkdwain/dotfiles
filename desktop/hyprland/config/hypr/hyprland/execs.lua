@@ -1,4 +1,4 @@
-local vars = require("variables")
+local vars = require("defaults")
 local fn = require("utils.functions")
 
 hl.on("hyprland.start", function()

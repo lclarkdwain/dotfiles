@@ -1,4 +1,4 @@
--- Personal overrides of ../variables.lua, merged in by ../hyprland.lua
+-- This machine's overrides of ../defaults.lua, merged in by ../hyprland.lua
 return {
     terminal = "wezterm",
     browser = "zen-browser",

@@ -1,6 +1,6 @@
 -- Environment for everything Hyprland starts. uwsm exports the same toolkit variables for the
 -- whole session (uwsm/env-hyprland); these keep apps right when Hyprland runs without it.
-local d = require("variables")
+local d = require("defaults")
 
 local env = {
     -- Qt: theme from qt6ct, no client-side title bars

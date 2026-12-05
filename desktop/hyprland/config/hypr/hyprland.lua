@@ -24,7 +24,7 @@ else
     os.execute("overdrive theme render --no-reload")
 end
 
-local d = require("variables")
+local d = require("defaults")
 ensure(hypr .. "/user/vars.lua", "return {}\n")
 local mine = require("user.vars")
 if type(mine) == "table" then
@@ -43,7 +43,7 @@ require("settings.input")
 require("settings.behaviour")
 require("hyprland.execs")
 require("hyprland.rules")
-require("hyprland.keybinds")
+require("keys.binds")
 
 ensure(hypr .. "/user/user.lua")
 require("user.user")
