@@ -93,10 +93,6 @@ func (env *Env) buildFor(s *setup, res *manifest.Resolution, makepkg bool) (*bui
 		return fail(fmt.Errorf("listing the checkout: %w", err))
 	}
 	files := strings.Split(strings.TrimRight(list, "\x00"), "\x00")
-	version := "0.0.0-dev"
-	if v, err := git("describe", "--tags", "--match", "v*"); err == nil && strings.TrimSpace(v) != "" {
-		version = strings.TrimPrefix(strings.TrimSpace(v), "v")
-	}
 	commit := "unknown"
 	if c, err := git("rev-parse", "--short", "HEAD"); err == nil && strings.TrimSpace(c) != "" {
 		commit = strings.TrimSpace(c)
@@ -113,6 +109,7 @@ func (env *Env) buildFor(s *setup, res *manifest.Resolution, makepkg bool) (*bui
 	if err != nil {
 		return fail(fmt.Errorf("writing the checkout tarball: %w", err))
 	}
+	version := buildVersion(git, commit, sum)
 	out, err := pkgbuild.Generate(pkgbuild.Input{
 		Repo: s.checkout, Modules: res.Enabled, Version: version, Commit: commit,
 		Date: time.Now().UTC().Format("2006-01-02"), Sources: sources, Trust: trust, TarballSHA: sum,
@@ -160,4 +157,25 @@ func (env *Env) buildFor(s *setup, res *manifest.Resolution, makepkg bool) (*bui
 		}
 	}
 	return data, nil
+}
+
+// buildVersion gives every distinct build its own version: pacman -U --needed skips a package
+// whose version is already installed, so a rebuild under the same version never lands.
+// Untagged checkouts count commits; a dirty tree adds the tarball's hash, so the same content
+// keeps the same version.
+func buildVersion(git func(...string) (string, error), commit, tarSum string) string {
+	v := ""
+	if d, err := git("describe", "--tags", "--match", "v*"); err == nil {
+		v = strings.TrimPrefix(strings.TrimSpace(d), "v")
+	}
+	if v == "" {
+		v = "0.0.0-dev"
+		if n, err := git("rev-list", "--count", "HEAD"); err == nil && strings.TrimSpace(n) != "" {
+			v += ".r" + strings.TrimSpace(n) + ".g" + commit
+		}
+	}
+	if st, err := git("status", "--porcelain"); err == nil && strings.TrimSpace(st) != "" && len(tarSum) >= 8 {
+		v += ".d" + tarSum[:8]
+	}
+	return v
 }
