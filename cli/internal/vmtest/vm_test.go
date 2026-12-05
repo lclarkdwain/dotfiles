@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -85,7 +86,9 @@ func TestFreshInstall(t *testing.T) {
 		if err != nil || len(before) == 0 {
 			t.Fatalf("reading the boot id: %v", err)
 		}
-		if err := vm.ssh("sudo systemctl --no-block reboot").Run(); err != nil {
+		// 255 is ssh losing the connection as the guest goes down; any other failure is real.
+		var exit *exec.ExitError
+		if err := vm.ssh("sudo systemctl --no-block reboot").Run(); err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 255) {
 			t.Fatalf("reboot: %v", err)
 		}
 		for deadline := time.Now().Add(5 * time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
