@@ -4,7 +4,7 @@ profile  = "desktop"
 mode     = "dev"            # dev links into the checkout; release copies from the package
 checkout = "~/.dotfiles"
 
-enable  = []                # opt-in modules, e.g. "system/optional/docker"
+enable  = []                # opt-in modules, e.g. "system/optional/docker"; on GRUB, "system/core/snapshots-grub"
 disable = []
 
 # Overrides hardware detection; leave out to detect.

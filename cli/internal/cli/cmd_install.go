@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -93,6 +94,14 @@ func cmdInstall(env *Env, args []string) int {
 			o.Note("error", "no host file yet: pass --checkout DIR (bootstrap/install.sh does)")
 			return o.Finish(ExitUsage, data)
 		}
+		// Opt-in because not every machine boots GRUB; on one that does, its snapshot menu is
+		// the way back from a bad update.
+		const grubSnaps = "system/core/snapshots-grub"
+		if h.RootFS == "btrfs" && fileExists(env.Roots.SysPath("boot/grub/grub.cfg")) &&
+			!slices.Contains(enable, grubSnaps) && !slices.Contains(disable, grubSnaps) {
+			enable = append(enable, grubSnaps)
+			o.Printf("GRUB found: enabling %s\n", grubSnaps)
+		}
 		if !env.confirm("Use this hardware and profile " + *profile + "?") {
 			return o.Finish(ExitRefused, data)
 		}
@@ -160,6 +169,10 @@ func cmdInstall(env *Env, args []string) int {
 	}
 	if len(rest) > 0 {
 		data.Steps = append(data.Steps, "sudo pacman -U --needed "+strings.Join(rest, " "))
+	}
+	// The repo is public and a fresh clone has its commit-scanning hooks off.
+	if s.host.Mode == "dev" {
+		data.Steps = append(data.Steps, "git -C "+s.checkout+" config core.hooksPath .githooks")
 	}
 	// A preset cannot name the user, so the login screen's sync is enabled here.
 	if enabled(res, "system/core/sddm") {
@@ -361,4 +374,9 @@ func splitPackages(pkgs []string, names ...string) (picked, rest []string) {
 		}
 	}
 	return picked, rest
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }
