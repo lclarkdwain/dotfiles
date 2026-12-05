@@ -14,7 +14,8 @@ jobs:
     steps:
       # No third-party actions: the source is cloned by hand, so nothing unpinned runs with the token.
       - name: Install tools
-        run: pacman -Syu --noconfirm --needed git go just shellcheck stylua lua zsh staticcheck
+        # qt6-declarative: the Qt 6 qmllint; the strict check counts a missing tool as an error.
+        run: pacman -Syu --noconfirm --needed git go just shellcheck stylua lua zsh staticcheck qt6-declarative
 
       - name: Clone
         env:
