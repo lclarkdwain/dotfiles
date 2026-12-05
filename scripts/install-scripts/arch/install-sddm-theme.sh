@@ -77,7 +77,7 @@ if git clone --depth=1 "$source_theme" "$theme_name"; then
     fi
   fi
 
-  sudo cp -r assets/sddm.png "/usr/share/sddm/themes/$theme_name/Backgrounds/default" 2>&1 | log PIPE
+  sudo cp -r system/core/sddm/root/usr/share/overdrive/sddm/background "/usr/share/sddm/themes/$theme_name/Backgrounds/default" 2>&1 | log PIPE
   sudo sed -i 's|^wallpaper=".*"|wallpaper="Backgrounds/default"|' "/usr/share/sddm/themes/$theme_name/theme.conf" 2>&1 | log PIPE
 
   echo "${OK} - ${MAGENTA}Additional ${YELLOW}$theme_name SDDM Theme${RESET} successfully installed." | log PIPE

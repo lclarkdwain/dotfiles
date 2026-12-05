@@ -3,9 +3,14 @@
 The theme ships from a pinned commit (`packaging/sources.toml`), owned by root: the greeter
 runs its QML before anyone logs in, so no user may be able to change it.
 
-Still to come (C8): colours and the wallpaper reach the greeter as data. A root
-`overdrive-sddm-sync.service` validates them (hex colours; image type and size) and writes
-`/var/lib/overdrive/sddm/`; the theme reads them through `theme.conf.user` and a
-`Backgrounds/` entry pointing there. `assets/sddm.png` moves to
-`root/usr/share/overdrive/sddm/default.png` as the background before the first sync.
+Colours and the wallpaper reach the greeter as data. The theme's `theme.conf.user` and
+`Backgrounds/overdrive` are links into `/var/lib/overdrive/sddm/`, which tmpfiles seeds from
+`/usr/share/overdrive/sddm/`. `overdrive-sddm-sync@<user>.path` watches the user's rendered
+`~/.config/overdrive/sddm.conf` and wallpaper link; its service runs `overdrive priv sddm-sync`,
+which reads both as that user, keeps only known keys with hex colours, decodes the image (JPEG
+or PNG, at most 32 MiB and 8192 px a side) and writes it back as a new JPEG.
+
+A preset cannot name the user, so `overdrive install` enables the path unit. The watched paths
+assume the home is `/home/<user>`.
+
 Preselecting the uwsm session in SDDM's state file is an install step, not a package file.
