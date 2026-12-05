@@ -65,6 +65,7 @@ func TestApplyEnablesUserUnits(t *testing.T) {
 		"co/desktop/session/module.toml":                                          "summary = \"s\"\nuser_units = [\"hypridle.service\"]\n",
 		"co/desktop/session/units/x.service":                                      "[Service]\nExecStart=/bin/true\n\n[Install]\nWantedBy=default.target\n",
 		"co/desktop/session/units/helper.service":                                 "[Service]\nExecStart=/bin/true\n",
+		"co/desktop/session/units/tmpl@.service":                                  "[Service]\nExecStart=/bin/true\n\n[Install]\nWantedBy=default.target\n",
 		"co/desktop/session/config/systemd/user/hypridle.service.d/override.conf": "[Unit]\nPartOf=graphical-session.target\n\n[Install]\nWantedBy=graphical-session.target\n",
 	} {
 		p = filepath.Join(home, p)

@@ -277,6 +277,10 @@ func (env *Env) enableUserUnits(r *engine.Result, packaged []string) error {
 		if strings.Contains(strings.TrimPrefix(a.Path, "$XDG_CONFIG_HOME/systemd/user/"), "/") {
 			continue
 		}
+		// A template (foo@.service) needs an instance to enable.
+		if strings.Contains(filepath.Base(a.Path), "@.") {
+			continue
+		}
 		if b, err := os.ReadFile(abs); err == nil && strings.Contains(string(b), "\n[Install]") {
 			enable = append(enable, filepath.Base(abs))
 		}

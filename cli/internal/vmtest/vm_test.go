@@ -81,8 +81,13 @@ func TestFreshInstall(t *testing.T) {
 	}
 	// The installer ends with "reboot to start the system units"; doctor judges the booted system.
 	if !t.Run("reboot", func(t *testing.T) {
-		before, _ := vm.ssh("cat /proc/sys/kernel/random/boot_id").Output()
-		vm.ssh("sudo systemctl --no-block reboot").Run()
+		before, err := vm.ssh("cat /proc/sys/kernel/random/boot_id").Output()
+		if err != nil || len(before) == 0 {
+			t.Fatalf("reading the boot id: %v", err)
+		}
+		if err := vm.ssh("sudo systemctl --no-block reboot").Run(); err != nil {
+			t.Fatalf("reboot: %v", err)
+		}
 		for deadline := time.Now().Add(5 * time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
 			if now, err := vm.ssh("cat /proc/sys/kernel/random/boot_id").Output(); err == nil && len(now) > 0 && string(now) != string(before) {
 				return
