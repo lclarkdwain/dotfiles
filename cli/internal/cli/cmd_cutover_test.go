@@ -138,3 +138,32 @@ func TestLiveUpdateNeedsHostFile(t *testing.T) {
 		t.Error("live update without a host file succeeded")
 	}
 }
+
+func TestLiveUpdateInstallsNewlyEnabledModule(t *testing.T) {
+	home := fakeLiveHome(t)
+	co := filepath.Join(home, ".dotfiles")
+	for p, c := range map[string]string{
+		".config/overdrive/host.toml":             "schema = 1\nprofile = \"p\"\nmode = \"dev\"\ncheckout = \"~/.dotfiles\"\nenable = [\"system/optional/x\"]\n",
+		".dotfiles/profiles/p.toml":               "modules = []\n",
+		".dotfiles/system/optional/x/module.toml": "summary = \"x\"\n",
+	} {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	g := "git -C " + co + " "
+	withFake(t, &run.Fake{Outputs: map[string]string{
+		g + statusKey(): "",
+		g + "rev-parse --abbrev-ref --symbolic-full-name @{u}": "origin/main\n",
+		g + "log --oneline HEAD..@{u}":                         "",
+		g + "rev-parse HEAD":                                   "abc1234def\n",
+		"pacman -Q overdrive":                                  "overdrive 0.0.0.dev.r1.gabc1234-1\n",
+		"pacman -T overdrive-x":                                "overdrive-x\n",
+	}, Errors: map[string]error{}, Paths: map[string]bool{}})
+	withSteps(t)
+
+	code, out, errOut := runCLI(t, "--dry-run", "update")
+	if code != ExitOK || !strings.Contains(out, "not installed: overdrive-x") {
+		t.Errorf("exit %d: %s%s", code, out, errOut)
+	}
+}

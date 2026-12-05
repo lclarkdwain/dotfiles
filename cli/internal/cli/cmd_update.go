@@ -454,11 +454,16 @@ func updateOverdrive(env *Env, s *setup) int {
 	incoming, _ := git("log", "--oneline", "HEAD..@{u}")
 	if incoming == "" {
 		head, _ := git("rev-parse", "HEAD")
-		if !env.installedBehind(head) {
+		missing := env.missingPackages(env.wantedPackages(s))
+		switch {
+		case env.installedBehind(head):
+			o.Printf("the installed packages were not built from HEAD (%.7s)\n", head)
+		case len(missing) > 0:
+			o.Printf("enabled modules need packages that are not installed: %s\n", strings.Join(missing, " "))
+		default:
 			o.Printf("already up to date\n")
 			return o.Finish(ExitOK, nil)
 		}
-		o.Printf("the installed packages were not built from HEAD (%.7s)\n", head)
 		if env.Global.DryRun {
 			return o.Finish(ExitOK, nil)
 		}
@@ -540,6 +545,32 @@ func (env *Env) installedBehind(head string) bool {
 		return true
 	}
 	return !strings.HasPrefix(head, m[1])
+}
+
+// wantedPackages lists what the enabled modules install: each system module's overdrive-*
+// package and the user modules' repo packages. A host.toml change alters it with no commit.
+func (env *Env) wantedPackages(s *setup) []string {
+	repo, err := manifest.LoadRepo(s.checkout)
+	if err != nil {
+		return nil
+	}
+	info := hw.Detect(env.Roots)
+	if s.host.Hardware != nil {
+		info = *s.host.Hardware
+	}
+	res, err := repo.Resolve(s.host, info)
+	if err != nil {
+		return nil
+	}
+	var want []string
+	for _, m := range res.Enabled {
+		if m.Scope == manifest.System {
+			want = append(want, pkgbuild.PkgName(m))
+		} else {
+			want = append(want, m.Packages.Repo...)
+		}
+	}
+	return want
 }
 
 // buildInstallApply rebuilds the split packages from s.checkout, installs them and applies.

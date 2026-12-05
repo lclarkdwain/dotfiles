@@ -17,7 +17,14 @@ func init() {
 	Register(Check{ID: "packages.overdrive", Category: "packages", Run: checkOverdrivePkgs})
 }
 
-const rebuild = "Run `overdrive build`, then `sudo pacman -U` the listed packages from ~/.cache/overdrive/pkg"
+// rebuild is the remedy for packages behind the modules. A dev checkout rebuilds through update;
+// a release install gets them from the next release.
+func rebuild(env *Env) string {
+	if env.Checkout != "" {
+		return "Run `overdrive update`: it rebuilds from the checkout and installs"
+	}
+	return "Run `overdrive update` when the next release is out"
+}
 
 // checkOverdrivePkgs compares the enabled system modules with the installed overdrive-* packages.
 func checkOverdrivePkgs(env *Env) []Finding {
@@ -64,7 +71,7 @@ func checkOverdrivePkgs(env *Env) []Finding {
 			Severity: Warn,
 			Title:    plural(len(missing), "enabled module is", "enabled modules are") + " not installed",
 			Detail:   strings.Join(missing, " "),
-			Remedy:   rebuild,
+			Remedy:   rebuild(env),
 		})
 	}
 	if len(extra) > 0 {
@@ -80,7 +87,7 @@ func checkOverdrivePkgs(env *Env) []Finding {
 			Severity: Warn,
 			Title:    plural(len(stale), "package is", "packages are") + " older than the modules",
 			Detail:   strings.Join(stale, " "),
-			Remedy:   rebuild,
+			Remedy:   rebuild(env),
 			Evidence: evidence,
 		})
 	}
