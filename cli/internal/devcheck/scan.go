@@ -1,6 +1,7 @@
 package devcheck
 
 import (
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -39,6 +40,10 @@ type Hit struct {
 	Masked string
 }
 
+// placeholderHome are the generic names docs and tools use in example paths (btop's own config
+// says "/home/user"); none can be a real account here.
+var placeholderHome = map[string]bool{"user": true, "username": true, "you": true, "me": true, "name": true}
+
 // ScanLine applies the public-repo rules and the denylist to one line.
 func ScanLine(line string, deny []string) []Hit {
 	var hits []Hit
@@ -50,6 +55,9 @@ func ScanLine(line string, deny []string) []Hit {
 	}
 	for _, r := range rules {
 		for _, m := range r.re.FindAllStringSubmatch(line, -1) {
+			if r.re == homeRe && placeholderHome[strings.ToLower(path.Base(m[1]))] {
+				continue
+			}
 			hits = append(hits, Hit{r.name, mask(m[len(m)-1])}) // the group when the rule has one
 		}
 	}
