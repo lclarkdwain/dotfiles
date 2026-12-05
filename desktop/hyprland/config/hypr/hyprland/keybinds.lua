@@ -52,7 +52,6 @@ end
 local function shell(name)
     return hl.dsp.global("overdrive:" .. name)
 end
-local bin = "$HOME/.local/bin/"
 
 -- Launcher: a lone Super tap fires on release so Super+key combos still work
 local launcher_default = normalise_keybind("SUPER + SUPER_L")
@@ -174,14 +173,11 @@ create_bind(vars.kbFileManager, hl.dsp.exec_cmd(vars.fileManager))
 create_bind(vars.kbAudioSettings, hl.dsp.exec_cmd(vars.audioSettings))
 
 -- Utilities
-create_bind(vars.kbScreenshot, hl.dsp.exec_cmd(bin .. "overdrive-screenshot"), locked)
-create_bind(
-    { vars.kbScreenshotFreeze, vars.kbScreenshotRegion },
-    hl.dsp.exec_cmd(bin .. "overdrive-screenshot --region")
-)
-create_bind(vars.kbRecord, hl.dsp.exec_cmd(bin .. "overdrive-record"))
-create_bind(vars.kbRecordSound, hl.dsp.exec_cmd(bin .. "overdrive-record --sound"))
-create_bind(vars.kbRecordRegion, hl.dsp.exec_cmd(bin .. "overdrive-record --region"))
+create_bind(vars.kbScreenshot, hl.dsp.exec_cmd("overdrive-screenshot"), locked)
+create_bind({ vars.kbScreenshotFreeze, vars.kbScreenshotRegion }, hl.dsp.exec_cmd("overdrive-screenshot --region"))
+create_bind(vars.kbRecord, hl.dsp.exec_cmd("overdrive-record"))
+create_bind(vars.kbRecordSound, hl.dsp.exec_cmd("overdrive-record --sound"))
+create_bind(vars.kbRecordRegion, hl.dsp.exec_cmd("overdrive-record --region"))
 create_bind(vars.kbColorPicker, hl.dsp.exec_cmd("hyprpicker -a"))
 
 -- Brightness
@@ -224,9 +220,9 @@ create_bind(
 create_bind(vars.kbSleep, hl.dsp.exec_cmd(vars.sleepGestureCmd), locked)
 
 -- Clipboard and emoji picker
-create_bind(vars.kbClipboard, hl.dsp.exec_cmd("pkill fuzzel || " .. bin .. "overdrive-clipboard"))
-create_bind(vars.kbClipboardDel, hl.dsp.exec_cmd("pkill fuzzel || " .. bin .. "overdrive-clipboard --delete"))
-create_bind(vars.kbEmoji, hl.dsp.exec_cmd("pkill fuzzel || " .. bin .. "overdrive-emoji"))
+create_bind(vars.kbClipboard, hl.dsp.exec_cmd("pkill fuzzel || overdrive-clipboard"))
+create_bind(vars.kbClipboardDel, hl.dsp.exec_cmd("pkill fuzzel || overdrive-clipboard --delete"))
+create_bind(vars.kbEmoji, hl.dsp.exec_cmd("pkill fuzzel || overdrive-emoji"))
 create_bind(
     vars.kbClipboardPasteLatest,
     hl.dsp.exec_cmd('sleep 0.5s && ydotool type -d 1 "$(cliphist list | head -1 | cliphist decode)"'),

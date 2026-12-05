@@ -15,7 +15,7 @@ Singleton {
     readonly property string file: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/overdrive/record/recording.mp4"
 
     function run(args) {
-        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/overdrive-record", ...args]);
+        Quickshell.execDetached(["overdrive-record", ...args]);
         check.restart();
     }
 
