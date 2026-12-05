@@ -49,6 +49,9 @@ local function extend_keybind(base, suffix)
 end
 
 -- Overdrive shell actions, registered by the shell as overdrive:<name>
+-- Apps get their own scope, not a share of the compositor's service.
+local app = "uwsm app -- "
+
 local function shell(name)
     return hl.dsp.global("overdrive:" .. name)
 end
@@ -165,12 +168,12 @@ create_bind(vars.kbCommunicationWs, fn.toggle("communication"))
 create_bind(vars.kbTodoWs, fn.toggle("todo"))
 
 -- Apps
-create_bind(vars.kbTerminal, hl.dsp.exec_cmd(vars.terminal))
-create_bind(vars.kbBrowser, hl.dsp.exec_cmd(vars.browser))
-create_bind(vars.kbEditor, hl.dsp.exec_cmd(vars.editor))
-create_bind(vars.kbFileExplorer, hl.dsp.exec_cmd(vars.fileExplorer))
-create_bind(vars.kbFileManager, hl.dsp.exec_cmd(vars.fileManager))
-create_bind(vars.kbAudioSettings, hl.dsp.exec_cmd(vars.audioSettings))
+create_bind(vars.kbTerminal, hl.dsp.exec_cmd(app .. vars.terminal))
+create_bind(vars.kbBrowser, hl.dsp.exec_cmd(app .. vars.browser))
+create_bind(vars.kbEditor, hl.dsp.exec_cmd(app .. vars.editor))
+create_bind(vars.kbFileExplorer, hl.dsp.exec_cmd(app .. vars.fileExplorer))
+create_bind(vars.kbFileManager, hl.dsp.exec_cmd(app .. vars.fileManager))
+create_bind(vars.kbAudioSettings, hl.dsp.exec_cmd(app .. vars.audioSettings))
 
 -- Utilities
 create_bind(vars.kbScreenshot, hl.dsp.exec_cmd("overdrive-screenshot"), locked)
