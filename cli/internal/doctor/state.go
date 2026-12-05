@@ -16,13 +16,14 @@ import (
 	"overdrive/internal/root"
 )
 
-// State is $XDG_STATE_HOME/overdrive/doctor.json: dismissed warnings, the baseline, and what the
-// last --notify already reported.
+// State is $XDG_STATE_HOME/overdrive/doctor.json: dismissed warnings, the baseline, what the
+// last --notify already reported, and when each problem first showed and cleared.
 type State struct {
 	Schema    int         `json:"schema"`
 	Dismissed []Dismissal `json:"dismissed"`
 	Baseline  *Baseline   `json:"baseline,omitempty"`
 	Notified  []string    `json:"notified"`
+	History   []Seen      `json:"history"`
 }
 
 type Dismissal struct {
@@ -73,6 +74,9 @@ func (s *State) Save(path string) error {
 	}
 	if s.Notified == nil {
 		s.Notified = []string{}
+	}
+	if s.History == nil {
+		s.History = []Seen{}
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {

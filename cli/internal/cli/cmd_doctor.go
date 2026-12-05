@@ -13,7 +13,7 @@ import (
 )
 
 func init() {
-	register(command{name: "doctor", summary: "check the system's health (dismiss, dismissed, undismiss)", run: cmdDoctor})
+	register(command{name: "doctor", summary: "check the system's health (history, dismiss, dismissed, undismiss)", run: cmdDoctor})
 }
 
 // runFix runs one fixer command with the terminal attached; tests replace it.
@@ -24,8 +24,10 @@ func cmdDoctor(env *Env, args []string) int {
 		switch args[0] {
 		case "dismiss", "undismiss", "dismissed":
 			return doctorDismissal(env, args[0], args[1:])
+		case "history":
+			return doctorHistory(env, args[1:])
 		}
-		return unknownSub(env, "doctor", args, "dismiss", "dismissed", "undismiss")
+		return unknownSub(env, "doctor", args, "history", "dismiss", "dismissed", "undismiss")
 	}
 	fs := env.flags("doctor")
 	check := fs.Bool("check", false, "exit 3 on warnings, 4 on errors")
@@ -54,6 +56,9 @@ func cmdDoctor(env *Env, args []string) int {
 	denv := env.doctorEnv(st)
 	rep := doctor.Run(denv, doctor.Checks(), categories)
 	st.Apply(&rep)
+	now := time.Now()
+	st.Record(&rep, now)
+	save := !env.Global.DryRun
 
 	for _, f := range rep.Findings {
 		if (f.Severity == doctor.OK || f.Dismissed) && env.Global.Verbose == 0 {
@@ -62,6 +67,9 @@ func cmdDoctor(env *Env, args []string) int {
 		title := f.Title
 		if f.Dismissed {
 			title += o.paint(dim, " (dismissed)")
+		}
+		if f.FirstSeen != nil {
+			title += o.paint(dim, " ("+since(*f.FirstSeen, now)+")")
 		}
 		o.Printf("%s %-26s %s\n", o.severity(f.Severity), f.ID, title)
 		if f.Detail != "" {
@@ -79,7 +87,6 @@ func cmdDoctor(env *Env, args []string) int {
 	o.Printf("\n")
 
 	code := ExitOK
-	save := false
 	if *saveBaseline {
 		b, err := baseline(denv)
 		if err != nil {
@@ -273,6 +280,63 @@ func doctorDismissal(env *Env, sub string, args []string) int {
 	}
 	o.Printf("%sed %s\n", sub, fs.Arg(0))
 	return o.Finish(ExitOK, nil)
+}
+
+// since says how long a finding has been showing: new on this run (now is the run's time), a
+// time today, else a date.
+func since(first, now time.Time) string {
+	if first.Equal(now) {
+		return "new"
+	}
+	first, now = first.Local(), now.Local()
+	switch {
+	case first.YearDay() == now.YearDay() && first.Year() == now.Year():
+		return "since " + first.Format("15:04")
+	}
+	return "since " + first.Format("2006-01-02")
+}
+
+// doctorHistory lists open problems by when they started, then the recently cleared ones.
+func doctorHistory(env *Env, args []string) int {
+	fs := env.flags("doctor history")
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(env.Stderr, "overdrive doctor history: unexpected argument %q\n", fs.Arg(0))
+		return ExitUsage
+	}
+	o := env.Out
+	st, err := doctor.LoadState(doctor.StatePath(env.Roots))
+	if err != nil {
+		o.Note("error", "%v", err)
+		return o.Finish(ExitFailed, nil)
+	}
+	const day = "2006-01-02 15:04"
+	open, cleared := 0, 0
+	for _, h := range st.History {
+		if h.ClearedAt == nil {
+			if open == 0 {
+				o.Printf("open:\n")
+			}
+			open++
+			o.Printf("  %s %-26s %s %s\n", o.severity(h.Severity), h.ID, h.Title, o.paint(dim, "since "+h.FirstSeen.Local().Format(day)))
+		}
+	}
+	for _, h := range st.History {
+		if h.ClearedAt != nil {
+			if cleared == 0 {
+				o.Printf("cleared:\n")
+			}
+			cleared++
+			o.Printf("  %s %-26s %s %s\n", o.severity(h.Severity), h.ID, h.Title,
+				o.paint(dim, h.FirstSeen.Local().Format(day)+" → "+h.ClearedAt.Local().Format(day)))
+		}
+	}
+	if open+cleared == 0 {
+		o.Printf("no history yet: it starts with the next `overdrive doctor`\n")
+	}
+	return o.Finish(ExitOK, st.History)
 }
 
 func (o *Output) severity(s doctor.Severity) string {

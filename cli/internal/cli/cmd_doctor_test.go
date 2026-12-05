@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overdrive/internal/doctor"
 	"overdrive/internal/root"
@@ -116,5 +117,41 @@ func TestDoctorFixFlow(t *testing.T) {
 	env.doctorFix(denv, rep)
 	if len(ran) != 0 {
 		t.Fatalf("sandbox ran %v", ran)
+	}
+}
+
+func TestDoctorHistory(t *testing.T) {
+	dir := t.TempDir()
+	withFake(t, emptyFake()) // the firewall reads inactive: a warning
+	if _, out, _ := runCLI(t, "--root", dir, "doctor", "history"); !strings.Contains(out, "no history yet") {
+		t.Fatalf("empty history: %s", out)
+	}
+	if _, out, _ := runCLI(t, "--root", dir, "doctor", "--category", "firewall"); !strings.Contains(out, "(new)") {
+		t.Fatalf("first run: %s", out)
+	}
+	if _, out, _ := runCLI(t, "--root", dir, "doctor", "--category", "firewall"); !strings.Contains(out, "(since ") {
+		t.Fatalf("second run: %s", out)
+	}
+	if _, out, _ := runCLI(t, "--root", dir, "doctor", "history"); !strings.Contains(out, "open:") || !strings.Contains(out, "firewall.active") {
+		t.Fatalf("history: %s", out)
+	}
+	// A dry run judges but records nothing.
+	other := t.TempDir()
+	runCLI(t, "--root", other, "--dry-run", "doctor", "--category", "firewall")
+	if _, out, _ := runCLI(t, "--root", other, "doctor", "history"); !strings.Contains(out, "no history yet") {
+		t.Errorf("a dry run saved history: %s", out)
+	}
+}
+
+func TestSince(t *testing.T) {
+	now := time.Date(2026, 12, 5, 15, 0, 0, 0, time.Local)
+	for first, want := range map[time.Time]string{
+		now:                     "new",
+		now.Add(-2 * time.Hour): "since 13:00",
+		now.AddDate(0, 0, -3):   "since 2026-12-02",
+	} {
+		if got := since(first, now); got != want {
+			t.Errorf("since(%v) = %q, want %q", first, got, want)
+		}
 	}
 }

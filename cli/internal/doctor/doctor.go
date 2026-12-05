@@ -24,15 +24,16 @@ const (
 var rank = map[Severity]int{Error: 0, Warn: 1, Info: 2, OK: 3}
 
 type Finding struct {
-	ID        string   `json:"id"`
-	Category  string   `json:"category"`
-	Severity  Severity `json:"severity"`
-	Title     string   `json:"title"`
-	Detail    string   `json:"detail,omitempty"`
-	Remedy    string   `json:"remedy,omitempty"`
-	Fixable   bool     `json:"fixable"`
-	Dismissed bool     `json:"dismissed"`
-	Evidence  []string `json:"evidence,omitempty"`
+	ID        string     `json:"id"`
+	Category  string     `json:"category"`
+	Severity  Severity   `json:"severity"`
+	Title     string     `json:"title"`
+	Detail    string     `json:"detail,omitempty"`
+	Remedy    string     `json:"remedy,omitempty"`
+	Fixable   bool       `json:"fixable"`
+	Dismissed bool       `json:"dismissed"`
+	Evidence  []string   `json:"evidence,omitempty"`
+	FirstSeen *time.Time `json:"first_seen,omitempty"` // set from the history; nil for ok findings
 }
 
 // Env is what a check may use. Checks read files only through Roots and run commands only
