@@ -103,4 +103,4 @@ employer, client and host names in `.git/info/overdrive-denylist` (never tracked
 Work and personal use separate config dirs; this repo is personal territory.
 `claude` opens a picker, `claude-which` reports without launching. Never write
 to `~/.claude` or `~/.claude-personal` directly — the only tracked path into
-them is the `claude/` stow package.
+them is the `personal/claude` module.
