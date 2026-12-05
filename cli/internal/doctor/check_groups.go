@@ -18,7 +18,7 @@ func checkGroups(env *Env) []Finding {
 			Severity: Warn,
 			Title:    "You are in the input group",
 			Detail:   "Members can read every keyboard and mouse directly, which is a keylogger permission; nothing in Overdrive needs it",
-			Remedy:   "`sudo gpasswd -d $USER input`, then log out and in",
+			Remedy:   "`sudo gpasswd -d $USER input`, then reboot (a logout leaves the user manager running with the old groups)",
 		})
 	}
 	if groups["docker"] {
@@ -30,7 +30,7 @@ func checkGroups(env *Env) []Finding {
 		if _, err := env.Run.Output(env.Ctx, "pacman", "-Q", "docker"); err != nil {
 			f.Severity = Warn
 			f.Detail = "Docker is not installed, but the group still grants root-equivalent access if it returns"
-			f.Remedy = "`sudo gpasswd -d $USER docker`, then log out and in"
+			f.Remedy = "`sudo gpasswd -d $USER docker`, then reboot (a logout leaves the user manager running with the old groups)"
 		}
 		out = append(out, f)
 	}
