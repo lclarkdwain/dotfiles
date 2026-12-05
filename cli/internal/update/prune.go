@@ -7,14 +7,13 @@ import (
 	"sort"
 )
 
-// pkgFile splits "overdrive-firewall-0.3.0-1-any.pkg.tar.zst" into its version and release.
-var pkgFile = regexp.MustCompile(`^overdrive(?:-[a-z0-9-]+?)?-([0-9][^-]*-[0-9]+)-(?:x86_64|any)\.pkg\.tar\.[a-z0-9]+$`)
+// pkgFile splits "overdrive-firewall-0.3.0-1-any.pkg.tar.zst" into its name and version-release.
+var pkgFile = regexp.MustCompile(`^(overdrive(?:-[a-z0-9-]+?)?)-([0-9][^-]*-[0-9]+)-(?:x86_64|any)\.pkg\.tar\.[a-z0-9]+$`)
 
-// KeepBuilds is how many builds stay in the package cache for rollback.
+// KeepBuilds is how many builds of each package stay in the package cache for rollback.
 const KeepBuilds = 3
 
-// PruneBuilds removes package files of all but the newest keep builds (a build is one
-// version-release, newest by file time) and returns the removed paths.
+// PruneBuilds removes all but each package's newest keep builds and returns the removed paths.
 func PruneBuilds(dir string, keep int) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -23,32 +22,35 @@ func PruneBuilds(dir string, keep int) ([]string, error) {
 		}
 		return nil, err
 	}
-	files := map[string][]string{}
-	newest := map[string]int64{}
+	type build struct{ name, version string }
+	files := map[build][]string{}
+	newest := map[build]int64{}
 	for _, e := range entries {
 		m := pkgFile.FindStringSubmatch(e.Name())
 		if m == nil {
 			continue
 		}
-		v := m[1]
+		b := build{m[1], m[2]}
 		p := filepath.Join(dir, e.Name())
-		files[v] = append(files[v], p)
-		if fi, err := e.Info(); err == nil && fi.ModTime().UnixNano() > newest[v] {
-			newest[v] = fi.ModTime().UnixNano()
+		files[b] = append(files[b], p)
+		if fi, err := e.Info(); err == nil && fi.ModTime().UnixNano() > newest[b] {
+			newest[b] = fi.ModTime().UnixNano()
 		}
 	}
-	versions := make([]string, 0, len(files))
-	for v := range files {
-		versions = append(versions, v)
+	byName := map[string][]build{}
+	for b := range files {
+		byName[b.name] = append(byName[b.name], b)
 	}
-	sort.Slice(versions, func(i, j int) bool { return newest[versions[i]] > newest[versions[j]] })
 	var removed []string
-	for _, v := range versions[min(keep, len(versions)):] {
-		for _, p := range files[v] {
-			if err := os.Remove(p); err != nil {
-				return removed, err
+	for _, builds := range byName {
+		sort.Slice(builds, func(i, j int) bool { return newest[builds[i]] > newest[builds[j]] })
+		for _, b := range builds[min(keep, len(builds)):] {
+			for _, p := range files[b] {
+				if err := os.Remove(p); err != nil {
+					return removed, err
+				}
+				removed = append(removed, p)
 			}
-			removed = append(removed, p)
 		}
 	}
 	sort.Strings(removed)

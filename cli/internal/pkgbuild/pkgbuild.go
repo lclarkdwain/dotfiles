@@ -1,8 +1,9 @@
-// Package pkgbuild generates the split PKGBUILD that ships overdrive and one overdrive-<name>
-// package per enabled system module, so pacman owns every system file and package edge.
+// Package pkgbuild generates the PKGBUILDs for overdrive and one overdrive-<name> per system module.
 package pkgbuild
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -18,11 +19,14 @@ import (
 	"overdrive/internal/manifest"
 )
 
-// SrcDir is the top directory of the checkout tarball, fixed so it never depends on pkgver.
+// SrcDir is the top directory of a source tarball, fixed so it never depends on pkgver.
 const SrcDir = "overdrive-src"
 
-// Tarball is the checkout tarball's file name in the build directory.
+// Tarball is the source tarball's file name in a package's build directory.
 const Tarball = "overdrive-src.tar.gz"
+
+// Main is the package with the CLI, the user modules and the share tree.
+const Main = "overdrive"
 
 // Source is one pinned download from packaging/sources.toml.
 type Source struct {
@@ -127,21 +131,30 @@ func decodeFile(file string, v any) error {
 }
 
 type Input struct {
-	Repo       string             // absolute checkout root the tarball was made from
-	Modules    []*manifest.Module // the resolved enabled set, requirements included
-	Version    string             // e.g. "0.0.0-dev" or "1.2.0"
-	Commit     string
-	Date       string
-	Sources    map[string]Source
-	Trust      map[string]Trust
-	TarballSHA string
+	Repo    string             // absolute checkout root the tarballs are made from
+	Modules []*manifest.Module // the resolved enabled set, requirements included
+	Commit  string             // stamped into the CLI
+	Date    string
+	Sources map[string]Source
+	Trust   map[string]Trust
 }
 
-type Output struct {
+// Plan is the checked package set; PKGBUILD renders one package of it.
+type Plan struct {
+	in        Input
+	pkgs      map[string]*sysPkg
+	user      []userFile
+	userDeps  []string
+	dirs      []string
+	manifests []string
+	AUR       []string // to install first with paru --asdeps
+	Packages  []string // Main first, then the modules' packages by name
+}
+
+// Package is one rendered PKGBUILD and the scriptlets beside it.
+type Package struct {
 	PKGBUILD string
 	Install  map[string]string // scriptlet file name → text
-	AUR      []string          // to install first with paru --asdeps
-	Packages []string
 }
 
 // PkgName is the split package a system module becomes.
@@ -151,15 +164,16 @@ func PkgName(m *manifest.Module) string { return "overdrive-" + path.Base(m.ID) 
 func PkgVer(v string) string { return strings.ReplaceAll(strings.TrimPrefix(v, "v"), "-", ".") }
 
 type sysPkg struct {
-	mod      *manifest.Module
-	name     string
-	depends  []string
-	files    []rootFile
-	backup   []string
-	install  string
-	preset   string
-	sources  []string
-	conflict []string
+	mod       *manifest.Module
+	name      string
+	depends   []string
+	files     []rootFile
+	backup    []string
+	install   string
+	scriptlet string
+	preset    string
+	sources   []string
+	conflict  []string
 }
 
 type rootFile struct {
@@ -183,20 +197,17 @@ func dirModesUsed(files []rootFile) map[string]bool {
 	return used
 }
 
-// Generate builds the PKGBUILD text and scriptlets. It reads module directories under Repo
-// only to list their files.
-func Generate(in Input) (*Output, error) {
+// Generate checks the enabled modules and plans their packages.
+func Generate(in Input) (*Plan, error) {
 	byID := map[string]*manifest.Module{}
 	for _, m := range in.Modules {
 		byID[m.ID] = m
 	}
-	out := &Output{Install: map[string]string{}, Packages: []string{"overdrive"}}
+	out := &Plan{in: in, pkgs: map[string]*sysPkg{}, Packages: []string{Main}}
 	var errs []error
 	aur := map[string]bool{}
-	usedSrc := map[string]bool{}
-	owner := map[string]string{"overdrive": "the overdrive package"}
+	owner := map[string]string{Main: "the overdrive package"}
 
-	var pkgs []*sysPkg
 	for _, m := range sortedMods(in.Modules) {
 		if m.Scope != manifest.System {
 			continue
@@ -211,7 +222,7 @@ func Generate(in Input) (*Output, error) {
 			continue
 		}
 		owner[p.name] = "module " + m.ID
-		dep := map[string]bool{"overdrive": true}
+		dep := map[string]bool{Main: true}
 		for _, d := range m.Packages.Repo {
 			dep[d] = true
 		}
@@ -240,7 +251,6 @@ func Generate(in Input) (*Output, error) {
 				errs = append(errs, fmt.Errorf("module %s: source %s is not in packaging/sources.toml", m.ID, s))
 				continue
 			}
-			usedSrc[s] = true
 			p.sources = append(p.sources, s)
 		}
 		sort.Strings(p.sources)
@@ -259,9 +269,9 @@ func Generate(in Input) (*Output, error) {
 			sort.Strings(units)
 			p.install = p.name + ".install"
 			p.preset = "usr/lib/systemd/system-preset/80-" + p.name + ".preset"
-			out.Install[p.install] = scriptlet(units)
+			p.scriptlet = scriptlet(units)
 		}
-		pkgs = append(pkgs, p)
+		out.pkgs[p.name] = p
 		out.Packages = append(out.Packages, p.name)
 	}
 
@@ -282,23 +292,65 @@ func Generate(in Input) (*Output, error) {
 			errs = append(errs, fmt.Errorf("module %s: AUR package %s belongs in a system module", m.ID, d))
 		}
 	}
-	for _, v := range []string{in.Version, in.Commit, in.Date} {
+	for _, v := range []string{in.Commit, in.Date} {
 		if !stampRe.MatchString(v) {
 			errs = append(errs, fmt.Errorf("version stamp %q must be letters, digits and ._+-", v))
 		}
 	}
-	if !hexRe.MatchString(in.TarballSHA) {
-		errs = append(errs, errors.New("the checkout tarball's sha256 is missing"))
-	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
-	dirs, manifests, err := shareDirs(in.Repo)
-	if err != nil {
+	if out.dirs, out.manifests, err = shareDirs(in.Repo); err != nil {
 		return nil, err
 	}
-	out.AUR = sortedKeys(aur)
-	out.PKGBUILD = render(in, pkgs, user, sortedKeys(userDep), dirs, manifests, sortedKeys(usedSrc))
+	out.user, out.userDeps, out.AUR = user, sortedKeys(userDep), sortedKeys(aur)
+	return out, nil
+}
+
+// Module is the system module a package is built from; nil for Main.
+func (p *Plan) Module(name string) *manifest.Module {
+	if s := p.pkgs[name]; s != nil {
+		return s.mod
+	}
+	return nil
+}
+
+// Fingerprint hashes what a package is made of besides its files: the rendered PKGBUILD and
+// scriptlets, with the version, date and tarball left out.
+func (p *Plan) Fingerprint(name string) (string, error) {
+	q := *p
+	q.in.Date = "0"
+	pkg, err := q.PKGBUILD(name, "0", strings.Repeat("0", 64))
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	h.Write([]byte(pkg.PKGBUILD))
+	for _, n := range sortedKeys(pkg.Install) {
+		h.Write([]byte("\x00" + n + "\x00" + pkg.Install[n]))
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// PKGBUILD renders one package; its tarball is the checkout for Main, else the module's directory.
+func (p *Plan) PKGBUILD(name, version, tarSHA string) (*Package, error) {
+	if !stampRe.MatchString(version) {
+		return nil, fmt.Errorf("version stamp %q must be letters, digits and ._+-", version)
+	}
+	if !hexRe.MatchString(tarSHA) {
+		return nil, fmt.Errorf("%s: the source tarball's sha256 is missing", name)
+	}
+	if name == Main {
+		return &Package{PKGBUILD: p.renderMain(version, tarSHA), Install: map[string]string{}}, nil
+	}
+	s := p.pkgs[name]
+	if s == nil {
+		return nil, fmt.Errorf("no package %s in the enabled set", name)
+	}
+	out := &Package{PKGBUILD: p.renderModule(s, version, tarSHA), Install: map[string]string{}}
+	if s.install != "" {
+		out.Install[s.install] = s.scriptlet
+	}
 	return out, nil
 }
 
@@ -427,55 +479,32 @@ func shareDirs(repo string) (dirs, manifests []string, err error) {
 	return dirs, manifests, err
 }
 
-func render(in Input, pkgs []*sysPkg, user []userFile, userDeps, dirs, manifests, srcNames []string) string {
-	var b strings.Builder
-	w := func(f string, a ...any) { fmt.Fprintf(&b, f, a...) }
-	names := []string{"overdrive"}
-	for _, p := range pkgs {
-		names = append(names, p.name)
-	}
-	source, sums, noextract := []string{Tarball}, []string{in.TarballSHA}, []string{}
-	for _, n := range srcNames {
-		s := in.Sources[n]
-		file := srcFile(n, s)
-		source = append(source, file+"::"+s.URL)
-		sums = append(sums, s.SHA256)
-		if isArchive(s.URL) {
-			noextract = append(noextract, file)
-		}
-	}
-
+func header(w func(string, ...any), name, version, desc, arch string) {
 	w("# Generated by `overdrive build`; edit the modules, not this file.\n")
-	w("pkgbase=overdrive\n")
-	w("pkgname=%s\n", shList(names))
-	w("pkgver=%s\n", PkgVer(in.Version))
+	w("pkgname=%s\n", shq(name))
+	w("pkgver=%s\n", PkgVer(version))
 	w("pkgrel=1\n")
-	w("pkgdesc='Overdrive: an Arch Linux desktop on Hyprland'\n")
-	w("arch=('x86_64')\n")
+	w("pkgdesc=%s\n", shq(desc))
+	w("arch=(%s)\n", shq(arch))
 	w("url='https://github.com/lclarkdwain/dotfiles'\n")
 	w("license=('MIT')\n")
-	w("makedepends=('go')\n")
 	w("options=('!debug')\n")
-	w("source=%s\n", shList(source))
-	w("sha256sums=%s\n", shList(sums))
-	if len(noextract) > 0 {
-		w("noextract=%s\n", shList(noextract))
-	}
+}
+
+func (p *Plan) renderMain(version, tarSHA string) string {
+	var b strings.Builder
+	w := func(f string, a ...any) { fmt.Fprintf(&b, f, a...) }
+	in := p.in
+	header(w, Main, version, "Overdrive CLI, desktop modules and user units", "x86_64")
+	w("depends=%s\n", shList(p.userDeps))
+	w("makedepends=('go')\n")
+	w("source=%s\n", shList([]string{Tarball}))
+	w("sha256sums=%s\n", shList([]string{tarSHA}))
 
 	w("\nprepare() {\n")
 	w("\tcd \"$srcdir/%s/cli\"\n", SrcDir)
 	w("\texport GOPATH=\"$srcdir/gopath\" GOFLAGS='-modcacherw'\n")
 	w("\tgo mod download\n")
-	for _, n := range srcNames {
-		s := in.Sources[n]
-		dir := shq("src-" + n)
-		w("\tmkdir -p \"$srcdir\"/%s\n", dir)
-		if isArchive(s.URL) {
-			w("\tbsdtar -xf \"$srcdir\"/%s -C \"$srcdir\"/%s --strip-components 1\n", shq(srcFile(n, s)), dir)
-		} else {
-			w("\tcp \"$srcdir\"/%s \"$srcdir\"/%s/%s\n", shq(srcFile(n, s)), dir, shq(path.Base(s.URL)))
-		}
-	}
 	w("}\n")
 
 	w("\nbuild() {\n")
@@ -484,73 +513,108 @@ func render(in Input, pkgs []*sysPkg, user []userFile, userDeps, dirs, manifests
 	w("\texport CGO_CPPFLAGS=\"${CPPFLAGS}\" CGO_CFLAGS=\"${CFLAGS}\" CGO_CXXFLAGS=\"${CXXFLAGS}\" CGO_LDFLAGS=\"${LDFLAGS}\"\n")
 	w("\texport GOFLAGS='-buildmode=pie -trimpath -mod=readonly -modcacherw'\n")
 	w("\tgo build -ldflags '-linkmode=external -X overdrive/internal/version.Version=%s -X overdrive/internal/version.Commit=%s -X overdrive/internal/version.Date=%s' -o overdrive ./cmd/overdrive\n",
-		in.Version, in.Commit, in.Date)
+		version, in.Commit, in.Date)
 	w("}\n")
 
-	w("\npackage_overdrive() {\n")
-	w("\tpkgdesc='Overdrive CLI, desktop modules and user units'\n")
-	w("\tdepends=%s\n", shList(userDeps))
+	w("\npackage() {\n")
 	w("\tcd \"$srcdir/%s\"\n", SrcDir)
 	w("\tinstall -Dm755 cli/overdrive \"$pkgdir/usr/bin/overdrive\"\n")
 	w("\tinstall -d \"$pkgdir/usr/share/overdrive\"\n")
-	if len(dirs) > 0 {
-		w("\tcp -r --preserve=mode %s \"$pkgdir/usr/share/overdrive/\"\n", strings.Join(quoteAll(dirs), " "))
+	if len(p.dirs) > 0 {
+		w("\tcp -r --preserve=mode %s \"$pkgdir/usr/share/overdrive/\"\n", strings.Join(quoteAll(p.dirs), " "))
 	}
-	for _, m := range manifests {
+	for _, m := range p.manifests {
 		w("\tinstall -Dm644 %s \"$pkgdir/usr/share/overdrive/\"%s\n", shq(m), shq(m))
 	}
-	for _, f := range user {
+	for _, f := range p.user {
 		w("\tinstall -Dm%o %s \"$pkgdir/\"%s\n", f.mode, shq(f.src), shq(f.dst))
 	}
 	w("}\n")
+	return b.String()
+}
 
-	for _, p := range pkgs {
-		w("\npackage_%s() {\n", p.name)
-		desc := p.mod.Summary
-		if desc == "" {
-			desc = "Overdrive module " + p.mod.ID
+func (p *Plan) renderModule(s *sysPkg, version, tarSHA string) string {
+	var b strings.Builder
+	w := func(f string, a ...any) { fmt.Fprintf(&b, f, a...) }
+	in := p.in
+	desc := s.mod.Summary
+	if desc == "" {
+		desc = "Overdrive module " + s.mod.ID
+	}
+	header(w, s.name, version, desc, "any")
+	w("depends=%s\n", shList(s.depends))
+	if len(s.conflict) > 0 {
+		w("conflicts=%s\n", shList(s.conflict))
+	}
+	if len(s.backup) > 0 {
+		w("backup=%s\n", shList(s.backup))
+	}
+	if s.install != "" {
+		w("install=%s\n", shq(s.install))
+	}
+	source, sums, noextract := []string{Tarball}, []string{tarSHA}, []string{}
+	for _, n := range s.sources {
+		src := in.Sources[n]
+		file := srcFile(n, src)
+		source = append(source, file+"::"+src.URL)
+		sums = append(sums, src.SHA256)
+		if isArchive(src.URL) {
+			noextract = append(noextract, file)
 		}
-		w("\tpkgdesc=%s\n", shq(desc))
-		w("\tarch=('any')\n")
-		w("\tdepends=%s\n", shList(p.depends))
-		if len(p.conflict) > 0 {
-			w("\tconflicts=%s\n", shList(p.conflict))
-		}
-		if len(p.backup) > 0 {
-			w("\tbackup=%s\n", shList(p.backup))
-		}
-		if p.install != "" {
-			w("\tinstall=%s\n", shq(p.install))
-		}
-		if len(p.files) > 0 {
-			w("\tcd \"$srcdir/%s\"/%s\n", SrcDir, shq(p.mod.ID+"/root"))
-			for _, f := range p.files {
-				if f.link != "" {
-					w("\tinstall -d \"$pkgdir/\"%s\n", shq(path.Dir(f.rel)))
-					w("\tln -s %s \"$pkgdir/\"%s\n", shq(f.link), shq(f.rel))
-					continue
-				}
-				w("\tinstall -Dm%o %s \"$pkgdir/\"%s\n", f.mode, shq(f.rel), shq(f.rel))
+	}
+	w("source=%s\n", shList(source))
+	w("sha256sums=%s\n", shList(sums))
+	if len(noextract) > 0 {
+		w("noextract=%s\n", shList(noextract))
+	}
+
+	if len(s.sources) > 0 {
+		w("\nprepare() {\n")
+		for _, n := range s.sources {
+			src := in.Sources[n]
+			dir := shq("src-" + n)
+			w("\tmkdir -p \"$srcdir\"/%s\n", dir)
+			if isArchive(src.URL) {
+				w("\tbsdtar -xf \"$srcdir\"/%s -C \"$srcdir\"/%s --strip-components 1\n", shq(srcFile(n, src)), dir)
+			} else {
+				w("\tcp \"$srcdir\"/%s \"$srcdir\"/%s/%s\n", shq(srcFile(n, src)), dir, shq(path.Base(src.URL)))
 			}
-			for _, d := range sortedKeys(dirModesUsed(p.files)) {
-				w("\tchmod %o \"$pkgdir/\"%s\n", dirModes[d], shq(d))
-			}
-		}
-		for _, n := range p.sources {
-			for _, r := range in.Sources[n].Install {
-				// cp, not install -t: a match may be a directory (the SDDM theme's assets).
-				w("\tinstall -d \"$pkgdir/\"%s\n", shq(r.To))
-				w("\tcp -dr --no-preserve=ownership \"$srcdir\"/%s/%s \"$pkgdir/\"%s/\n", shq("src-"+n), r.From, shq(r.To))
-			}
-		}
-		if p.preset != "" {
-			units := append([]string(nil), p.mod.Units...)
-			sort.Strings(units)
-			w("\tinstall -d \"$pkgdir/usr/lib/systemd/system-preset\"\n")
-			w("\tprintf '%%s\\n' %s > \"$pkgdir/\"%s\n", strings.Join(quoteAll(presetLines(units)), " "), shq(p.preset))
 		}
 		w("}\n")
 	}
+
+	w("\npackage() {\n")
+	if len(s.files) == 0 && len(s.sources) == 0 && s.preset == "" {
+		w("\t: # only dependencies\n")
+	}
+	if len(s.files) > 0 {
+		w("\tcd \"$srcdir/%s\"/%s\n", SrcDir, shq(s.mod.ID+"/root"))
+		for _, f := range s.files {
+			if f.link != "" {
+				w("\tinstall -d \"$pkgdir/\"%s\n", shq(path.Dir(f.rel)))
+				w("\tln -s %s \"$pkgdir/\"%s\n", shq(f.link), shq(f.rel))
+				continue
+			}
+			w("\tinstall -Dm%o %s \"$pkgdir/\"%s\n", f.mode, shq(f.rel), shq(f.rel))
+		}
+		for _, d := range sortedKeys(dirModesUsed(s.files)) {
+			w("\tchmod %o \"$pkgdir/\"%s\n", dirModes[d], shq(d))
+		}
+	}
+	for _, n := range s.sources {
+		for _, r := range in.Sources[n].Install {
+			// cp, not install -t: a match may be a directory (the SDDM theme's assets).
+			w("\tinstall -d \"$pkgdir/\"%s\n", shq(r.To))
+			w("\tcp -dr --no-preserve=ownership \"$srcdir\"/%s/%s \"$pkgdir/\"%s/\n", shq("src-"+n), r.From, shq(r.To))
+		}
+	}
+	if s.preset != "" {
+		units := append([]string(nil), s.mod.Units...)
+		sort.Strings(units)
+		w("\tinstall -d \"$pkgdir/usr/lib/systemd/system-preset\"\n")
+		w("\tprintf '%%s\\n' %s > \"$pkgdir/\"%s\n", strings.Join(quoteAll(presetLines(units)), " "), shq(s.preset))
+	}
+	w("}\n")
 	return b.String()
 }
 

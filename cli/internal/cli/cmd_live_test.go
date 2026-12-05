@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,15 +115,10 @@ func TestLiveUpdateOverdriveLane(t *testing.T) {
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte(c), 0o644)
 	}
-	g := "git -C " + co + " "
-	withFake(t, &run.Fake{Outputs: map[string]string{
-		g + statusKey(): "",
-		g + "rev-parse --abbrev-ref --symbolic-full-name @{u}": "origin/main\n",
-		g + "log --oneline HEAD..@{u}":                         "",
-		g + "rev-parse HEAD":                                   "abc1234def\n",
-		"pacman -Q overdrive":                                  "overdrive 0.0.0.dev.r1.gabc1234-1\n",
-	}, Errors: map[string]error{}, Paths: map[string]bool{}})
+	f := laneFake(co, "profiles/p.toml")
+	withFake(t, f)
 	withSteps(t)
+	installAsBuilt(t, f, "overdrive")
 
 	if code, out, errOut := runCLI(t, "update"); code != ExitOK || !strings.Contains(out, "already up to date") {
 		t.Errorf("live update with a host file: exit %d: %s%s", code, out, errOut)
@@ -151,19 +148,48 @@ func TestLiveUpdateInstallsNewlyEnabledModule(t *testing.T) {
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte(c), 0o644)
 	}
+	f := laneFake(co, "profiles/p.toml", "system/optional/x/module.toml")
+	f.Outputs["pacman -T overdrive-x"] = "overdrive-x\n"
+	withFake(t, f)
+	withSteps(t)
+	installAsBuilt(t, f, "overdrive")
+
+	code, out, errOut := runCLI(t, "--dry-run", "update")
+	if code != ExitOK || !strings.Contains(out, "to build: overdrive-x\n") {
+		t.Errorf("exit %d: %s%s", code, out, errOut)
+	}
+}
+
+// laneFake answers the git calls of an Overdrive update with no incoming commits.
+func laneFake(co string, files ...string) *run.Fake {
 	g := "git -C " + co + " "
-	withFake(t, &run.Fake{Outputs: map[string]string{
+	return &run.Fake{Outputs: map[string]string{
 		g + statusKey(): "",
 		g + "rev-parse --abbrev-ref --symbolic-full-name @{u}": "origin/main\n",
 		g + "log --oneline HEAD..@{u}":                         "",
-		g + "rev-parse HEAD":                                   "abc1234def\n",
-		"pacman -Q overdrive":                                  "overdrive 0.0.0.dev.r1.gabc1234-1\n",
-		"pacman -T overdrive-x":                                "overdrive-x\n",
-	}, Errors: map[string]error{}, Paths: map[string]bool{}})
-	withSteps(t)
+		g + "ls-files -co --exclude-standard -z":               strings.Join(files, "\x00") + "\x00",
+		g + "rev-parse --short HEAD":                           "abc1234\n",
+		g + "rev-list --count abc1234":                         "1\n",
+	}, Errors: map[string]error{}, Paths: map[string]bool{}}
+}
 
-	code, out, errOut := runCLI(t, "--dry-run", "update")
-	if code != ExitOK || !strings.Contains(out, "not installed: overdrive-x") {
-		t.Errorf("exit %d: %s%s", code, out, errOut)
+// installAsBuilt answers pacman -Q with the versions `overdrive build` gives the named packages,
+// as if they had been installed, and every other enabled package as missing.
+func installAsBuilt(t *testing.T, f *run.Fake, names ...string) {
+	t.Helper()
+	code, out, errOut := runCLI(t, "--json", "build", "--no-makepkg")
+	if code != ExitOK {
+		t.Fatalf("build: exit %d: %s%s", code, out, errOut)
 	}
+	var res struct {
+		Data buildData `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	var q strings.Builder
+	for _, n := range names {
+		fmt.Fprintf(&q, "%s %s\n", n, res.Data.Versions[n])
+	}
+	f.Outputs["pacman -Q "+strings.Join(res.Data.Packages, " ")] = q.String()
 }

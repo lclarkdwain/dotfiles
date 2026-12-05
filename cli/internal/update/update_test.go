@@ -135,6 +135,9 @@ func TestPruneBuilds(t *testing.T) {
 			os.Chtimes(p, ts, ts)
 		}
 	}
+	old := filepath.Join(dir, "overdrive-zram-0.0.0.dev.r1.gabc1234-1-any.pkg.tar.zst") // unchanged since
+	os.WriteFile(old, nil, 0o644)
+	os.Chtimes(old, base.Add(-time.Hour), base.Add(-time.Hour))
 	os.WriteFile(filepath.Join(dir, "unrelated.txt"), nil, 0o644)
 	removed, err := PruneBuilds(dir, 3)
 	if err != nil {
@@ -145,6 +148,9 @@ func TestPruneBuilds(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "unrelated.txt")); err != nil {
 		t.Error("removed a file that is not a build")
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Error("removed the only build of an unchanged package")
 	}
 }
 

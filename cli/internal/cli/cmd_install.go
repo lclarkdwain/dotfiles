@@ -149,10 +149,10 @@ func cmdInstall(env *Env, args []string) int {
 	// newly enabled repository needs a sync before anything installs from it.
 	first, rest := splitPackages(pkgs, "overdrive", "overdrive-pacman")
 	if enabled(res, "system/core/pacman") {
-		data.Steps = append(data.Steps,
-			"sudo pacman -U --needed "+strings.Join(first, " "),
-			"sudo overdrive priv pacman-include",
-			"sudo pacman -Syu")
+		if len(first) > 0 { // none when both are installed at their version already
+			data.Steps = append(data.Steps, "sudo pacman -U --needed "+strings.Join(first, " "))
+		}
+		data.Steps = append(data.Steps, "sudo overdrive priv pacman-include", "sudo pacman -Syu")
 	} else {
 		rest = pkgs
 	}
@@ -323,15 +323,15 @@ func orNone(s string) string {
 	return s
 }
 
-// buildPackages builds the split packages; in a sandbox it stops at the PKGBUILD.
+// buildPackages builds the packages not installed at their version; a sandbox stops at the PKGBUILDs.
 func (env *Env) buildPackages(s *setup, res *manifest.Resolution) (pkgs, aur []string, code int) {
-	data, err := env.buildFor(s, res, !env.Roots.Sandbox)
+	data, err := env.buildFor(s, res, !env.Roots.Sandbox, false)
 	if err != nil {
 		env.Out.Note("error", "%v", err)
 		return nil, nil, ExitFailed
 	}
-	if len(data.paths) == 0 { // not built in a sandbox: name what would be installed
-		return data.Packages, data.AUR, 0
+	if env.Roots.Sandbox { // not built: name what would be installed
+		return data.Built, data.AUR, 0
 	}
 	return data.paths, data.AUR, 0
 }

@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,6 +60,7 @@ func cmdUpdate(env *Env, args []string) int {
 	system := fs.Bool("system", false, "the Arch lane: news, pacman -Syu, trusted AUR upgrades, post-checks")
 	check := fs.Bool("check", false, "only count what is pending (exit 0, or 3 if anything is)")
 	ackNews := fs.Bool("ack-news", false, "mark the unread Arch news shown as read")
+	rebuildAll := fs.Bool("rebuild-all", false, "rebuild and reinstall every package, not only those whose version moved")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -79,7 +79,7 @@ func cmdUpdate(env *Env, args []string) int {
 	if *system {
 		return updateSystem(env, s, *ackNews)
 	}
-	return updateOverdrive(env, s)
+	return updateOverdrive(env, s, *rebuildAll)
 }
 
 // updateCheck replaces overdrive-updates. It needs no host file, and it writes only its caches.
@@ -438,9 +438,9 @@ func (env *Env) refreshCheck(p updatePaths) {
 	update.WriteLegacy(p.legacy, pend)
 }
 
-func updateOverdrive(env *Env, s *setup) int {
+func updateOverdrive(env *Env, s *setup, all bool) int {
 	if s.host.Mode != "dev" {
-		return updateRelease(env, s)
+		return updateRelease(env, s, all)
 	}
 	o := env.Out
 	git := func(a ...string) (string, error) {
@@ -472,11 +472,14 @@ func updateOverdrive(env *Env, s *setup) int {
 	}
 	incoming, _ := git("log", "--oneline", "HEAD..@{u}")
 	if incoming == "" {
-		head, _ := git("rev-parse", "HEAD")
+		outdated, err := env.outdatedPackages(s, all)
+		if err != nil {
+			return u.finish(ExitFailed, err.Error())
+		}
 		missing := env.missingPackages(env.wantedPackages(s))
 		switch {
-		case env.installedBehind(head):
-			o.Printf("the installed packages were not built from HEAD (%.7s)\n", head)
+		case len(outdated) > 0:
+			o.Printf("to build: %s\n", strings.Join(outdated, " "))
 		case len(missing) > 0:
 			o.Printf("enabled modules need packages that are not installed: %s\n", strings.Join(missing, " "))
 		default:
@@ -491,7 +494,7 @@ func updateOverdrive(env *Env, s *setup) int {
 		}
 		u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
 		u.entry.Pre = u.snap(0)
-		return env.buildInstallApply(s, u)
+		return env.buildInstallApply(s, u, all)
 	}
 	o.Printf("incoming:\n%s\n", indent(incoming))
 	if env.Global.DryRun {
@@ -506,12 +509,12 @@ func updateOverdrive(env *Env, s *setup) int {
 	if _, err := stepExec(env, []string{"git", "-C", s.checkout, "pull", "--ff-only"}, false); err != nil {
 		return u.finish(ExitFailed, "git pull --ff-only: "+err.Error())
 	}
-	return env.buildInstallApply(s, u)
+	return env.buildInstallApply(s, u, all)
 }
 
 // updateRelease follows signed tags in $XDG_DATA_HOME/overdrive/src. Without a tracked
 // allowed_signers file there is nothing to verify against, so it refuses.
-func updateRelease(env *Env, s *setup) int {
+func updateRelease(env *Env, s *setup, all bool) int {
 	o := env.Out
 	signers := filepath.Join(s.repo.Root, "packaging", "allowed_signers")
 	if _, err := os.Stat(signers); errors.Is(err, fs.ErrNotExist) {
@@ -549,21 +552,20 @@ func updateRelease(env *Env, s *setup) int {
 	u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
 	u.entry.Pre = u.snap(0)
 	s.checkout = src
-	return env.buildInstallApply(s, u)
+	return env.buildInstallApply(s, u, all)
 }
 
-// builtFromRe reads the commit, and a dirty tree's hash, out of an installed dev build's version.
-var builtFromRe = regexp.MustCompile(`\.g([0-9a-f]{7,40})(\.d[0-9a-f]+)?-[0-9]+$`)
-
-// installedBehind reports whether the installed overdrive package was built from anything but
-// head: another commit, uncommitted changes, or a version that names no commit.
-func (env *Env) installedBehind(head string) bool {
-	out, err := env.Run.Output(env.Ctx, "pacman", "-Q", "overdrive")
-	m := builtFromRe.FindStringSubmatch(strings.TrimSpace(out))
-	if err != nil || head == "" || m == nil || m[2] != "" {
-		return true
+// outdatedPackages lists the enabled packages not installed at their version (all with all).
+func (env *Env) outdatedPackages(s *setup, all bool) ([]string, error) {
+	data, err := env.resolvePlan(s)
+	if err != nil {
+		return nil, err
 	}
-	return !strings.HasPrefix(head, m[1])
+	bp, err := env.planBuild(s, data.res, all)
+	if err != nil {
+		return nil, err
+	}
+	return bp.build, nil
 }
 
 // wantedPackages lists what the enabled modules install: each system module's overdrive-*
@@ -592,15 +594,16 @@ func (env *Env) wantedPackages(s *setup) []string {
 	return want
 }
 
-// buildInstallApply rebuilds the split packages from s.checkout, installs them and applies.
-func (env *Env) buildInstallApply(s *setup, u *updateRun) int {
+// buildInstallApply builds and installs the packages whose version moved, then applies.
+func (env *Env) buildInstallApply(s *setup, u *updateRun, all bool) int {
 	o := env.Out
 	data, err := env.resolvePlan(s)
 	if err != nil {
 		return u.finish(ExitFailed, err.Error())
 	}
+	oldDeps := env.overdriveDeps()
 	u.prog.Set(update.PhaseOverdrive, "Building packages")
-	b, err := env.buildFor(s, data.res, !env.Roots.Sandbox)
+	b, err := env.buildFor(s, data.res, !env.Roots.Sandbox, all)
 	if err != nil {
 		return u.finish(ExitFailed, err.Error())
 	}
@@ -616,7 +619,8 @@ func (env *Env) buildInstallApply(s *setup, u *updateRun) int {
 				return u.finish(ExitFailed, "paru: "+err.Error())
 			}
 		}
-		pacman := append([]string{"sudo", "SNAP_PAC_SKIP=y", "pacman", "-U", "--needed"}, b.paths...)
+		// No --needed: only what moved is listed, and --rebuild-all reinstalls the same version.
+		pacman := append([]string{"sudo", "SNAP_PAC_SKIP=y", "pacman", "-U"}, b.paths...)
 		if env.Global.Yes {
 			pacman = append(pacman, "--noconfirm")
 		}
@@ -628,6 +632,7 @@ func (env *Env) buildInstallApply(s *setup, u *updateRun) int {
 	if code := env.deployQuiet(s, data.applyData); code != ExitOK {
 		return u.finish(code, "apply failed")
 	}
+	env.offerCleanup(b.Packages, oldDeps)
 	u.prog.Set(update.PhasePostChecks, "Checking the result")
 	o.Printf("run overdrive doctor to check the result\n")
 	u.prog.Set(update.PhaseSnapshotPost, "Taking the post snapshot")
@@ -640,6 +645,83 @@ func (env *Env) buildInstallApply(s *setup, u *updateRun) int {
 		o.Note("info", "pruned %d old package files", len(removed))
 	}
 	return u.finish(ExitOK, "")
+}
+
+// overdriveDeps is what the installed overdrive packages depend on, by name.
+func (env *Env) overdriveDeps() map[string]bool {
+	deps := map[string]bool{}
+	pkgs := env.installedOverdrive()
+	if len(pkgs) == 0 {
+		return deps
+	}
+	// The field names are translated and wrapped otherwise.
+	out, _ := env.Run.Output(env.Ctx, "env", append([]string{"LC_ALL=C", "COLUMNS=0", "pacman", "-Qi"}, pkgs...)...)
+	for _, l := range strings.Split(out, "\n") {
+		field, val, ok := strings.Cut(l, " : ")
+		if !ok || strings.TrimSpace(field) != "Depends On" {
+			continue
+		}
+		for _, d := range strings.Fields(val) {
+			if i := strings.IndexAny(d, "<>="); i >= 0 {
+				d = d[:i]
+			}
+			if d != "None" {
+				deps[d] = true
+			}
+		}
+	}
+	return deps
+}
+
+func (env *Env) installedOverdrive() []string {
+	out, _ := env.Run.Output(env.Ctx, "pacman", "-Qq")
+	var pkgs []string
+	for _, p := range strings.Fields(out) {
+		if p == pkgbuild.Main || strings.HasPrefix(p, pkgbuild.Main+"-") {
+			pkgs = append(pkgs, p)
+		}
+	}
+	return pkgs
+}
+
+// offerCleanup offers to remove disabled modules' packages and old dependencies nothing needs now.
+func (env *Env) offerCleanup(want []string, oldDeps map[string]bool) {
+	o := env.Out
+	keep := map[string]bool{}
+	for _, p := range want {
+		keep[p] = true
+	}
+	var targets []string
+	for _, p := range env.installedOverdrive() {
+		if !keep[p] {
+			targets = append(targets, p)
+		}
+	}
+	orphans, _ := env.Run.Output(env.Ctx, "pacman", "-Qdtq") // exit 1 when there are none
+	for _, p := range strings.Fields(orphans) {
+		if oldDeps[p] {
+			targets = append(targets, p)
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+	sort.Strings(targets)
+	all, err := env.Run.Output(env.Ctx, "pacman", append([]string{"-Rnsp", "--print-format", "%n"}, targets...)...)
+	if err != nil {
+		o.Note("warn", "no longer needed, but pacman would not remove them: %s", strings.Join(targets, " "))
+		return
+	}
+	o.Printf("no longer needed, with what only they need:\n%s\n", indent(strings.Join(strings.Fields(all), " ")))
+	pacman := append([]string{"sudo", "SNAP_PAC_SKIP=y", "pacman", "-Rns"}, targets...)
+	// Removal always waits for a person: --yes never takes packages away.
+	if env.Global.Yes || !env.confirmYes("Remove them?") {
+		o.Printf("to remove them: sudo pacman -Rns %s\n", strings.Join(targets, " "))
+		return
+	}
+	if _, err := stepExec(env, pacman, false); err != nil {
+		o.Note("warn", "pacman -Rns: %v", err)
+	}
 }
 
 type resolved struct {

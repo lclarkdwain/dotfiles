@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -248,24 +249,50 @@ func TestMissingPackages(t *testing.T) {
 	}
 }
 
-func TestInstalledBehind(t *testing.T) {
-	const head = "c69264c0123456789abcdef0123456789abcdef0"
-	for _, c := range []struct {
-		name, installed string
-		want            bool
-	}{
-		{"built from head", "overdrive 0.0.0.dev.r471.gc69264c-1\n", false},
-		{"older commit", "overdrive 0.0.0.dev.r470.g8fa608f-1\n", true},
-		{"dirty build of head", "overdrive 0.0.0.dev.r471.gc69264c.d48160fc3-1\n", true},
-		{"no commit in version", "overdrive 0.0.0.dev-1\n", true},
-	} {
-		env := &Env{Ctx: context.Background(), Run: &run.Fake{Outputs: map[string]string{"pacman -Q overdrive": c.installed}}}
-		if got := env.installedBehind(head); got != c.want {
-			t.Errorf("%s: got %v", c.name, got)
-		}
+func TestOverdriveDeps(t *testing.T) {
+	f := &run.Fake{Outputs: map[string]string{
+		"pacman -Qq": "bash\noverdrive\noverdrive-zram\noverdrivex\n",
+		"env LC_ALL=C COLUMNS=0 pacman -Qi overdrive overdrive-zram": "Name            : overdrive\nDepends On      : btop  glibc>=2.40  hyprpaper\n" +
+			"Name            : overdrive-zram\nDepends On      : overdrive  zram-generator\nOptional Deps   : None\n",
+	}}
+	env, _ := fixEnv(f, false)
+	got := sortedSet(env.overdriveDeps())
+	if got != "btop glibc hyprpaper overdrive zram-generator" {
+		t.Errorf("deps %s", got)
 	}
-	env := &Env{Ctx: context.Background(), Run: &run.Fake{}}
-	if !env.installedBehind(head) {
-		t.Error("not installed: want behind")
+}
+
+func TestOfferCleanup(t *testing.T) {
+	f := &run.Fake{Outputs: map[string]string{
+		"pacman -Qq":   "btop\noverdrive\noverdrive-gaming\noverdrive-zram\nsteam\nzram-generator\n",
+		"pacman -Qdtq": "hyprpaper\nleftover-of-mine\n",
+		"pacman -Rnsp --print-format %n hyprpaper overdrive-gaming": "hyprpaper\noverdrive-gaming\nsteam\n",
+	}}
+	calls := withSteps(t)
+	env, out := fixEnv(f, true)
+	env.offerCleanup([]string{"overdrive", "overdrive-zram"}, map[string]bool{"hyprpaper": true, "btop": true})
+	if !strings.Contains(out.String(), "hyprpaper overdrive-gaming steam") || !strings.Contains(out.String(), "sudo pacman -Rns hyprpaper overdrive-gaming\n") {
+		t.Errorf("output:\n%s", out)
 	}
+	if strings.Contains(out.String(), "leftover-of-mine") {
+		t.Error("offered an orphan Overdrive never depended on")
+	}
+	if len(*calls) > 0 {
+		t.Errorf("--yes removed packages: %v", *calls)
+	}
+
+	env, out = fixEnv(&run.Fake{Outputs: map[string]string{"pacman -Qq": "overdrive\n"}}, false)
+	env.offerCleanup([]string{"overdrive"}, nil)
+	if out.Len() > 0 {
+		t.Errorf("nothing to remove, but said:\n%s", out)
+	}
+}
+
+func sortedSet(m map[string]bool) string {
+	var s []string
+	for k := range m {
+		s = append(s, k)
+	}
+	sort.Strings(s)
+	return strings.Join(s, " ")
 }
