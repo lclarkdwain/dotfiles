@@ -70,10 +70,6 @@ func localTime(utc string) string {
 }
 
 func snapshotCreate(env *Env, desc string) int {
-	if err := env.Roots.CheckWrite(); err != nil {
-		env.Out.Note("error", "%v", err)
-		return env.Out.Finish(ExitRefused, nil)
-	}
 	out, err := stepExec(env, append([]string{"sudo"}, snapshot.CreateArgs("single", desc, 0)...), true)
 	if err != nil {
 		env.Out.Note("error", "%v", err)
@@ -94,10 +90,6 @@ func snapshotCreate(env *Env, desc string) int {
 // privStep runs `sudo overdrive priv VERB ARGS…` with the terminal attached. In a sandbox the
 // verb runs in this process against the sandbox, which is what the tests drive.
 func (env *Env) privStep(verb string, args ...string) int {
-	if err := env.Roots.CheckWrite(); err != nil {
-		env.Out.Note("error", "%v", err)
-		return env.Out.Finish(ExitRefused, nil)
-	}
 	a := []string{verb}
 	if env.Global.DryRun {
 		a = append(a, "--dry-run")

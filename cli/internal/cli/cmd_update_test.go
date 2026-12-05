@@ -168,8 +168,12 @@ func TestUpdateFailedRunIsJournaled(t *testing.T) {
 }
 
 func TestUpdateRefusesLiveAndDirty(t *testing.T) {
-	if code, _, _ := runCLI(t, "update", "--system"); code != ExitRefused {
-		t.Errorf("live update: exit %d", code)
+	fakeLiveHome(t)
+	withFake(t, &run.Fake{})
+	for _, args := range [][]string{{"update", "--system"}, {"rollback", "--system"}} {
+		if code, _, errOut := runCLI(t, args...); code == ExitOK || !strings.Contains(errOut, "host file") {
+			t.Errorf("%v live without a host file: exit %d: %s", args, code, errOut)
+		}
 	}
 	sb := updateSandbox(t)
 	co := filepath.Join(sb, "home/co")

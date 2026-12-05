@@ -23,10 +23,6 @@ func cmdRollback(env *Env, args []string) int {
 		fmt.Fprintf(env.Stderr, "overdrive rollback: unexpected argument %q\n", fs.Arg(0))
 		return ExitUsage
 	}
-	if err := env.Roots.CheckWrite(); err != nil {
-		env.Out.Note("error", "%v", err)
-		return env.Out.Finish(ExitRefused, nil)
-	}
 	s, code := env.load(!env.Global.DryRun)
 	if s == nil {
 		return code
