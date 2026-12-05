@@ -12,4 +12,5 @@ repo = [
   "qt6-virtualkeyboard",
   "qt6-multimedia-ffmpeg",
   "qt6-5compat",
+  "adwaita-cursors",
 ]
