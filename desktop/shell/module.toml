@@ -3,3 +3,20 @@ default   = true
 requires  = ["desktop/session", "desktop/theme"]
 # One link, not a link per file: Quickshell's hot reload loses files that git or an editor replaces.
 link_dirs = ["config/quickshell/overdrive"]
+
+# quickshell from extra; quickshell-git provides it, as wezterm-git does wezterm.
+[packages]
+repo = [
+  "quickshell",
+  "qt6-declarative",
+  "qt6-wayland",
+  "qt6-svg",
+  "qt6-imageformats",
+  "qt6-5compat",
+  "upower",
+  "brightnessctl",
+  "gpu-screen-recorder",
+  "libnotify",
+  "curl",
+  "pciutils",
+]

@@ -2,4 +2,4 @@ summary = "Qt theming: Kvantum with the overdrive theme, through qt5ct and qt6ct
 default = true
 
 [packages]
-repo = ["kvantum", "qt5ct", "qt6ct"]
+repo = ["kvantum", "qt5ct", "qt6ct", "papirus-icon-theme"]

@@ -14,5 +14,11 @@ repo = [
   "cliphist",
   "wl-clipboard",
   "slurp",
+  "grim",
+  "fuzzel",
   "pavucontrol",
+  "gnome-keyring",
+  "trash-cli",
+  "gammastep",
+  "geoclue",
 ]
