@@ -96,7 +96,7 @@ func cmdLogs(env *Env, args []string) int {
 
 // logModules picks the enabled modules named by ID or last path element; none named is all.
 func (env *Env) logModules(names []string) ([]*manifest.Module, error) {
-	all := env.enabledModules()
+	all, _ := env.enabledModules()
 	if all == nil {
 		return nil, fmt.Errorf("cannot resolve this host's modules; run `overdrive doctor`")
 	}

@@ -64,7 +64,8 @@ func (env *Env) liveWritable(module string) error {
 	if env.Roots.CheckWrite() == nil {
 		return nil
 	}
-	if !slices.ContainsFunc(env.enabledModules(), func(m *manifest.Module) bool { return m.ID == module }) {
+	mods, _ := env.enabledModules()
+	if !slices.ContainsFunc(mods, func(m *manifest.Module) bool { return m.ID == module }) {
 		return fmt.Errorf("%w (%s is not enabled for this host)", root.ErrLiveWrite, module)
 	}
 	return nil

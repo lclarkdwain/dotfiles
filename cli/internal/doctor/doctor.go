@@ -47,6 +47,7 @@ type Env struct {
 	User     string
 	Baseline *Baseline          // what is normal on this machine; nil until --save-baseline
 	Modules  []*manifest.Module // the host's enabled modules; nil when they cannot be resolved
+	Checkout string             // the dev-mode checkout; empty in release mode or without a host file
 }
 
 type Check struct {

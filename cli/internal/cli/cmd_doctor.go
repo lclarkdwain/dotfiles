@@ -129,21 +129,26 @@ func (env *Env) doctorEnv(st *doctor.State) *doctor.Env {
 	if u, err := user.Current(); err == nil {
 		name = u.Username
 	}
-	return &doctor.Env{Ctx: env.Ctx, Roots: env.Roots, Run: env.Run, Now: time.Now, UID: os.Getuid(), User: name, Baseline: st.Baseline, Modules: env.enabledModules()}
+	mods, checkout := env.enabledModules()
+	return &doctor.Env{Ctx: env.Ctx, Roots: env.Roots, Run: env.Run, Now: time.Now, UID: os.Getuid(), User: name, Baseline: st.Baseline, Modules: mods, Checkout: checkout}
 }
 
-// enabledModules resolves the host's modules for the checks that compare against them; nil if
-// the host file or the repo cannot be read.
-func (env *Env) enabledModules() []*manifest.Module {
+// enabledModules resolves the host's modules for the checks that compare against them, and names
+// the dev-mode checkout; nil and empty if the host file or the repo cannot be read.
+func (env *Env) enabledModules() ([]*manifest.Module, string) {
 	s, err := env.loadRepo()
 	if err != nil {
-		return nil
+		return nil, ""
+	}
+	checkout := ""
+	if s.host.Mode == "dev" {
+		checkout = s.checkout
 	}
 	res, err := s.repo.Resolve(s.host, env.hardware(s))
 	if err != nil {
-		return nil
+		return nil, checkout
 	}
-	return res.Enabled
+	return res.Enabled, checkout
 }
 
 func baseline(denv *doctor.Env) (*doctor.Baseline, error) {
