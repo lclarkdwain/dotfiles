@@ -71,7 +71,9 @@ func cmdUpdate(env *Env, args []string) int {
 	if *check {
 		return updateCheck(env)
 	}
-	if err := env.Roots.CheckWrite(); err != nil {
+	// The overdrive lane runs live once a host file exists, as apply does (load needs one).
+	// The system lane awaits its own cutover.
+	if err := env.Roots.CheckWrite(); err != nil && *system {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitRefused, nil)
 	}

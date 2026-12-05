@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"overdrive/internal/run"
@@ -98,5 +99,42 @@ func TestThemeRenderLiveNeedsThemeEnabled(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(shell); string(b) != `{"style": {"scheme": "moss"}, "keep": 1}` {
 		t.Errorf("render --scheme rewrote shell.json: %s", b)
+	}
+}
+
+func TestLiveUpdateOverdriveLane(t *testing.T) {
+	home := fakeLiveHome(t)
+	co := filepath.Join(home, ".dotfiles")
+	for p, c := range map[string]string{
+		".config/overdrive/host.toml": "schema = 1\nprofile = \"p\"\nmode = \"dev\"\ncheckout = \"~/.dotfiles\"\n",
+		".dotfiles/profiles/p.toml":   "modules = []\n",
+	} {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	g := "git -C " + co + " "
+	withFake(t, &run.Fake{Outputs: map[string]string{
+		g + statusKey(): "",
+		g + "rev-parse --abbrev-ref --symbolic-full-name @{u}": "origin/main\n",
+		g + "log --oneline HEAD..@{u}":                         "",
+		g + "rev-parse HEAD":                                   "abc1234def\n",
+		"pacman -Q overdrive":                                  "overdrive 0.0.0.dev.r1.gabc1234-1\n",
+	}, Errors: map[string]error{}, Paths: map[string]bool{}})
+	withSteps(t)
+
+	if code, out, errOut := runCLI(t, "update"); code != ExitOK || !strings.Contains(out, "already up to date") {
+		t.Errorf("live update with a host file: exit %d: %s%s", code, out, errOut)
+	}
+	if code, _, _ := runCLI(t, "update", "--system"); code != ExitRefused {
+		t.Errorf("live update --system: exit %d, want refused", code)
+	}
+}
+
+func TestLiveUpdateNeedsHostFile(t *testing.T) {
+	fakeLiveHome(t)
+	withFake(t, &run.Fake{Outputs: map[string]string{}, Errors: map[string]error{}, Paths: map[string]bool{}})
+	if code, _, _ := runCLI(t, "update"); code == ExitOK {
+		t.Error("live update without a host file succeeded")
 	}
 }
