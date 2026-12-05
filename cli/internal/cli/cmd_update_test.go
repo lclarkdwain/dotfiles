@@ -177,9 +177,14 @@ func TestUpdateRefusesLiveAndDirty(t *testing.T) {
 	}
 	sb := updateSandbox(t)
 	co := filepath.Join(sb, "home/co")
-	withFake(t, &run.Fake{Outputs: map[string]string{"git -C " + co + " " + statusKey(): " M x\n"}})
-	if code, _, _ := runCLI(t, "--root", sb, "update"); code != ExitRefused {
-		t.Errorf("dirty tree: exit %d", code)
+	withFake(t, &run.Fake{Outputs: map[string]string{"git -C " + co + " " + statusKey(): " M system/x/root/etc/x\x00"}})
+	if code, _, errOut := runCLI(t, "--root", sb, "update"); code != ExitRefused || !strings.Contains(errOut, "system/x/root/etc/x") {
+		t.Errorf("packaged change: exit %d: %s", code, errOut)
+	}
+	// A live config edit does not block: the run gets past the check to the upstream lookup.
+	withFake(t, &run.Fake{Outputs: map[string]string{"git -C " + co + " " + statusKey(): " M desktop/apps/btop/config/btop/btop.conf\x00"}})
+	if _, _, errOut := runCLI(t, "--root", sb, "update"); strings.Contains(errOut, "uncommitted") {
+		t.Errorf("a live edit blocked the update: %s", errOut)
 	}
 }
 

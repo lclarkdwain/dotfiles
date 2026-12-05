@@ -429,9 +429,16 @@ func updateOverdrive(env *Env, s *setup) int {
 		out, err := env.Run.Output(env.Ctx, "git", append([]string{"-C", s.checkout}, a...)...)
 		return strings.TrimSpace(out), err
 	}
-	if dirty, err := treeChanges(git); err != nil || dirty != "" {
-		o.Note("error", "the checkout %s has uncommitted changes; commit or stash them first", env.Roots.Contract(s.checkout))
-		return o.Finish(ExitRefused, nil)
+	// Uncommitted edits in user modules' live folders are fine: they are in effect already and
+	// never packaged, and `git pull --ff-only` refuses by itself if an incoming commit touches one.
+	changed, err := env.packagedChanges(s.checkout, s.repo)
+	if err != nil {
+		o.Note("error", "reading the checkout's status: %v", err)
+		return o.Finish(ExitFailed, nil)
+	}
+	if len(changed) > 0 {
+		o.Note("error", "uncommitted changes a build would install; commit or stash them first:\n%s", indent(strings.Join(changed, "\n")))
+		return o.Finish(ExitRefused, changed)
 	}
 	if _, err := git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"); err != nil {
 		o.Note("error", "the current branch has no upstream to update from")

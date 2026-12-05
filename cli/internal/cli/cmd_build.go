@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -109,7 +110,11 @@ func (env *Env) buildFor(s *setup, res *manifest.Resolution, makepkg bool) (*bui
 	if err != nil {
 		return fail(fmt.Errorf("writing the checkout tarball: %w", err))
 	}
-	version := buildVersion(git, commit, sum)
+	changed, err := env.packagedChanges(s.checkout, s.repo)
+	if err != nil {
+		return fail(fmt.Errorf("reading the checkout's status: %w", err))
+	}
+	version := buildVersion(git, commit, sum, len(changed) > 0)
 	out, err := pkgbuild.Generate(pkgbuild.Input{
 		Repo: s.checkout, Modules: res.Enabled, Version: version, Commit: commit,
 		Date: time.Now().UTC().Format("2006-01-02"), Sources: sources, Trust: trust, TarballSHA: sum,
@@ -161,9 +166,9 @@ func (env *Env) buildFor(s *setup, res *manifest.Resolution, makepkg bool) (*bui
 
 // buildVersion gives every distinct build its own version: pacman -U --needed skips a package
 // whose version is already installed, so a rebuild under the same version never lands.
-// Untagged checkouts count commits; a dirty tree adds the tarball's hash, so the same content
-// keeps the same version.
-func buildVersion(git func(...string) (string, error), commit, tarSum string) string {
+// Untagged checkouts count commits; uncommitted packaged changes add the tarball's hash, so the
+// same content keeps the same version.
+func buildVersion(git func(...string) (string, error), commit, tarSum string, dirty bool) string {
 	v := ""
 	if d, err := git("describe", "--tags", "--match", "v*"); err == nil {
 		v = strings.TrimPrefix(strings.TrimSpace(d), "v")
@@ -174,22 +179,57 @@ func buildVersion(git func(...string) (string, error), commit, tarSum string) st
 			v += ".r" + strings.TrimSpace(n) + ".g" + commit
 		}
 	}
-	if st, err := treeChanges(git); err == nil && st != "" && len(tarSum) >= 8 {
+	if dirty && len(tarSum) >= 8 {
 		v += ".d" + tarSum[:8]
 	}
 	return v
 }
 
-// appState lists tracked files an app rewrites as it runs (LazyVim's news counter). They are not
-// the owner's changes, so they never make the checkout count as dirty.
-var appState = []string{"desktop/home/nvim/config/nvim/lazyvim.json"}
-
-// treeChanges is the checkout's git status --porcelain, without appState.
-func treeChanges(git func(...string) (string, error)) (string, error) {
-	args := []string{"status", "--porcelain", "--", "."}
-	for _, p := range appState {
-		args = append(args, ":(exclude)"+p)
+// packagedChanges lists the checkout's uncommitted files, untracked ones included, that a build
+// packages. A user module's deployed folders are left out: in dev mode they are live links, so an
+// edit there is already in effect and a package never carries it.
+// It runs git itself: a status line's leading space is part of its format.
+func (env *Env) packagedChanges(checkout string, repo *manifest.Repo) ([]string, error) {
+	out, err := env.Run.Output(env.Ctx, "git", "-C", checkout, "status", "--porcelain", "-z", "--untracked-files=all")
+	if err != nil {
+		return nil, err
 	}
-	out, err := git(args...)
-	return strings.TrimSpace(out), err
+	live := map[string]bool{}
+	for _, m := range repo.Modules {
+		if m.Scope != manifest.User {
+			continue
+		}
+		if rel, err := filepath.Rel(repo.Root, m.Dir); err == nil {
+			live[filepath.ToSlash(rel)] = true
+		}
+	}
+	var changed []string
+	entries := strings.Split(out, "\x00")
+	for i := 0; i < len(entries); i++ {
+		e := entries[i]
+		if len(e) < 4 {
+			continue
+		}
+		if e[0] == 'R' || e[0] == 'C' {
+			i++ // a rename's source follows; the destination is what the build sees
+		}
+		if p := e[3:]; !isLive(p, live) {
+			changed = append(changed, p)
+		}
+	}
+	return changed, nil
+}
+
+// liveBases are a user module's folders that dev mode links into place.
+var liveBases = map[string]bool{"config": true, "home": true, "data": true, "bin": true, "units": true}
+
+// isLive reports whether p sits in a user module's live folder (config/, home/, bin/…).
+func isLive(p string, userModules map[string]bool) bool {
+	for dir := path.Dir(p); dir != "."; dir = path.Dir(dir) {
+		if userModules[dir] {
+			base, _, nested := strings.Cut(strings.TrimPrefix(p, dir+"/"), "/")
+			return nested && liveBases[base]
+		}
+	}
+	return false
 }
