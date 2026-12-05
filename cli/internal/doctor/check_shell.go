@@ -21,7 +21,7 @@ func checkShellDuplicate(env *Env) []Finding {
 		Severity: Error,
 		Title:    strconv.Itoa(len(pids)) + " overdrive shells are running",
 		Detail:   "PIDs " + strings.Join(pids, ", "),
-		Remedy:   "Run `overdrive-restart` to leave exactly one",
+		Remedy:   "Run `overdrive shell restart` to leave exactly one",
 	}}
 }
 
