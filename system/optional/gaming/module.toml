@@ -6,5 +6,6 @@ requires = ["system/core/pacman"]
 repo = [
   "steam", "gamemode", "lib32-gamemode", "mangohud", "lib32-mangohud",
   "gamescope", "vulkan-tools", "protontricks",
+  "power-profiles-daemon",
 ]
 aur = ["protonplus"]
