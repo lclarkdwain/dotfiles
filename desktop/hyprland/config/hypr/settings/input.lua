@@ -1,6 +1,6 @@
 -- Keyboard, mouse, touchpad and touchpad gestures.
 local d = require("defaults")
-local fn = require("utils.functions")
+local scratchpads = require("lib.scratchpads")
 
 hl.config({
     input = {
@@ -32,7 +32,7 @@ hl.config({
 -- sideways swipes change workspace; vertical ones show, hide or leave special workspaces
 hl.gesture({ fingers = d.workspaceSwipeFingers, direction = "horizontal", action = "workspace" })
 hl.gesture({ fingers = d.gestureFingers, direction = "up", action = "special", workspace_name = "special" })
-hl.gesture({ fingers = d.gestureFingers, direction = "down", action = fn.toggle("specialws") })
+hl.gesture({ fingers = d.gestureFingers, direction = "down", action = scratchpads.toggle("specialws") })
 hl.gesture({
     fingers = d.gestureFingersMore,
     direction = "down",

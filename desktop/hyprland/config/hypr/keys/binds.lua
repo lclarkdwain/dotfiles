@@ -4,7 +4,8 @@
 -- with `numbered` binds its modifier plus 1-9 and 0, one workspace each. Entries without a label
 -- are bound but left off the sheet.
 local d = require("defaults")
-local fn = require("utils.functions")
+local windows = require("lib.windows")
+local scratchpads = require("lib.scratchpads")
 local json = require("lib.json")
 
 local dsp, win = hl.dsp, hl.dsp.window
@@ -56,7 +57,7 @@ local function picture_in_picture()
     if not w then
         return
     end
-    local steps = fn.move_actions(w) or {}
+    local steps = windows.corner(w) or {}
     if not w.floating then
         table.insert(steps, 1, win.float())
     end
@@ -67,7 +68,7 @@ local function picture_in_picture()
 end
 
 local function tidy_window()
-    hl.dispatch(win.resize(fn.resize_by_screen(55, 70)))
+    hl.dispatch(win.resize(windows.screen_share(55, 70)))
     hl.dispatch(win.center())
 end
 
@@ -75,10 +76,10 @@ end
 local groups = {
     {
         name = "Workspace numbers",
-        { "goto", "Go to workspace", "SUPER", numbered = function(i) return fn.wsaction("focus", "", i) end },
-        { "gotoGroup", "Go to workspace group", "CTRL + SUPER", numbered = function(i) return fn.wsaction("focus", "group", i) end },
-        { "moveTo", "Move window to workspace", "SUPER + ALT", numbered = function(i) return fn.wsaction("move", "", i) end },
-        { "moveToGroup", "Move window to workspace group", "CTRL + SUPER + ALT", numbered = function(i) return fn.wsaction("move", "group", i) end },
+        { "goto", "Go to workspace", "SUPER", numbered = function(i) return windows.workspace("focus", "", i) end },
+        { "gotoGroup", "Go to workspace group", "CTRL + SUPER", numbered = function(i) return windows.workspace("focus", "group", i) end },
+        { "moveTo", "Move window to workspace", "SUPER + ALT", numbered = function(i) return windows.workspace("move", "", i) end },
+        { "moveToGroup", "Move window to workspace group", "CTRL + SUPER + ALT", numbered = function(i) return windows.workspace("move", "group", i) end },
     },
     {
         name = "Workspaces",
@@ -103,10 +104,10 @@ local groups = {
     },
     {
         name = "Windows",
-        { "narrower", "Narrower", { "SUPER + Minus", "SUPER + ALT + Left" }, fn.resize_active_window(-10, 0), flags = repeating },
-        { "wider", "Wider", { "SUPER + Equal", "SUPER + ALT + Right" }, fn.resize_active_window(10, 0), flags = repeating },
-        { "shorter", "Shorter", { "SUPER + SHIFT + Minus", "SUPER + ALT + Up" }, fn.resize_active_window(0, -10), flags = repeating },
-        { "taller", "Taller", { "SUPER + SHIFT + Equal", "SUPER + ALT + Down" }, fn.resize_active_window(0, 10), flags = repeating },
+        { "narrower", "Narrower", { "SUPER + Minus", "SUPER + ALT + Left" }, windows.grow(-10, 0), flags = repeating },
+        { "wider", "Wider", { "SUPER + Equal", "SUPER + ALT + Right" }, windows.grow(10, 0), flags = repeating },
+        { "shorter", "Shorter", { "SUPER + SHIFT + Minus", "SUPER + ALT + Up" }, windows.grow(0, -10), flags = repeating },
+        { "taller", "Taller", { "SUPER + SHIFT + Equal", "SUPER + ALT + Down" }, windows.grow(0, 10), flags = repeating },
         { "drag", "Move with the mouse", "SUPER + Z", win.drag(), flags = mouse, quiet = { "SUPER + mouse:272" } },
         { "resize", "Resize with the mouse", "SUPER + X", win.resize(), flags = mouse, quiet = { "SUPER + mouse:273" } },
         { "center", "Center", "CTRL + SUPER + Backslash", win.center() },
@@ -120,11 +121,11 @@ local groups = {
     },
     {
         name = "Special workspaces",
-        { "scratch", "Show or hide special", "SUPER + S", fn.toggle("specialws") },
-        { "sysmon", "System monitor", "CTRL + SHIFT + Escape", fn.toggle("sysmon") },
-        { "music", "Music", "SUPER + M", fn.toggle("music") },
-        { "chat", "Chat", "SUPER + D", fn.toggle("communication") },
-        { "todo", "To-do", "SUPER + R", fn.toggle("todo") },
+        { "scratch", "Show or hide special", "SUPER + S", scratchpads.toggle("specialws") },
+        { "sysmon", "System monitor", "CTRL + SHIFT + Escape", scratchpads.toggle("sysmon") },
+        { "music", "Music", "SUPER + M", scratchpads.toggle("music") },
+        { "chat", "Chat", "SUPER + D", scratchpads.toggle("communication") },
+        { "todo", "To-do", "SUPER + R", scratchpads.toggle("todo") },
     },
     {
         name = "Apps",

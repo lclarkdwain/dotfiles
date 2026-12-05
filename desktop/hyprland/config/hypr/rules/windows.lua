@@ -82,7 +82,7 @@ local kinds = {
             { class = "steam", title = "" },
         },
     },
-    -- apps that live on a special workspace (see utils/functions.lua and user/toggles.json)
+    -- apps that live on a special workspace (see lib/scratchpads.lua and user/toggles.json)
     { tag = "system_monitor", rule = { workspace = "special:sysmon" }, class = { "btop" } },
     {
         tag = "music_player",
@@ -138,7 +138,7 @@ end
 -- floating windows open centred; X11 popups are windows too, so they keep their own position
 hl.window_rule({ match = { float = true, xwayland = false }, center = true })
 
--- picture in picture floats, pinned, near the bottom-right corner; hyprland/execs.lua sizes it
+-- picture in picture floats, pinned, near the bottom-right corner; session/events.lua puts it in the corner
 hl.window_rule({
     match = { title = "Picture(-| )in(-| )[Pp]icture" },
     float = true,
