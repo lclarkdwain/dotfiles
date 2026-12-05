@@ -1,6 +1,6 @@
 # AUR packages a module may depend on (packages.aur). `overdrive build` refuses any other.
-# Add one only after reading its PKGBUILD and the maintainer's history; re-review on a
-# maintainer change.
+# Add one only after reading its PKGBUILD and the maintainer's history. `update --system`
+# skips a package whose AUR maintainer is no longer the one below until it is re-reviewed.
 #
 # [package-name]
 # maintainer = "AUR user name at review time"
@@ -23,3 +23,18 @@ note       = "split from pkgbase maplemono; copies fonts from upstream release z
 maintainer = "yochananmarqos"
 reviewed   = "2026-12-04"
 note       = "builds tagged release v0.6.9 from GitHub with meson, sha256 pinned; system/optional/gaming"
+
+[quickshell-git]
+maintainer = "entailzwrapped"
+reviewed   = "2026-12-05"
+note       = "builds upstream git HEAD (unpinned: trust is in upstream) with cmake; ships a pacman hook that runs quickshell --private-check-compat after Qt updates; desktop/shell"
+
+[wezterm-git]
+maintainer = "xiota"
+reviewed   = "2026-12-05"
+note       = "builds upstream git HEAD (unpinned: trust is in upstream) with cargo --locked/--frozen; desktop/apps/wezterm"
+
+[zen-browser-bin]
+maintainer = "Larvey"
+reviewed   = "2026-12-05"
+note       = "co-maintainer NextWorks; repackages the official GitHub release tarball, sha256 pinned; policies.json only disables the built-in updater; personal/apps"
