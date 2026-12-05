@@ -674,3 +674,42 @@ func TestCutoverUnitFileGoesToUnits(t *testing.T) {
 		t.Errorf("plan after cutover: %d changes, blocked %v", p.Changes(), p.Blocked())
 	}
 }
+
+func TestCutoverUnfoldsLocalBin(t *testing.T) {
+	f := newFixture(t, "dev")
+	legacy := filepath.Join(f.checkout, ".local", "bin")
+	f.write(filepath.Join(legacy, "old-tool"), "#!/bin/sh")
+	f.write(filepath.Join(legacy, "shot"), "#!/bin/sh\nshot")
+	// An installer's own link into the folded directory, as Claude Code's is.
+	app := filepath.Join(f.roots.Data, "app", "1.0")
+	f.write(app, "binary")
+	if err := os.Symlink(app, filepath.Join(legacy, "app")); err != nil {
+		t.Fatal(err)
+	}
+	deployed := filepath.Join(f.roots.Home, ".local", "bin")
+	os.MkdirAll(filepath.Dir(deployed), 0o755)
+	relTarget, _ := filepath.Rel(filepath.Dir(deployed), legacy)
+	if err := os.Symlink(relTarget, deployed); err != nil {
+		t.Fatal(err)
+	}
+	m := f.module("desktop/hyprland", nil)
+	m.Unfold = []string{".local/bin"}
+	m.Legacy = []string{".local/bin/shot"}
+	tracked := map[string]bool{".local/bin/old-tool": true, ".local/bin/shot": true}
+
+	if _, err := f.eng.Cutover(f.checkout, m, tracked); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(deployed); err != nil || !fi.IsDir() {
+		t.Fatalf("~/.local/bin is not a real directory: %v", err)
+	}
+	if got, _ := os.Readlink(filepath.Join(deployed, "app")); got != app {
+		t.Errorf("the installer's link became %q", got)
+	}
+	if readFile(t, filepath.Join(deployed, "old-tool")) != "#!/bin/sh" {
+		t.Error("an old script is no longer reachable")
+	}
+	if readFile(t, filepath.Join(deployed, "shot")) != "#!/bin/sh\nshot" || readFile(t, filepath.Join(m.Dir, "bin", "shot")) != "#!/bin/sh\nshot" {
+		t.Error("the moved script is not served from the module")
+	}
+}

@@ -40,8 +40,8 @@ func (e *Engine) moduleBase(legacy string) (sub, deployed string, err error) {
 		case strings.HasPrefix(rest, "share/"):
 			rest = strings.TrimPrefix(rest, "share/")
 			return filepath.Join("data", rest), filepath.Join(r.Data, rest), nil
-		case strings.HasPrefix(rest, "bin/"):
-			rest = strings.TrimPrefix(rest, "bin/")
+		case rest == "bin" || strings.HasPrefix(rest, "bin/"):
+			rest = strings.TrimPrefix(strings.TrimPrefix(rest, "bin"), "/")
 			return filepath.Join("bin", rest), filepath.Join(r.Home, ".local", "bin", rest), nil
 		}
 	case "zsh", "claude":
