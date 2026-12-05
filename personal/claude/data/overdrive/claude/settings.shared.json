@@ -1,12 +1,12 @@
 {
   "statusLine": {
     "type": "command",
-    "command": "$HOME/.dotfiles/scripts/claude/statusline.sh",
+    "command": "claude-statusline",
     "refreshInterval": 30,
     "hideVimModeIndicator": true
   },
   "subagentStatusLine": {
     "type": "command",
-    "command": "$HOME/.dotfiles/scripts/claude/subagent-statusline.sh"
+    "command": "claude-subagent-statusline"
   }
 }

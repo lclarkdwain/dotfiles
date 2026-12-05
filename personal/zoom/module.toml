@@ -1,0 +1,2 @@
+summary = "Zoom under XWayland, and its meeting links; zoom itself comes from the AUR by hand"
+default = true

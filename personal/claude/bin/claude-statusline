@@ -56,10 +56,10 @@ fi
 
 # One jq pass, emitted as shell assignments. Missing fields become ''; the
 # defaults cover a payload jq cannot parse.
-cwd= model= effort= fast= session= vim= agent= pr_num= pr_url= pr_state=
-wt= wt_path= wt_from= repo_name=
-ctx_pct= ctx_used= ctx_size= rl5_pct= rl5_at= rl7_pct= rl7_at=
-cache_on= cache_warm= cache_exp= cost=0 dur_ms= added= removed=
+cwd='' model='' effort='' fast='' session='' vim='' agent='' pr_num='' pr_url='' pr_state=''
+wt='' wt_path='' wt_from='' repo_name=''
+ctx_pct='' ctx_used='' ctx_size='' rl5_pct='' rl5_at='' rl7_pct='' rl7_at=''
+cache_on='' cache_warm='' cache_exp='' cost=0 dur_ms='' added='' removed=''
 eval "$(printf '%s' "$payload" | jq -r '
   def s: if . == null then "" else tostring end;
   def i: if . == null then "" else floor | tostring end;
@@ -135,7 +135,7 @@ link() { printf '\033]8;;%s\a%s\033]8;;\a' "$1" "$2"; }
 # `git status` is not free in large repos. The cache holds five lines:
 # branch segment, git dir, common git dir, worktree top level, and drift from
 # the default branch.
-git_seg= git_dir= git_common= git_top= base_seg=
+git_seg='' git_dir='' git_common='' git_top='' base_seg=''
 if [[ -n $cwd && -d $cwd ]]; then
   cache_dir=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/claude-statusline
   cache_file=$cache_dir/$(printf '%s' "$cwd" | cksum | cut -d' ' -f1)
@@ -144,7 +144,7 @@ if [[ -n $cwd && -d $cwd ]]; then
       IFS= read -r base_seg; } <"$cache_file"
   else
     if porcelain=$(git -C "$cwd" --no-optional-locks status --porcelain=v2 --branch 2>/dev/null); then
-      branch= oid= ahead=0 behind=0 dirty=
+      branch='' oid='' ahead=0 behind=0 dirty=''
       while IFS= read -r l; do
         case $l in
           '# branch.head '*) branch=${l#'# branch.head '} ;;
@@ -242,7 +242,9 @@ fi
 
 rate() {  # label pct resets_at
   [[ -n $2 ]] || return 0
-  local out="${sep}${dim}$1 ${reset}$(heat "$2")$2%${reset}"
+  local out h
+  h=$(heat "$2")
+  out="${sep}${dim}$1 ${reset}${h}$2%${reset}"
   [[ -n $3 ]] && out+="${dim} ↻$(fmt_dur $(( $3 - now )))${reset}"
   printf '%s' "$out"
 }
