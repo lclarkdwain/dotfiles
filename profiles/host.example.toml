@@ -12,6 +12,3 @@ disable = []
 # gpu     = ["intel", "nvidia"]
 # chassis = "laptop"
 
-# During the cutover, the modules allowed to write to the real $HOME.
-[live]
-modules = []

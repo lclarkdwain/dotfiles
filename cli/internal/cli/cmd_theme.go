@@ -59,14 +59,13 @@ func (env *Env) themeWritable() error {
 	return env.liveWritable("desktop/theme")
 }
 
-// liveWritable allows a live write for a module listed in the host file's [live].
+// liveWritable allows a live write for a module the host file enables.
 func (env *Env) liveWritable(module string) error {
 	if env.Roots.CheckWrite() == nil {
 		return nil
 	}
-	h, err := manifest.LoadHost(filepath.Join(env.Roots.Config, "overdrive", "host.toml"))
-	if err != nil || !h.IsLive(module) {
-		return root.ErrLiveWrite
+	if !slices.ContainsFunc(env.enabledModules(), func(m *manifest.Module) bool { return m.ID == module }) {
+		return fmt.Errorf("%w (%s is not enabled for this host)", root.ErrLiveWrite, module)
 	}
 	return nil
 }

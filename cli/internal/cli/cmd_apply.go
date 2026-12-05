@@ -56,7 +56,8 @@ func (env *Env) load(lock bool) (*setup, int) {
 		env.Out.Note("error", "%v", err)
 		return nil, ExitFailed
 	}
-	s.eng = &engine.Engine{Roots: env.Roots, Mode: s.host.Mode, Ledger: l, Now: time.Now}
+	// A host file is the machine's leave to write live; a sandbox needs none.
+	s.eng = &engine.Engine{Roots: env.Roots, Mode: s.host.Mode, Ledger: l, Now: time.Now, AllowLive: true}
 	return s, 0
 }
 
@@ -99,17 +100,6 @@ func cmdApply(env *Env, args []string) int {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitFailed, nil)
 	}
-	if !env.Roots.Sandbox {
-		var live []*manifest.Module
-		for _, m := range res.Enabled {
-			if s.host.IsLive(m.ID) {
-				live = append(live, m)
-			} else {
-				res.Filtered = append(res.Filtered, manifest.Filtered{Module: m, Reason: "not live yet ([live] in host.toml)"})
-			}
-		}
-		res.Enabled = live
-	}
 	data := applyData{Hardware: info}
 	for _, m := range res.Enabled {
 		data.Modules = append(data.Modules, m.ID)
@@ -120,17 +110,6 @@ func cmdApply(env *Env, args []string) int {
 	if data.Plan, err = s.eng.Plan(res.Enabled); err != nil {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitFailed, nil)
-	}
-	if !env.Roots.Sandbox {
-		// Before the end of the cutover, live writes stay inside [live] modules, removals too.
-		kept := data.Plan.Actions[:0]
-		for _, a := range data.Plan.Actions {
-			if a.Op == engine.OpKeep || s.host.IsLive(a.Module) {
-				kept = append(kept, a)
-			}
-		}
-		data.Plan.Actions = kept
-		s.eng.AllowLive = true
 	}
 	return env.deploy(s, &data, preview)
 }
@@ -326,13 +305,6 @@ func devCutover(env *Env, args []string) int {
 			env.Out.Note("error", "%s is not enabled for this host; enable it in host.toml first", m.ID)
 			return env.Out.Finish(ExitRefused, nil)
 		}
-	}
-	if !env.Roots.Sandbox {
-		if !s.host.IsLive(m.ID) {
-			env.Out.Note("error", "%s is not in [live] modules in host.toml; add it there to cut it over", m.ID)
-			return env.Out.Finish(ExitRefused, nil)
-		}
-		s.eng.AllowLive = true
 	}
 	verb := "cut over"
 	if *undo {

@@ -27,10 +27,10 @@ broken desktop, not a failing test.
 
 ## Overdrive rules
 
-- **Live modules only.** The engine writes to the real `$HOME` or `/` only for modules listed
-  in host.toml `[live] modules`; anything else needs `--root DIR`. Only `cli/internal/root` may
-  read `$HOME`, the XDG variables or absolute system paths; `internal/root/guard_test.go`
-  enforces it.
+- **Enabled modules only.** The engine writes to the real `$HOME` or `/` only for modules the
+  host file enables; without a host file, every writing command needs `--root DIR`. Only
+  `cli/internal/root` may read `$HOME`, the XDG variables or absolute system paths;
+  `internal/root/guard_test.go` enforces it.
 - Never `git checkout` or `git switch` in this repo: it swaps the live desktop config.
 - Logic goes in Go. POSIX sh only for leaf pipelines a keybind calls; it must pass
   `shellcheck` and `sh -n`.

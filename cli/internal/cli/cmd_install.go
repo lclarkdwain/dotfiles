@@ -194,6 +194,12 @@ func cmdInstall(env *Env, args []string) int {
 	if code := env.deploy(s, data.Apply, false); code != ExitOK {
 		return code
 	}
+	// The deployed templates hold defaults until a scheme is rendered; the greeter syncs from it.
+	if enabled(res, "desktop/theme") {
+		if _, err := env.renderTheme(env.selectedScheme(), false); err != nil {
+			o.Note("warn", "theme not rendered: %v; run `overdrive theme render`", err)
+		}
+	}
 	o.Printf("done: reboot to start the system units and SDDM\n")
 	return ExitOK
 }
@@ -241,9 +247,6 @@ chassis = %q
 vendor  = %q
 root_fs = %q
 battery = %t
-
-[live]
-modules = []
 `, profile, abs, list(enable), list(disable), list(h.GPU), h.Chassis, h.Vendor, h.RootFS, h.Battery)
 	if _, err := manifest.LoadHostBytes([]byte(text)); err != nil {
 		return fmt.Errorf("the host file install would write does not load: %w", err)

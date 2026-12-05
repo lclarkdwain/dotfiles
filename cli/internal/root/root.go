@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-// ErrLiveWrite is returned when a write targets the live system before the cutover.
-var ErrLiveWrite = errors.New("writing to the live system is not allowed yet: pass --root DIR to use a sandbox")
+// ErrLiveWrite is returned when a write targets the live system without leave to.
+var ErrLiveWrite = errors.New("writing to the live system is not allowed here: pass --root DIR to use a sandbox")
 
 type Roots struct {
 	Sandbox bool   // true when --root was given

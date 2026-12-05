@@ -77,8 +77,7 @@ type Engine struct {
 	Mode   string // "dev" links into the checkout, "release" copies
 	Ledger *ledger.Ledger
 	Now    func() time.Time
-	// AllowLive lets Apply write outside a sandbox. Only install sets it, and only on a
-	// machine that has never been deployed by Stow or overdrive.
+	// AllowLive lets Apply write outside a sandbox; the CLI sets it once a host file exists.
 	AllowLive bool
 }
 

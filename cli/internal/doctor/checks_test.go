@@ -199,7 +199,7 @@ func TestAllChecksRegistered(t *testing.T) {
 		"gpu.nvidia-env", "gpu.nvidia-rtd3", "gpu.vulkan", "journal.coredumps", "journal.errors", "kernel.reboot-required",
 		"lock.fallback", "memory.swap", "memory.usage", "packages.broken-libs", "packages.orphans", "packages.overdrive", "packages.pacnew",
 		"security.groups", "session.graphical-target", "session.qt-theme", "session.roles", "session.shell-duplicate",
-		"snapshots.timeline", "storage.free", "time.ntp", "time.rtc", "units.failed"}
+		"snapshots.timeline", "storage.free", "theme.rendered", "time.ntp", "time.rtc", "units.failed"}
 	var got []string
 	for _, c := range Checks() {
 		got = append(got, c.ID)

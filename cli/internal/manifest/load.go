@@ -413,6 +413,10 @@ func LoadHost(file string) (*Host, error) {
 func LoadHostBytes(data []byte) (*Host, error) { return parseHost("host.toml", data) }
 
 func parseHost(file string, data []byte) (*Host, error) {
+	var top map[string]any
+	if toml.Unmarshal(data, &top) == nil && top["live"] != nil {
+		return nil, fmt.Errorf("%s: [live] ended with the cutover; delete the [live] section", file)
+	}
 	h := &Host{}
 	if err := decode(file, data, h); err != nil {
 		return nil, err

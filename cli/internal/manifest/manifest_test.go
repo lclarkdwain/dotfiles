@@ -363,7 +363,8 @@ func TestResolveErrors(t *testing.T) {
 
 func TestLoadHost(t *testing.T) {
 	dir := tree(t, map[string]string{
-		"ok.toml":      "schema = 1\nprofile = \"personal\"\ncheckout = \"~/.dotfiles\"\nenable = [\"a\"]\n[hardware]\ngpu = [\"intel\"]\nchassis = \"laptop\"\n[options]\nkeyboard.layout = \"us\"\n[live]\nmodules = [\"desktop/apps/btop\"]\n",
+		"ok.toml":      "schema = 1\nprofile = \"personal\"\ncheckout = \"~/.dotfiles\"\nenable = [\"a\"]\n[hardware]\ngpu = [\"intel\"]\nchassis = \"laptop\"\n[options]\nkeyboard.layout = \"us\"\n",
+		"live.toml":    "schema = 1\nprofile = \"d\"\nmode = \"release\"\n[live]\nmodules = []\n",
 		"release.toml": "schema = 1\nprofile = \"desktop\"\nmode = \"release\"\n",
 		"schema.toml":  "schema = 2\nprofile = \"d\"\nmode = \"release\"\n",
 		"mode.toml":    "schema = 1\nprofile = \"d\"\nmode = \"prod\"\n",
@@ -375,8 +376,11 @@ func TestLoadHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.Mode != "dev" || h.Checkout != "~/.dotfiles" || h.Hardware == nil || h.Hardware.Chassis != "laptop" || len(h.Live.Modules) != 1 {
+	if h.Mode != "dev" || h.Checkout != "~/.dotfiles" || h.Hardware == nil || h.Hardware.Chassis != "laptop" {
 		t.Fatalf("host = %+v", h)
+	}
+	if _, err := LoadHost(filepath.Join(dir, "live.toml")); err == nil || !strings.Contains(err.Error(), "delete the [live] section") {
+		t.Fatalf("[live]: %v", err)
 	}
 	if h, err := LoadHost(filepath.Join(dir, "release.toml")); err != nil || h.Mode != "release" || h.Hardware != nil {
 		t.Fatalf("release: %+v, %v", h, err)

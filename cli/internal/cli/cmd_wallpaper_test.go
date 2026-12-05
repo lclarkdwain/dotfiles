@@ -48,7 +48,7 @@ func TestWallpaperUsage(t *testing.T) {
 	}
 }
 
-func TestWallpaperRefusesLiveBeforeCutover(t *testing.T) {
+func TestWallpaperRefusesLiveWithoutHost(t *testing.T) {
 	f := &run.Fake{Outputs: map[string]string{}, Errors: map[string]error{}, Paths: map[string]bool{}}
 	withFake(t, f)
 	if code, _, _ := runCLI(t, "wallpaper", "restore"); code != ExitRefused {
@@ -93,10 +93,17 @@ func TestHyprRehomeInSandboxOnlyQueries(t *testing.T) {
 	}
 }
 
-func TestHyprRunsLiveWhenHyprlandIsLive(t *testing.T) {
+func TestHyprRunsLiveWhenHyprlandIsEnabled(t *testing.T) {
 	home := fakeLiveHome(t)
-	os.MkdirAll(filepath.Join(home, ".config/overdrive"), 0o755)
-	os.WriteFile(filepath.Join(home, ".config/overdrive/host.toml"), []byte("schema = 1\nprofile = \"p\"\ncheckout = \"~/co\"\n[live]\nmodules = [\"desktop/hyprland\"]\n"), 0o644)
+	for p, c := range map[string]string{
+		".config/overdrive/host.toml":     "schema = 1\nprofile = \"p\"\ncheckout = \"~/co\"\n",
+		"co/profiles/p.toml":              "modules = [\"desktop/hyprland\"]\n",
+		"co/desktop/hyprland/module.toml": "summary = \"h\"\n",
+	} {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
 	f := &run.Fake{Outputs: map[string]string{"hyprctl -j workspacerules": "[]", "hyprctl -j monitors": "[]", "hyprctl -j workspaces": "[]"}, Errors: map[string]error{}, Paths: map[string]bool{}}
 	withFake(t, f)
 	prev := hyprSleep
