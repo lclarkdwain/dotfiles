@@ -165,6 +165,7 @@ type sysPkg struct {
 type rootFile struct {
 	rel  string // package-relative, slash-separated
 	mode fs.FileMode
+	link string // symlink target, when the file is a link
 }
 
 // Generate builds the PKGBUILD text and scriptlets. It reads module directories under Repo
@@ -234,7 +235,7 @@ func Generate(in Input) (*Output, error) {
 		}
 		p.files = files
 		for _, f := range files {
-			if strings.HasPrefix(f.rel, "etc/") {
+			if f.link == "" && strings.HasPrefix(f.rel, "etc/") {
 				p.backup = append(p.backup, f.rel)
 			}
 		}
@@ -304,20 +305,31 @@ func listRoot(dir string) ([]rootFile, error) {
 		if err != nil {
 			return err
 		}
-		if !d.Type().IsRegular() {
-			if d.IsDir() {
-				return nil
-			}
-			return fmt.Errorf("%s: only regular files can be packaged", p)
-		}
-		fi, err := d.Info()
-		if err != nil {
-			return err
+		if d.IsDir() {
+			return nil
 		}
 		rel, _ := filepath.Rel(base, p)
 		rel = filepath.ToSlash(rel)
 		if !manifest.AllowedRoot(rel) {
 			return fmt.Errorf("root/%s is outside the allowed system directories", rel)
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			target, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			if !manifest.LinkTarget(target) {
+				return fmt.Errorf("root/%s: a link must point into %s, not %s", rel, manifest.LinkPrefix, target)
+			}
+			out = append(out, rootFile{rel: rel, link: target})
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("%s: only regular files and links can be packaged", p)
+		}
+		fi, err := d.Info()
+		if err != nil {
+			return err
 		}
 		mode := fs.FileMode(0o644)
 		if fi.Mode().Perm()&0o111 != 0 {
@@ -326,7 +338,7 @@ func listRoot(dir string) ([]rootFile, error) {
 		if strings.HasPrefix(rel, "etc/sudoers.d/") {
 			mode = 0o440 // sudo ignores drop-ins anyone else can write
 		}
-		out = append(out, rootFile{rel, mode})
+		out = append(out, rootFile{rel: rel, mode: mode})
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].rel < out[j].rel })
@@ -498,6 +510,11 @@ func render(in Input, pkgs []*sysPkg, user []userFile, userDeps, dirs, manifests
 		if len(p.files) > 0 {
 			w("\tcd \"$srcdir/%s\"/%s\n", SrcDir, shq(p.mod.ID+"/root"))
 			for _, f := range p.files {
+				if f.link != "" {
+					w("\tinstall -d \"$pkgdir/\"%s\n", shq(path.Dir(f.rel)))
+					w("\tln -s %s \"$pkgdir/\"%s\n", shq(f.link), shq(f.rel))
+					continue
+				}
 				w("\tinstall -Dm%o %s \"$pkgdir/\"%s\n", f.mode, shq(f.rel), shq(f.rel))
 			}
 		}

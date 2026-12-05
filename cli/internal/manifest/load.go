@@ -59,6 +59,14 @@ var rootPrefixes = []string{
 	"etc/gamemode.ini",
 }
 
+// LinkPrefix is where a system module's link may point: data its own root service writes.
+const LinkPrefix = "/var/lib/overdrive/"
+
+// LinkTarget reports whether target is a clean absolute path under LinkPrefix.
+func LinkTarget(target string) bool {
+	return path.Clean(target) == target && strings.HasPrefix(target, LinkPrefix)
+}
+
 var whenKeys = map[string]bool{"gpu": true, "chassis": true, "vendor": true, "root_fs": true, "battery": true}
 
 var themeDests = []string{"$XDG_CONFIG_HOME/", "$XDG_DATA_HOME/", "$HOME/"}
@@ -215,6 +223,12 @@ func validateModule(m *Module) []error {
 			}
 		}
 		switch t := d.Type(); {
+		case t&fs.ModeSymlink != 0 && m.Scope == System && top == "root" && nested:
+			if target, err := os.Readlink(p); err != nil || !LinkTarget(target) {
+				bad("root/%s links to %q; a link may only point into %s", sub, target, LinkPrefix)
+			} else if !underRootPrefix(sub) {
+				bad("root/%s is outside the allowed drop-in directories", sub)
+			}
 		case t&fs.ModeSymlink != 0:
 			bad("%s is a symlink; module sources must be regular files", rel)
 		case d.IsDir():

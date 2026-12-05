@@ -11,7 +11,7 @@ import (
 )
 
 func init() {
-	register(command{name: "priv", summary: "root-side steps, run through sudo (pacman-include, snapshot-restore, snapshot-cleanup)", run: cmdPriv})
+	register(command{name: "priv", summary: "root-side steps, run through sudo (pacman-include, snapshot-restore, snapshot-cleanup, sddm-sync)", run: cmdPriv})
 }
 
 // cmdPriv is the only command allowed to run as root. Live, it runs only as root and only from
@@ -19,9 +19,10 @@ func init() {
 func cmdPriv(env *Env, args []string) int {
 	verbs := map[string]func(*Env, []string) int{
 		"pacman-include": privPacmanInclude, "snapshot-restore": privSnapshotRestore, "snapshot-cleanup": privSnapshotCleanup,
+		"sddm-sync": privSddmSync,
 	}
 	if len(args) == 0 || verbs[args[0]] == nil {
-		return unknownSub(env, "priv", args, "pacman-include", "snapshot-restore", "snapshot-cleanup")
+		return unknownSub(env, "priv", args, "pacman-include", "snapshot-restore", "snapshot-cleanup", "sddm-sync")
 	}
 	if !env.Roots.Sandbox {
 		if err := packagedRoot(env); err != nil {

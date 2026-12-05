@@ -7,6 +7,7 @@ import (
 	iofs "io/fs"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -159,6 +160,15 @@ func cmdInstall(env *Env, args []string) int {
 	}
 	if len(rest) > 0 {
 		data.Steps = append(data.Steps, "sudo pacman -U --needed "+strings.Join(rest, " "))
+	}
+	// A preset cannot name the user, so the login screen's sync is enabled here.
+	if enabled(res, "system/core/sddm") {
+		u, err := user.Current()
+		if err != nil {
+			o.Note("error", "%v", err)
+			return o.Finish(ExitFailed, data)
+		}
+		data.Steps = append(data.Steps, "sudo systemctl enable --now overdrive-sddm-sync@"+u.Username+".path")
 	}
 	o.Printf("\nsteps:\n")
 	for i, st := range data.Steps {

@@ -297,3 +297,27 @@ func TestPresetLines(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerateLinks(t *testing.T) {
+	repo := tree(t, map[string]string{"system/core/sddm/module.toml": ""})
+	theme := filepath.Join(repo, "system/core/sddm/root/usr/share/sddm/themes/t")
+	os.MkdirAll(theme, 0o755)
+	os.Symlink(manifest.LinkPrefix+"sddm/theme.conf.user", filepath.Join(theme, "theme.conf.user"))
+	m := &manifest.Module{ID: "system/core/sddm", Dir: filepath.Join(repo, "system/core/sddm"), Scope: manifest.System}
+	out, err := Generate(Input{Repo: repo, Modules: []*manifest.Module{m}, Version: "0", Commit: "c", Date: "d", TarballSHA: sum})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\tinstall -d \"$pkgdir/\"'usr/share/sddm/themes/t'\n\tln -s '/var/lib/overdrive/sddm/theme.conf.user' \"$pkgdir/\"'usr/share/sddm/themes/t/theme.conf.user'\n"
+	if !strings.Contains(out.PKGBUILD, want) {
+		t.Errorf("PKGBUILD lacks the link:\n%s", out.PKGBUILD)
+	}
+
+	for _, bad := range []string{"/" + "etc/shadow", "../../x", manifest.LinkPrefix + "../../etc/shadow"} {
+		os.Remove(filepath.Join(theme, "theme.conf.user"))
+		os.Symlink(bad, filepath.Join(theme, "theme.conf.user"))
+		if _, err := Generate(Input{Repo: repo, Modules: []*manifest.Module{m}, Version: "0", Commit: "c", Date: "d", TarballSHA: sum}); err == nil {
+			t.Errorf("link to %s accepted", bad)
+		}
+	}
+}

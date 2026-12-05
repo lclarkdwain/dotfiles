@@ -133,6 +133,28 @@ func TestLoadRepoSymlinks(t *testing.T) {
 	}
 }
 
+func TestLoadRepoSystemLinks(t *testing.T) {
+	theme := "system/core/s/root/usr/share/sddm/themes/t"
+	for target, want := range map[string]string{
+		LinkPrefix + "s/theme.conf.user": "",
+		"/" + "etc/shadow":               "a link may only point into",
+		LinkPrefix + "../x":              "a link may only point into",
+		"relative":                       "a link may only point into",
+	} {
+		dir := tree(t, map[string]string{"system/core/s/module.toml": "", theme + "/Main.qml": "x"})
+		if err := os.Symlink(target, filepath.Join(dir, theme, "theme.conf.user")); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadRepo(dir)
+		if want == "" && err != nil {
+			t.Errorf("%s: %v", target, err)
+		}
+		if want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: err = %v", target, err)
+		}
+	}
+}
+
 func TestLoadRepoCollectsErrors(t *testing.T) {
 	_, err := LoadRepo(tree(t, map[string]string{
 		"desktop/a/x/module.toml": "requires = [\"nope\"]\n",
