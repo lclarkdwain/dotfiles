@@ -197,7 +197,7 @@ func TestShellDuplicate(t *testing.T) {
 func TestAllChecksRegistered(t *testing.T) {
 	want := []string{"bluetooth.untrusted", "boot.userspace", "firewall.active", "gpu.faults", "gpu.nvidia-dkms",
 		"gpu.nvidia-env", "gpu.nvidia-rtd3", "gpu.vulkan", "journal.coredumps", "journal.errors", "kernel.reboot-required",
-		"lock.fallback", "memory.swap", "memory.usage", "packages.broken-libs", "packages.orphans", "packages.pacnew",
+		"lock.fallback", "memory.swap", "memory.usage", "packages.broken-libs", "packages.orphans", "packages.overdrive", "packages.pacnew",
 		"security.groups", "session.graphical-target", "session.qt-theme", "session.roles", "session.shell-duplicate",
 		"snapshots.timeline", "storage.free", "time.ntp", "time.rtc", "units.failed"}
 	var got []string

@@ -33,30 +33,8 @@ type setup struct {
 }
 
 func (env *Env) load(lock bool) (*setup, int) {
-	hostPath := filepath.Join(env.Roots.Config, "overdrive", "host.toml")
-	h, err := manifest.LoadHost(hostPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		env.Out.Note("error", "no host file at %s; start from profiles/host.example.toml", env.Roots.ContractVars(hostPath))
-		return nil, ExitFailed
-	}
+	s, err := env.loadRepo()
 	if err != nil {
-		env.Out.Note("error", "%v", err)
-		return nil, ExitFailed
-	}
-	s := &setup{host: h, ledgerPath: filepath.Join(env.Roots.State, "overdrive", "ledger.json"), unlock: func() {}}
-	dir := env.Roots.SysPath("usr/share/overdrive")
-	if h.Mode == "dev" {
-		s.checkout = h.Checkout
-		if rest, ok := strings.CutPrefix(s.checkout, "~/"); ok {
-			s.checkout = filepath.Join(env.Roots.Home, rest)
-		}
-		if !filepath.IsAbs(s.checkout) {
-			env.Out.Note("error", "%s: checkout must be absolute or start with ~/", env.Roots.ContractVars(hostPath))
-			return nil, ExitFailed
-		}
-		dir = s.checkout
-	}
-	if s.repo, err = manifest.LoadRepo(dir); err != nil {
 		env.Out.Note("error", "%v", err)
 		return nil, ExitFailed
 	}
@@ -78,7 +56,7 @@ func (env *Env) load(lock bool) (*setup, int) {
 		env.Out.Note("error", "%v", err)
 		return nil, ExitFailed
 	}
-	s.eng = &engine.Engine{Roots: env.Roots, Mode: h.Mode, Ledger: l, Now: time.Now}
+	s.eng = &engine.Engine{Roots: env.Roots, Mode: s.host.Mode, Ledger: l, Now: time.Now}
 	return s, 0
 }
 
@@ -427,6 +405,34 @@ func (env *Env) trackedFiles(checkout string, legacy []string) (map[string]bool,
 		}
 	}
 	return set, nil
+}
+
+// loadRepo reads the host file and the module tree it points at.
+func (env *Env) loadRepo() (*setup, error) {
+	hostPath := filepath.Join(env.Roots.Config, "overdrive", "host.toml")
+	h, err := manifest.LoadHost(hostPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("no host file at %s; start from profiles/host.example.toml", env.Roots.ContractVars(hostPath))
+	}
+	if err != nil {
+		return nil, err
+	}
+	s := &setup{host: h, ledgerPath: filepath.Join(env.Roots.State, "overdrive", "ledger.json"), unlock: func() {}}
+	dir := env.Roots.SysPath("usr/share/overdrive")
+	if h.Mode == "dev" {
+		s.checkout = h.Checkout
+		if rest, ok := strings.CutPrefix(s.checkout, "~/"); ok {
+			s.checkout = filepath.Join(env.Roots.Home, rest)
+		}
+		if !filepath.IsAbs(s.checkout) {
+			return nil, fmt.Errorf("%s: checkout must be absolute or start with ~/", env.Roots.ContractVars(hostPath))
+		}
+		dir = s.checkout
+	}
+	if s.repo, err = manifest.LoadRepo(dir); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // hardware is the host file's override, else detection.

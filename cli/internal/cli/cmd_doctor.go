@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"overdrive/internal/doctor"
+	"overdrive/internal/manifest"
 )
 
 func init() {
@@ -121,7 +122,21 @@ func (env *Env) doctorEnv(st *doctor.State) *doctor.Env {
 	if u, err := user.Current(); err == nil {
 		name = u.Username
 	}
-	return &doctor.Env{Ctx: env.Ctx, Roots: env.Roots, Run: env.Run, Now: time.Now, UID: os.Getuid(), User: name, Baseline: st.Baseline}
+	return &doctor.Env{Ctx: env.Ctx, Roots: env.Roots, Run: env.Run, Now: time.Now, UID: os.Getuid(), User: name, Baseline: st.Baseline, Modules: env.enabledModules()}
+}
+
+// enabledModules resolves the host's modules for the checks that compare against them; nil if
+// the host file or the repo cannot be read.
+func (env *Env) enabledModules() []*manifest.Module {
+	s, err := env.loadRepo()
+	if err != nil {
+		return nil
+	}
+	res, err := s.repo.Resolve(s.host, env.hardware(s))
+	if err != nil {
+		return nil
+	}
+	return res.Enabled
 }
 
 func baseline(denv *doctor.Env) (*doctor.Baseline, error) {

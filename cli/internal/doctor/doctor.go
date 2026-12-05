@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"overdrive/internal/manifest"
 	"overdrive/internal/root"
 	"overdrive/internal/run"
 )
@@ -43,7 +44,8 @@ type Env struct {
 	Now      func() time.Time
 	UID      int
 	User     string
-	Baseline *Baseline // what is normal on this machine; nil until --save-baseline
+	Baseline *Baseline          // what is normal on this machine; nil until --save-baseline
+	Modules  []*manifest.Module // the host's enabled modules; nil when they cannot be resolved
 }
 
 type Check struct {
