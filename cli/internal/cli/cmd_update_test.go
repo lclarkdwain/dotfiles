@@ -173,7 +173,7 @@ func TestUpdateRefusesLiveAndDirty(t *testing.T) {
 	}
 	sb := updateSandbox(t)
 	co := filepath.Join(sb, "home/co")
-	withFake(t, &run.Fake{Outputs: map[string]string{"git -C " + co + " status --porcelain": " M x\n"}})
+	withFake(t, &run.Fake{Outputs: map[string]string{"git -C " + co + " " + statusKey(): " M x\n"}})
 	if code, _, _ := runCLI(t, "--root", sb, "update"); code != ExitRefused {
 		t.Errorf("dirty tree: exit %d", code)
 	}
@@ -195,5 +195,27 @@ func TestMissingPackages(t *testing.T) {
 	}
 	if got := env.missingPackages(nil); got != nil {
 		t.Errorf("no names: %v", got)
+	}
+}
+
+func TestInstalledBehind(t *testing.T) {
+	const head = "c69264c0123456789abcdef0123456789abcdef0"
+	for _, c := range []struct {
+		name, installed string
+		want            bool
+	}{
+		{"built from head", "overdrive 0.0.0.dev.r471.gc69264c-1\n", false},
+		{"older commit", "overdrive 0.0.0.dev.r470.g8fa608f-1\n", true},
+		{"dirty build of head", "overdrive 0.0.0.dev.r471.gc69264c.d48160fc3-1\n", true},
+		{"no commit in version", "overdrive 0.0.0.dev-1\n", true},
+	} {
+		env := &Env{Ctx: context.Background(), Run: &run.Fake{Outputs: map[string]string{"pacman -Q overdrive": c.installed}}}
+		if got := env.installedBehind(head); got != c.want {
+			t.Errorf("%s: got %v", c.name, got)
+		}
+	}
+	env := &Env{Ctx: context.Background(), Run: &run.Fake{}}
+	if !env.installedBehind(head) {
+		t.Error("not installed: want behind")
 	}
 }

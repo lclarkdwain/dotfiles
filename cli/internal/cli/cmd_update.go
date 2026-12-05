@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -432,7 +433,7 @@ func updateOverdrive(env *Env, s *setup) int {
 		out, err := env.Run.Output(env.Ctx, "git", append([]string{"-C", s.checkout}, a...)...)
 		return strings.TrimSpace(out), err
 	}
-	if dirty, err := git("status", "--porcelain"); err != nil || dirty != "" {
+	if dirty, err := treeChanges(git); err != nil || dirty != "" {
 		o.Note("error", "the checkout %s has uncommitted changes; commit or stash them first", env.Roots.Contract(s.checkout))
 		return o.Finish(ExitRefused, nil)
 	}
@@ -450,8 +451,21 @@ func updateOverdrive(env *Env, s *setup) int {
 	}
 	incoming, _ := git("log", "--oneline", "HEAD..@{u}")
 	if incoming == "" {
-		o.Printf("already up to date\n")
-		return o.Finish(ExitOK, nil)
+		head, _ := git("rev-parse", "HEAD")
+		if !env.installedBehind(head) {
+			o.Printf("already up to date\n")
+			return o.Finish(ExitOK, nil)
+		}
+		o.Printf("the installed packages were not built from HEAD (%.7s)\n", head)
+		if env.Global.DryRun {
+			return o.Finish(ExitOK, nil)
+		}
+		if !env.confirm("Rebuild and apply?") {
+			return u.finish(ExitRefused, "not confirmed")
+		}
+		u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
+		u.entry.Pre = u.snap(0)
+		return env.buildInstallApply(s, u)
 	}
 	o.Printf("incoming:\n%s\n", indent(incoming))
 	if env.Global.DryRun {
@@ -510,6 +524,20 @@ func updateRelease(env *Env, s *setup) int {
 	u.entry.Pre = u.snap(0)
 	s.checkout = src
 	return env.buildInstallApply(s, u)
+}
+
+// builtFromRe reads the commit, and a dirty tree's hash, out of an installed dev build's version.
+var builtFromRe = regexp.MustCompile(`\.g([0-9a-f]{7,40})(\.d[0-9a-f]+)?-[0-9]+$`)
+
+// installedBehind reports whether the installed overdrive package was built from anything but
+// head: another commit, uncommitted changes, or a version that names no commit.
+func (env *Env) installedBehind(head string) bool {
+	out, err := env.Run.Output(env.Ctx, "pacman", "-Q", "overdrive")
+	m := builtFromRe.FindStringSubmatch(strings.TrimSpace(out))
+	if err != nil || head == "" || m == nil || m[2] != "" {
+		return true
+	}
+	return !strings.HasPrefix(head, m[1])
 }
 
 // buildInstallApply rebuilds the split packages from s.checkout, installs them and applies.

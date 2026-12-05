@@ -174,8 +174,22 @@ func buildVersion(git func(...string) (string, error), commit, tarSum string) st
 			v += ".r" + strings.TrimSpace(n) + ".g" + commit
 		}
 	}
-	if st, err := git("status", "--porcelain"); err == nil && strings.TrimSpace(st) != "" && len(tarSum) >= 8 {
+	if st, err := treeChanges(git); err == nil && st != "" && len(tarSum) >= 8 {
 		v += ".d" + tarSum[:8]
 	}
 	return v
+}
+
+// appState lists tracked files an app rewrites as it runs (LazyVim's news counter). They are not
+// the owner's changes, so they never make the checkout count as dirty.
+var appState = []string{"desktop/home/nvim/config/nvim/lazyvim.json"}
+
+// treeChanges is the checkout's git status --porcelain, without appState.
+func treeChanges(git func(...string) (string, error)) (string, error) {
+	args := []string{"status", "--porcelain", "--", "."}
+	for _, p := range appState {
+		args = append(args, ":(exclude)"+p)
+	}
+	out, err := git(args...)
+	return strings.TrimSpace(out), err
 }
