@@ -20,7 +20,7 @@ Singleton {
     // id of the provider whose command is running
     property string busy: ""
 
-    // built-in providers and their commands, as in caelestia; custom ones bring their own commands
+    // built-in providers and their commands; custom ones bring their own commands
     readonly property var presets: ({
             wireguard: { label: "WIREGUARD", tool: "wg-quick", iface: "", up: i => ["pkexec", "wg-quick", "up", i], down: i => ["pkexec", "wg-quick", "down", i] },
             warp: { label: "CLOUDFLARE WARP", tool: "warp-cli", iface: "CloudflareWARP", up: () => ["warp-cli", "connect"], down: () => ["warp-cli", "disconnect"] },
@@ -129,7 +129,7 @@ Singleton {
         return "vpn-" + Date.now().toString(36);
     }
 
-    // known failures get the command that fixes them, as in caelestia
+    // known failures get the command that fixes them
     function hint(p, error) {
         if (p.preset === "wireguard" && /Unknown device type|Protocol not supported/.test(error))
             return "WIREGUARD MODULE NOT LOADED. RUN: sudo modprobe wireguard";
