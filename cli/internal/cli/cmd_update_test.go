@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -40,6 +41,12 @@ func withNews(t *testing.T, items []update.NewsItem, err error) {
 	prev := update.FetchNews
 	update.FetchNews = func(context.Context) ([]update.NewsItem, error) { return items, err }
 	t.Cleanup(func() { update.FetchNews = prev })
+}
+
+func withMaintainers(t *testing.T, m map[string]string) {
+	prev := update.FetchMaintainers
+	update.FetchMaintainers = func(context.Context, []string) (map[string]string, error) { return m, nil }
+	t.Cleanup(func() { update.FetchMaintainers = prev })
 }
 
 // withSteps records system-changing steps and answers snapper with numbers.
@@ -106,6 +113,7 @@ func TestUpdateSystemNewsGate(t *testing.T) {
 	withFake(t, systemFake())
 	calls := withSteps(t)
 	withNews(t, []update.NewsItem{{Title: "Manual intervention needed", Published: time.Now().Add(-time.Hour)}}, nil)
+	withMaintainers(t, map[string]string{"paru": "m"})
 	code, out, _ := runCLI(t, "--root", sb, "--yes", "update", "--system")
 	if code != ExitPending || !strings.Contains(out, "Manual intervention") || len(*calls) != 0 {
 		t.Fatalf("exit %d, steps %v\n%s", code, *calls, out)
@@ -143,6 +151,39 @@ func TestUpdateSystemNewsGate(t *testing.T) {
 	// news acknowledged: a third run passes the gate without --ack-news
 	if code, _, _ := runCLI(t, "--root", sb, "--yes", "update", "--system"); code != ExitOK {
 		t.Errorf("after ack: exit %d", code)
+	}
+}
+
+func TestUpdateSystemSkipsHandedOverAUR(t *testing.T) {
+	sb := updateSandbox(t)
+	withFake(t, systemFake())
+	withNews(t, nil, nil)
+	for _, c := range []struct {
+		name  string
+		maint map[string]string
+		warn  string
+	}{
+		{"new maintainer", map[string]string{"paru": "mallory"}, "maintained by mallory, not m"},
+		{"orphaned", map[string]string{"paru": ""}, "maintained by nobody"},
+		{"AUR unreachable", nil, "cannot ask the AUR"},
+	} {
+		calls := withSteps(t)
+		if c.maint != nil {
+			withMaintainers(t, c.maint)
+		} else {
+			prev := update.FetchMaintainers
+			update.FetchMaintainers = func(context.Context, []string) (map[string]string, error) { return nil, errors.New("offline") }
+			t.Cleanup(func() { update.FetchMaintainers = prev })
+		}
+		code, _, errOut := runCLI(t, "--root", sb, "--yes", "update", "--system")
+		if code != ExitOK || !strings.Contains(errOut, c.warn) {
+			t.Errorf("%s: exit %d: %s", c.name, code, errOut)
+		}
+		for _, s := range *calls {
+			if strings.Contains(s, "paru --sudoflags") {
+				t.Errorf("%s: built the AUR package anyway: %s", c.name, s)
+			}
+		}
 	}
 }
 

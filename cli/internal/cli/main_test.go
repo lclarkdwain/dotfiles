@@ -1,10 +1,14 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"overdrive/internal/update"
 )
 
 // TestMain runs every test against a throwaway home, so a test that runs a command without
@@ -20,6 +24,10 @@ func TestMain(m *testing.M) {
 		"XDG_DATA_HOME": ".local/share", "XDG_CACHE_HOME": ".cache", "XDG_RUNTIME_DIR": "run"} {
 		os.Setenv(v, filepath.Join(home, d))
 		os.MkdirAll(filepath.Join(home, d), 0o700)
+	}
+	// The AUR is never asked from a test; withMaintainers answers for the ones that need it.
+	update.FetchMaintainers = func(context.Context, []string) (map[string]string, error) {
+		return nil, errors.New("tests do not reach the AUR")
 	}
 	code := m.Run()
 	os.RemoveAll(home)

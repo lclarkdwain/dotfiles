@@ -321,6 +321,24 @@ func updateSystem(env *Env, s *setup, ackNews bool) int {
 	for _, p := range untrusted {
 		o.Note("warn", "%s %s → %s is not on the AUR trust list; not built", p.Name, p.From, p.To)
 	}
+	// A trust entry vouches for one maintainer: a package that changed hands waits for a re-review.
+	if len(aur) > 0 {
+		current, err := update.FetchMaintainers(env.Ctx, update.Names(aur))
+		if err != nil {
+			o.Note("warn", "cannot ask the AUR who maintains %s (%v); no AUR package is built this run", strings.Join(update.Names(aur), ", "), err)
+			aur = nil
+		} else {
+			var changed []update.Handover
+			aur, changed = update.SameMaintainer(aur, func(n string) string { return trust[n].Maintainer }, current)
+			for _, h := range changed {
+				now := h.Now
+				if now == "" {
+					now = "nobody (orphaned or removed)"
+				}
+				o.Note("warn", "%s is now maintained by %s, not %s as reviewed; not built until aur-trust.toml is re-reviewed", h.Pkg.Name, now, h.Reviewed)
+			}
+		}
+	}
 	if env.Global.DryRun {
 		return o.Finish(ExitOK, pend)
 	}
