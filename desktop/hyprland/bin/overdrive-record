@@ -1,0 +1,86 @@
+#!/bin/bash
+# Start or stop a screen recording: overdrive-record [--sound] [--region]
+set -euo pipefail
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/overdrive/record"
+saved="${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings"
+recording="$state/recording.mp4"
+
+# tell the shell the state changed so the bar indicator updates at once
+nudge_shell() { timeout 1 qs ipc -c overdrive call recorder refresh >/dev/null 2>&1 || true; }
+
+# cover private text in the shell until it sees the recorder
+redact() {
+  if [[ $(timeout 1 qs -c overdrive ipc call redact capture 2>/dev/null) == true ]]; then sleep 0.1; fi
+}
+release() { timeout 1 qs -c overdrive ipc call redact release >/dev/null 2>&1 || true; }
+
+close_notification() {
+  gdbus call --session --dest=org.freedesktop.Notifications --object-path=/org/freedesktop/Notifications \
+    --method=org.freedesktop.Notifications.CloseNotification "$1" >/dev/null 2>&1 || true
+}
+
+# Running: stop, wait for the file to finish, then offer Watch / Open / Delete
+if pidof gpu-screen-recorder >/dev/null; then
+  pkill -f gpu-screen-recorder
+  while pidof gpu-screen-recorder >/dev/null; do sleep 0.1; done
+  nudge_shell
+  [[ -f $state/notify-id ]] && close_notification "$(<"$state/notify-id")"
+  mkdir -p "$saved"
+  file="$saved/recording_$(date +%Y%m%d_%H-%M-%S).mp4"
+  mv "$recording" "$file"
+  action=$(notify-send -a overdrive -A watch=Watch -A open=Open -A delete=Delete "Recording stopped" "Saved to $file")
+  case $action in
+  watch) setsid -f xdg-open "$file" ;;
+  open) setsid -f xdg-open "$saved" ;;
+  delete) rm -f -- "$file" ;;
+  esac
+  exit 0
+fi
+
+sound=false region=false
+for arg; do
+  case $arg in
+  --sound) sound=true ;;
+  --region) region=true ;;
+  *)
+    echo "usage: overdrive-record [--sound] [--region]" >&2
+    exit 2
+    ;;
+  esac
+done
+
+monitors=$(hyprctl monitors -j)
+if $region; then
+  geometry=$(slurp -f '%wx%h+%x+%y') || exit 0
+  # highest refresh rate among the monitors the region touches
+  read -r w h x y < <(sed -E 's/([0-9]+)x([0-9]+)\+(-?[0-9]+)\+(-?[0-9]+)/\1 \2 \3 \4/' <<<"$geometry")
+  fps=$(jq --argjson x "$x" --argjson y "$y" --argjson w "$w" --argjson h "$h" \
+    '[.[] | select(.x < $x + $w and .x + .width > $x and .y < $y + $h and .y + .height > $y) | .refreshRate | round] | max // 60' <<<"$monitors")
+  args=(-w region -region "$geometry" -f "$fps")
+else
+  read -r name fps < <(jq -r '.[] | select(.focused) | "\(.name) \(.refreshRate | round)"' <<<"$monitors")
+  args=(-w "$name" -f "$fps")
+fi
+$sound && args+=(-a default_output)
+
+if ! command -v gpu-screen-recorder >/dev/null 2>&1; then
+  notify-send -a overdrive -u critical "Recording failed" "gpu-screen-recorder is not installed"
+  exit 1
+fi
+
+mkdir -p "$state"
+trap release EXIT
+redact
+setsid -f gpu-screen-recorder "${args[@]}" -o "$recording" >"$state/recorder.log" 2>&1
+
+# it exits within a second when it cannot record (bad region, no encoder); say so instead of "started"
+sleep 1
+if ! pidof gpu-screen-recorder >/dev/null; then
+  notify-send -a overdrive -u critical "Recording failed" "$(tail -n 3 "$state/recorder.log" 2>/dev/null)"
+  exit 1
+fi
+nudge_shell
+# the shell's capture timeout hands over to its recording state
+trap - EXIT
+notify-send -a overdrive -p "Recording started" "Run the same key again to stop" >"$state/notify-id"

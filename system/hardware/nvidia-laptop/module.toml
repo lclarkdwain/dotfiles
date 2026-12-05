@@ -1,0 +1,8 @@
+summary = "NVIDIA Dynamic Boost (nvidia-powerd) on laptops"
+default = true
+requires = ["system/hardware/nvidia"]
+units = ["nvidia-powerd.service"]
+
+[when]
+gpu = "nvidia"
+battery = "true"

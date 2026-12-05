@@ -1,0 +1,5 @@
+summary = "sched_ext scheduler scx_lavd through scx_loader"
+units = ["scx_loader.service"]
+
+[packages]
+repo = ["scx-scheds", "scx-tools"]

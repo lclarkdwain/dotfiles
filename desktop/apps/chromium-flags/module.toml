@@ -1,0 +1,2 @@
+summary = "Wayland and VA-API flags for Brave, VS Code and Electron apps"
+default = true

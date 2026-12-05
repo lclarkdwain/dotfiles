@@ -1,0 +1,3 @@
+# Copy to config.local beside the deployed config (never tracked): this machine's identity.
+[user]
+	email = you@example.com

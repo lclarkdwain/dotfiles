@@ -1,0 +1,10 @@
+[Unit]
+Description=Count pending updates for the overdrive shell
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/overdrive update --check
+# 3 means "updates pending", not a failure.
+SuccessExitStatus=3

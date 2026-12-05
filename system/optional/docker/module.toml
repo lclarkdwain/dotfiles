@@ -1,0 +1,6 @@
+summary = "Docker Engine with buildx, started on demand by docker.socket"
+requires = ["system/core/firewall"]
+units = ["docker.socket"]
+
+[packages]
+repo = ["docker", "docker-buildx"]

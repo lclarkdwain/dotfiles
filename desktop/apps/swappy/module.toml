@@ -1,0 +1,5 @@
+summary = "swappy screenshot editor"
+default = true
+
+[packages]
+repo = ["swappy"]

@@ -1,0 +1,6 @@
+# The Arch cloud image the VM acceptance test boots. Bump all three together.
+# The sha256 is the mirror's published one; check the .sig against the Arch release key
+# (`gpg --verify`) when bumping.
+version = "20261201.633489"
+url     = "https://geo.mirror.pkgbuild.com/images/v20261201.633489/Arch-Linux-x86_64-cloudimg-20261201.633489.qcow2"
+sha256  = "5f4797b16fa8a3eb8a0fcb1bb14ba779e5f229122a23c605715ad43a4d57f361"

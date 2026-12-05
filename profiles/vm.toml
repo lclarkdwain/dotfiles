@@ -1,0 +1,4 @@
+summary = "A throwaway VM: the desktop's system layer, for the acceptance test"
+extends = "desktop"
+# The test reaches the VM only over SSH, through the default-deny firewall.
+modules = ["system/optional/sshd"]

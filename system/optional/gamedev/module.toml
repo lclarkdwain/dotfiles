@@ -1,0 +1,4 @@
+summary = "Game development: Godot, Blender, Krita, Audacity, RenderDoc, Git LFS"
+
+[packages]
+repo = ["git-lfs", "godot", "blender", "krita", "audacity", "renderdoc", "vulkan-tools"]

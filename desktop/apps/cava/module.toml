@@ -1,0 +1,5 @@
+summary = "cava visualiser config for the bar"
+default = true
+
+[packages]
+repo = ["cava"]

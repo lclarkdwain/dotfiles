@@ -1,0 +1,5 @@
+summary = "kitty terminal"
+default = true
+
+[packages]
+repo = ["kitty"]

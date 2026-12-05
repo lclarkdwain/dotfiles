@@ -1,0 +1,56 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      # No third-party actions: the source is cloned by hand, so nothing unpinned runs with the token.
+      - name: Install tools
+        # qt6-declarative: the Qt 6 qmllint; the strict check counts a missing tool as an error.
+        run: pacman -Syu --noconfirm --needed git go just shellcheck stylua lua zsh staticcheck qt6-declarative
+
+      - name: Clone
+        env:
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          git clone --quiet "$REPO" src
+          git -C src checkout --quiet "$SHA"
+          git config --global --add safe.directory "$PWD/src"
+
+      - name: Commit range
+        working-directory: src
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            range="$BASE..$SHA"
+          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE..$SHA"
+          else
+            range="$SHA~1..$SHA"
+          fi
+          echo "RANGE=$range" >> "$GITHUB_ENV"
+
+      - name: Lint, test, check
+        working-directory: src
+        run: just ci "$RANGE"
+
+      - name: Commit messages
+        working-directory: src
+        run: |
+          for c in $(git rev-list --no-merges "$RANGE"); do
+            git log -1 --format=%B "$c" > "$RUNNER_TEMP/msg"
+            .build/overdrive dev commit-msg "$RUNNER_TEMP/msg" || { echo "in commit $c"; exit 1; }
+          done

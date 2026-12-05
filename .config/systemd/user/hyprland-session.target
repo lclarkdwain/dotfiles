@@ -1,6 +1,0 @@
-[Unit]
-# Started from hypr-user.lua so graphical-session.target units run
-Description=Hyprland session
-BindsTo=graphical-session.target
-Wants=graphical-session-pre.target
-After=graphical-session-pre.target

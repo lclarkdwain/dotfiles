@@ -1,0 +1,26 @@
+summary   = "Hyprland: binds, window rules, monitors, lock screen fallback and idle"
+default   = true
+requires  = ["desktop/session", "desktop/theme"]
+# One link, as before the cutover: Hyprland reloads on save, and editors replace the files they save.
+link_dirs = ["config/hypr"]
+
+[packages]
+repo = [
+  "hyprland",
+  "hyprlock",
+  "hyprpicker",
+  "xdg-desktop-portal-hyprland",
+  "xdg-desktop-portal-gtk",
+  "cliphist",
+  "wl-clipboard",
+  "slurp",
+  "grim",
+  "fuzzel",
+  "pavucontrol",
+  "gnome-keyring",
+  "trash-cli",
+  "gammastep",
+  "geoclue",
+  "jq",
+  "python",
+]

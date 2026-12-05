@@ -1,0 +1,5 @@
+summary = "GTK 3 theme and icon settings"
+default = true
+
+[packages]
+repo = ["adw-gtk-theme", "papirus-icon-theme"]

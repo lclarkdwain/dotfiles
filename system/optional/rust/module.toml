@@ -1,0 +1,5 @@
+summary = "Rust toolchains through the repo's rustup (no curl | sh)"
+
+[packages]
+repo = ["rustup"]
+conflicts = ["rust"]

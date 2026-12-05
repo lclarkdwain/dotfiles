@@ -1,0 +1,5 @@
+summary = "Claude Code: the personal account's instructions, shared settings and status lines"
+default = true
+
+[packages]
+repo = ["jq", "git"]

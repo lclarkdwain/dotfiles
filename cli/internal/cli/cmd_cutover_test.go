@@ -1,0 +1,169 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"overdrive/internal/run"
+)
+
+// fakeLiveHome points the live roots at a temp tree, so "live" never reaches the real home.
+func fakeLiveHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for v, d := range map[string]string{"XDG_CONFIG_HOME": ".config", "XDG_STATE_HOME": ".local/state",
+		"XDG_DATA_HOME": ".local/share", "XDG_CACHE_HOME": ".cache", "XDG_RUNTIME_DIR": "run"} {
+		t.Setenv(v, filepath.Join(home, d))
+		os.MkdirAll(filepath.Join(home, d), 0o755)
+	}
+	return home
+}
+
+func TestLiveApply(t *testing.T) {
+	home := fakeLiveHome(t)
+	host := "schema = 1\nprofile = \"p\"\ncheckout = \"~/.dotfiles\"\n"
+	for p, c := range map[string]string{
+		".config/overdrive/host.toml":         host,
+		".dotfiles/profiles/p.toml":           "modules = [\"desktop/*\"]\n",
+		".dotfiles/desktop/a/module.toml":     "summary = \"a\"\ndefault = true\n",
+		".dotfiles/desktop/a/config/a/a.conf": "a\n",
+		".dotfiles/desktop/b/module.toml":     "summary = \"b\"\ndefault = true\n",
+		".dotfiles/desktop/b/config/b/b.conf": "b\n",
+	} {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	withFake(t, &run.Fake{Outputs: map[string]string{}, Errors: map[string]error{}, Paths: map[string]bool{}})
+
+	if code, _, errOut := runCLI(t, "apply"); code != ExitOK {
+		t.Fatalf("live apply: exit %d: %s", code, errOut)
+	}
+	for _, f := range []string{".config/a/a.conf", ".config/b/b.conf"} {
+		if _, err := os.Readlink(filepath.Join(home, f)); err != nil {
+			t.Errorf("%s not linked: %v", f, err)
+		}
+	}
+	// Disabling a module removes its files.
+	os.WriteFile(filepath.Join(home, ".config/overdrive/host.toml"), []byte(host+"disable = [\"desktop/a\"]\n"), 0o644)
+	if code, _, errOut := runCLI(t, "apply"); code != ExitOK {
+		t.Fatalf("live apply: exit %d: %s", code, errOut)
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".config/a/a.conf")); !os.IsNotExist(err) {
+		t.Error("a disabled module's file is still deployed")
+	}
+}
+
+func TestThemeRenderLiveNeedsThemeEnabled(t *testing.T) {
+	home := fakeLiveHome(t)
+	signal, err := os.ReadFile(filepath.Join("..", "..", "..", "desktop", "theme", "config", "overdrive", "schemes", "signal.toml"))
+	if err != nil {
+		t.Skip("no signal scheme in the checkout:", err)
+	}
+	host := "schema = 1\nprofile = \"p\"\ncheckout = \"~/.dotfiles\"\n"
+	for p, c := range map[string]string{
+		".config/overdrive/host.toml":           host,
+		".config/overdrive/schemes/signal.toml": string(signal),
+		".config/overdrive/templates/x.conf":    "plain\n",
+		".config/overdrive/targets.toml":        "\"x.conf\" = \"x/x.conf\"\n",
+		".dotfiles/profiles/p.toml":             "modules = []\n",
+		".dotfiles/desktop/theme/module.toml":   "summary = \"t\"\n",
+	} {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	withFake(t, &run.Fake{Outputs: map[string]string{}, Errors: map[string]error{}, Paths: map[string]bool{}})
+	if code, _, _ := runCLI(t, "theme", "render", "--no-reload"); code != ExitRefused {
+		t.Errorf("render without desktop/theme enabled: exit %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".config/x/x.conf")); err == nil {
+		t.Fatal("a refused render wrote an output")
+	}
+	os.WriteFile(filepath.Join(home, ".config/overdrive/host.toml"), []byte(host+"enable = [\"desktop/theme\"]\n"), 0o644)
+	if code, _, errOut := runCLI(t, "theme", "render", "--no-reload"); code != ExitOK {
+		t.Fatalf("render with desktop/theme enabled: exit %d: %s", code, errOut)
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, ".config/x/x.conf")); string(b) != "plain\n" {
+		t.Errorf("output %q", b)
+	}
+
+	// --scheme renders without saving: the shell owns shell.json.
+	shell := filepath.Join(home, ".config/overdrive/shell.json")
+	os.WriteFile(shell, []byte(`{"style": {"scheme": "moss"}, "keep": 1}`), 0o644)
+	if code, _, errOut := runCLI(t, "theme", "render", "--no-reload", "--scheme", "signal"); code != ExitOK {
+		t.Fatalf("render --scheme: exit %d: %s", code, errOut)
+	}
+	if b, _ := os.ReadFile(shell); string(b) != `{"style": {"scheme": "moss"}, "keep": 1}` {
+		t.Errorf("render --scheme rewrote shell.json: %s", b)
+	}
+}
+
+func TestLiveUpdateOverdriveLane(t *testing.T) {
+	home := fakeLiveHome(t)
+	co := filepath.Join(home, ".dotfiles")
+	for p, c := range map[string]string{
+		".config/overdrive/host.toml": "schema = 1\nprofile = \"p\"\nmode = \"dev\"\ncheckout = \"~/.dotfiles\"\n",
+		".dotfiles/profiles/p.toml":   "modules = []\n",
+	} {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	g := "git -C " + co + " "
+	withFake(t, &run.Fake{Outputs: map[string]string{
+		g + statusKey(): "",
+		g + "rev-parse --abbrev-ref --symbolic-full-name @{u}": "origin/main\n",
+		g + "log --oneline HEAD..@{u}":                         "",
+		g + "rev-parse HEAD":                                   "abc1234def\n",
+		"pacman -Q overdrive":                                  "overdrive 0.0.0.dev.r1.gabc1234-1\n",
+	}, Errors: map[string]error{}, Paths: map[string]bool{}})
+	withSteps(t)
+
+	if code, out, errOut := runCLI(t, "update"); code != ExitOK || !strings.Contains(out, "already up to date") {
+		t.Errorf("live update with a host file: exit %d: %s%s", code, out, errOut)
+	}
+	if code, _, _ := runCLI(t, "update", "--system"); code != ExitRefused {
+		t.Errorf("live update --system: exit %d, want refused", code)
+	}
+}
+
+func TestLiveUpdateNeedsHostFile(t *testing.T) {
+	fakeLiveHome(t)
+	withFake(t, &run.Fake{Outputs: map[string]string{}, Errors: map[string]error{}, Paths: map[string]bool{}})
+	if code, _, _ := runCLI(t, "update"); code == ExitOK {
+		t.Error("live update without a host file succeeded")
+	}
+}
+
+func TestLiveUpdateInstallsNewlyEnabledModule(t *testing.T) {
+	home := fakeLiveHome(t)
+	co := filepath.Join(home, ".dotfiles")
+	for p, c := range map[string]string{
+		".config/overdrive/host.toml":             "schema = 1\nprofile = \"p\"\nmode = \"dev\"\ncheckout = \"~/.dotfiles\"\nenable = [\"system/optional/x\"]\n",
+		".dotfiles/profiles/p.toml":               "modules = []\n",
+		".dotfiles/system/optional/x/module.toml": "summary = \"x\"\n",
+	} {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	g := "git -C " + co + " "
+	withFake(t, &run.Fake{Outputs: map[string]string{
+		g + statusKey(): "",
+		g + "rev-parse --abbrev-ref --symbolic-full-name @{u}": "origin/main\n",
+		g + "log --oneline HEAD..@{u}":                         "",
+		g + "rev-parse HEAD":                                   "abc1234def\n",
+		"pacman -Q overdrive":                                  "overdrive 0.0.0.dev.r1.gabc1234-1\n",
+		"pacman -T overdrive-x":                                "overdrive-x\n",
+	}, Errors: map[string]error{}, Paths: map[string]bool{}})
+	withSteps(t)
+
+	code, out, errOut := runCLI(t, "--dry-run", "update")
+	if code != ExitOK || !strings.Contains(out, "not installed: overdrive-x") {
+		t.Errorf("exit %d: %s%s", code, out, errOut)
+	}
+}

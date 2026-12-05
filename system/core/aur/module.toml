@@ -1,0 +1,5 @@
+summary = "paru, the AUR helper, built from source"
+default = true
+
+[packages]
+aur = ["paru"]

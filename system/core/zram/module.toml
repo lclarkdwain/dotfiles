@@ -1,0 +1,5 @@
+summary = "Compressed swap in RAM, tuned for RAM-speed swap"
+default = true
+
+[packages]
+repo = ["zram-generator"]

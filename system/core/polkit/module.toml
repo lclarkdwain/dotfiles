@@ -1,0 +1,5 @@
+summary = "Polkit with hyprpolkitagent as the session's authentication agent"
+default = true
+
+[packages]
+repo = ["polkit", "hyprpolkitagent"]

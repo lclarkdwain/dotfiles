@@ -1,0 +1,26 @@
+[
+    {
+        "id": 1,
+        "name": "1",
+        "monitor": "DP-1",
+        "windows": 1,
+        "hasfullscreen": false,
+        "lastwindowtitle": "Example window"
+    },
+    {
+        "id": 3,
+        "name": "3",
+        "monitor": "DP-1",
+        "windows": 1,
+        "hasfullscreen": false,
+        "lastwindowtitle": "Example window"
+    },
+    {
+        "id": 11,
+        "name": "11",
+        "monitor": "HDMI-A-1",
+        "windows": 1,
+        "hasfullscreen": false,
+        "lastwindowtitle": "Example window"
+    }
+]

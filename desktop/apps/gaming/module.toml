@@ -1,0 +1,2 @@
+summary = "MangoHud and GameMode user settings"
+requires = ["system/optional/gaming"]

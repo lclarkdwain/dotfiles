@@ -1,0 +1,6 @@
+summary = "Lenovo battery conservation mode: the firmware stops charging at about 80% on AC"
+default = true
+
+[when]
+vendor = "LENOVO"
+battery = "true"

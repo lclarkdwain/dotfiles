@@ -1,0 +1,11 @@
+[Unit]
+Description=Watch %i's colours and wallpaper for the login screen
+
+[Path]
+# The paths overdrive priv sddm-sync reads, relative to the user's home.
+PathChanged=/home/%i/.config/overdrive/sddm.conf
+PathChanged=/home/%i/.local/state/overdrive/wallpaper
+Unit=overdrive-sddm-sync@%i.service
+
+[Install]
+WantedBy=multi-user.target

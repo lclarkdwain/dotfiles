@@ -1,0 +1,6 @@
+summary = "Weekly package cache pruning (keeps the last 3 versions)"
+default = true
+units   = ["paccache.timer"]
+
+[packages]
+repo = ["pacman-contrib"]

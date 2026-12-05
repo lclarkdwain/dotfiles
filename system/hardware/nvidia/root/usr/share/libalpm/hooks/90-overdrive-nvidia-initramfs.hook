@@ -1,0 +1,12 @@
+# mkinitcpio's own hook does not watch its drop-in directory.
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = etc/mkinitcpio.conf.d/overdrive-nvidia.conf
+
+[Action]
+Description = Rebuilding the initramfs for the NVIDIA modules...
+When = PostTransaction
+Exec = /usr/bin/mkinitcpio -P

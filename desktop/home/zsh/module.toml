@@ -1,0 +1,3 @@
+summary  = "zsh configuration: prompt, completion, history and plugin loading"
+default  = true
+requires = ["system/core/zsh"]

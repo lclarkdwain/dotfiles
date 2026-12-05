@@ -1,0 +1,6 @@
+summary = "WezTerm terminal with the mux"
+default = true
+
+# wezterm-git (AUR) is what runs here; the repo package is the default for new machines.
+[packages]
+repo = ["wezterm"]

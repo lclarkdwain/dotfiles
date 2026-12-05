@@ -1,0 +1,11 @@
+summary = "Steam, GameMode, MangoHud, gamescope, ntsync and memory tuning against stutter"
+requires = ["system/core/pacman"]
+
+# The 32-bit GPU driver comes from the hardware module, so Steam's lib32 driver choice is fixed.
+[packages]
+repo = [
+  "steam", "gamemode", "lib32-gamemode", "mangohud", "lib32-mangohud",
+  "gamescope", "vulkan-tools", "protontricks",
+  "power-profiles-daemon",
+]
+aur = ["protonplus"]

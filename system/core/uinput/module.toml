@@ -1,0 +1,5 @@
+summary = "ydotool, with /dev/uinput writable by the logged-in user"
+default = true
+
+[packages]
+repo = ["ydotool"]

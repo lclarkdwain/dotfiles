@@ -1,0 +1,2 @@
+# KERNEL== skips the parent intel-rapl control device, which has no energy_uj.
+SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", ACTION=="add", RUN+="/usr/bin/sh -c 'chgrp wheel /sys%p/energy_uj && chmod 0440 /sys%p/energy_uj'"

@@ -1,0 +1,5 @@
+summary = "Packages every Overdrive machine builds on"
+default = true
+
+[packages]
+repo = ["base-devel", "archlinux-keyring"]

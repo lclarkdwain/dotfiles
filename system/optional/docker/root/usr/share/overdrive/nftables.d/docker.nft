@@ -1,0 +1,3 @@
+# Appended to the forward chain after "established, related"; its policy is drop.
+add rule inet filter forward iifname "docker0" accept comment "containers on the default bridge reach out"
+add rule inet filter forward iifname "br-*" accept comment "containers on compose networks reach out"

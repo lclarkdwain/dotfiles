@@ -1,0 +1,6 @@
+summary = "Colour schemes and the templates overdrive theme renders into each app"
+default = true
+
+# magick builds the dynamic scheme from the wallpaper.
+[packages]
+repo = ["imagemagick"]

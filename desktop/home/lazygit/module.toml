@@ -1,0 +1,5 @@
+summary = "lazygit"
+default = true
+
+[packages]
+repo = ["lazygit"]

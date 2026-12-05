@@ -1,0 +1,5 @@
+summary = "What the checkout's hooks and just recipes need: go builds the CLI, shellcheck lints"
+default = true
+
+[packages]
+repo = ["go", "just", "shellcheck"]

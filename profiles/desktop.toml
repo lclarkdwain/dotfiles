@@ -1,0 +1,3 @@
+summary = "The Overdrive desktop on real hardware"
+# Hardware modules filter themselves on [when]; optional ones need naming in the host file.
+modules = ["system/core/*", "system/hardware/*", "desktop/**"]

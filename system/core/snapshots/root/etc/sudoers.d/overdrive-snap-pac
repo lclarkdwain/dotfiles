@@ -1,0 +1,2 @@
+# Lets `overdrive update` take one snapshot pair per run: paru runs sudo pacman itself.
+Defaults env_keep += "SNAP_PAC_SKIP"

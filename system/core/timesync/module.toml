@@ -1,0 +1,3 @@
+summary = "NTP time sync with systemd-timesyncd; the hardware clock holds UTC"
+default = true
+units   = ["systemd-timesyncd.service"]

@@ -1,0 +1,11 @@
+[Unit]
+Description=Count pending updates shortly after login, then every 6 hours
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=2min
+OnUnitActiveSec=6h
+AccuracySec=1min
+
+[Install]
+WantedBy=graphical-session.target

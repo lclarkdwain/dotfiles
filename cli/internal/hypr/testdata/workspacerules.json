@@ -1,0 +1,142 @@
+[
+    {
+        "workspaceString": "w[tv1]s[false]",
+        "enabled": true,
+        "gapsOut": [
+            14,
+            14,
+            14,
+            14
+        ]
+    },
+    {
+        "workspaceString": "f[1]s[false]",
+        "enabled": true,
+        "gapsOut": [
+            14,
+            14,
+            14,
+            14
+        ]
+    },
+    {
+        "workspaceString": "1",
+        "enabled": true,
+        "monitor": "DP-1",
+        "default": true
+    },
+    {
+        "workspaceString": "11",
+        "enabled": true,
+        "monitor": "HDMI-A-1",
+        "default": true
+    },
+    {
+        "workspaceString": "2",
+        "enabled": true,
+        "monitor": "DP-1",
+        "default": false
+    },
+    {
+        "workspaceString": "12",
+        "enabled": true,
+        "monitor": "HDMI-A-1",
+        "default": false
+    },
+    {
+        "workspaceString": "3",
+        "enabled": true,
+        "monitor": "DP-1",
+        "default": false
+    },
+    {
+        "workspaceString": "13",
+        "enabled": true,
+        "monitor": "HDMI-A-1",
+        "default": false
+    },
+    {
+        "workspaceString": "4",
+        "enabled": true,
+        "monitor": "DP-1",
+        "default": false
+    },
+    {
+        "workspaceString": "14",
+        "enabled": true,
+        "monitor": "HDMI-A-1",
+        "default": false
+    },
+    {
+        "workspaceString": "5",
+        "enabled": true,
+        "monitor": "DP-1",
+        "default": false
+    },
+    {
+        "workspaceString": "15",
+        "enabled": true,
+        "monitor": "HDMI-A-1",
+        "default": false
+    },
+    {
+        "workspaceString": "6",
+        "enabled": true,
+        "monitor": "DP-1",
+        "default": false
+    },
+    {
+        "workspaceString": "16",
+        "enabled": true,
+        "monitor": "HDMI-A-1",
+        "default": false
+    },
+    {
+        "workspaceString": "7",
+        "enabled": true,
+        "monitor": "DP-1",
+        "default": false
+    },
+    {
+        "workspaceString": "17",
+        "enabled": true,
+        "monitor": "HDMI-A-1",
+        "default": false
+    },
+    {
+        "workspaceString": "8",
+        "enabled": true,
+        "monitor": "DP-1",
+        "default": false
+    },
+    {
+        "workspaceString": "18",
+        "enabled": true,
+        "monitor": "HDMI-A-1",
+        "default": false
+    },
+    {
+        "workspaceString": "9",
+        "enabled": true,
+        "monitor": "DP-1",
+        "default": false
+    },
+    {
+        "workspaceString": "19",
+        "enabled": true,
+        "monitor": "HDMI-A-1",
+        "default": false
+    },
+    {
+        "workspaceString": "10",
+        "enabled": true,
+        "monitor": "DP-1",
+        "default": false
+    },
+    {
+        "workspaceString": "20",
+        "enabled": true,
+        "monitor": "HDMI-A-1",
+        "default": false
+    }
+]

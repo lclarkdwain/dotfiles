@@ -1,0 +1,5 @@
+summary = "XDG desktop portals for Hyprland (screen sharing) and GTK (file pickers)"
+default = true
+
+[packages]
+repo = ["xdg-desktop-portal", "xdg-desktop-portal-hyprland", "xdg-desktop-portal-gtk"]

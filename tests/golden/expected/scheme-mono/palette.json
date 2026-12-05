@@ -1,0 +1,76 @@
+{
+  "scheme": "mono",
+  "ui": {
+    "bg": "#080808",
+    "surface": "#121212",
+    "line": "#303030",
+    "selection": "#1e1e1e",
+    "raised": "#383838",
+    "mantle": "#060606",
+    "crust": "#040404",
+    "dim": "#4a4a4a",
+    "muted": "#9f9f9f",
+    "fg_soft": "#c6c6c6",
+    "fg": "#e5e5e5",
+    "bright": "#ffffff",
+    "accent": "#aeaeae",
+    "accent_hi": "#d2d2d2",
+    "glitch": "#ff5a5a",
+    "warn": "#ff9f1a",
+    "alert": "#ff2a3a"
+  },
+  "shell": {
+    "head": "#ff5a5a",
+    "text": "#b4b4b4",
+    "strong": "#aeaeae",
+    "label": "#909090"
+  },
+  "sign": {
+    "system": "#aeaeae",
+    "memory": "#acacac",
+    "audio": "#acacac",
+    "power": "#7a7a7a",
+    "network": "#7a7a7a",
+    "security": "#acacac",
+    "dev": "#aeaeae"
+  },
+  "ansi": {
+    "color0": "#101010",
+    "color1": "#ff3b4e",
+    "color2": "#3dffa0",
+    "color3": "#f3e600",
+    "color4": "#3d8bff",
+    "color5": "#ff2a9d",
+    "color6": "#aeaeae",
+    "color7": "#e5e5e5",
+    "color8": "#4a4a4a",
+    "color9": "#ff6b7a",
+    "color10": "#7affc0",
+    "color11": "#fff36b",
+    "color12": "#7ab0ff",
+    "color13": "#ff70c0",
+    "color14": "#d2d2d2",
+    "color15": "#ffffff"
+  },
+  "syntax": {
+    "keyword": "#b7b7b7",
+    "function": "#bcbcbc",
+    "string": "#8be0a8",
+    "number": "#e8d84a",
+    "type": "#ffb86b",
+    "operator": "#9f9f9f",
+    "param": "#ff8a95",
+    "property": "#c2c2c2",
+    "error": "#ff3b4e",
+    "special": "#9c9c9c",
+    "pink": "#e07ab8",
+    "flamingo": "#e89a8a",
+    "rose": "#f0d8cc",
+    "comment": "#7a7a7a"
+  },
+  "font": {
+    "ui": "Rajdhani",
+    "text": "Chakra Petch",
+    "mono": "ShureTechMono Nerd Font Mono"
+  }
+}

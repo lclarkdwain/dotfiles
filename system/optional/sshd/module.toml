@@ -1,0 +1,6 @@
+summary = "OpenSSH server, with the firewall opening for it"
+requires = ["system/core/firewall"]
+units = ["sshd.service"]
+
+[packages]
+repo = ["openssh"]

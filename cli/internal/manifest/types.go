@@ -1,0 +1,123 @@
+// Package manifest loads modules, profiles and the host file, and resolves which modules a
+// machine gets.
+package manifest
+
+import (
+	"io/fs"
+
+	"overdrive/internal/hw"
+)
+
+type Scope string
+
+const (
+	User   Scope = "user"
+	System Scope = "system"
+)
+
+// Base names a module subdirectory that deploys to a fixed root.
+type Base string
+
+const (
+	BaseConfig Base = "config" // $XDG_CONFIG_HOME
+	BaseHome   Base = "home"   // $HOME
+	BaseData   Base = "data"   // $XDG_DATA_HOME
+	BaseBin    Base = "bin"    // ~/.local/bin in dev mode; the package in release mode
+	BaseUnits  Base = "units"  // $XDG_CONFIG_HOME/systemd/user in dev mode; the package in release mode
+	BaseRoot   Base = "root"   // system modules only; deployed by the package, never by apply
+)
+
+// Module is one directory with a module.toml. Its ID is its repo-relative directory
+// ("desktop/apps/btop", "system/core/zram", "personal/claude").
+type Module struct {
+	ID    string `toml:"-"`
+	Dir   string `toml:"-"` // absolute
+	Scope Scope  `toml:"-"`
+
+	Summary  string            `toml:"summary"`
+	Default  bool              `toml:"default"`
+	Requires []string          `toml:"requires"`
+	Packages Packages          `toml:"packages"`
+	When     map[string]string `toml:"when"`
+	Theme    []ThemeTarget     `toml:"theme"`
+	Validate []Validate        `toml:"validate"`
+	Hooks    Hooks             `toml:"hooks"`
+	// Units are the system units the module's package enables through a preset (system scope).
+	Units []string `toml:"units"`
+	// UserUnits are packaged user units (hypridle.service) apply enables with `systemctl --user`.
+	UserUnits []string `toml:"user_units"`
+	// Sources name entries of packaging/sources.toml (pinned downloads) the package ships.
+	Sources []string `toml:"sources"`
+	// LinkDirs are module directories ("config/quickshell/overdrive") deployed in dev mode as one
+	// link instead of a link per file, for apps whose file watches lose replaced files.
+	LinkDirs []string `toml:"link_dirs"`
+}
+
+type Packages struct {
+	Repo      []string `toml:"repo"`
+	AUR       []string `toml:"aur"`
+	Conflicts []string `toml:"conflicts"`
+}
+
+type ThemeTarget struct {
+	Template string `toml:"template"` // file in the module's theme/
+	Dest     string `toml:"dest"`     // variable-led path, e.g. "$XDG_CONFIG_HOME/btop/themes/overdrive.theme"
+}
+
+type Validate struct {
+	Glob string   `toml:"glob"` // module-relative
+	Run  []string `toml:"run"`  // argv; "{}" is replaced by the file
+}
+
+type Hooks struct {
+	PostApply []string `toml:"post_apply"`
+}
+
+// File is one deployable file of a module.
+type File struct {
+	Module string      // module ID
+	Base   Base        // which subdirectory it came from
+	Rel    string      // path under that base, slash-separated ("btop/btop.conf")
+	Src    string      // absolute source path in the module
+	Mode   fs.FileMode // permission bits of the source
+	Dir    bool        // a link_dirs directory, deployed as one link
+}
+
+// Profile lists which modules a kind of machine gets.
+type Profile struct {
+	Name    string   `toml:"-"`
+	Summary string   `toml:"summary"`
+	Extends string   `toml:"extends"`
+	Modules []string `toml:"modules"` // module IDs or patterns: "desktop/apps/*", "system/**"
+}
+
+// Host is $XDG_CONFIG_HOME/overdrive/host.toml.
+type Host struct {
+	Schema   int            `toml:"schema"`
+	Profile  string         `toml:"profile"`
+	Mode     string         `toml:"mode"`     // "dev" or "release"
+	Checkout string         `toml:"checkout"` // dev mode; "~/" is expanded against $HOME
+	Enable   []string       `toml:"enable"`
+	Disable  []string       `toml:"disable"`
+	Hardware *hw.Info       `toml:"hardware"` // overrides detection when set
+	Options  map[string]any `toml:"options"`
+}
+
+// Repo is every module and profile in a checkout or in /usr/share/overdrive.
+type Repo struct {
+	Root     string
+	Modules  map[string]*Module
+	Profiles map[string]*Profile
+}
+
+// Resolution is the module set a host gets, in dependency order (requirements first).
+type Resolution struct {
+	Enabled  []*Module
+	Filtered []Filtered // in the profile but excluded by [when]
+	Disabled []string   // removed by the host's disable list
+}
+
+type Filtered struct {
+	Module *Module
+	Reason string // the failing condition, e.g. "gpu = nvidia"
+}

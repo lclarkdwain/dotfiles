@@ -1,0 +1,23 @@
+[Unit]
+Description=Copy %i's colours and wallpaper to the login screen
+ConditionPathIsDirectory=/var/lib/overdrive/sddm
+
+[Service]
+Type=oneshot
+# The CLI resolves its user folders at start; priv uses none of them.
+Environment=HOME=/root
+ExecStart=/usr/bin/overdrive priv sddm-sync --no-color %i
+# Root only to write /var/lib/overdrive/sddm; the user's files are read as the user.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/overdrive/sddm
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryMax=512M

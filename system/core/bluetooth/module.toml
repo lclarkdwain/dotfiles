@@ -1,0 +1,6 @@
+summary = "Bluetooth with BlueZ and Blueman"
+default = true
+units   = ["bluetooth.service"]
+
+[packages]
+repo = ["bluez", "bluez-utils", "blueman"]
