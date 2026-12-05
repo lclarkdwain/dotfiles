@@ -111,6 +111,16 @@ func TestFreshInstall(t *testing.T) {
 			" || { systemctl status nftables.service --no-pager; systemctl list-dependencies --reverse nftables.service --no-pager;"+
 			" sudo journalctl -b --no-pager -u nftables.service; sudo journalctl -b --no-pager | grep -iE 'nftables|nft ' | tail -20; exit 1; }")
 	})
+	t.Run("login screen data is seeded and synced", func(t *testing.T) {
+		vm.run(t, "systemctl is-enabled overdrive-sddm-sync@$USER.path && systemctl is-active overdrive-sddm-sync@$USER.path"+
+			" && readlink -e /usr/share/sddm/themes/simple_sddm_2/theme.conf.user && readlink -e /usr/share/sddm/themes/simple_sddm_2/Backgrounds/overdrive")
+		// install renders no theme, so the file is new here: creating it must trigger the sync too.
+		vm.run(t, "f=~/.config/overdrive/sddm.conf; mkdir -p ${f%/*} && printf 'Font=\"Rajdhani\"\\nMainScript=\"x.qml\"\\n' > $f"+
+			" && for i in $(seq 40); do [ \"$(systemctl show -P ExecMainExitTimestampMonotonic overdrive-sddm-sync@$USER.service)\" != 0 ] && break; sleep 0.5; done"+
+			" && systemctl show -P Result overdrive-sddm-sync@$USER.service | grep -qx success"+
+			" && grep -qx 'Font=\"Rajdhani\"' /var/lib/overdrive/sddm/theme.conf.user && ! grep -q MainScript /var/lib/overdrive/sddm/theme.conf.user"+
+			" || { systemctl status overdrive-sddm-sync@$USER.service --no-pager; sudo journalctl -b --no-pager -u overdrive-sddm-sync@$USER.service; exit 1; }")
+	})
 	t.Run("pacman.conf includes", func(t *testing.T) {
 		vm.run(t, "grep -qx 'Include = /etc/pacman.d/overdrive-options.conf' /etc/pacman.conf && pacman-conf >/dev/null")
 	})
