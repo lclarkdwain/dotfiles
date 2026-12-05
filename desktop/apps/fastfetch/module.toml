@@ -1,0 +1,5 @@
+summary = "fastfetch system summary, themed"
+default = true
+
+[packages]
+repo = ["fastfetch"]

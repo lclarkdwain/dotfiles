@@ -1,0 +1,5 @@
+summary = "mpv video player, themed"
+default = true
+
+[packages]
+repo = ["mpv"]

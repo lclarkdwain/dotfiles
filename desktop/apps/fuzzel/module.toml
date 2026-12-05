@@ -1,0 +1,5 @@
+summary = "fuzzel launcher, also the clipboard and emoji pickers' menu"
+default = true
+
+[packages]
+repo = ["fuzzel"]
