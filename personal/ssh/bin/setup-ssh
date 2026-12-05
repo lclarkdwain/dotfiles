@@ -7,10 +7,13 @@
 #   git clone git@github.com-personal:<user>/<repo>.git
 # Safe to re-run: an existing key or alias is kept, never replaced.
 
-if ! source "$(dirname "$(realpath "$0")")/../utilities.sh"; then
-  echo "failed to source utilities.sh"
-  exit 1
-fi
+log() {
+  local level=$1 msg
+  shift
+  msg=$*
+  while [[ $msg =~ \{[A-Z_]+\} ]]; do msg=${msg/"${BASH_REMATCH[0]}"/}; done
+  printf '[%s] %s\n' "$level" "$msg"
+}
 
 name=${1:-}
 email=${2:-}
