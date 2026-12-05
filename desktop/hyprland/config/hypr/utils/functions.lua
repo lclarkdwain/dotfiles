@@ -90,7 +90,7 @@ end
 
 local home = os.getenv("HOME")
 local config_dir = os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")
-local json = require("utils.json") -- rxi's peak library
+local json = require("lib.json") -- rxi's peak library
 
 local function default_config()
     return {
