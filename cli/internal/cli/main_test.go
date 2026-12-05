@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"overdrive/internal/update"
@@ -25,6 +26,7 @@ func TestMain(m *testing.M) {
 		os.Setenv(v, filepath.Join(home, d))
 		os.MkdirAll(filepath.Join(home, d), 0o700)
 	}
+	geteuid = func() int { return 1000 }
 	// The AUR is never asked from a test; withMaintainers answers for the ones that need it.
 	update.FetchMaintainers = func(context.Context, []string) (map[string]string, error) {
 		return nil, errors.New("tests do not reach the AUR")
@@ -32,4 +34,15 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)
+}
+
+func TestRefusesRoot(t *testing.T) {
+	geteuid = func() int { return 0 }
+	t.Cleanup(func() { geteuid = func() int { return 1000 } })
+	if code, _, errOut := runCLI(t, "status"); code != ExitRefused || !strings.Contains(errOut, "refusing to run as root") {
+		t.Errorf("as root: exit %d: %s", code, errOut)
+	}
+	if _, _, errOut := runCLI(t, "dev", "check", "--help"); strings.Contains(errOut, "refusing to run as root") {
+		t.Errorf("dev refused as root: %s", errOut)
+	}
 }
