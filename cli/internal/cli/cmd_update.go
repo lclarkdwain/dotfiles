@@ -86,6 +86,7 @@ func cmdUpdate(env *Env, args []string) int {
 	check := fs.Bool("check", false, "only count what is pending (exit 0, or 3 if anything is)")
 	ackNews := fs.Bool("ack-news", false, "mark the unread Arch news shown as read")
 	rebuildAll := fs.Bool("rebuild-all", false, "rebuild and reinstall every package, not only those whose version moved")
+	review := fs.Bool("review", false, "page the full incoming diff before asking")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -104,7 +105,7 @@ func cmdUpdate(env *Env, args []string) int {
 	if *system {
 		return updateSystem(env, s, *ackNews)
 	}
-	return updateOverdrive(env, s, *rebuildAll)
+	return updateOverdrive(env, s, *rebuildAll, *review)
 }
 
 // updateCheck replaces overdrive-updates. It needs no host file, and it writes only its caches.
@@ -463,7 +464,7 @@ func (env *Env) refreshCheck(p updatePaths) {
 	update.WriteLegacy(p.legacy, pend)
 }
 
-func updateOverdrive(env *Env, s *setup, all bool) int {
+func updateOverdrive(env *Env, s *setup, all, review bool) int {
 	if s.host.Mode != "dev" {
 		return updateRelease(env, s, all)
 	}
@@ -487,6 +488,10 @@ func updateOverdrive(env *Env, s *setup, all bool) int {
 		o.Note("error", "the current branch has no upstream to update from")
 		return o.Finish(ExitRefused, nil)
 	}
+	if err := env.cloneExtensions(env.Global.DryRun); err != nil {
+		o.Note("error", "%v", err)
+		return o.Finish(ExitFailed, nil)
+	}
 	u, err := env.startRun(update.LaneOverdrive, 7)
 	if err != nil {
 		o.Note("error", "%v", err)
@@ -495,8 +500,25 @@ func updateOverdrive(env *Env, s *setup, all bool) int {
 	if _, err := stepExec(env, []string{"git", "-C", s.checkout, "fetch", "--quiet"}, false); err != nil {
 		return u.finish(ExitFailed, "git fetch: "+err.Error())
 	}
-	incoming, _ := git("log", "--oneline", "HEAD..@{u}")
-	if incoming == "" {
+	var pulls []pull
+	co := pull{Name: "overdrive", Dir: s.checkout}
+	env.incoming(&co)
+	co.Conflicts = nil // the checkout is guarded above, and by --ff-only
+	if co.Incoming != "" {
+		pulls = append(pulls, co)
+	}
+	pulls = append(pulls, env.fetchExtensions(s.host)...)
+	var conflicts []string
+	for _, p := range pulls {
+		for _, f := range p.Conflicts {
+			conflicts = append(conflicts, p.Name+": "+f)
+		}
+	}
+	if len(conflicts) > 0 {
+		o.Note("error", "incoming commits touch files with uncommitted changes; commit or stash them first:\n%s", indent(strings.Join(conflicts, "\n")))
+		return u.finish(ExitRefused, "uncommitted changes in the way")
+	}
+	if len(pulls) == 0 {
 		outdated, err := env.outdatedPackages(s, all)
 		if err != nil {
 			return u.finish(ExitFailed, err.Error())
@@ -521,18 +543,20 @@ func updateOverdrive(env *Env, s *setup, all bool) int {
 		u.entry.Pre = u.snap(0)
 		return env.buildInstallApply(s, u, all)
 	}
-	o.Printf("incoming:\n%s\n", indent(incoming))
+	env.showIncoming(pulls)
 	if env.Global.DryRun {
-		return o.Finish(ExitOK, nil)
+		return o.Finish(ExitOK, pulls)
 	}
-	if !env.confirm("Pull, rebuild and apply?") {
+	if !env.confirmPull("Pull, rebuild and apply?", pulls, review) {
 		return u.finish(ExitRefused, "not confirmed")
 	}
 	u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
 	u.entry.Pre = u.snap(0)
 	u.prog.Set(update.PhaseOverdrive, "Pulling")
-	if _, err := stepExec(env, []string{"git", "-C", s.checkout, "pull", "--ff-only"}, false); err != nil {
-		return u.finish(ExitFailed, "git pull --ff-only: "+err.Error())
+	for _, p := range pulls {
+		if _, err := stepExec(env, []string{"git", "-C", p.Dir, "merge", "--ff-only", "--quiet", "@{u}"}, false); err != nil {
+			return u.finish(ExitFailed, p.Name+": git merge --ff-only: "+err.Error())
+		}
 	}
 	return env.buildInstallApply(s, u, all)
 }
