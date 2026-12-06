@@ -18,7 +18,6 @@ broken desktop, not a failing test.
 | `overdrive/` | Go module `overdrive`: the program (core and desktop components) |
 | `desktop/` | user-scope modules, one directory per tool |
 | `system/` | system-scope modules: `core/`, `hardware/`, `optional/` |
-| `personal/` | the user's own modules (still bound by the public-repo rules) |
 | `profiles/` | which modules a kind of machine gets |
 | `bootstrap/` | the first-run script |
 | `packaging/` | PKGBUILD template, pinned sources, AUR trust list |
@@ -83,4 +82,4 @@ employer, client and host names in `.git/info/overdrive-denylist` (never tracked
 Work and personal use separate config dirs; this repo is personal territory.
 `claude` opens a picker, `claude-which` reports without launching. Never write
 to `~/.claude` or `~/.claude-personal` directly — the only tracked path into
-them is the `personal/claude` module.
+them is the `claude` module of the owner's `personal` extension (its own repo).

@@ -1,0 +1,5 @@
+summary = "For working on Overdrive itself: go builds the CLI, just runs the recipes, shellcheck lints the hooks"
+default = false
+
+[packages]
+repo = ["go", "just", "shellcheck"]

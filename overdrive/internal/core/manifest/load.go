@@ -23,7 +23,6 @@ var trees = []struct {
 }{
 	{"desktop", User},
 	{"system", System},
-	{"personal", User},
 }
 
 var allowedTop = map[Scope]map[string]bool{

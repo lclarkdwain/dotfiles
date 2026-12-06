@@ -1,3 +1,0 @@
-summary = "Daily reap of the cdk.out folders CDK leaks into /tmp"
-default = true
-user_units = ["cdk-tmp-reaper.timer"]

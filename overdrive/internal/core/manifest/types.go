@@ -28,7 +28,7 @@ const (
 )
 
 // Module is one directory with a module.toml. Its ID is its repo-relative directory
-// ("desktop/apps/btop", "system/core/zram", "personal/claude").
+// ("desktop/apps/btop", "system/core/zram", "personal/claude" from an extension).
 type Module struct {
 	ID    string `toml:"-"`
 	Dir   string `toml:"-"` // absolute

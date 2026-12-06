@@ -459,7 +459,7 @@ func userFiles(mods []*manifest.Module) ([]userFile, error) {
 // shareDirs lists what /usr/share/overdrive gets: the user-scope trees, profiles and every
 // system module's manifest (so `module list` sees opt-ins that are not installed).
 func shareDirs(repo string) (dirs, manifests []string, err error) {
-	for _, d := range []string{"desktop", "personal", "profiles"} {
+	for _, d := range []string{"desktop", "profiles"} {
 		if fi, e := os.Stat(filepath.Join(repo, d)); e == nil && fi.IsDir() {
 			dirs = append(dirs, d)
 		}

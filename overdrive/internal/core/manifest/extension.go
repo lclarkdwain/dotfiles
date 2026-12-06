@@ -31,8 +31,7 @@ var (
 )
 
 // AddExtension loads the extension cloned at dir as name/<module> modules, and returns warnings
-// for what loaded with a caveat or was skipped. During the move out of personal/ (ADR 0014,
-// migration step 4) an extension module replaces the personal/ one with the same id.
+// for what loaded with a caveat or was skipped.
 func (r *Repo) AddExtension(name, dir string) ([]string, error) {
 	if !extNameRe.MatchString(name) || slices.Contains(reservedExt, name) {
 		return nil, fmt.Errorf("extension %q: a name is lower-case letters, digits and dashes, and not %s", name, strings.Join(reservedExt, ", "))
@@ -58,7 +57,6 @@ func (r *Repo) AddExtension(name, dir string) ([]string, error) {
 	}
 	var errs []error
 	var added []*Module
-	replaced := map[string]*Module{}
 	for _, d := range dirs {
 		id := name + "/" + d
 		m, err := loadModule(filepath.Join(dir, d), id, User)
@@ -67,22 +65,14 @@ func (r *Repo) AddExtension(name, dir string) ([]string, error) {
 			continue
 		}
 		m.Origin = name
-		if old, ok := r.Modules[id]; ok && (old.Origin != "" || !strings.HasPrefix(id, "personal/")) {
+		if old, ok := r.Modules[id]; ok {
 			errs = append(errs, fmt.Errorf("module %s: already loaded from %s", id, old.Dir))
 			continue
-		}
-		if old, ok := r.Modules[id]; ok {
-			replaced[id] = old
 		}
 		r.Modules[id] = m
 		added = append(added, m)
 	}
-	undo := func(m *Module) {
-		delete(r.Modules, m.ID)
-		if old, ok := replaced[m.ID]; ok {
-			r.Modules[m.ID] = old
-		}
-	}
+	undo := func(m *Module) { delete(r.Modules, m.ID) }
 	notes, kept := r.skipOrphans(name, added, undo)
 	for _, m := range kept {
 		errs = append(errs, validateModule(m)...)

@@ -1,5 +1,0 @@
-summary = "setup-ssh: one SSH key and Host alias per identity"
-default = true
-
-[packages]
-repo = ["openssh"]

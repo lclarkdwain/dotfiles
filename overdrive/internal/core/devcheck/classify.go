@@ -22,7 +22,7 @@ const (
 
 var zshDotfiles = map[string]bool{".zshrc": true, ".zshenv": true, ".zprofile": true, ".zlogin": true, ".zlogout": true}
 
-var newLayout = []string{"overdrive/", "desktop/", "system/", "profiles/", "bootstrap/", "packaging/", "personal/", "tests/", ".githooks/"}
+var newLayout = []string{"overdrive/", "desktop/", "system/", "profiles/", "bootstrap/", "packaging/", "tests/", ".githooks/"}
 
 // Classify decides how to check a repo-relative path, given its first line.
 func Classify(rel, firstLine string) Kind {

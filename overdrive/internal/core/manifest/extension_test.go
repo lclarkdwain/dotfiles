@@ -16,7 +16,6 @@ func extRepo(t *testing.T) *Repo {
 		"desktop/hyprland/module.toml":   "summary = \"h\"\nlink_dirs = [\"config/hypr\"]\n",
 		"desktop/hyprland/config/hypr/x": "x",
 		"desktop/zsh/module.toml":        "summary = \"z\"\n",
-		"personal/claude/module.toml":    "summary = \"old\"\n",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +138,6 @@ func TestCanonical(t *testing.T) {
 
 func TestAddExtensionAllOrNothing(t *testing.T) {
 	r := extRepo(t)
-	old := r.Modules["personal/claude"]
 	_, err := r.AddExtension("personal", tree(t, map[string]string{
 		"extension.toml":     "api = 1\nname = \"personal\"\n",
 		"claude/module.toml": "summary = \"new\"\n",
@@ -148,7 +146,7 @@ func TestAddExtensionAllOrNothing(t *testing.T) {
 	if err == nil {
 		t.Fatal("want an error")
 	}
-	if r.Modules["personal/claude"] != old || r.Modules["personal/bad"] != nil || len(r.Modules) != 3 {
+	if r.Modules["personal/claude"] != nil || r.Modules["personal/bad"] != nil || len(r.Modules) != 2 {
 		t.Fatalf("modules after a failed load: %v", sortedIDs(r.Modules))
 	}
 }

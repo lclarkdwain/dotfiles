@@ -37,7 +37,6 @@ func TestLoadRepo(t *testing.T) {
 		"desktop/README.md":                                        "not a module",
 		"system/core/base/module.toml":                             "summary = \"base\"\n",
 		"system/core/base/root/usr/lib/sysctl.d/90-overdrive.conf": "x",
-		"personal/claude/module.toml":                              "summary = \"c\"\n",
 		"profiles/desktop.toml":                                    "summary = \"d\"\nmodules = [\"desktop/**\"]\n",
 		"profiles/host.example.toml":                               "not = \"a profile\"\n",
 	})
@@ -45,10 +44,10 @@ func TestLoadRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := sortedIDs(r.Modules); !reflect.DeepEqual(got, []string{"desktop/apps/btop", "personal/claude", "system/core/base"}) {
+	if got := sortedIDs(r.Modules); !reflect.DeepEqual(got, []string{"desktop/apps/btop", "system/core/base"}) {
 		t.Fatalf("modules = %v", got)
 	}
-	if r.Modules["system/core/base"].Scope != System || r.Modules["personal/claude"].Scope != User {
+	if r.Modules["system/core/base"].Scope != System || r.Modules["desktop/apps/btop"].Scope != User {
 		t.Fatal("wrong scopes")
 	}
 	if m := r.Modules["desktop/apps/btop"]; m.Dir != filepath.Join(dir, "desktop/apps/btop") || !m.Default {
@@ -264,10 +263,9 @@ func resolveRepo(t *testing.T) *Repo {
 		"desktop/apps/spice/module.toml":     "",
 		"desktop/shell/module.toml":          "default = true\nrequires = [\"desktop/apps/btop\", \"system/core/zram\"]\n",
 		"desktop/apps/gpu/module.toml":       "requires = [\"system/hardware/nvidia\"]\n",
-		"personal/claude/module.toml":        "default = true\nrequires = [\"desktop/shell\"]\n",
 		"profiles/base.toml":                 "modules = [\"system/core/*\", \"system/hardware/*\", \"system/optional/*\"]\n",
 		"profiles/desktop.toml":              "extends = \"base\"\nmodules = [\"desktop/**\", \"desktop/apps/spice\"]\n",
-		"profiles/personal.toml":             "extends = \"desktop\"\nmodules = [\"personal/*\"]\n",
+		"profiles/full.toml":                 "extends = \"desktop\"\nmodules = [\"system/optional/docker\"]\n",
 		"profiles/typo.toml":                 "modules = [\"desktop/aps/*\"]\n",
 	}))
 	if err != nil {
@@ -299,8 +297,8 @@ func TestResolve(t *testing.T) {
 		{"base profile", Host{Profile: "base"}, intel,
 			[]string{"system/core/base", "system/core/zram", "system/hardware/lenovo"},
 			[]string{"system/hardware/nvidia: gpu = nvidia"}, nil},
-		{"extends, exact opt-in, order", Host{Profile: "personal"}, nvidia,
-			[]string{"desktop/apps/btop", "desktop/apps/spice", "system/core/base", "system/core/zram", "desktop/shell", "personal/claude", "system/hardware/nvidia"},
+		{"extends, exact opt-in, order", Host{Profile: "full"}, nvidia,
+			[]string{"desktop/apps/btop", "desktop/apps/spice", "system/core/base", "system/core/zram", "desktop/shell", "system/hardware/nvidia", "system/optional/docker"},
 			[]string{"system/hardware/lenovo: vendor = lenovo"}, nil},
 		{"enable pulls requires", Host{Profile: "base", Enable: []string{"system/optional/docker", "desktop/apps/gpu"}}, nvidia,
 			[]string{"system/core/base", "system/core/zram", "system/hardware/nvidia", "desktop/apps/gpu", "system/optional/docker"},
