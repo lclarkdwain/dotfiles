@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	register(command{name: "module", summary: "list modules or show one (list, info)", run: cmdModule})
+	Register(Command{Name: "module", Summary: "list modules or show one (list, info)", Run: cmdModule})
 }
 
 type moduleRow struct {
@@ -38,7 +38,7 @@ type moduleInfo struct {
 
 func cmdModule(env *Env, args []string) int {
 	if len(args) == 0 {
-		return unknownSub(env, "module", args, "list", "info")
+		return UnknownSub(env, "module", args, "list", "info")
 	}
 	switch args[0] {
 	case "list":
@@ -46,7 +46,7 @@ func cmdModule(env *Env, args []string) int {
 	case "info":
 		return moduleInfoCmd(env, args[1:])
 	}
-	return unknownSub(env, "module", args, "list", "info")
+	return UnknownSub(env, "module", args, "list", "info")
 }
 
 // moduleRows resolves the host and gives every module in the repo its state.
@@ -83,8 +83,8 @@ func (env *Env) moduleRows(s *setup) ([]moduleRow, error) {
 }
 
 func moduleList(env *Env, args []string) int {
-	fs := env.flags("module list")
-	if code, ok := parse(fs, args); !ok {
+	fs := env.Flags("module list")
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	s, code := env.load(false, true)
@@ -114,8 +114,8 @@ func moduleList(env *Env, args []string) int {
 }
 
 func moduleInfoCmd(env *Env, args []string) int {
-	fs := env.flags("module info")
-	if code, ok := parse(fs, args); !ok {
+	fs := env.Flags("module info")
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	if fs.NArg() != 1 {

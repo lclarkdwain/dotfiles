@@ -1,4 +1,4 @@
-package cli
+package sddm
 
 import (
 	"bytes"
@@ -14,37 +14,41 @@ import (
 	"syscall"
 	"time"
 
+	"overdrive/internal/core/cli"
 	"overdrive/internal/core/fsops"
-	"overdrive/internal/desktop/sddm"
 )
 
-// sddmSource is where one user's colours and wallpaper are read from.
-type sddmSource struct {
+func init() {
+	cli.RegisterPriv("sddm-sync", privSddmSync)
+}
+
+// source is where one user's colours and wallpaper are read from.
+type source struct {
 	colours, wallpaper string
 	read               func(path string) ([]byte, error)
 }
 
 // privSddmSync rebuilds /var/lib/overdrive/sddm from a user's theme colours and wallpaper.
 // Run by overdrive-sddm-sync@<user>.service when either changes.
-func privSddmSync(env *Env, args []string) int {
-	fs := env.flags("priv sddm-sync")
-	if code, ok := parse(fs, args); !ok {
+func privSddmSync(env *cli.Env, args []string) int {
+	fs := env.Flags("priv sddm-sync")
+	if code, ok := cli.Parse(fs, args); !ok {
 		return code
 	}
 	if fs.NArg() != 1 {
 		fmt.Fprintln(env.Stderr, "overdrive priv sddm-sync: name the user")
-		return ExitUsage
+		return cli.ExitUsage
 	}
 	o := env.Out
-	src, err := env.sddmSource(fs.Arg(0))
+	src, err := readSource(env, fs.Arg(0))
 	if err != nil {
 		o.Note("error", "%v", err)
-		return o.Finish(ExitFailed, nil)
+		return o.Finish(cli.ExitFailed, nil)
 	}
 	dir := env.Roots.SysPath("var/lib/overdrive/sddm")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		o.Note("error", "%v", err)
-		return o.Finish(ExitFailed, nil)
+		return o.Finish(cli.ExitFailed, nil)
 	}
 	wrote := map[string]bool{}
 	write := func(name string, data []byte) error {
@@ -63,36 +67,36 @@ func privSddmSync(env *Env, args []string) int {
 	if raw, err := src.read(src.colours); err != nil {
 		o.Note("warn", "colours kept: %v", err)
 	} else {
-		conf, skipped := sddm.ThemeConf(raw)
+		conf, skipped := ThemeConf(raw)
 		for _, k := range skipped {
 			o.Note("warn", "colours: dropped %q", k)
 		}
 		if err := write("theme.conf.user", conf); err != nil {
 			o.Note("error", "%v", err)
-			return o.Finish(ExitFailed, nil)
+			return o.Finish(cli.ExitFailed, nil)
 		}
 	}
 	if raw, err := src.read(src.wallpaper); err != nil {
 		o.Note("warn", "wallpaper kept: %v", err)
-	} else if img, err := sddm.Reencode(bytes.NewReader(raw)); err != nil {
+	} else if img, err := Reencode(bytes.NewReader(raw)); err != nil {
 		o.Note("warn", "wallpaper kept: %v", err)
 	} else if err := write("background", img); err != nil {
 		o.Note("error", "%v", err)
-		return o.Finish(ExitFailed, nil)
+		return o.Finish(cli.ExitFailed, nil)
 	}
 	for _, n := range []string{"theme.conf.user", "background"} {
 		if wrote[n] {
 			o.Printf("%s updated\n", n)
 		}
 	}
-	return o.Finish(ExitOK, wrote)
+	return o.Finish(cli.ExitOK, wrote)
 }
 
-// sddmSource reads as the user, never as root, so a link to a file only root can read fails.
-func (env *Env) sddmSource(name string) (*sddmSource, error) {
+// readSource reads as the user, never as root, so a link to a file only root can read fails.
+func readSource(env *cli.Env, name string) (*source, error) {
 	if env.Roots.Sandbox {
-		return &sddmSource{
-			colours:   filepath.Join(env.Roots.Config, "overdrive", "sddm.conf"),
+		return &source{
+			colours:   filepath.Join(env.Roots.Config, "overdrive", "conf"),
 			wallpaper: filepath.Join(env.Roots.State, "overdrive", "wallpaper"),
 			read: func(p string) ([]byte, error) {
 				f, err := os.Open(p)
@@ -100,7 +104,7 @@ func (env *Env) sddmSource(name string) (*sddmSource, error) {
 					return nil, err
 				}
 				defer f.Close()
-				return io.ReadAll(io.LimitReader(f, sddm.MaxImageBytes+1))
+				return io.ReadAll(io.LimitReader(f, MaxImageBytes+1))
 			},
 		}, nil
 	}
@@ -123,14 +127,14 @@ func (env *Env) sddmSource(name string) (*sddmSource, error) {
 	}
 	cred := &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: groups}
 	// The same paths overdrive-sddm-sync@.path watches.
-	return &sddmSource{
-		colours:   filepath.Join(u.HomeDir, ".config", "overdrive", "sddm.conf"),
+	return &source{
+		colours:   filepath.Join(u.HomeDir, ".config", "overdrive", "conf"),
 		wallpaper: filepath.Join(u.HomeDir, ".local", "state", "overdrive", "wallpaper"),
 		read:      func(p string) ([]byte, error) { return readAs(env.Ctx, env.Roots.SysPath("usr/bin/cat"), cred, p) },
 	}, nil
 }
 
-// readAs runs cat as cred and keeps at most sddm.MaxImageBytes+1 bytes of its output.
+// readAs runs cat as cred and keeps at most MaxImageBytes+1 bytes of its output.
 func readAs(ctx context.Context, cat string, cred *syscall.Credential, path string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -146,12 +150,12 @@ func readAs(ctx context.Context, cat string, cred *syscall.Credential, path stri
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	data, rerr := io.ReadAll(io.LimitReader(out, sddm.MaxImageBytes+1))
-	if len(data) > sddm.MaxImageBytes {
+	data, rerr := io.ReadAll(io.LimitReader(out, MaxImageBytes+1))
+	if len(data) > MaxImageBytes {
 		_ = cmd.Process.Kill() // /dev/zero and friends never end
 	}
 	werr := cmd.Wait()
-	if len(data) > sddm.MaxImageBytes {
+	if len(data) > MaxImageBytes {
 		return data, nil // Reencode reports the size
 	}
 	if err := errors.Join(rerr, werr); err != nil {

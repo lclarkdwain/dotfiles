@@ -82,7 +82,7 @@ func (env *Env) offerAUR(repo *manifest.Repo, res *manifest.Resolution) {
 	}
 	list := strings.Join(missing, " ")
 	o.Printf("extensions name AUR packages that are not installed: %s\n", list)
-	if !isTTY(env.Stdin) || env.Roots.Sandbox {
+	if !IsTTY(env.Stdin) || env.Roots.Sandbox {
 		o.Printf("to review and install them: paru -S %s\n", list)
 		return
 	}

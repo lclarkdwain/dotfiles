@@ -23,7 +23,7 @@ import (
 )
 
 func init() {
-	register(command{name: "update", summary: "update Overdrive, or with --system Arch (--check counts what is pending)", run: cmdUpdate})
+	Register(Command{Name: "update", Summary: "update Overdrive, or with --system Arch (--check counts what is pending)", Run: cmdUpdate})
 }
 
 // stepExec runs one system-changing step: with the terminal attached, or captured when its
@@ -81,13 +81,13 @@ func (env *Env) updatePaths() updatePaths {
 }
 
 func cmdUpdate(env *Env, args []string) int {
-	fs := env.flags("update")
+	fs := env.Flags("update")
 	system := fs.Bool("system", false, "the Arch lane: news, pacman -Syu, trusted AUR upgrades, post-checks")
 	check := fs.Bool("check", false, "only count what is pending (exit 0, or 3 if anything is)")
 	ackNews := fs.Bool("ack-news", false, "mark the unread Arch news shown as read")
 	rebuildAll := fs.Bool("rebuild-all", false, "rebuild and reinstall every package, not only those whose version moved")
 	review := fs.Bool("review", false, "page the full incoming diff before asking")
-	if code, ok := parse(fs, args); !ok {
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	if fs.NArg() > 0 {
@@ -142,7 +142,7 @@ func updateCheck(env *Env) int {
 		o.Printf(" → %s available", st.Overdrive.Latest)
 	}
 	o.Printf("\n")
-	if err := env.liveWritable("desktop/session"); err != nil || env.Global.DryRun {
+	if err := env.LiveWritable("desktop/session"); err != nil || env.Global.DryRun {
 		why := "dry run"
 		if err != nil {
 			why = err.Error()

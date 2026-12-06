@@ -14,7 +14,7 @@ import (
 )
 
 func init() {
-	register(command{name: "logs", summary: "the journal of Overdrive's units, merged; all enabled modules or the named ones", run: cmdLogs})
+	Register(Command{Name: "logs", Summary: "the journal of Overdrive's units, merged; all enabled modules or the named ones", Run: cmdLogs})
 }
 
 type logsData struct {
@@ -25,13 +25,13 @@ type logsData struct {
 }
 
 func cmdLogs(env *Env, args []string) int {
-	fs := env.flags("logs")
+	fs := env.Flags("logs")
 	follow := fs.Bool("f", false, "follow new entries")
 	since := fs.String("since", "", "start here (journalctl --since), instead of this boot")
 	prio := fs.String("p", "", "only this priority or worse (journalctl -p), e.g. warning")
 	lines := fs.Int("n", 200, "show the last N entries; 0 for all")
 	unitsOnly := fs.Bool("units", false, "list the units instead of showing the journal")
-	if code, ok := parse(fs, args); !ok {
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	o := env.Out
@@ -91,7 +91,7 @@ func cmdLogs(env *Env, args []string) int {
 		o.Printf("%s %s\n", o.paint(dim, "not run:"), strings.Join(data.Command, " "))
 		return o.Finish(ExitOK, data)
 	}
-	return env.passthrough("journalctl", a...)
+	return env.Passthrough("journalctl", a...)
 }
 
 // logModules picks the enabled modules named by ID or last path element; none named is all.

@@ -30,9 +30,9 @@ func topLevelSandbox(t *testing.T, sb string, n string) {
 	os.MkdirAll(filepath.Join(sys, "@snapshots", n, "snapshot/etc"), 0o755)
 	os.WriteFile(filepath.Join(sys, "@snapshots", n, "snapshot/etc/marker"), []byte("snapshot "+n), 0o644)
 	f := &run.Fake{Outputs: map[string]string{"btrfs subvolume list -o " + filepath.Join(sys, "@"): ""}}
-	prev := newRunner
-	newRunner = func() run.Runner { return snapshotRunner{f} }
-	t.Cleanup(func() { newRunner = prev })
+	prev := NewRunner
+	NewRunner = func() run.Runner { return snapshotRunner{f} }
+	t.Cleanup(func() { NewRunner = prev })
 }
 
 func TestSnapshotRestoreSandbox(t *testing.T) {

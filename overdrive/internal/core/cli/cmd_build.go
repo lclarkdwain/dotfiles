@@ -21,7 +21,7 @@ import (
 )
 
 func init() {
-	register(command{name: "build", summary: "build the packages for the enabled modules", run: cmdBuild})
+	Register(Command{Name: "build", Summary: "build the packages for the enabled modules", Run: cmdBuild})
 }
 
 type buildData struct {
@@ -37,9 +37,9 @@ type buildData struct {
 }
 
 func cmdBuild(env *Env, args []string) int {
-	fs := env.flags("build")
+	fs := env.Flags("build")
 	noMakepkg := fs.Bool("no-makepkg", false, "write the PKGBUILDs and sources only")
-	if code, ok := parse(fs, args); !ok {
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	if fs.NArg() > 0 {

@@ -1,27 +1,22 @@
-package cli
+package session
 
 import (
 	"slices"
 	"strings"
 	"testing"
 
+	"overdrive/internal/core/cli"
+	"overdrive/internal/core/cli/clitest"
 	"overdrive/internal/core/run"
 )
-
-func withFake(t *testing.T, f *run.Fake) {
-	t.Helper()
-	prev := newRunner
-	newRunner = func() run.Runner { return f }
-	t.Cleanup(func() { newRunner = prev })
-}
 
 func TestShellStartResetsFirst(t *testing.T) {
 	f := &run.Fake{Outputs: map[string]string{
 		"systemctl --user reset-failed overdrive-shell.service": "",
 		"systemctl --user start overdrive-shell.service":        "",
 	}, Errors: map[string]error{}, Paths: map[string]bool{}}
-	withFake(t, f)
-	if code, _, errOut := runCLI(t, "shell", "start"); code != ExitOK {
+	clitest.Fake(t, f)
+	if code, _, errOut := clitest.Run(t, "shell", "start"); code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
 	want := []string{"systemctl --user reset-failed overdrive-shell.service", "systemctl --user start overdrive-shell.service"}
@@ -32,8 +27,8 @@ func TestShellStartResetsFirst(t *testing.T) {
 
 func TestShellStopNeverUsesQsKill(t *testing.T) {
 	f := &run.Fake{Outputs: map[string]string{"systemctl --user stop overdrive-shell.service": ""}, Errors: map[string]error{}, Paths: map[string]bool{}}
-	withFake(t, f)
-	if code, _, errOut := runCLI(t, "shell", "stop"); code != ExitOK {
+	clitest.Fake(t, f)
+	if code, _, errOut := clitest.Run(t, "shell", "stop"); code != cli.ExitOK {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
 	for _, c := range f.Calls {
@@ -45,8 +40,8 @@ func TestShellStopNeverUsesQsKill(t *testing.T) {
 
 func TestLockConfirmedByShell(t *testing.T) {
 	f := &run.Fake{Outputs: map[string]string{"qs -c overdrive ipc call lock lock": "", "qs -c overdrive ipc call lock isLocked": "true\n"}, Errors: map[string]error{}, Paths: map[string]bool{}}
-	withFake(t, f)
-	if code, _, _ := runCLI(t, "lock"); code != ExitOK {
+	clitest.Fake(t, f)
+	if code, _, _ := clitest.Run(t, "lock"); code != cli.ExitOK {
 		t.Errorf("exit %d", code)
 	}
 	if slices.Contains(f.Calls, "pidof hyprlock") {
@@ -58,9 +53,9 @@ func TestRecoverWithoutTerminalOnlyReports(t *testing.T) {
 	f := &run.Fake{Outputs: map[string]string{
 		"systemctl --user show overdrive-shell.service -p ActiveState -p SubState -p Result -p MainPID -p NRestarts -p MemoryCurrent -p MemoryMax -p MemoryPeak": "ActiveState=failed\nNRestarts=5\nResult=oom-kill\n",
 	}, Errors: map[string]error{}, Paths: map[string]bool{}}
-	withFake(t, f)
-	code, out, _ := runCLI(t, "--root", t.TempDir(), "recover")
-	if code != ExitOK || !strings.Contains(out, "failed") || !strings.Contains(out, "oom-kill") {
+	clitest.Fake(t, f)
+	code, out, _ := clitest.Run(t, "--root", t.TempDir(), "recover")
+	if code != cli.ExitOK || !strings.Contains(out, "failed") || !strings.Contains(out, "oom-kill") {
 		t.Errorf("exit %d:\n%s", code, out)
 	}
 	for _, c := range f.Calls {

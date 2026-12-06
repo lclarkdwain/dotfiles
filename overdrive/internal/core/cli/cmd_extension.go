@@ -13,14 +13,14 @@ import (
 )
 
 func init() {
-	register(command{name: "extension", summary: "work with extensions (check)", run: cmdExtension})
+	Register(Command{Name: "extension", Summary: "work with extensions (check)", Run: cmdExtension})
 }
 
 func cmdExtension(env *Env, args []string) int {
 	if len(args) > 0 && args[0] == "check" {
 		return extensionCheck(env, args[1:])
 	}
-	return unknownSub(env, "extension", args, "check")
+	return UnknownSub(env, "extension", args, "check")
 }
 
 type extCheckData struct {
@@ -42,8 +42,8 @@ type extCheckModule struct {
 // extensionCheck loads an extension against this Overdrive, as apply would, and lints its files,
 // for its author to run before pushing (ADR 0016).
 func extensionCheck(env *Env, args []string) int {
-	fset := env.flags("extension check")
-	if code, ok := parse(fset, args); !ok {
+	fset := env.Flags("extension check")
+	if code, ok := Parse(fset, args); !ok {
 		return code
 	}
 	if fset.NArg() > 1 {

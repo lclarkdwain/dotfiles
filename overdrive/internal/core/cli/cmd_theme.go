@@ -25,14 +25,14 @@ import (
 )
 
 func init() {
-	register(command{name: "theme", summary: "colour schemes: list, set, new, render", run: cmdTheme})
+	Register(Command{Name: "theme", Summary: "colour schemes: list, set, new, render", Run: cmdTheme})
 }
 
 var themeSubs = []string{"list", "set", "new", "render"}
 
 func cmdTheme(env *Env, args []string) int {
 	if len(args) == 0 {
-		return unknownSub(env, "theme", args, themeSubs...)
+		return UnknownSub(env, "theme", args, themeSubs...)
 	}
 	switch args[0] {
 	case "list":
@@ -44,7 +44,7 @@ func cmdTheme(env *Env, args []string) int {
 	case "render":
 		return themeRenderCmd(env, args[1:])
 	}
-	return unknownSub(env, "theme", args, themeSubs...)
+	return UnknownSub(env, "theme", args, themeSubs...)
 }
 
 func (env *Env) themeDir() string { return filepath.Join(env.Roots.Config, "overdrive") }
@@ -58,11 +58,11 @@ func (env *Env) themeWritable() error {
 	if env.Global.DryRun {
 		return nil
 	}
-	return env.liveWritable("desktop/theme")
+	return env.LiveWritable("desktop/theme")
 }
 
 // liveWritable allows a live write for a module the host file enables.
-func (env *Env) liveWritable(module string) error {
+func (env *Env) LiveWritable(module string) error {
 	if env.Roots.CheckWrite() == nil {
 		return nil
 	}
@@ -73,7 +73,7 @@ func (env *Env) liveWritable(module string) error {
 	return nil
 }
 
-func (env *Env) refuseOrFail(err error) int {
+func (env *Env) RefuseOrFail(err error) int {
 	env.Out.Note("error", "%v", err)
 	if errors.Is(err, root.ErrLiveWrite) {
 		return env.Out.Finish(ExitRefused, nil)
@@ -123,8 +123,8 @@ type themeListData struct {
 }
 
 func themeList(env *Env, args []string) int {
-	fs := env.flags("theme list")
-	if code, ok := parse(fs, args); !ok {
+	fs := env.Flags("theme list")
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	d := themeListData{Schemes: env.schemeNames(), Current: env.selectedScheme()}
@@ -139,9 +139,9 @@ func themeList(env *Env, args []string) int {
 }
 
 func themeSet(env *Env, args []string) int {
-	fs := env.flags("theme set")
+	fs := env.Flags("theme set")
 	noReload := fs.Bool("no-reload", false, "render only; do not reload Hyprland, kitty or Zen")
-	if code, ok := parse(fs, args); !ok {
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	if fs.NArg() != 1 {
@@ -149,7 +149,7 @@ func themeSet(env *Env, args []string) int {
 		return ExitUsage
 	}
 	if err := env.themeWritable(); err != nil {
-		return env.refuseOrFail(err)
+		return env.RefuseOrFail(err)
 	}
 	name := fs.Arg(0)
 	if name != "dynamic" {
@@ -207,8 +207,8 @@ func (env *Env) setShellScheme(name string) error {
 var schemeName = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 func themeNew(env *Env, args []string) int {
-	fs := env.flags("theme new")
-	if code, ok := parse(fs, args); !ok {
+	fs := env.Flags("theme new")
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	a := fs.Args()
@@ -242,7 +242,7 @@ func themeNew(env *Env, args []string) int {
 		}
 	}
 	if err := env.themeWritable(); err != nil {
-		return env.refuseOrFail(err)
+		return env.RefuseOrFail(err)
 	}
 	base, err := theme.LoadScheme(env.schemePath("signal"))
 	if err != nil {
@@ -277,10 +277,10 @@ func parseHue(s string) (float64, error) {
 }
 
 func themeRenderCmd(env *Env, args []string) int {
-	fs := env.flags("theme render")
+	fs := env.Flags("theme render")
 	noReload := fs.Bool("no-reload", false, "render only; do not reload Hyprland, kitty or Zen")
 	scheme := fs.String("scheme", "", "render this scheme without saving the choice (the shell saves its own)")
-	if code, ok := parse(fs, args); !ok {
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	if fs.NArg() > 0 {
@@ -288,7 +288,7 @@ func themeRenderCmd(env *Env, args []string) int {
 		return ExitUsage
 	}
 	if err := env.themeWritable(); err != nil {
-		return env.refuseOrFail(err)
+		return env.RefuseOrFail(err)
 	}
 	name := *scheme
 	if name == "" {
@@ -298,7 +298,7 @@ func themeRenderCmd(env *Env, args []string) int {
 }
 
 // themeRenderIfDynamic re-renders after the wallpaper changed, when the scheme follows it.
-func (env *Env) themeRenderIfDynamic() error {
+func (env *Env) ThemeRenderIfDynamic() error {
 	if env.selectedScheme() != "dynamic" {
 		return nil
 	}
@@ -336,7 +336,7 @@ func (env *Env) themeRenderReport(name string, reload bool) int {
 		}
 	}
 	if err != nil {
-		return env.refuseOrFail(err)
+		return env.RefuseOrFail(err)
 	}
 	return env.Out.Finish(ExitOK, r)
 }

@@ -13,17 +13,17 @@ import (
 )
 
 func init() {
-	register(command{name: "snapshot", summary: "snapper snapshots of / (list, create, restore, cleanup)", run: cmdSnapshot})
+	Register(Command{Name: "snapshot", Summary: "snapper snapshots of / (list, create, restore, cleanup)", Run: cmdSnapshot})
 }
 
 var snapshotSubs = []string{"list", "create", "restore", "cleanup"}
 
 func cmdSnapshot(env *Env, args []string) int {
 	if len(args) == 0 {
-		return unknownSub(env, "snapshot", args, snapshotSubs...)
+		return UnknownSub(env, "snapshot", args, snapshotSubs...)
 	}
-	fs := env.flags("snapshot " + args[0])
-	if code, ok := parse(fs, args[1:]); !ok {
+	fs := env.Flags("snapshot " + args[0])
+	if code, ok := Parse(fs, args[1:]); !ok {
 		return code
 	}
 	switch args[0] {
@@ -45,7 +45,7 @@ func cmdSnapshot(env *Env, args []string) int {
 	case "cleanup":
 		return env.privStep("snapshot-cleanup")
 	}
-	return unknownSub(env, "snapshot", args, snapshotSubs...)
+	return UnknownSub(env, "snapshot", args, snapshotSubs...)
 }
 
 func snapshotList(env *Env) int {
@@ -148,7 +148,7 @@ func (env *Env) confirmYes(q string) bool {
 	if env.Roots.Sandbox && env.Global.Yes {
 		return true
 	}
-	if !isTTY(env.Stdin) {
+	if !IsTTY(env.Stdin) {
 		return false
 	}
 	fmt.Fprintf(env.Stdout, "%s Type 'yes' to continue: ", q)
@@ -157,8 +157,8 @@ func (env *Env) confirmYes(q string) bool {
 }
 
 func privSnapshotRestore(env *Env, args []string) int {
-	fs := env.flags("priv snapshot-restore")
-	if code, ok := parse(fs, args); !ok {
+	fs := env.Flags("priv snapshot-restore")
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	n, err := strconv.Atoi(fs.Arg(0))
@@ -209,8 +209,8 @@ func privSnapshotRestore(env *Env, args []string) int {
 }
 
 func privSnapshotCleanup(env *Env, args []string) int {
-	fs := env.flags("priv snapshot-cleanup")
-	if code, ok := parse(fs, args); !ok {
+	fs := env.Flags("priv snapshot-cleanup")
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	r, done, err := env.restorer()

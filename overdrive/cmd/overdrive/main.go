@@ -4,6 +4,12 @@ import (
 	"os"
 
 	"overdrive/internal/core/cli"
+
+	// Built-in desktop components register their commands and checks (ADR 0018).
+	_ "overdrive/internal/desktop/hypr"
+	_ "overdrive/internal/desktop/sddm"
+	_ "overdrive/internal/desktop/session"
+	_ "overdrive/internal/desktop/wallpaper"
 )
 
 func main() {

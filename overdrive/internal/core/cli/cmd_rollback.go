@@ -10,13 +10,13 @@ import (
 )
 
 func init() {
-	register(command{name: "rollback", summary: "undo the last update (--system: restore its pre snapshot)", run: cmdRollback})
+	Register(Command{Name: "rollback", Summary: "undo the last update (--system: restore its pre snapshot)", Run: cmdRollback})
 }
 
 func cmdRollback(env *Env, args []string) int {
-	fs := env.flags("rollback")
+	fs := env.Flags("rollback")
 	system := fs.Bool("system", false, "the Arch lane: restore the last system update's pre snapshot")
-	if code, ok := parse(fs, args); !ok {
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	if fs.NArg() > 0 {

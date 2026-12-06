@@ -13,7 +13,7 @@ import (
 )
 
 func init() {
-	register(command{name: "doctor", summary: "check the system's health (history, dismiss, dismissed, undismiss)", run: cmdDoctor})
+	Register(Command{Name: "doctor", Summary: "check the system's health (history, dismiss, dismissed, undismiss)", Run: cmdDoctor})
 }
 
 // runFix runs one fixer command with the terminal attached; tests replace it.
@@ -27,9 +27,9 @@ func cmdDoctor(env *Env, args []string) int {
 		case "history":
 			return doctorHistory(env, args[1:])
 		}
-		return unknownSub(env, "doctor", args, "history", "dismiss", "dismissed", "undismiss")
+		return UnknownSub(env, "doctor", args, "history", "dismiss", "dismissed", "undismiss")
 	}
-	fs := env.flags("doctor")
+	fs := env.Flags("doctor")
 	check := fs.Bool("check", false, "exit 3 on warnings, 4 on errors")
 	fix := fs.Bool("fix", false, "offer the fixers for fixable findings")
 	notify := fs.Bool("notify", false, "send one notification for problems new since the last one")
@@ -39,7 +39,7 @@ func cmdDoctor(env *Env, args []string) int {
 		categories = append(categories, s)
 		return nil
 	})
-	if code, ok := parse(fs, args); !ok {
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	if fs.NArg() > 0 {
@@ -184,7 +184,7 @@ func (env *Env) notify(fs []doctor.Finding) error {
 // only lists them; a sandbox root never runs them.
 func (env *Env) doctorFix(denv *doctor.Env, rep doctor.Report) int {
 	o := env.Out
-	unattended := !env.Global.Yes && !isTTY(env.Stdin)
+	unattended := !env.Global.Yes && !IsTTY(env.Stdin)
 	code := ExitOK
 	n := 0
 	for _, f := range rep.Findings {
@@ -228,8 +228,8 @@ func (env *Env) doctorFix(denv *doctor.Env, rep doctor.Report) int {
 }
 
 func doctorDismissal(env *Env, sub string, args []string) int {
-	fs := env.flags("doctor " + sub)
-	if code, ok := parse(fs, args); !ok {
+	fs := env.Flags("doctor " + sub)
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	want := 1
@@ -303,8 +303,8 @@ func since(first, now time.Time) string {
 
 // doctorHistory lists open problems by when they started, then the recently cleared ones.
 func doctorHistory(env *Env, args []string) int {
-	fs := env.flags("doctor history")
-	if code, ok := parse(fs, args); !ok {
+	fs := env.Flags("doctor history")
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	if fs.NArg() > 0 {

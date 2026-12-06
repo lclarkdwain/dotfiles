@@ -23,7 +23,7 @@ import (
 )
 
 func init() {
-	register(command{name: "install", summary: "take a fresh Arch machine to Overdrive", run: cmdInstall})
+	Register(Command{Name: "install", Summary: "take a fresh Arch machine to Overdrive", Run: cmdInstall})
 }
 
 type multi []string
@@ -41,13 +41,13 @@ type installData struct {
 }
 
 func cmdInstall(env *Env, args []string) int {
-	fs := env.flags("install")
+	fs := env.Flags("install")
 	profile := fs.String("profile", "desktop", "the profile this machine uses")
 	checkout := fs.String("checkout", "", "the checkout to deploy from (dev mode)")
 	var enable, disable multi
 	fs.Var(&enable, "enable", "an opt-in module to enable (repeatable)")
 	fs.Var(&disable, "disable", "a module to leave out (repeatable)")
-	if code, ok := parse(fs, args); !ok {
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	o := env.Out
@@ -58,7 +58,7 @@ func cmdInstall(env *Env, args []string) int {
 		o.Note("error", "this machine is already deployed: install is for fresh machines; use `overdrive apply`")
 		return o.Finish(ExitRefused, data)
 	}
-	if !env.Roots.Sandbox && !env.Global.Yes && !isTTY(env.Stdin) {
+	if !env.Roots.Sandbox && !env.Global.Yes && !IsTTY(env.Stdin) {
 		o.Note("error", "not a terminal: pass --yes to accept detection and the plan")
 		return o.Finish(ExitUsage, data)
 	}
@@ -278,7 +278,7 @@ func (env *Env) confirm(q string) bool {
 	if env.Global.Yes {
 		return true
 	}
-	if !isTTY(env.Stdin) {
+	if !IsTTY(env.Stdin) {
 		return false
 	}
 	fmt.Fprintf(env.Stdout, "%s [Y/n] ", q)
@@ -313,7 +313,7 @@ func enabled(res *manifest.Resolution, id string) bool {
 }
 
 // isTTY asks the terminal driver: /dev/null is a character device too, but not a terminal.
-func isTTY(r any) bool {
+func IsTTY(r any) bool {
 	f, ok := r.(*os.File)
 	if !ok {
 		return false

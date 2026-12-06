@@ -6,7 +6,16 @@ import (
 	"flag"
 	"strings"
 	"testing"
+
+	"overdrive/internal/core/run"
 )
+
+func withFake(t *testing.T, f *run.Fake) {
+	t.Helper()
+	prev := NewRunner
+	NewRunner = func() run.Runner { return f }
+	t.Cleanup(func() { NewRunner = prev })
+}
 
 func runCLI(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()

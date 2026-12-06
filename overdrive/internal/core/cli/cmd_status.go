@@ -11,7 +11,7 @@ import (
 )
 
 func init() {
-	register(command{name: "status", summary: "show mode, host, hardware and the shell", run: cmdStatus})
+	Register(Command{Name: "status", Summary: "show mode, host, hardware and the shell", Run: cmdStatus})
 }
 
 type shellStatus struct {
@@ -32,8 +32,8 @@ type status struct {
 }
 
 func cmdStatus(env *Env, args []string) int {
-	fs := env.flags("status")
-	if code, ok := parse(fs, args); !ok {
+	fs := env.Flags("status")
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	hostFile := filepath.Join(env.Roots.Config, "overdrive", "host.toml")

@@ -11,12 +11,12 @@ import (
 )
 
 func init() {
-	register(command{name: "dev", summary: "developer checks: check, commit-msg", run: cmdDev})
+	Register(Command{Name: "dev", Summary: "developer checks: check, commit-msg", Run: cmdDev})
 }
 
 func cmdDev(env *Env, args []string) int {
 	if len(args) == 0 {
-		return unknownSub(env, "dev", args, "check", "commit-msg")
+		return UnknownSub(env, "dev", args, "check", "commit-msg")
 	}
 	switch args[0] {
 	case "check":
@@ -24,15 +24,15 @@ func cmdDev(env *Env, args []string) int {
 	case "commit-msg":
 		return devCommitMsg(env, args[1:])
 	}
-	return unknownSub(env, "dev", args, "check", "commit-msg")
+	return UnknownSub(env, "dev", args, "check", "commit-msg")
 }
 
 func devCheck(env *Env, args []string) int {
-	fset := env.flags("dev check")
+	fset := env.Flags("dev check")
 	staged := fset.Bool("staged", false, "check staged files and scan the staged diff")
 	strict := fset.Bool("strict", false, "a missing tool is an error (CI)")
 	rng := fset.String("range", "", "scan the added lines of git diff A..B")
-	if code, ok := parse(fset, args); !ok {
+	if code, ok := Parse(fset, args); !ok {
 		return code
 	}
 	repo, err := devcheck.TopLevel(env.Ctx, env.Run)
@@ -120,8 +120,8 @@ func expand(repo string, paths []string) ([]string, error) {
 }
 
 func devCommitMsg(env *Env, args []string) int {
-	fset := env.flags("dev commit-msg")
-	if code, ok := parse(fset, args); !ok {
+	fset := env.Flags("dev commit-msg")
+	if code, ok := Parse(fset, args); !ok {
 		return code
 	}
 	if fset.NArg() != 1 {

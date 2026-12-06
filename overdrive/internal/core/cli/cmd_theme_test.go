@@ -160,7 +160,7 @@ func TestThemeDynamicFromWallpaper(t *testing.T) {
 	withFake(t, f)
 
 	env, _ := sandboxEnv(t, dir)
-	if err := env.themeRenderIfDynamic(); err != nil || len(f.Calls) != 0 {
+	if err := env.ThemeRenderIfDynamic(); err != nil || len(f.Calls) != 0 {
 		t.Fatalf("not dynamic, yet: err %v, calls %v", err, f.Calls)
 	}
 	if code, _, errOut := runCLI(t, "--root", dir, "theme", "set", "dynamic"); code != ExitOK {
@@ -170,7 +170,7 @@ func TestThemeDynamicFromWallpaper(t *testing.T) {
 	if err := os.Remove(filepath.Join(r.State, "overdrive", "palette.json")); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.themeRenderIfDynamic(); err != nil {
+	if err := env.ThemeRenderIfDynamic(); err != nil {
 		t.Fatal(err)
 	}
 	matchesGolden(t, r, "dynamic-wall-1")
@@ -184,7 +184,7 @@ func sandboxEnv(t *testing.T, dir string) (*Env, *strings.Builder) {
 	}
 	var out strings.Builder
 	g := &Global{Root: dir}
-	return &Env{Ctx: context.Background(), Global: g, Roots: r, Run: newRunner(), Stdin: strings.NewReader(""),
+	return &Env{Ctx: context.Background(), Global: g, Roots: r, Run: NewRunner(), Stdin: strings.NewReader(""),
 		Stdout: &out, Stderr: io.Discard, Out: newOutput("theme", g, &out, io.Discard)}, &out
 }
 
@@ -208,7 +208,7 @@ func TestThemeRefusesLiveWrites(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(env.Roots.Config, "overdrive", "shell.json"), []byte(`{"style":{"scheme":"dynamic"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.themeRenderIfDynamic(); !errors.Is(err, root.ErrLiveWrite) {
+	if err := env.ThemeRenderIfDynamic(); !errors.Is(err, root.ErrLiveWrite) {
 		t.Errorf("themeRenderIfDynamic live: %v", err)
 	}
 	if len(f.Calls) != 0 {

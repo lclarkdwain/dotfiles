@@ -17,8 +17,8 @@ import (
 )
 
 func init() {
-	register(command{name: "apply", summary: "deploy the enabled modules (--plan to preview)", run: cmdApply})
-	register(command{name: "uninstall", summary: "remove what overdrive deployed for modules", run: cmdUninstall})
+	Register(Command{Name: "apply", Summary: "deploy the enabled modules (--plan to preview)", Run: cmdApply})
+	Register(Command{Name: "uninstall", Summary: "remove what overdrive deployed for modules", Run: cmdUninstall})
 }
 
 // setup is what every deploying command loads: the host file, the modules, the ledger.
@@ -76,10 +76,10 @@ type filteredModule struct {
 }
 
 func cmdApply(env *Env, args []string) int {
-	fs := env.flags("apply")
+	fs := env.Flags("apply")
 	planOnly := fs.Bool("plan", false, "show what would change and exit (3 if anything would)")
 	noEnable := fs.Bool("no-enable", false, "deploy new user units without enabling them")
-	if code, ok := parse(fs, args); !ok {
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	env.noEnable = *noEnable
@@ -133,9 +133,9 @@ func cmdApply(env *Env, args []string) int {
 }
 
 func cmdUninstall(env *Env, args []string) int {
-	fs := env.flags("uninstall")
+	fs := env.Flags("uninstall")
 	planOnly := fs.Bool("plan", false, "show what would be removed and exit")
-	if code, ok := parse(fs, args); !ok {
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	if fs.NArg() == 0 {

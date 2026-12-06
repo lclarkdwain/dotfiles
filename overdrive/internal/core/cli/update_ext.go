@@ -126,7 +126,7 @@ func (env *Env) confirmPull(q string, pulls []pull, review bool) bool {
 	if env.Global.Yes {
 		return true
 	}
-	if !isTTY(env.Stdin) {
+	if !IsTTY(env.Stdin) {
 		return false
 	}
 	if review {

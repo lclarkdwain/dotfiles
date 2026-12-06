@@ -78,15 +78,23 @@ type Env struct {
 	Out      *Output
 }
 
-type command struct {
-	name    string
-	summary string
-	run     func(env *Env, args []string) int
+// Command is a top-level command. Core commands and built-in desktop components register theirs
+// from init (ADR 0018).
+type Command struct {
+	Name    string
+	Summary string
+	Run     func(env *Env, args []string) int
 }
 
-var commands = map[string]command{}
+var commands = map[string]Command{}
 
-func register(c command) { commands[c.name] = c }
+// Register adds a command; a second command of the same name is a programming error.
+func Register(c Command) {
+	if _, dup := commands[c.Name]; dup {
+		panic("overdrive: command registered twice: " + c.Name)
+	}
+	commands[c.Name] = c
+}
 
 // Main runs the CLI and returns the process exit code.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -131,17 +139,17 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		Ctx:    context.Background(),
 		Global: g,
 		Roots:  roots,
-		Run:    newRunner(),
+		Run:    NewRunner(),
 		Stdin:  stdin,
 		Stdout: stdout,
 		Stderr: stderr,
 	}
 	env.Out = newOutput(name, g, stdout, stderr)
-	return cmd.run(env, rest[1:])
+	return cmd.Run(env, rest[1:])
 }
 
 // flags returns a FlagSet for a command that also accepts the global flags.
-func (env *Env) flags(name string) *flag.FlagSet {
+func (env *Env) Flags(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet("overdrive "+name, flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	env.Global.register(fs)
@@ -149,7 +157,7 @@ func (env *Env) flags(name string) *flag.FlagSet {
 }
 
 // parse parses a command's flags and reports the exit code to return when parsing stops it.
-func parse(fs *flag.FlagSet, args []string) (int, bool) {
+func Parse(fs *flag.FlagSet, args []string) (int, bool) {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return ExitOK, false
@@ -168,13 +176,13 @@ func usage(w io.Writer) {
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		fmt.Fprintf(w, "  %-10s %s\n", n, commands[n].summary)
+		fmt.Fprintf(w, "  %-10s %s\n", n, commands[n].Summary)
 	}
 	fmt.Fprintln(w, "\nglobal flags: --root DIR, --dry-run, --yes, --json, -v, --no-color")
 }
 
 // unknownSub reports an unknown or missing subcommand.
-func unknownSub(env *Env, cmd string, args []string, subs ...string) int {
+func UnknownSub(env *Env, cmd string, args []string, subs ...string) int {
 	if len(args) == 0 {
 		fmt.Fprintf(env.Stderr, "overdrive %s: missing subcommand (%s)\n", cmd, strings.Join(subs, ", "))
 	} else {
@@ -183,5 +191,5 @@ func unknownSub(env *Env, cmd string, args []string, subs ...string) int {
 	return ExitUsage
 }
 
-// newRunner is replaced in tests so commands that call systemctl or qs never reach the machine.
-var newRunner = func() run.Runner { return run.Exec{} }
+// NewRunner is replaced in tests so commands that call systemctl or qs never reach the machine.
+var NewRunner = func() run.Runner { return run.Exec{} }

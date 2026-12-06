@@ -3,26 +3,38 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"overdrive/internal/core/fsops"
 	"overdrive/internal/core/priv"
 )
 
 func init() {
-	register(command{name: "priv", summary: "root-side steps, run through sudo (pacman-include, snapshot-restore, snapshot-cleanup, sddm-sync)", run: cmdPriv})
+	Register(Command{Name: "priv", Summary: "root-side steps, run through sudo", Run: cmdPriv})
+	RegisterPriv("pacman-include", privPacmanInclude)
+	RegisterPriv("snapshot-restore", privSnapshotRestore)
+	RegisterPriv("snapshot-cleanup", privSnapshotCleanup)
+}
+
+var privVerbs = map[string]func(*Env, []string) int{}
+
+// RegisterPriv adds a root-side verb under `overdrive priv`. It runs as root, so it takes data,
+// never code, and checks everything it reads.
+func RegisterPriv(verb string, run func(env *Env, args []string) int) {
+	if _, dup := privVerbs[verb]; dup {
+		panic("overdrive: priv verb registered twice: " + verb)
+	}
+	privVerbs[verb] = run
 }
 
 // cmdPriv is the only command allowed to run as root. Live, it runs only as root and only from
 // the packaged binary, so sudo never executes a binary the user can write.
 func cmdPriv(env *Env, args []string) int {
-	verbs := map[string]func(*Env, []string) int{
-		"pacman-include": privPacmanInclude, "snapshot-restore": privSnapshotRestore, "snapshot-cleanup": privSnapshotCleanup,
-		"sddm-sync": privSddmSync,
-	}
-	if len(args) == 0 || verbs[args[0]] == nil {
-		return unknownSub(env, "priv", args, "pacman-include", "snapshot-restore", "snapshot-cleanup", "sddm-sync")
+	if len(args) == 0 || privVerbs[args[0]] == nil {
+		return UnknownSub(env, "priv", args, slices.Sorted(maps.Keys(privVerbs))...)
 	}
 	if !env.Roots.Sandbox {
 		if err := packagedRoot(env); err != nil {
@@ -30,13 +42,13 @@ func cmdPriv(env *Env, args []string) int {
 			return env.Out.Finish(ExitRefused, nil)
 		}
 	}
-	return verbs[args[0]](env, args[1:])
+	return privVerbs[args[0]](env, args[1:])
 }
 
 func privPacmanInclude(env *Env, args []string) int {
-	fs := env.flags("priv pacman-include")
+	fs := env.Flags("priv pacman-include")
 	remove := fs.Bool("remove", false, "take the include lines out again")
-	if code, ok := parse(fs, args); !ok {
+	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	conf := env.Roots.SysPath("etc/pacman.conf")
