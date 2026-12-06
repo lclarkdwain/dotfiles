@@ -192,25 +192,25 @@ func TestAPIUse(t *testing.T) {
 	t.Cleanup(func() { extapi.Registry = saved })
 	extapi.Registry = []extapi.Capability{
 		{Name: "module", Since: 1, Status: extapi.Stable},
-		{Name: "binds.add", Since: 2, Status: extapi.Stable},
-		{Name: "scratchpads.add", Since: 1, Status: extapi.Deprecated, Replacement: "overlays.add", RemovedIn: 3},
+		{Name: "binds", Since: 2, Status: extapi.Stable},
+		{Name: "scratchpads", Since: 1, Status: extapi.Deprecated, Replacement: "overlays", RemovedIn: 3},
 		{Name: "theme.template", Since: 1, Status: extapi.Removed, Replacement: "themes.add"},
 	}
 	dir := tree(t, map[string]string{
-		"a.lua":       "require('overdrive').binds.add{}\nrequire('overdrive').scratchpads.add{}\n",
 		"theme/t":     "x",
 		"module.toml": "x",
 	})
-	m := &Module{ID: "w/a", Dir: dir, Theme: []ThemeTarget{{Template: "t", Dest: "$HOME/t"}}}
-	if got := Uses(m); !reflect.DeepEqual(got, []string{"module", "theme.template", "binds.add", "scratchpads.add"}) {
+	m := &Module{ID: "w/a", Dir: dir, Theme: []ThemeTarget{{Template: "t", Dest: "$HOME/t"}},
+		Binds: []Bind{{ID: "b"}}, Scratchpads: []Scratchpad{{Name: "s"}}}
+	if got := Uses(m); !reflect.DeepEqual(got, []string{"module", "theme.template", "binds", "scratchpads"}) {
 		t.Fatalf("uses = %v", got)
 	}
 	notes, errs := apiUse(m, 1)
-	if !reflect.DeepEqual(notes, []string{"w/a uses scratchpads.add, deprecated and removed in API 3: use overlays.add"}) {
+	if !reflect.DeepEqual(notes, []string{"w/a uses scratchpads, deprecated and removed in API 3: use overlays"}) {
 		t.Errorf("notes = %q", notes)
 	}
 	msgs := errors.Join(errs...).Error()
-	for _, want := range []string{"theme.template was removed from the extension API; use themes.add", "binds.add needs extension API 2; set api = 2"} {
+	for _, want := range []string{"theme.template was removed from the extension API; use themes.add", "binds needs extension API 2; set api = 2"} {
 		if !strings.Contains(msgs, want) {
 			t.Errorf("errors %q lack %q", msgs, want)
 		}

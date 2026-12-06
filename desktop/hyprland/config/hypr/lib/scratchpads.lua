@@ -1,7 +1,7 @@
 -- Special workspaces that hold particular apps: music, chat, to-do, the system monitor.
 -- Showing one starts its apps if they are not running and pulls in any that opened elsewhere.
--- Extensions add apps with require("overdrive").scratchpads.add; user/toggles.json then adds or
--- changes any of them, merged key by key:
+-- Modules add apps with [[scratchpads]] (lib/desktop.lua); user/toggles.json then adds or changes
+-- any of them, merged key by key:
 --   { "toggles": { "<workspace>": { "<app>": { "enable", "match", "command", "move" } } } }
 local json = require("lib.json")
 

@@ -693,6 +693,7 @@ func (env *Env) buildInstallApply(s *setup, u *updateRun, all bool) int {
 	if code := env.deployQuiet(s, data.applyData); code != ExitOK {
 		return u.finish(code, "apply failed")
 	}
+	env.writeDesktop(data.desktop)
 	env.offerCleanup(b.Packages, oldDeps)
 	env.offerAUR(s.repo, data.res)
 	u.prog.Set(update.PhasePostChecks, "Checking the result")
@@ -788,7 +789,8 @@ func (env *Env) offerCleanup(want []string, oldDeps map[string]bool) {
 
 type resolved struct {
 	*applyData
-	res *manifest.Resolution
+	res     *manifest.Resolution
+	desktop *manifest.Desktop
 }
 
 // resolvePlan loads the modules from s.checkout, as the run just updated it, and plans them.
@@ -813,7 +815,11 @@ func (env *Env) resolvePlan(s *setup) (resolved, error) {
 	if data.Plan, err = s.eng.Plan(res.Enabled); err != nil {
 		return resolved{}, err
 	}
-	return resolved{data, res}, nil
+	desk, err := manifest.MergeDesktop(res.Enabled)
+	if err != nil {
+		return resolved{}, err
+	}
+	return resolved{data, res, desk}, nil
 }
 
 // deployQuiet applies a plan inside a run without finishing the command's output.

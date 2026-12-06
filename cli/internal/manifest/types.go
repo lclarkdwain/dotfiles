@@ -42,8 +42,11 @@ type Module struct {
 	Packages Packages          `toml:"packages"`
 	When     map[string]string `toml:"when"`
 	Theme    []ThemeTarget     `toml:"theme"`
-	Validate []Validate        `toml:"validate"`
-	Hooks    Hooks             `toml:"hooks"`
+	// Binds and Scratchpads are what the module adds to the desktop (ADR 0017).
+	Binds       []Bind       `toml:"binds"`
+	Scratchpads []Scratchpad `toml:"scratchpads"`
+	Validate    []Validate   `toml:"validate"`
+	Hooks       Hooks        `toml:"hooks"`
 	// Units are the system units the module's package enables through a preset (system scope).
 	Units []string `toml:"units"`
 	// UserUnits are packaged user units (hypridle.service) apply enables with `systemctl --user`.

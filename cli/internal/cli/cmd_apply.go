@@ -115,8 +115,17 @@ func cmdApply(env *Env, args []string) int {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitFailed, nil)
 	}
+	desk, err := manifest.MergeDesktop(res.Enabled)
+	if err != nil {
+		env.Out.Note("error", "%v", err)
+		return env.Out.Finish(ExitFailed, nil)
+	}
+	if preview && env.desktopChanged(desk) {
+		env.Out.Printf("%s %s\n", env.Out.paint(opColor(engine.OpUpdate), "update "), env.Roots.ContractVars(env.desktopPath()))
+	}
 	code = env.deploy(s, &data, preview)
 	if code == ExitOK && !preview {
+		env.writeDesktop(desk)
 		env.renderNewTemplates(res)
 		env.offerAUR(s.repo, res)
 	}

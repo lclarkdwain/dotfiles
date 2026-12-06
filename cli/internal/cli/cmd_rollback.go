@@ -123,5 +123,6 @@ func (env *Env) applyAfterInstall(s *setup, u *updateRun) int {
 	if code := env.deployQuiet(s, data.applyData); code != ExitOK {
 		return u.finish(code, "apply failed")
 	}
+	env.writeDesktop(data.desktop)
 	return u.finish(ExitOK, "")
 }

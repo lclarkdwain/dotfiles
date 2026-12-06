@@ -145,6 +145,11 @@ func cmdInstall(env *Env, args []string) int {
 		o.Note("error", "%v", err)
 		return o.Finish(ExitFailed, data)
 	}
+	desk, err := manifest.MergeDesktop(res.Enabled)
+	if err != nil {
+		o.Note("error", "%v", err)
+		return o.Finish(ExitFailed, data)
+	}
 	// pacman's own settings first: the include enables multilib, which the rest may need, and a
 	// newly enabled repository needs a sync before anything installs from it.
 	first, rest := splitPackages(pkgs, "overdrive", "overdrive-pacman")
@@ -207,6 +212,7 @@ func cmdInstall(env *Env, args []string) int {
 	if code := env.deploy(s, data.Apply, false); code != ExitOK {
 		return code
 	}
+	env.writeDesktop(desk)
 	// The deployed templates hold defaults until a scheme is rendered; the greeter syncs from it.
 	if enabled(res, "desktop/theme") {
 		if _, err := env.renderTheme(env.selectedScheme(), false); err != nil {

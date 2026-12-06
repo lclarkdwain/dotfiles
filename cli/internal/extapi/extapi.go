@@ -33,8 +33,8 @@ var Registry = []Capability{
 	{Name: "packages.aur", Summary: "AUR packages, installed on the user's yes", Since: 1, Status: Stable},
 	{Name: "theme.template", Summary: "[[theme]] templates rendered with the current scheme", Since: 1, Status: Stable},
 	{Name: "hooks.after_render", Summary: "a program run after every theme render, with OVERDRIVE_SCHEME and OVERDRIVE_PALETTE", Since: 1, Status: Stable},
-	{Name: "binds.add", Summary: "a keybind, shown in the cheat sheet", Since: 1, Status: Stable},
-	{Name: "scratchpads.add", Summary: "a scratchpad app and its key", Since: 1, Status: Stable},
+	{Name: "binds", Summary: "[[binds]]: a keybind, shown in the cheat sheet (ADR 0017)", Since: 1, Status: Stable},
+	{Name: "scratchpads", Summary: "[[scratchpads]]: an app in a scratchpad workspace (ADR 0017)", Since: 1, Status: Stable},
 }
 
 // Lookup finds a capability by name.

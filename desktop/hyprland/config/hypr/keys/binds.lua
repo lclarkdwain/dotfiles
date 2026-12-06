@@ -210,9 +210,33 @@ end
 
 local M = {}
 local sheet = {}
+local own = {} -- every combination Overdrive's own list binds, normalised
 
-local function bind(entry, shown)
-    local id, label, keys, action = entry[1], entry[2], d.binds[entry[1]] or entry[3], entry[4]
+local order = { SUPER = 1, CTRL = 2, ALT = 3, SHIFT = 4 }
+local alias = { CONTROL = "CTRL", MOD4 = "SUPER", WIN = "SUPER" }
+
+-- the CLI's form (ADR 0017): modifiers SUPER, CTRL, ALT, SHIFT in that order, then the key
+local function normalize(combo)
+    local mods, key = {}, nil
+    for part in combo:gmatch("[^+]+") do
+        local p = part:match("^%s*(.-)%s*$")
+        local u = alias[p:upper()] or p:upper()
+        if order[u] then
+            mods[#mods + 1] = u
+        else
+            key = p
+        end
+    end
+    table.sort(mods, function(a, b)
+        return order[a] < order[b]
+    end)
+    mods[#mods + 1] = key
+    return table.concat(mods, " + ")
+end
+
+local function bind(entry, shown, keys)
+    local id, label, action = entry[1], entry[2], entry[4]
+    keys = keys or d.binds[id] or entry[3]
     for _, key in ipairs(list(keys)) do
         if entry.numbered then
             for i = 1, 10 do
@@ -244,6 +268,18 @@ for _, group in ipairs(groups) do
     local shown = { name = group.name, binds = {} }
     for _, entry in ipairs(group) do
         bind(entry, shown)
+        for _, key in ipairs(list(d.binds[entry[1]] or entry[3])) do
+            if entry.numbered then
+                for i = 1, 10 do
+                    own[normalize(key .. " + " .. i % 10)] = true
+                end
+            else
+                own[normalize(key)] = true
+            end
+        end
+        for _, key in ipairs(entry.quiet or {}) do
+            own[normalize(key)] = true
+        end
     end
     if #shown.binds > 0 then
         sheet[#sheet + 1] = shown
@@ -251,8 +287,20 @@ for _, group in ipairs(groups) do
 end
 write()
 
--- add binds one entry after the config loaded, into the named sheet group (made if new)
+-- add binds one entry after the config loaded, into the named sheet group (made if new); keys
+-- Overdrive's own list already binds are left out and returned
 function M.add(entry, group)
+    local free, skipped = {}, {}
+    for _, key in ipairs(list(d.binds[entry[1]] or entry[3])) do
+        if own[normalize(key)] then
+            skipped[#skipped + 1] = key
+        else
+            free[#free + 1] = key
+        end
+    end
+    if #free == 0 then
+        return skipped
+    end
     local shown
     for _, g in ipairs(sheet) do
         if g.name == group then
@@ -263,8 +311,9 @@ function M.add(entry, group)
         shown = { name = group, binds = {} }
         sheet[#sheet + 1] = shown
     end
-    bind(entry, shown)
+    bind(entry, shown, free)
     write()
+    return skipped
 end
 
 return M

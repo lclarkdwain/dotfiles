@@ -17,8 +17,8 @@ func TestRegistry(t *testing.T) {
 		}
 		seen[c.Name] = true
 	}
-	if _, ok := Lookup("binds.add"); !ok {
-		t.Fatal("binds.add missing")
+	if _, ok := Lookup("binds"); !ok {
+		t.Fatal("binds missing")
 	}
 	if Oldest > Current {
 		t.Fatal("Oldest after Current")

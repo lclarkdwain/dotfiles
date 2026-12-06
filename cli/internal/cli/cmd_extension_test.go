@@ -35,17 +35,16 @@ func checkSandbox(t *testing.T, ext map[string]string) (*Env, *strings.Builder, 
 
 func TestExtensionCheck(t *testing.T) {
 	env, out, dir := checkSandbox(t, map[string]string{
-		"extension.toml":            "api = 1\nname = \"w\"\n",
-		"slack/module.toml":         "summary = \"s\"\n[packages]\naur = [\"slack-desktop\"]\n",
-		"slack/config/hypr.d/w.lua": "require('overdrive').scratchpads.add{}\n",
-		"gone/module.toml":          "summary = \"g\"\nrequires = [\"desktop/hyprland-old\"]\n",
+		"extension.toml":    "api = 1\nname = \"w\"\n",
+		"slack/module.toml": "summary = \"s\"\n[packages]\naur = [\"slack-desktop\"]\n[[scratchpads]]\nname = \"chat\"\napp = \"slack\"\nmatch = [{ class = \"slack\" }]\n",
+		"gone/module.toml":  "summary = \"g\"\nrequires = [\"desktop/hyprland-old\"]\n",
 	})
 	if code := cmdExtension(env, []string{"check", dir}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 	for _, want := range []string{
 		"extension w (api 1) at $HOME/code/w\n",
-		"  w/slack                  module, packages.aur, scratchpads.add\n",
+		"  w/slack                  module, packages.aur, scratchpads\n",
 		"warn: w/gone skipped: it requires desktop/hyprland-old, which is not available\n",
 		"lint: ",
 	} {

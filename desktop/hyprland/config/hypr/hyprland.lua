@@ -47,6 +47,7 @@ require("rules.windows")
 require("rules.layers")
 require("rules.workspaces")
 require("keys.binds")
+require("lib.desktop")
 
 ensure(hypr .. "/user/user.lua")
 require("user.user")

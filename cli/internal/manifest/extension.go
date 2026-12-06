@@ -170,26 +170,11 @@ func Uses(m *Module) []string {
 	if m.Hooks.AfterRender != "" {
 		used = append(used, "hooks.after_render")
 	}
-	calls := map[string]bool{}
-	_ = filepath.WalkDir(m.Dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || filepath.Ext(p) != ".lua" {
-			return nil
-		}
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return nil
-		}
-		for _, c := range []string{"binds.add", "scratchpads.add"} {
-			if strings.Contains(string(data), c) {
-				calls[c] = true
-			}
-		}
-		return nil
-	})
-	for _, c := range []string{"binds.add", "scratchpads.add"} {
-		if calls[c] {
-			used = append(used, c)
-		}
+	if len(m.Binds) > 0 {
+		used = append(used, "binds")
+	}
+	if len(m.Scratchpads) > 0 {
+		used = append(used, "scratchpads")
 	}
 	return used
 }
