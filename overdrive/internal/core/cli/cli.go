@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -72,6 +73,7 @@ type Env struct {
 	noEnable bool // apply --no-enable
 	// previews are temporary clones of extensions a preview shows before they are cloned for real.
 	previews map[string]string
+	answers  *bufio.Reader // stdin, once a command has asked something
 	Ctx      context.Context
 	Global   *Global
 	Roots    root.Roots

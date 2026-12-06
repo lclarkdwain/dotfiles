@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -16,6 +17,12 @@ type Runner interface {
 	Output(ctx context.Context, name string, args ...string) (string, error)
 	// LookPath reports whether name is on PATH.
 	LookPath(name string) bool
+}
+
+// WithEnv runs a command with extra environment variables, so secrets such as a token stay off
+// the command line.
+type WithEnv interface {
+	OutputEnv(ctx context.Context, env []string, name string, args ...string) (string, error)
 }
 
 type ExitError struct {
@@ -38,6 +45,10 @@ type Exec struct {
 }
 
 func (e Exec) Output(ctx context.Context, name string, args ...string) (string, error) {
+	return e.OutputEnv(ctx, nil, name, args...)
+}
+
+func (e Exec) OutputEnv(ctx context.Context, env []string, name string, args ...string) (string, error) {
 	timeout := e.Timeout
 	if timeout == 0 {
 		timeout = 30 * time.Second
@@ -45,6 +56,9 @@ func (e Exec) Output(ctx context.Context, name string, args ...string) (string, 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	// a child left holding the output pipes must not keep Output waiting past the timeout
 	cmd.WaitDelay = 2 * time.Second
 	var stdout, stderr bytes.Buffer
@@ -79,6 +93,16 @@ func (f *Fake) Output(_ context.Context, name string, args ...string) (string, e
 		return out, nil
 	}
 	return "", fmt.Errorf("fake: no output for %q", key)
+}
+
+// OutputEnv records the variables' names only, never their values.
+func (f *Fake) OutputEnv(ctx context.Context, env []string, name string, args ...string) (string, error) {
+	var names []string
+	for _, e := range env {
+		k, _, _ := strings.Cut(e, "=")
+		names = append(names, k+"=…")
+	}
+	return f.Output(ctx, strings.Join(names, " ")+" "+name, args...)
 }
 
 func (f *Fake) LookPath(name string) bool { return f.Paths[name] }

@@ -23,6 +23,9 @@ type Output struct {
 	stdout   io.Writer
 	stderr   io.Writer
 	messages []Message
+	// stream is set once a command has printed JSON lines (questions, events); its result is then
+	// one line as well.
+	stream bool
 }
 
 func newOutput(command string, g *Global, stdout, stderr io.Writer) *Output {
@@ -73,7 +76,9 @@ func (o *Output) Finish(code int, data any) int {
 		Messages []Message `json:"messages"`
 	}{1, o.command, version.Version, code, data, o.messages}
 	enc := json.NewEncoder(o.stdout)
-	enc.SetIndent("", "  ")
+	if !o.stream {
+		enc.SetIndent("", "  ")
+	}
 	if err := enc.Encode(env); err != nil {
 		fmt.Fprintf(o.stderr, "overdrive: writing JSON: %v\n", err)
 		return ExitFailed

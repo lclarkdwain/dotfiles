@@ -12,7 +12,9 @@
 
 # Machine-specific settings (e.g. the Git LFS filter written by
 # install-gamedev.sh). Gitignored; silently skipped when absent.
-# config.extension (an extension's identity) is read first, so config.local overrides it.
+# Later includes win: an extension's identity, this machine's overrides, then per-remote emails
+# that `overdrive ssh setup --email` writes (config.identities).
 [include]
 	path = config.extension
 	path = config.local
+	path = config.identities
