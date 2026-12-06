@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -32,6 +33,9 @@ var modifierAlias = map[string]string{"CONTROL": "CTRL", "MOD4": "SUPER", "WIN":
 
 var matchFields = []string{"class", "title", "initial_title"}
 
+// vtKey is a key that, held with Ctrl and Alt, the kernel takes to switch virtual terminal.
+var vtKey = regexp.MustCompile(`^(?i:F([1-9]|1[0-2]))$`)
+
 // NormalizeKey writes a combination in the one form both the CLI and the readers compare:
 // modifiers in the order SUPER, CTRL, ALT, SHIFT, upper case, then the key as written.
 func NormalizeKey(combo string) (string, error) {
@@ -59,6 +63,9 @@ func NormalizeKey(combo string) (string, error) {
 	}
 	if key == "" {
 		return "", fmt.Errorf("key %q has no key besides its modifiers", combo)
+	}
+	if slices.Contains(mods, "CTRL") && slices.Contains(mods, "ALT") && vtKey.MatchString(key) {
+		return "", fmt.Errorf("key %q: Ctrl+Alt+%s switches to another virtual terminal", combo, key)
 	}
 	slices.SortFunc(mods, func(a, b string) int { return slices.Index(modifiers, a) - slices.Index(modifiers, b) })
 	return strings.Join(append(mods, key), " + "), nil

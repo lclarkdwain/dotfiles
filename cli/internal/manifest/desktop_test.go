@@ -10,7 +10,7 @@ func TestNormalizeKey(t *testing.T) {
 	for in, want := range map[string]string{
 		"SUPER + D":                   "SUPER + D",
 		"shift+ctrl + super + Period": "SUPER + CTRL + SHIFT + Period",
-		"Control + ALT + F11":         "CTRL + ALT + F11",
+		"Control + ALT + Delete":      "CTRL + ALT + Delete",
 		"mod4 + Return":               "SUPER + Return",
 	} {
 		if got, err := NormalizeKey(in); err != nil || got != want {
@@ -18,10 +18,12 @@ func TestNormalizeKey(t *testing.T) {
 		}
 	}
 	for in, msg := range map[string]string{
-		"SUPER + ":      "empty part",
-		"SUPER + SUPER": "repeats SUPER",
-		"A + B":         "names two keys",
-		"CTRL + SHIFT":  "no key besides",
+		"SUPER + ":                 "empty part",
+		"SUPER + SUPER":            "repeats SUPER",
+		"A + B":                    "names two keys",
+		"CTRL + SHIFT":             "no key besides",
+		"CTRL + SUPER + ALT + F11": "switches to another virtual terminal",
+		"ctrl + alt + f1":          "switches to another virtual terminal",
 	} {
 		if _, err := NormalizeKey(in); err == nil || !strings.Contains(err.Error(), msg) {
 			t.Errorf("%q: err = %v; want %q", in, err, msg)
