@@ -66,8 +66,12 @@ type applyData struct {
 	Plan     *engine.Plan     `json:"plan"`
 	Result   *engine.Result   `json:"result,omitempty"`
 	Filtered []filteredModule `json:"filtered,omitempty"`
-	Modules  []string         `json:"modules"`
-	Hardware hw.Info          `json:"hardware"`
+	// Also are files the apply writes besides the plan's: desktop.json and new theme outputs.
+	Also []string `json:"also,omitempty"`
+	// AUR are extensions' missing AUR packages, which the apply offers to install.
+	AUR      []string `json:"aur,omitempty"`
+	Modules  []string `json:"modules"`
+	Hardware hw.Info  `json:"hardware"`
 }
 
 type filteredModule struct {
@@ -121,8 +125,8 @@ func cmdApply(env *Env, args []string) int {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitFailed, nil)
 	}
-	if preview && env.desktopChanged(desk) {
-		env.Out.Printf("%s %s\n", env.Out.paint(opColor(engine.OpUpdate), "update "), env.Roots.ContractVars(env.desktopPath()))
+	if preview {
+		env.previewExtras(&data, desk, s.repo, res)
 	}
 	code = env.deploy(s, &data, preview)
 	if code == ExitOK && !preview {
@@ -185,7 +189,7 @@ func (env *Env) deploy(s *setup, data *applyData, preview bool) int {
 			o.Printf("%s\n", indent(o.paint(dim, a.Reason)))
 		}
 	}
-	changes, blocked := p.Changes(), len(p.Blocked())
+	changes, blocked := p.Changes()+len(data.Also), len(p.Blocked())
 	o.Printf("%d to change, %d blocked, %d unchanged\n", changes, blocked, keep)
 
 	switch {
@@ -218,6 +222,23 @@ func (env *Env) deploy(s *setup, data *applyData, preview bool) int {
 		return o.Finish(ExitFailed, data)
 	}
 	return o.Finish(ExitOK, data)
+}
+
+// previewExtras prints what an apply does beyond the plan: the desktop.json update, the theme
+// outputs it renders for the first time, and the AUR offer.
+func (env *Env) previewExtras(data *applyData, desk *manifest.Desktop, repo *manifest.Repo, res *manifest.Resolution) {
+	o := env.Out
+	if env.desktopChanged(desk) {
+		data.Also = append(data.Also, env.Roots.ContractVars(env.desktopPath()))
+		o.Printf("%s %s\n", o.paint(opColor(engine.OpUpdate), "update "), env.Roots.ContractVars(env.desktopPath()))
+	}
+	for _, t := range env.newTemplates(res) {
+		data.Also = append(data.Also, env.Roots.ContractVars(t.Dest))
+		o.Printf("%s %s %s\n", o.paint(opColor(engine.OpCreate), "render "), env.Roots.ContractVars(t.Dest), o.paint(dim, t.module))
+	}
+	if data.AUR = env.missingPackages(extensionAUR(repo, res)); len(data.AUR) > 0 {
+		o.Printf("%s paru -S %s %s\n", o.paint(opColor(engine.OpCreate), "offer  "), strings.Join(data.AUR, " "), o.paint(dim, "(AUR, asked before installing)"))
+	}
 }
 
 // userUnits gives the packaged user units the listed modules enable.

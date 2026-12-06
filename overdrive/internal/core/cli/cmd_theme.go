@@ -311,9 +311,10 @@ type themeOutput struct {
 	Template string `json:"template"`
 	Dest     string `json:"dest"`
 	src      string
-	base     string // the root the dest hangs from; broken links below it are cleared
-	origin   string // the extension it comes from, or ""
-	module   string // the module that declares it
+	base     string   // the root the dest hangs from; broken links below it are cleared
+	origin   string   // the extension it comes from, or ""
+	module   string   // the module that declares it
+	made     []string // folders the write created, recorded so a removal prunes them
 }
 
 type themeRender struct {
@@ -388,7 +389,8 @@ func (env *Env) renderTheme(name string, reload bool) (*themeRender, error) {
 	}()
 	for i, t := range targets {
 		if !env.Global.DryRun {
-			if err := env.writeThemeFile(t, texts[i]); err != nil {
+			var err error
+			if t.made, err = env.writeThemeFile(t, texts[i]); err != nil {
 				if t.origin == "" {
 					return r, err
 				}
@@ -405,7 +407,7 @@ func (env *Env) renderTheme(name string, reload bool) (*themeRender, error) {
 	if env.Global.DryRun {
 		return r, nil
 	}
-	if err := env.writeThemeFile(themeOutput{Dest: palettePath, base: env.Roots.State}, palette.PaletteJSON(name)); err != nil {
+	if _, err := env.writeThemeFile(themeOutput{Dest: palettePath, base: env.Roots.State}, palette.PaletteJSON(name)); err != nil {
 		return r, err
 	}
 	if reload && !env.Roots.Sandbox {
@@ -437,6 +439,12 @@ func (env *Env) recordGenerated(outs []themeOutput) error {
 			return err
 		}
 		l.Put(ledger.Entry{Path: p, Kind: ledger.KindGenerated, Module: o.module, SHA256: sum, WrittenAt: time.Now()})
+		for _, d := range o.made {
+			dp := env.Roots.ContractVars(d)
+			if _, ok := l.Get(dp); !ok {
+				l.Put(ledger.Entry{Path: dp, Kind: ledger.KindDir, Module: o.module, WrittenAt: time.Now()})
+			}
+		}
 	}
 	return l.Save(path)
 }
@@ -576,10 +584,10 @@ func (env *Env) moduleThemeTargets() ([]themeOutput, []renderHook, []string, err
 // writeThemeFile writes through a symlinked output, and first clears dangling links on the way
 // down from base: a folder that left the repo would otherwise block the mkdir. An extension's
 // output is written only to a plain file, never through a link (ADR 0014).
-func (env *Env) writeThemeFile(o themeOutput, data []byte) error {
+func (env *Env) writeThemeFile(o themeOutput, data []byte) ([]string, error) {
 	base, dest := o.base, o.Dest
 	if st, err := os.Lstat(dest); o.origin != "" && err == nil && st.Mode()&fs.ModeSymlink != 0 {
-		return fmt.Errorf("%s is a link; extension %s writes theme files only to plain files", env.Roots.ContractVars(dest), o.origin)
+		return nil, fmt.Errorf("%s is a link; extension %s writes theme files only to plain files", env.Roots.ContractVars(dest), o.origin)
 	}
 	if rel, err := filepath.Rel(base, dest); err == nil && filepath.IsLocal(rel) {
 		p := base
@@ -587,25 +595,26 @@ func (env *Env) writeThemeFile(o themeOutput, data []byte) error {
 			p = filepath.Join(p, part)
 			if st, err := os.Lstat(p); err == nil && st.Mode()&fs.ModeSymlink != 0 {
 				if o.origin != "" && p != dest {
-					return fmt.Errorf("%s is a link; extension %s writes theme files only below plain folders", env.Roots.ContractVars(p), o.origin)
+					return nil, fmt.Errorf("%s is a link; extension %s writes theme files only below plain folders", env.Roots.ContractVars(p), o.origin)
 				}
 				if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) {
 					if err := os.Remove(p); err != nil {
-						return err
+						return nil, err
 					}
 					env.Out.Note("warn", "removed broken link %s", env.Roots.ContractVars(p))
 				}
 			}
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return err
+	made, err := fsops.MkdirAll(filepath.Dir(dest), 0o755)
+	if err != nil {
+		return made, err
 	}
 	if o.origin != "" {
 		// replaced by rename, so a link put there after the check is replaced, not followed
-		return fsops.WriteFile(dest, data, fileMode(dest))
+		return made, fsops.WriteFile(dest, data, fileMode(dest))
 	}
-	return fsops.WriteInPlace(theme.WriteThrough(dest), data, fileMode(dest))
+	return made, fsops.WriteInPlace(theme.WriteThrough(dest), data, fileMode(dest))
 }
 
 // fileMode keeps an existing file's permissions; new files are 0644.
@@ -653,19 +662,27 @@ func RegisterThemeReload(module string, fn func(env *Env, palette *theme.Scheme)
 // renderNewTemplates renders the theme once when an enabled module's template has never been
 // written, so a newly added one does not wait for the next scheme change.
 func (env *Env) renderNewTemplates(res *manifest.Resolution) {
+	if len(env.newTemplates(res)) == 0 {
+		return
+	}
+	if _, err := env.renderTheme(env.selectedScheme(), true); err != nil {
+		env.Out.Note("warn", "rendering the theme for new templates: %v", err)
+	}
+}
+
+// newTemplates are the enabled modules' theme outputs not yet on disk.
+func (env *Env) newTemplates(res *manifest.Resolution) []themeOutput {
+	var out []themeOutput
 	for _, m := range res.Enabled {
 		for _, t := range m.Theme {
 			dest, err := env.Roots.ExpandVars(t.Dest)
 			if err != nil {
 				continue
 			}
-			if _, err := os.Lstat(dest); err == nil {
-				continue
+			if _, err := os.Lstat(dest); err != nil {
+				out = append(out, themeOutput{Template: t.Template, Dest: dest, module: m.ID})
 			}
-			if _, err := env.renderTheme(env.selectedScheme(), true); err != nil {
-				env.Out.Note("warn", "rendering the theme for new templates: %v", err)
-			}
-			return
 		}
 	}
+	return out
 }

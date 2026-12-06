@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"overdrive/internal/core/manifest"
+	"overdrive/internal/core/update"
 )
 
 // pull is one repo update would fast-forward: the checkout or an extension.
@@ -97,6 +100,36 @@ func (env *Env) fetchExtensions(h *manifest.Host) []pull {
 		if p.Incoming != "" {
 			out = append(out, p)
 		}
+	}
+	return out
+}
+
+// extensionsPending fetches each cloned extension and counts the commits update would pull.
+func (env *Env) extensionsPending() []update.ExtensionStatus {
+	h, err := manifest.LoadHost(filepath.Join(env.Roots.Config, "overdrive", "host.toml"))
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(h.Extensions))
+	for n := range h.Extensions {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var out []update.ExtensionStatus
+	for _, n := range names {
+		dir := env.extensionPath(n, h.Extensions[n])
+		if _, err := os.Stat(dir); err != nil {
+			continue
+		}
+		st := update.ExtensionStatus{Name: n}
+		if _, err := env.gitIn(dir, "rev-parse", "--abbrev-ref", "@{u}"); err == nil {
+			if _, err := env.gitIn(dir, "fetch", "--quiet"); err == nil {
+				count, err := env.gitIn(dir, "rev-list", "--count", "HEAD..@{u}")
+				st.Incoming, _ = strconv.Atoi(count)
+				st.Checked = err == nil
+			}
+		}
+		out = append(out, st)
 	}
 	return out
 }

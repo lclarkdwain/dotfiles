@@ -164,3 +164,20 @@ func TestRenderedOutputsLeaveWithTheirModule(t *testing.T) {
 		t.Error("the output stayed after its module left")
 	}
 }
+
+func TestRenderRecordsMadeFolders(t *testing.T) {
+	env, f, hook := themeExtSandbox(t, "$XDG_CONFIG_HOME/spot/Themes/o/color.ini")
+	f.Outputs["/usr/bin/env OVERDRIVE_SCHEME=moss OVERDRIVE_PALETTE="+filepath.Join(env.Roots.State, "overdrive/palette.json")+" "+hook] = ""
+	if _, err := env.renderTheme("moss", false); err != nil {
+		t.Fatal(err)
+	}
+	l, err := ledger.Load(filepath.Join(env.Roots.State, "overdrive/ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"$XDG_CONFIG_HOME/spot", "$XDG_CONFIG_HOME/spot/Themes", "$XDG_CONFIG_HOME/spot/Themes/o"} {
+		if e, ok := l.Get(p); !ok || e.Kind != ledger.KindDir || e.Module != "w/spot" {
+			t.Errorf("%s: %+v, %v", p, e, ok)
+		}
+	}
+}

@@ -72,3 +72,33 @@ func TestOfferAUR(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyPlanShowsExtras(t *testing.T) {
+	sb, home := desktopSandbox(t, map[string]string{
+		"spot": "[[theme]]\ntemplate = \"color.ini\"\ndest = \"$XDG_CONFIG_HOME/spot/color.ini\"\n",
+	})
+	if err := os.MkdirAll(filepath.Join(home, "co/desktop/apps/spot/theme"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "co/desktop/apps/spot/theme/color.ini"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runCLI(t, "--root", sb, "apply", "--plan")
+	if code != ExitPending || !strings.Contains(out, "render  $XDG_CONFIG_HOME/spot/color.ini desktop/apps/spot") {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".config/spot/color.ini")); err == nil {
+		t.Fatal("--plan rendered the template")
+	}
+}
+
+func TestPreviewExtrasOffersAUR(t *testing.T) {
+	env, out := sandboxEnv(t, t.TempDir())
+	env.Run = &run.Fake{Outputs: map[string]string{"pacman -T zoom": "zoom\n"}}
+	res := &manifest.Resolution{Enabled: []*manifest.Module{{ID: "w/zoom", Origin: "w", Packages: manifest.Packages{AUR: []string{"zoom"}}}}}
+	var data applyData
+	env.previewExtras(&data, &manifest.Desktop{}, &manifest.Repo{}, res)
+	if !reflect.DeepEqual(data.AUR, []string{"zoom"}) || !strings.Contains(out.String(), "offer   paru -S zoom") {
+		t.Fatalf("aur = %v\n%s", data.AUR, out.String())
+	}
+}

@@ -10,6 +10,7 @@ import (
 
 	"overdrive/internal/core/manifest"
 	"overdrive/internal/core/run"
+	"overdrive/internal/core/update"
 )
 
 func extUpdateEnv(t *testing.T) (*Env, *run.Fake, *manifest.Host, func(string) string) {
@@ -95,5 +96,27 @@ func TestGitEnvTerminal(t *testing.T) {
 	t.Setenv("GIT_SSH_COMMAND", "ssh -i key")
 	if e := env.gitEnv(); strings.Contains(strings.Join(e, " "), "BatchMode") {
 		t.Fatalf("user's own ssh command overridden: %v", e)
+	}
+}
+
+func TestExtensionsPending(t *testing.T) {
+	env, f, h, git := extUpdateEnv(t)
+	var host strings.Builder
+	host.WriteString("schema = 1\nprofile = \"p\"\ncheckout = \"~/co\"\n")
+	for n, e := range h.Extensions {
+		host.WriteString("[extensions." + n + "]\nurl = \"u\"\npath = \"" + e.Path + "\"\n")
+	}
+	p := filepath.Join(env.Roots.Config, "overdrive/host.toml")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(host.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.Outputs[git("a")+"rev-list --count HEAD..@{u}"] = "2\n"
+	got := env.extensionsPending()
+	want := []update.ExtensionStatus{{Name: "a", Incoming: 2, Checked: true}, {Name: "gone"}, {Name: "local"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v", got)
 	}
 }

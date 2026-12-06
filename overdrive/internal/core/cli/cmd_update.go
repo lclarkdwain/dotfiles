@@ -132,6 +132,7 @@ func updateCheck(env *Env) int {
 		env.Out.Note("warn", "arch news: %v", err)
 	}
 	st.Overdrive = env.overdriveAvailable()
+	st.Extensions = env.extensionsPending()
 
 	o := env.Out
 	o.Printf("system: %d repo, %d aur", pend.RepoCount, pend.AURCount)
@@ -147,6 +148,19 @@ func updateCheck(env *Env) int {
 		o.Printf(" → %s available", st.Overdrive.Latest)
 	}
 	o.Printf("\n")
+	extIncoming := 0
+	if len(st.Extensions) > 0 {
+		var parts []string
+		for _, e := range st.Extensions {
+			if e.Checked {
+				parts = append(parts, fmt.Sprintf("%s %d", e.Name, e.Incoming))
+				extIncoming += e.Incoming
+			} else {
+				parts = append(parts, e.Name+" "+o.paint(yellow, "not checked"))
+			}
+		}
+		o.Printf("extensions: %s\n", strings.Join(parts, ", "))
+	}
 	if err := env.LiveWritable("desktop/session"); err != nil || env.Global.DryRun {
 		why := "dry run"
 		if err != nil {
@@ -163,7 +177,7 @@ func updateCheck(env *Env) int {
 			return o.Finish(ExitFailed, st)
 		}
 	}
-	if pend.Total() > 0 || st.Overdrive.Available {
+	if pend.Total() > 0 || st.Overdrive.Available || extIncoming > 0 {
 		return o.Finish(ExitPending, st)
 	}
 	return o.Finish(ExitOK, st)

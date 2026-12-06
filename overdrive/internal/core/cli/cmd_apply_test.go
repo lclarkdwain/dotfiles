@@ -30,7 +30,7 @@ func TestApplyExitCodes(t *testing.T) {
 		code int
 		out  string
 	}{
-		{[]string{"--root", sb, "apply", "--plan"}, ExitPending, "1 to change"},
+		{[]string{"--root", sb, "apply", "--plan"}, ExitPending, "2 to change"}, // the link and desktop.json
 		{[]string{"--root", sb, "apply"}, ExitOK, "applied 1 of 1"},
 		{[]string{"--root", sb, "apply", "--plan"}, ExitOK, "0 to change"},
 		{[]string{"--root", sb, "uninstall", "nope/x"}, ExitFailed, ""},
