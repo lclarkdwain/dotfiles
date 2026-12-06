@@ -91,35 +91,6 @@ func TestBootBaseline(t *testing.T) {
 	}
 }
 
-func TestSessionRoles(t *testing.T) {
-	env, fake := booted(t, nil)
-	one(t, checkRoles(env), Info) // over SSH or before the first login
-	one(t, checkGraphicalTarget(env), Info)
-	fake.Outputs[fmt.Sprintf("pgrep -u %d -x Hyprland", env.UID)] = "1\n"
-	fake.Outputs["systemctl --user is-active overdrive-shell.service"] = "active\n"
-	fake.Outputs["busctl --user status org.freedesktop.Notifications"] = ""
-	fake.Outputs["pgrep -x hypridle"] = "1\n"
-	fake.Outputs["pgrep -f wl-paste"] = "2\n"
-	one(t, checkRoles(env), OK)
-	delete(fake.Outputs, "pgrep -x hypridle")
-	if f := one(t, checkRoles(env), Warn); !strings.Contains(f.Title, "hypridle") {
-		t.Errorf("title %q", f.Title)
-	}
-	one(t, checkGraphicalTarget(env), Error)
-	fake.Outputs["systemctl --user is-active graphical-session.target"] = "active\n"
-	one(t, checkGraphicalTarget(env), OK)
-}
-
-func TestQtTheme(t *testing.T) {
-	env, fake := booted(t, nil)
-	one(t, checkQtTheme(env), OK) // not uwsm
-	fake.Outputs["uwsm check is-active"] = ""
-	fake.Outputs["systemctl --user show-environment"] = "QT_QPA_PLATFORM=wayland\n"
-	one(t, checkQtTheme(env), Warn)
-	fake.Outputs["systemctl --user show-environment"] = "QT_QPA_PLATFORMTHEME=qt6ct\n"
-	one(t, checkQtTheme(env), OK)
-}
-
 func card(t *testing.T, env *Env, name, driver string) {
 	t.Helper()
 	dev := env.Roots.SysPath("sys/devices/pci0000:00/0000:03:00.0")

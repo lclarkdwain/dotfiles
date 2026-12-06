@@ -35,7 +35,7 @@ func checkGroups(env *Env) []Finding {
 		out = append(out, f)
 	}
 	if len(out) == 0 {
-		return ok("No privileged group memberships")
+		return Pass("No privileged group memberships")
 	}
 	return out
 }

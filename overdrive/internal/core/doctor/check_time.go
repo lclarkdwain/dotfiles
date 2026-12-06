@@ -10,7 +10,7 @@ func init() {
 func timedate(env *Env) (map[string]string, error) {
 	out, err := env.Run.Output(env.Ctx, "timedatectl", "show")
 	p := map[string]string{}
-	for _, l := range lines(out) {
+	for _, l := range Lines(out) {
 		if k, v, ok := strings.Cut(l, "="); ok {
 			p[k] = v
 		}
@@ -26,7 +26,7 @@ func checkRTC(env *Env) []Finding {
 		return []Finding{{Severity: Info, Title: "Cannot read the clock settings", Detail: err.Error()}}
 	}
 	if p["LocalRTC"] != "yes" {
-		return ok("Hardware clock holds UTC")
+		return Pass("Hardware clock holds UTC")
 	}
 	return []Finding{{
 		Severity: Warn,
@@ -52,7 +52,7 @@ func checkNTP(env *Env) []Finding {
 	case p["NTPSynchronized"] != "yes":
 		return []Finding{{Severity: Info, Title: "Network time sync is on but not synchronized yet", Remedy: "`timedatectl timesync-status`"}}
 	}
-	return ok("Clock synchronized over NTP")
+	return Pass("Clock synchronized over NTP")
 }
 
 func fixNTP(*Env, Finding) [][]string { return [][]string{{"sudo", "timedatectl", "set-ntp", "true"}} }

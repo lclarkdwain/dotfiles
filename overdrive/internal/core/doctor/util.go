@@ -15,11 +15,13 @@ func exists(path string) bool {
 	return err == nil
 }
 
-func ok(title string) []Finding {
+// Pass is a single passing finding.
+func Pass(title string) []Finding {
 	return []Finding{{Severity: OK, Title: title}}
 }
 
-func lines(s string) []string {
+// Lines splits command output into trimmed, non-empty lines.
+func Lines(s string) []string {
 	var out []string
 	for _, l := range strings.Split(s, "\n") {
 		if l = strings.TrimSpace(l); l != "" {

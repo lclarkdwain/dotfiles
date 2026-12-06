@@ -23,7 +23,7 @@ func preArch(env *Env) []Finding {
 	if !exists(env.Roots.SysPath("etc/arch-release")) {
 		return []Finding{{Severity: Error, Title: "Not Arch Linux", Detail: "/etc/arch-release is missing", Remedy: "Overdrive installs on Arch only"}}
 	}
-	return ok("Arch Linux")
+	return Pass("Arch Linux")
 }
 
 func prePacmanLock(env *Env) []Finding {
@@ -31,14 +31,14 @@ func prePacmanLock(env *Env) []Finding {
 		return []Finding{{Severity: Error, Title: "pacman is locked", Detail: "/var/lib/pacman/db.lck exists",
 			Remedy: "Wait for the other pacman to finish; remove the lock only if none is running"}}
 	}
-	return ok("pacman is free")
+	return Pass("pacman is free")
 }
 
 func preNetwork(env *Env) []Finding {
 	if _, err := env.Run.Output(env.Ctx, "getent", "hosts", "archlinux.org"); err != nil {
 		return []Finding{{Severity: Error, Title: "No network", Detail: "archlinux.org does not resolve", Remedy: "Connect first, e.g. `nmtui` or `iwctl`"}}
 	}
-	return ok("Network reachable")
+	return Pass("Network reachable")
 }
 
 // Space for the packages and the build: 10 GiB on /, 200 MiB on a separate /boot.
@@ -59,7 +59,7 @@ func preSpace(env *Env) []Finding {
 		}
 	}
 	if len(out) == 0 {
-		return ok("Enough free space")
+		return Pass("Enough free space")
 	}
 	return out
 }
@@ -77,7 +77,7 @@ func preDisplayManager(env *Env) []Finding {
 		return []Finding{{Severity: Error, Title: "Another display manager is enabled: " + strings.Join(on, ", "),
 			Remedy: "Disable it first (`sudo systemctl disable " + on[0] + "`); Overdrive uses SDDM"}}
 	}
-	return ok("No other display manager")
+	return Pass("No other display manager")
 }
 
 func preMultilib(env *Env) []Finding {
@@ -85,9 +85,9 @@ func preMultilib(env *Env) []Finding {
 	if err != nil {
 		return []Finding{{Severity: Warn, Title: "Cannot read pacman's repositories", Detail: err.Error()}}
 	}
-	for _, r := range lines(out) {
+	for _, r := range Lines(out) {
 		if r == "multilib" {
-			return ok("multilib enabled")
+			return Pass("multilib enabled")
 		}
 	}
 	return []Finding{{Severity: Info, Title: "multilib is off", Detail: "the gaming modules need it", Remedy: "system/core/pacman enables it when system/optional/gaming is on"}}

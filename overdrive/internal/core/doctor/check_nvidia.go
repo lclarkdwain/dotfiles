@@ -16,7 +16,7 @@ const rtd3Remedy = "Known driver/kernel regression; re-check after nvidia-open o
 func checkRTD3(env *Env) []Finding {
 	files, _ := filepath.Glob(env.Roots.SysPath("proc/driver/nvidia/gpus/*/power"))
 	if len(files) == 0 {
-		return ok("No NVIDIA driver loaded")
+		return Pass("No NVIDIA driver loaded")
 	}
 	var out []Finding
 	for _, f := range files {

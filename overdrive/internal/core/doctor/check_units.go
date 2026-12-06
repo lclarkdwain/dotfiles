@@ -21,14 +21,14 @@ func checkUnits(env *Env) []Finding {
 		if len(scope) > 0 {
 			label = "user"
 		}
-		for _, l := range lines(out) {
+		for _, l := range Lines(out) {
 			unit := strings.Fields(l)[0]
 			failed = append(failed, label+" "+unit)
 			evidence = append(evidence, l)
 		}
 	}
 	if len(failed) == 0 {
-		return ok("No failed units")
+		return Pass("No failed units")
 	}
 	return []Finding{{
 		Severity: Error,

@@ -36,7 +36,7 @@ func checkOverdrivePkgs(env *Env) []Finding {
 		return []Finding{{Severity: Info, Title: "Cannot list installed packages", Detail: err.Error()}}
 	}
 	installed := map[string]bool{}
-	for _, p := range lines(out) {
+	for _, p := range Lines(out) {
 		if strings.HasPrefix(p, "overdrive-") {
 			installed[p] = true
 		}
@@ -92,7 +92,7 @@ func checkOverdrivePkgs(env *Env) []Finding {
 		})
 	}
 	if len(fs) == 0 {
-		return ok(plural(len(have), "overdrive package matches", "overdrive packages match") + " the enabled modules")
+		return Pass(plural(len(have), "overdrive package matches", "overdrive packages match") + " the enabled modules")
 	}
 	return fs
 }
@@ -109,7 +109,7 @@ func staleOverdrivePkgs(env *Env, want map[string]*manifest.Module, have []strin
 		return nil, nil
 	}
 	owned := map[string]map[string]bool{}
-	for _, l := range lines(out) {
+	for _, l := range Lines(out) {
 		pkg, p, found := strings.Cut(l, " ")
 		if !found || strings.HasSuffix(p, "/") {
 			continue

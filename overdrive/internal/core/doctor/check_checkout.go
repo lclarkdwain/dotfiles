@@ -12,7 +12,7 @@ const hooksTitle = "The checkout's git hooks are off"
 // commit, and a commit needs an author email, which lives only in the untracked config.local.
 func checkCheckout(env *Env) []Finding {
 	if env.Checkout == "" {
-		return ok("No dev-mode checkout")
+		return Pass("No dev-mode checkout")
 	}
 	git := func(args ...string) string {
 		out, _ := quiet(env, "git", append([]string{"-C", env.Checkout}, args...)...)
@@ -37,7 +37,7 @@ func checkCheckout(env *Env) []Finding {
 		})
 	}
 	if len(out) == 0 {
-		return ok("Checkout hooks on, commit email set")
+		return Pass("Checkout hooks on, commit email set")
 	}
 	return out
 }

@@ -29,7 +29,7 @@ func journal(env *Env, extra ...string) ([]entry, error) {
 		return nil, err
 	}
 	var es []entry
-	for _, l := range lines(out) {
+	for _, l := range Lines(out) {
 		var raw map[string]any
 		if json.Unmarshal([]byte(l), &raw) != nil {
 			continue
@@ -80,12 +80,12 @@ func checkJournal(env *Env) []Finding {
 	case len(es) > 0:
 		return []Finding{{Severity: OK, Title: fmt.Sprintf("Quiet now; %d error(s) earlier this boot", len(es)), Detail: detail}}
 	}
-	return ok("No journal errors this boot")
+	return Pass("No journal errors this boot")
 }
 
 func checkCoredumps(env *Env) []Finding {
 	if !env.Run.LookPath("coredumpctl") {
-		return ok("coredumpctl not installed")
+		return Pass("coredumpctl not installed")
 	}
 	out, err := quiet(env, "coredumpctl", "list", "--no-pager", "--no-legend", "-q", "--since", since(bootTime(env)))
 	if err != nil {
@@ -93,7 +93,7 @@ func checkCoredumps(env *Env) []Finding {
 	}
 	from := recentSince(env)
 	recent, who := 0, map[string]int{}
-	rows := lines(out)
+	rows := Lines(out)
 	for _, l := range rows {
 		f := strings.Fields(l)
 		// "Thu 2026-12-04 10:00:00 PST  1234 1000 1000 SIGSEGV present /usr/bin/qs 1.2M"
@@ -116,7 +116,7 @@ func checkCoredumps(env *Env) []Finding {
 	case len(rows) > 0:
 		return []Finding{{Severity: Warn, Title: fmt.Sprintf("%d crash(es) earlier this boot", len(rows)), Detail: "Most this boot: " + top(who, 3), Remedy: remedy, Evidence: tail(rows, 6)}}
 	}
-	return ok("No crashes this boot")
+	return Pass("No crashes this boot")
 }
 
 // JournalErrors counts this boot's error-priority journal entries, for the baseline.

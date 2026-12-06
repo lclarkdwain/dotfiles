@@ -12,7 +12,7 @@ func checkReboot(env *Env) []Finding {
 		return []Finding{{Severity: Info, Title: "Cannot read the running kernel release"}}
 	}
 	if exists(env.Roots.SysPath(filepath.Join("usr/lib/modules", release))) {
-		return ok("Running kernel " + release + " is installed")
+		return Pass("Running kernel " + release + " is installed")
 	}
 	return []Finding{{
 		Severity: Error,

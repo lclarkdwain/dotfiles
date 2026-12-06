@@ -2,9 +2,7 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -68,10 +66,10 @@ func TestDoctorDismiss(t *testing.T) {
 
 func TestDoctorDismissRefusesErrors(t *testing.T) {
 	dir := t.TempDir()
-	f := emptyFake() // graphical-session.target reads inactive: an error
-	f.Outputs[fmt.Sprintf("pgrep -u %d -x Hyprland", os.Getuid())] = "1\n"
+	f := emptyFake()
+	f.Outputs["systemctl --failed --plain --no-legend"] = "x.service loaded failed failed X\n"
 	withFake(t, f)
-	code, _, errOut := runCLI(t, "--root", dir, "doctor", "dismiss", "session.graphical-target")
+	code, _, errOut := runCLI(t, "--root", dir, "doctor", "dismiss", "units.failed")
 	if code != ExitUsage || !strings.Contains(errOut, "cannot be dismissed") {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}

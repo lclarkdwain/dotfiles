@@ -13,7 +13,7 @@ func checkThemeRendered(env *Env) []Finding {
 		themed = themed || m.ID == "desktop/theme"
 	}
 	if !themed || exists(filepath.Join(env.Roots.State, "overdrive", "palette.json")) {
-		return ok("Theme rendered")
+		return Pass("Theme rendered")
 	}
 	return []Finding{{
 		Severity: Warn,

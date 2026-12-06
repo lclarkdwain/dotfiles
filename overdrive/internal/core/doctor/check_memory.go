@@ -48,7 +48,7 @@ func checkSwap(env *Env) []Finding {
 			Remedy:   "Enable the system/core/zram module, or `systemctl status systemd-zram-setup@zram0`",
 		}}
 	}
-	return ok(fmt.Sprintf("Swap %d MiB", m["SwapTotal"]/1024))
+	return Pass(fmt.Sprintf("Swap %d MiB", m["SwapTotal"]/1024))
 }
 
 var psiRe = regexp.MustCompile(`avg10=([0-9.]+)`)

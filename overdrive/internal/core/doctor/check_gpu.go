@@ -43,7 +43,7 @@ var vulkanFor = map[string]string{"amdgpu": "radeon", "i915": "intel", "xe": "in
 func checkVulkan(env *Env) []Finding {
 	gs := gpus(env)
 	if len(gs) == 0 {
-		return ok("No GPU with a bound driver")
+		return Pass("No GPU with a bound driver")
 	}
 	_, steamErr := env.Run.Output(env.Ctx, "pacman", "-Q", "steam")
 	var names, issues, pkgs []string
@@ -63,7 +63,7 @@ func checkVulkan(env *Env) []Finding {
 		}
 	}
 	if len(issues) == 0 {
-		return ok("Vulkan drivers present: " + strings.Join(names, ", "))
+		return Pass("Vulkan drivers present: " + strings.Join(names, ", "))
 	}
 	return []Finding{{
 		Severity: Warn,
@@ -78,20 +78,20 @@ var nvidiaEnvRe = regexp.MustCompile(`^(__GLX_VENDOR_LIBRARY_NAME|LIBVA_DRIVER_N
 // Left over from an NVIDIA setup, these send Vulkan, VA-API and GLX to a driver that is not there.
 func checkNvidiaEnv(env *Env) []Finding {
 	if exists(env.Roots.SysPath("proc/driver/nvidia/version")) {
-		return ok("NVIDIA driver loaded")
+		return Pass("NVIDIA driver loaded")
 	}
 	out, err := env.Run.Output(env.Ctx, "systemctl", "--user", "show-environment")
 	if err != nil {
-		return ok("Session environment not readable")
+		return Pass("Session environment not readable")
 	}
 	var bad []string
-	for _, l := range lines(out) {
+	for _, l := range Lines(out) {
 		if nvidiaEnvRe.MatchString(l) {
 			bad = append(bad, l)
 		}
 	}
 	if len(bad) == 0 {
-		return ok("No NVIDIA variables without the NVIDIA driver")
+		return Pass("No NVIDIA variables without the NVIDIA driver")
 	}
 	return []Finding{{
 		Severity: Warn,
@@ -103,7 +103,7 @@ func checkNvidiaEnv(env *Env) []Finding {
 
 func checkGPUFaults(env *Env) []Finding {
 	if len(gpus(env)) == 0 {
-		return ok("No GPU with a bound driver")
+		return Pass("No GPU with a bound driver")
 	}
 	es, err := journal(env, "-k")
 	if err != nil {
@@ -129,21 +129,21 @@ func checkGPUFaults(env *Env) []Finding {
 	case total > 0:
 		return []Finding{{Severity: Warn, Title: fmt.Sprintf("%d GPU fault(s) earlier this boot", total), Remedy: remedy, Evidence: tail(ev, 6)}}
 	}
-	return ok("No GPU faults this boot")
+	return Pass("No GPU faults this boot")
 }
 
 // NVIDIA's module is DKMS-built, so a kernel update can leave a kernel without it.
 func checkDKMS(env *Env) []Finding {
 	out, err := env.Run.Output(env.Ctx, "pacman", "-Qq")
 	if err != nil {
-		return ok("Package list not readable")
+		return Pass("Package list not readable")
 	}
 	dkms := false
-	for _, p := range lines(out) {
+	for _, p := range Lines(out) {
 		dkms = dkms || p == "nvidia-dkms" || p == "nvidia-open-dkms"
 	}
 	if !dkms {
-		return ok("No NVIDIA DKMS package")
+		return Pass("No NVIDIA DKMS package")
 	}
 	dirs, _ := filepath.Glob(env.Roots.SysPath("usr/lib/modules/*/updates/dkms"))
 	var stale []string
@@ -153,7 +153,7 @@ func checkDKMS(env *Env) []Finding {
 		}
 	}
 	if len(stale) == 0 {
-		return ok("NVIDIA module built for every installed kernel")
+		return Pass("NVIDIA module built for every installed kernel")
 	}
 	return []Finding{{
 		Severity: Error,

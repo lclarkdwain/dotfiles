@@ -22,12 +22,12 @@ const localBuild = "local-build"
 // library itself is reported, so a broken library does not implicate everything linked to it.
 func checkLibs(env *Env) []Finding {
 	if !env.Run.LookPath("pacman") {
-		return ok("pacman not installed")
+		return Pass("pacman not installed")
 	}
 	out, _ := quiet(env, "pacman", "-Qml")
 	type file struct{ owner, path string }
 	var files []file
-	for _, l := range lines(out) {
+	for _, l := range Lines(out) {
 		owner, p, _ := strings.Cut(l, " ")
 		if (strings.HasPrefix(p, "/usr/lib/") || strings.HasPrefix(p, "/usr/bin/")) && !strings.HasSuffix(p, "/") {
 			files = append(files, file{owner, p})
@@ -62,7 +62,7 @@ func checkLibs(env *Env) []Finding {
 		}
 	}
 	if len(ev) == 0 {
-		return ok("AUR and local builds load")
+		return Pass("AUR and local builds load")
 	}
 	remedy := "Rebuild them"
 	if aur := slices.DeleteFunc(slices.Clone(pkgs), func(p string) bool { return p == localBuild }); len(aur) > 0 {

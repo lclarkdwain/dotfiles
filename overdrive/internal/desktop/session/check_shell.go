@@ -1,4 +1,4 @@
-package doctor
+package session
 
 import (
 	"os"
@@ -6,26 +6,28 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"overdrive/internal/core/doctor"
 )
 
 func init() {
-	Register(Check{ID: "session.shell-duplicate", Category: "session", Run: checkShellDuplicate})
+	doctor.Register(doctor.Check{ID: "session.shell-duplicate", Category: "session", Run: checkShellDuplicate})
 }
 
-func checkShellDuplicate(env *Env) []Finding {
+func checkShellDuplicate(env *doctor.Env) []doctor.Finding {
 	pids := shellPIDs(env)
 	if len(pids) <= 1 {
-		return ok("At most one overdrive shell running")
+		return doctor.Pass("At most one overdrive shell running")
 	}
-	return []Finding{{
-		Severity: Error,
+	return []doctor.Finding{{
+		Severity: doctor.Error,
 		Title:    strconv.Itoa(len(pids)) + " overdrive shells are running",
 		Detail:   "PIDs " + strings.Join(pids, ", "),
 		Remedy:   "Run `overdrive shell restart` to leave exactly one",
 	}}
 }
 
-func shellPIDs(env *Env) []string {
+func shellPIDs(env *doctor.Env) []string {
 	files, _ := filepath.Glob(env.Roots.SysPath("proc/[0-9]*/cmdline"))
 	var pids []string
 	for _, f := range files {

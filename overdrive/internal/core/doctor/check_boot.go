@@ -43,10 +43,10 @@ func checkBoot(env *Env) []Finding {
 	}
 	title := fmt.Sprintf("Userspace boot %.1fs (baseline %.1fs)", us, b.UserspaceSeconds)
 	if us-b.UserspaceSeconds <= bootSlower {
-		return ok(title)
+		return Pass(title)
 	}
 	blame, _ := env.Run.Output(env.Ctx, "systemd-analyze", "blame", "--no-pager")
-	ev := lines(blame)
+	ev := Lines(blame)
 	if len(ev) > 5 {
 		ev = ev[:5]
 	}
@@ -60,7 +60,7 @@ func checkBoot(env *Env) []Finding {
 }
 
 func firstLine(s string) string {
-	if l := lines(s); len(l) > 0 {
+	if l := Lines(s); len(l) > 0 {
 		return l[0]
 	}
 	return ""

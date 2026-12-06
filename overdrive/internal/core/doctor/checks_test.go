@@ -149,17 +149,6 @@ func TestRTD3(t *testing.T) {
 	one(t, checkRTD3(env), OK)
 }
 
-func TestLockFallback(t *testing.T) {
-	env, fake := sandbox(t, map[string]string{"etc/pam.d/hyprlock": "auth include login\n"})
-	fake.Paths["hyprlock"] = true
-	one(t, checkLockFallback(env), OK)
-	fake.Paths["hyprlock"] = false // nothing installed: nothing broken
-	one(t, checkLockFallback(env), Info)
-	env, fake = sandbox(t, nil)
-	fake.Paths["hyprlock"] = true
-	one(t, checkLockFallback(env), Error)
-}
-
 func TestGroups(t *testing.T) {
 	group := "wheel:x:998:alice\ninput:x:994:bob,alice\ndocker:x:960:alice\nalicegroup:x:1000:\n"
 	env, fake := sandbox(t, map[string]string{"etc/group": group})
@@ -176,30 +165,11 @@ func TestGroups(t *testing.T) {
 	one(t, checkGroups(env), OK)
 }
 
-func TestShellDuplicate(t *testing.T) {
-	files := map[string]string{
-		"proc/100/cmdline": "qs\x00-c\x00overdrive\x00-n\x00-d\x00",
-		"proc/200/cmdline": "/usr/bin/quickshell\x00--config\x00overdrive\x00",
-		"proc/300/cmdline": "qs\x00-c\x00overdrive\x00ipc\x00call\x00lock\x00isLocked\x00",
-		"proc/400/cmdline": "qs\x00-c\x00other\x00",
-		"proc/500/cmdline": "",
-	}
-	env, _ := sandbox(t, files)
-	f := one(t, checkShellDuplicate(env), Error)
-	if f.Detail != "PIDs 100, 200" {
-		t.Fatalf("detail %q", f.Detail)
-	}
-	delete(files, "proc/200/cmdline")
-	env, _ = sandbox(t, files)
-	one(t, checkShellDuplicate(env), OK)
-}
-
 func TestAllChecksRegistered(t *testing.T) {
 	want := []string{"bluetooth.untrusted", "boot.userspace", "checkout.git", "firewall.active", "gpu.faults", "gpu.nvidia-dkms",
 		"gpu.nvidia-env", "gpu.nvidia-rtd3", "gpu.vulkan", "journal.coredumps", "journal.errors", "kernel.reboot-required",
-		"lock.fallback", "memory.swap", "memory.usage", "packages.broken-libs", "packages.orphans", "packages.overdrive", "packages.pacnew",
-		"security.groups", "session.graphical-target", "session.qt-theme", "session.roles", "session.shell-duplicate",
-		"snapshots.timeline", "storage.free", "theme.rendered", "time.ntp", "time.rtc", "units.failed"}
+		"memory.swap", "memory.usage", "packages.broken-libs", "packages.orphans", "packages.overdrive", "packages.pacnew",
+		"security.groups", "snapshots.timeline", "storage.free", "theme.rendered", "time.ntp", "time.rtc", "units.failed"}
 	var got []string
 	for _, c := range Checks() {
 		got = append(got, c.ID)

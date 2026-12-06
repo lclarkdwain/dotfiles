@@ -16,9 +16,9 @@ func checkOrphans(env *Env) []Finding {
 	if err != nil {
 		return []Finding{{Severity: Info, Title: "Cannot list orphaned packages", Detail: err.Error()}}
 	}
-	orphans := lines(out)
+	orphans := Lines(out)
 	if len(orphans) <= orphanLimit {
-		return ok(fmt.Sprintf("%d orphaned package(s)", len(orphans)))
+		return Pass(fmt.Sprintf("%d orphaned package(s)", len(orphans)))
 	}
 	return []Finding{{
 		Severity: Warn,

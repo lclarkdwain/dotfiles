@@ -1,33 +1,35 @@
-package doctor
+package session
 
 import (
 	"strconv"
 	"strings"
+
+	"overdrive/internal/core/doctor"
 )
 
 func init() {
-	Register(Check{ID: "session.roles", Category: "session", Run: checkRoles})
-	Register(Check{ID: "session.graphical-target", Category: "session", Run: checkGraphicalTarget})
-	Register(Check{ID: "session.qt-theme", Category: "session", Run: checkQtTheme})
+	doctor.Register(doctor.Check{ID: "session.roles", Category: "session", Run: checkRoles})
+	doctor.Register(doctor.Check{ID: "session.graphical-target", Category: "session", Run: checkGraphicalTarget})
+	doctor.Register(doctor.Check{ID: "session.qt-theme", Category: "session", Run: checkQtTheme})
 }
 
 // desktopRunning reports whether this user has a Hyprland session; over SSH, on a TTY or before
 // the first login there is none, and the session checks have nothing to judge.
-func desktopRunning(env *Env) bool {
+func desktopRunning(env *doctor.Env) bool {
 	_, err := env.Run.Output(env.Ctx, "pgrep", "-u", strconv.Itoa(env.UID), "-x", "Hyprland")
 	return err == nil
 }
 
-func noDesktop() []Finding {
-	return []Finding{{Severity: Info, Title: "No desktop session running: session checks skipped"}}
+func noDesktop() []doctor.Finding {
+	return []doctor.Finding{{Severity: doctor.Info, Title: "No desktop session running: session checks skipped"}}
 }
 
-func checkRoles(env *Env) []Finding {
+func checkRoles(env *doctor.Env) []doctor.Finding {
 	if !desktopRunning(env) {
 		return noDesktop()
 	}
 	var missing []string
-	if !active(env, true, "overdrive-shell.service") && len(shellPIDs(env)) == 0 {
+	if !doctor.Active(env, true, Unit) && len(shellPIDs(env)) == 0 {
 		missing = append(missing, "bar (overdrive shell)")
 	}
 	if _, err := env.Run.Output(env.Ctx, "busctl", "--user", "status", "org.freedesktop.Notifications"); err != nil {
@@ -40,24 +42,24 @@ func checkRoles(env *Env) []Finding {
 		}
 	}
 	if len(missing) == 0 {
-		return ok("Session complete: shell, notifications, idle, clipboard")
+		return doctor.Pass("Session complete: shell, notifications, idle, clipboard")
 	}
-	return []Finding{{
-		Severity: Warn,
+	return []doctor.Finding{{
+		Severity: doctor.Warn,
 		Title:    "Session roles unfilled: " + strings.Join(missing, ", "),
 		Remedy:   "`overdrive shell status`, then the session log: `journalctl --user -b -t Hyprland`",
 	}}
 }
 
-func checkGraphicalTarget(env *Env) []Finding {
+func checkGraphicalTarget(env *doctor.Env) []doctor.Finding {
 	if !desktopRunning(env) {
 		return noDesktop()
 	}
-	if active(env, true, "graphical-session.target") {
-		return ok("graphical-session.target active")
+	if doctor.Active(env, true, "graphical-session.target") {
+		return doctor.Pass("graphical-session.target active")
 	}
-	return []Finding{{
-		Severity: Error,
+	return []doctor.Finding{{
+		Severity: doctor.Error,
 		Title:    "graphical-session.target is inactive",
 		Detail:   "Session units (the shell, the doctor timer) will never start",
 		Remedy:   "`systemctl --user status graphical-session.target`",
@@ -65,25 +67,25 @@ func checkGraphicalTarget(env *Env) []Finding {
 }
 
 // uwsm hands services its env files, not Hyprland's env lines.
-func checkQtTheme(env *Env) []Finding {
+func checkQtTheme(env *doctor.Env) []doctor.Finding {
 	if _, err := env.Run.Output(env.Ctx, "uwsm", "check", "is-active"); err != nil {
-		return ok("Not a uwsm session")
+		return doctor.Pass("Not a uwsm session")
 	}
 	out, err := env.Run.Output(env.Ctx, "systemctl", "--user", "show-environment")
 	if err != nil {
-		return []Finding{{Severity: Info, Title: "Cannot read the session environment", Detail: err.Error()}}
+		return []doctor.Finding{{Severity: doctor.Info, Title: "Cannot read the session environment", Detail: err.Error()}}
 	}
 	var qt []string
-	for _, l := range lines(out) {
+	for _, l := range doctor.Lines(out) {
 		if l == "QT_QPA_PLATFORMTHEME=qt6ct" {
-			return ok("Session services get QT_QPA_PLATFORMTHEME=qt6ct")
+			return doctor.Pass("Session services get QT_QPA_PLATFORMTHEME=qt6ct")
 		}
 		if strings.HasPrefix(l, "QT_") {
 			qt = append(qt, l)
 		}
 	}
-	return []Finding{{
-		Severity: Warn,
+	return []doctor.Finding{{
+		Severity: doctor.Warn,
 		Title:    "Session services lack QT_QPA_PLATFORMTHEME=qt6ct",
 		Detail:   "Qt apps started by systemd lose their theme",
 		Remedy:   "Set it in ~/.config/uwsm/env",

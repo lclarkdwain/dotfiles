@@ -30,7 +30,7 @@ func checkPacnew(env *Env) []Finding {
 		return nil
 	})
 	if len(found) == 0 {
-		return ok("No .pacnew or .pacsave files")
+		return Pass("No .pacnew or .pacsave files")
 	}
 	evidence := found
 	if len(evidence) > pacnewEvidence {

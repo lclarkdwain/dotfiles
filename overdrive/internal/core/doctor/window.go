@@ -47,8 +47,8 @@ func quiet(env *Env, name string, args ...string) (string, error) {
 	return out, err
 }
 
-// active reports whether a systemd unit is active; user selects the user manager.
-func active(env *Env, user bool, unit string) bool {
+// Active reports whether a systemd unit is active, in the user manager when user is set.
+func Active(env *Env, user bool, unit string) bool {
 	args := []string{"is-active", unit}
 	if user {
 		args = append([]string{"--user"}, args...)

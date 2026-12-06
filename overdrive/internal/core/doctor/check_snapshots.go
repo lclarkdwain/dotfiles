@@ -17,12 +17,12 @@ const snapMaxAge = 2 * time.Hour
 
 func checkSnapshots(env *Env) []Finding {
 	if !env.Run.LookPath("snapper") {
-		return ok("snapper not installed")
+		return Pass("snapper not installed")
 	}
 	dir := env.Roots.SysPath("etc/snapper/configs")
 	ents, _ := os.ReadDir(dir)
 	if len(ents) == 0 {
-		return ok("No snapper configs")
+		return Pass("No snapper configs")
 	}
 	now := env.Now()
 	var ages, stale []string
@@ -32,7 +32,7 @@ func checkSnapshots(env *Env) []Finding {
 		if err != nil {
 			return []Finding{{Severity: Info, Title: "Cannot list snapshots for " + c, Detail: err.Error()}}
 		}
-		ls := lines(out) // number 0 is "current" and has an empty date, which lines drops
+		ls := Lines(out) // number 0 is "current" and has an empty date, which lines drops
 		if len(ls) == 0 {
 			ages = append(ages, c+":none")
 			if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > snapMaxAge {
@@ -59,7 +59,7 @@ func checkSnapshots(env *Env) []Finding {
 		if _, err := env.Run.Output(env.Ctx, "systemctl", "is-enabled", u); err != nil {
 			continue
 		}
-		if !active(env, false, u) {
+		if !Active(env, false, u) {
 			down = append(down, u)
 		}
 	}

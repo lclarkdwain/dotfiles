@@ -8,12 +8,12 @@ func init() {
 
 func checkFirewall(env *Env) []Finding {
 	for _, u := range []string{"nftables.service", "firewalld.service", "ufw.service"} {
-		if active(env, false, u) {
-			return ok("Firewall active: " + u)
+		if Active(env, false, u) {
+			return Pass("Firewall active: " + u)
 		}
 	}
 	if nftablesLoaded(env) {
-		return ok("Firewall active: nftables.service loaded its rules this boot")
+		return Pass("Firewall active: nftables.service loaded its rules this boot")
 	}
 	if !env.Run.LookPath("nft") {
 		return []Finding{{
@@ -43,7 +43,7 @@ func nftablesLoaded(env *Env) bool {
 		return false
 	}
 	ran, good, exit0 := false, false, false
-	for _, l := range lines(out) {
+	for _, l := range Lines(out) {
 		k, v, _ := strings.Cut(l, "=")
 		switch k {
 		case "Result":
