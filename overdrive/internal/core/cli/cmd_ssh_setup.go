@@ -180,7 +180,7 @@ func sshSetup(env *Env, args []string) int {
 		o.Note("warn", "%v", err)
 	}
 	for {
-		next, err := env.ask(question{ID: "test", Prompt: "Test the key now?", Choices: []string{"test", "later"}, Default: "test"})
+		next, err := env.ask(question{ID: "test", Prompt: "Once the key is added, test it?", Choices: []string{"test", "later"}, Default: "test"})
 		if err != nil || next != "test" {
 			o.Note("info", "test it later with: overdrive ssh test %s", *alias)
 			break
@@ -309,15 +309,15 @@ func (env *Env) offerKey(id ssh.Identity, pub, name, account string) error {
 			}
 		}
 	}
-	page := keyPages[id.HostName]
-	ipc := env.IPC()
-	if ipc.LookPath("wl-copy") {
-		_, _ = ipc.Output(env.Ctx, "wl-copy", "--", strings.TrimSpace(string(key)))
-		env.event("addkey", "The public key is copied. Add it at %s", page)
+	page, text := keyPages[id.HostName], strings.TrimSpace(string(key))
+	if env.Run.LookPath("wl-copy") && env.launch("wl-copy", "--", text) == nil {
+		env.event("addkey", "The public key is on the clipboard; sign in if asked, then paste it at %s", page)
 	} else {
-		env.event("addkey", "Add this public key at %s:\n%s", page, strings.TrimSpace(string(key)))
+		env.event("addkey", "Copy this public key and paste it at %s:\n\n%s\n", page, text)
 	}
-	_, _ = ipc.Output(env.Ctx, "xdg-open", page)
+	if err := env.launch("xdg-open", page); err != nil {
+		env.event("addkey", "could not open the page: %v", err)
+	}
 	return nil
 }
 
@@ -421,11 +421,12 @@ func sshCopy(env *Env, args []string) int {
 			continue
 		}
 		text := strings.TrimSpace(string(key))
-		if ipc := env.IPC(); ipc.LookPath("wl-copy") {
-			_, _ = ipc.Output(env.Ctx, "wl-copy", "--", text)
-		}
+		copied := env.Run.LookPath("wl-copy") && env.launch("wl-copy", "--", text) == nil
 		if !env.Out.JSON() {
 			env.Out.Printf("%s\n", text)
+			if copied {
+				env.Out.Printf("%s\n", env.Out.paint(dim, "copied to the clipboard"))
+			}
 		}
 		return env.Out.Finish(ExitOK, map[string]string{"alias": fs.Arg(0), "key": text, "file": env.Roots.ContractVars(f + ".pub")})
 	}

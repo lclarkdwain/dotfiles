@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 
 	"overdrive/internal/core/run"
 )
@@ -33,6 +34,27 @@ func (env *Env) IPC() run.Runner {
 		return sandboxIPC{env.Run, env.Out}
 	}
 	return env.Run
+}
+
+// launch starts a session helper that may leave a process behind (wl-copy serving the clipboard,
+// a browser) with no pipes, so nothing waits on it; it reports a quick failure. In a sandbox it prints.
+func (env *Env) launch(name string, args ...string) error {
+	if env.Roots.Sandbox {
+		_, err := env.IPC().Output(env.Ctx, name, args...)
+		return err
+	}
+	c := exec.Command(name, args...)
+	if err := c.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- c.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(3 * time.Second):
+		return nil
+	}
 }
 
 // Passthrough runs a command with the terminal attached and returns its exit code.
