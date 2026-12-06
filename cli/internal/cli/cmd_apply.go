@@ -115,7 +115,11 @@ func cmdApply(env *Env, args []string) int {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitFailed, nil)
 	}
-	return env.deploy(s, &data, preview)
+	code = env.deploy(s, &data, preview)
+	if code == ExitOK && !preview {
+		env.offerAUR(s.repo, res)
+	}
+	return code
 }
 
 func cmdUninstall(env *Env, args []string) int {

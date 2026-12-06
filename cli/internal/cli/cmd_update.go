@@ -337,7 +337,7 @@ func updateSystem(env *Env, s *setup, ackNews bool) int {
 	if code, msg := env.newsGate(u.paths.news, ackNews); code != ExitOK {
 		return u.finish(code, msg)
 	}
-	trust, err := pkgbuild.LoadTrust(filepath.Join(s.repo.Root, "packaging", "aur-trust.toml"))
+	trust, extOnly, err := env.aurTrust(s)
 	if err != nil {
 		return u.finish(ExitFailed, err.Error())
 	}
@@ -363,6 +363,18 @@ func updateSystem(env *Env, s *setup, ackNews bool) int {
 				}
 				o.Note("warn", "%s is now maintained by %s, not %s as reviewed; not built until aur-trust.toml is re-reviewed", h.Pkg.Name, now, h.Reviewed)
 			}
+		}
+	}
+	if env.Global.Yes { // an extension's commit must not lead to a root build nobody watched
+		var watched []string
+		aur = slices.DeleteFunc(aur, func(p update.Pkg) bool {
+			if extOnly[p.Name] {
+				watched = append(watched, p.Name)
+			}
+			return extOnly[p.Name]
+		})
+		if len(watched) > 0 {
+			o.Note("info", "%s: trusted only by an extension, so built on the next run without --yes", strings.Join(watched, ", "))
 		}
 	}
 	if env.Global.DryRun {
@@ -682,6 +694,7 @@ func (env *Env) buildInstallApply(s *setup, u *updateRun, all bool) int {
 		return u.finish(code, "apply failed")
 	}
 	env.offerCleanup(b.Packages, oldDeps)
+	env.offerAUR(s.repo, data.res)
 	u.prog.Set(update.PhasePostChecks, "Checking the result")
 	o.Printf("run overdrive doctor to check the result\n")
 	u.prog.Set(update.PhaseSnapshotPost, "Taking the post snapshot")

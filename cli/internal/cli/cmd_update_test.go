@@ -316,3 +316,34 @@ func TestTrusted(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateSystemYesSkipsExtensionTrusted(t *testing.T) {
+	sb := updateSandbox(t)
+	home := filepath.Join(sb, "home")
+	for p, c := range map[string]string{
+		".config/overdrive/host.toml": "schema = 1\nprofile = \"p\"\ncheckout = \"~/co\"\n[extensions.w]\nurl = \"u\"\npath = \"~/code/w\"\n",
+		"code/w/extension.toml":       "api = 1\nname = \"w\"\n",
+		"code/w/a/module.toml":        "summary = \"a\"\n",
+		"code/w/aur-trust.toml":       "[sketchy-bin]\nmaintainer = \"e\"\nreviewed = \"2026-12-06\"\n",
+	} {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	withFake(t, systemFake())
+	withNews(t, nil, nil)
+	withMaintainers(t, map[string]string{"paru": "m", "sketchy-bin": "e"})
+	calls := withSteps(t)
+	code, out, errOut := runCLI(t, "--root", sb, "--yes", "update", "--system")
+	if code != ExitOK || !strings.Contains(out, "2 AUR (2 on the trust list)") {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	if !strings.Contains(errOut, "sketchy-bin: trusted only by an extension, so built on the next run without --yes") {
+		t.Errorf("no note: %s", errOut)
+	}
+	for _, s := range *calls {
+		if strings.Contains(s, "paru --sudoflags") && (strings.Contains(s, "sketchy-bin") || !strings.Contains(s, " paru ")) {
+			t.Errorf("wrong AUR build: %s", s)
+		}
+	}
+}
