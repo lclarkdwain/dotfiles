@@ -80,6 +80,25 @@ func TestApplyEnablesUserUnits(t *testing.T) {
 		t.Errorf("unit steps missing or wrong:\n%s", out)
 	}
 
+	wants := filepath.Join(home, ".config/systemd/user/default.target.wants")
+	os.MkdirAll(wants, 0o755)
+	os.Symlink("../x.service", filepath.Join(wants, "x.service"))
+	os.Symlink("../other.service", filepath.Join(wants, "other.service"))
+	os.Remove(filepath.Join(home, "co/desktop/session/units/x.service"))
+	code, out, errOut = runCLI(t, "--root", sb, "apply")
+	if code != ExitOK {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if !strings.Contains(out, "systemctl --user stop x.service\n") || !strings.Contains(out, "systemctl --user reset-failed x.service\n") {
+		t.Errorf("removed unit not stopped and reset:\n%s", out)
+	}
+	if _, err := os.Lstat(filepath.Join(wants, "x.service")); err == nil {
+		t.Error("the removed unit's .wants link is still there")
+	}
+	if _, err := os.Lstat(filepath.Join(wants, "other.service")); err != nil {
+		t.Error("another unit's .wants link was removed")
+	}
+
 	os.WriteFile(filepath.Join(home, "co/desktop/session/units/y.service"), []byte("[Service]\nExecStart=/bin/true\n\n[Install]\nWantedBy=default.target\n"), 0o644)
 	if _, out, _ := runCLI(t, "--root", sb, "apply", "--no-enable"); strings.Contains(out, "enable") || !strings.Contains(out, "daemon-reload") {
 		t.Errorf("--no-enable still enabled, or skipped the reload:\n%s", out)

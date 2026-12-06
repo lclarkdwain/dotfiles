@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -254,24 +255,26 @@ func (s *setup) userUnits(ids []string) []string {
 
 // enableUserUnits reloads the user manager after unit files changed and enables the new ones
 // that have an [Install] section, plus the packaged units the modules list. Starting them is
-// left to the session (or `shell start`).
+// left to the session (or `shell start`). Units whose files went away are stopped and their
+// .wants links removed, which systemctl disable can no longer do once the file is gone.
 func (env *Env) enableUserUnits(r *engine.Result, packaged []string) error {
 	var changed bool
-	var enable []string
+	var enable, gone []string
 	for _, a := range r.Applied {
 		if !strings.HasPrefix(a.Path, "$XDG_CONFIG_HOME/systemd/user/") {
 			continue
 		}
 		changed = true
-		if a.Op == engine.OpRemove {
-			continue
-		}
 		abs, err := env.Roots.ExpandVars(a.Path)
 		if err != nil {
 			return err
 		}
 		// A drop-in (<unit>.d/override.conf) may carry [Install] but is not a unit.
 		if strings.Contains(strings.TrimPrefix(a.Path, "$XDG_CONFIG_HOME/systemd/user/"), "/") {
+			continue
+		}
+		if a.Op == engine.OpRemove {
+			gone = append(gone, filepath.Base(abs))
 			continue
 		}
 		// A template (foo@.service) needs an instance to enable.
@@ -286,7 +289,13 @@ func (env *Env) enableUserUnits(r *engine.Result, packaged []string) error {
 	if !changed && (len(packaged) == 0 || env.noEnable) {
 		return nil
 	}
+	if err := env.dropGoneUnits(gone); err != nil {
+		return err
+	}
 	steps := [][]string{{"--user", "daemon-reload"}}
+	if len(gone) > 0 {
+		steps = append(steps, append([]string{"--user", "reset-failed"}, gone...))
+	}
 	if len(enable) > 0 && !env.noEnable {
 		steps = append(steps, append([]string{"--user", "enable"}, enable...))
 	}
@@ -297,6 +306,34 @@ func (env *Env) enableUserUnits(r *engine.Result, packaged []string) error {
 		}
 		if _, err := env.Run.Output(env.Ctx, "systemctl", s...); err != nil {
 			return fmt.Errorf("systemctl %s: %w", strings.Join(s, " "), err)
+		}
+	}
+	return nil
+}
+
+// dropGoneUnits stops removed units (still loaded until the reload) and deletes the links that
+// enabled them; a unit that is not loaded or not running is not an error.
+func (env *Env) dropGoneUnits(gone []string) error {
+	if len(gone) == 0 {
+		return nil
+	}
+	if env.Roots.Sandbox {
+		env.Out.Printf("%s systemctl --user stop %s\n", env.Out.paint(dim, "sandbox, not run:"), strings.Join(gone, " "))
+	} else {
+		_, _ = env.Run.Output(env.Ctx, "systemctl", append([]string{"--user", "stop"}, gone...)...)
+	}
+	dir := filepath.Join(env.Roots.Config, "systemd", "user")
+	links, _ := filepath.Glob(filepath.Join(dir, "*.wants", "*"))
+	more, _ := filepath.Glob(filepath.Join(dir, "*.requires", "*"))
+	for _, l := range append(links, more...) {
+		if !slices.Contains(gone, filepath.Base(l)) {
+			continue
+		}
+		if fi, err := os.Lstat(l); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		if err := os.Remove(l); err != nil {
+			return err
 		}
 	}
 	return nil
