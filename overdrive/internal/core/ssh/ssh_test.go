@@ -354,3 +354,45 @@ func TestKnownHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAuthorized(t *testing.T) {
+	ed := "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	k, err := ParsePubKey("ssh-ed25519 " + ed + " me@laptop")
+	if err != nil || k.Fingerprint != Published["github.com"]["ssh-ed25519"] {
+		t.Fatalf("%+v %v", k, err)
+	}
+	for _, bad := range []string{
+		`command="x" ssh-ed25519 ` + ed,
+		"ssh-rsa " + ed,
+		"ssh-ed25519 " + ed + " a;b",
+		"ssh-ed25519 " + ed + "\nssh-ed25519 " + ed,
+		"ssh-ed25519 !!!",
+	} {
+		if _, err := ParsePubKey(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	file := filepath.Join(t.TempDir(), ".ssh", "authorized_keys")
+	write(t, file, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf mine\n")
+	now := time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)
+	if added, err := Authorize(file, k, "laptop", now); !added || err != nil {
+		t.Fatal(added, err)
+	}
+	if added, _ := Authorize(file, k, "laptop", now); added {
+		t.Error("added twice")
+	}
+	if _, err := Authorize(file, k, "Bad Name", now); err == nil {
+		t.Error("bad device accepted")
+	}
+	es, _ := ReadAuthorized(file)
+	if len(es) != 2 || es[0].Ours() || !es[1].Ours() || es[1].Device != "laptop" || es[1].Added != "2026-12-06" || !strings.HasPrefix(es[1].Options, `from="10.0.0.0/8`) {
+		t.Fatalf("%+v", es)
+	}
+	if n, err := Revoke(file, "laptop"); n != 1 || err != nil {
+		t.Fatal(n, err)
+	}
+	b, _ := os.ReadFile(file)
+	if string(b) != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf mine\n" {
+		t.Fatalf("left:\n%s", b)
+	}
+}

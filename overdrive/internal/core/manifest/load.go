@@ -54,9 +54,12 @@ var rootPrefixes = []string{
 	"etc/sddm.conf.d",
 	"etc/snapper/configs",
 	"usr/lib/modules-load.d",
+	"usr/lib/NetworkManager/dispatcher.d",
+	"usr/lib/systemd/resolved.conf.d",
 	// /etc only where the program reads no vendor directory.
 	"etc/scx_loader",
 	"etc/gamemode.ini",
+	"etc/ssh/sshd_config.d",
 }
 
 // LinkPrefix is where a system module's link may point: data its own root service writes.

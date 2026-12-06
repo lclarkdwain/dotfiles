@@ -3,6 +3,7 @@ package doctor
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"overdrive/internal/core/ssh"
 )
@@ -97,4 +98,72 @@ func fixSSH(env *Env, f Finding) [][]string {
 		return [][]string{{"overdrive", "ssh", "prune"}}
 	}
 	return nil
+}
+
+func init() {
+	Register(Check{ID: "ssh.server", Category: "ssh", Run: checkSSHServer})
+}
+
+// checkSSHServer catches the ways server mode locks its owner out or is exposed where it should
+// not be (ADR 0019). It looks only once the hardening drop-in is installed.
+func checkSSHServer(env *Env) []Finding {
+	if !exists(env.Roots.SysPath("etc/ssh/sshd_config.d/10-overdrive.conf")) {
+		return Pass("Server mode is off")
+	}
+	var out []Finding
+	if !inGroup(env.Roots.SysPath("etc/group"), "wheel", env.User) {
+		out = append(out, Finding{Severity: Error, Title: "You are not in wheel, so sshd refuses your logins",
+			Detail: "Server mode allows only the wheel group (AllowGroups wheel)",
+			Remedy: "`sudo usermod -aG wheel " + env.User + "`, or turn server mode off"})
+	}
+	es, _ := ssh.ReadAuthorized(filepath.Join(env.Roots.Home, ".ssh", "authorized_keys"))
+	usable := 0
+	for _, e := range es {
+		for _, t := range ssh.AcceptedTypes {
+			if e.Type == t {
+				usable++
+			}
+		}
+	}
+	if usable == 0 {
+		out = append(out, Finding{Severity: Warn, Title: "No authorized key that server mode accepts",
+			Detail: "Only ed25519 and security keys get in; nobody can log in yet",
+			Remedy: "Pair a device (`overdrive ssh pair --allow`) or `overdrive ssh authorize`"})
+	}
+	if b, err := os.ReadFile(env.Roots.SysPath("etc/overdrive/home-networks")); err != nil || len(Lines(string(b))) < 2 {
+		out = append(out, Finding{Severity: Info, Title: "No home network is marked",
+			Detail: "sshd is closed on every network until one is",
+			Remedy: "`overdrive ssh server home add` while on the home network"})
+	}
+	if t, err := readTrim(env.Roots.SysPath("sys/class/dmi/id/chassis_type")); err == nil {
+		switch t {
+		case "8", "9", "10", "11", "14", "30", "31", "32":
+			out = append(out, Finding{Severity: Warn, Title: "Server mode is on, on a laptop",
+				Detail: "It is meant for a machine that stays home; a laptop meets other networks",
+				Remedy: "Disable system/optional/sshd in the host file, then `overdrive apply`"})
+		}
+	}
+	if len(out) == 0 {
+		return Pass("Server mode: wheel, an accepted key and a home network")
+	}
+	return out
+}
+
+// inGroup reads /etc/group for a member, by name.
+func inGroup(groupFile, group, user string) bool {
+	b, err := os.ReadFile(groupFile)
+	if err != nil {
+		return false
+	}
+	for _, l := range Lines(string(b)) {
+		f := strings.Split(l, ":")
+		if len(f) == 4 && f[0] == group {
+			for _, m := range strings.Split(f[3], ",") {
+				if m == user {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

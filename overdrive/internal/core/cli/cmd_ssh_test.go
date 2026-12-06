@@ -353,3 +353,79 @@ func TestSSHGitHub(t *testing.T) {
 		t.Fatalf("backups %+v", ms)
 	}
 }
+
+func TestSSHServerHome(t *testing.T) {
+	sb := t.TempDir()
+	u1 := "0b7c1b8e-1111-4a3b-9c2d-123456789abc"
+	for p, c := range map[string]string{
+		"etc/nsswitch.conf": "hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns\n",
+		sshdDropIn:          "AllowGroups wheel\n",
+	} {
+		p = filepath.Join(sb, "sysroot", p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	withFake(t, &run.Fake{Outputs: map[string]string{
+		"nmcli -t -f NAME,UUID,TYPE,DEVICE connection show": `Home\:5G:` + u1 + `:802-11-wireless:wlan0` + "\nVPN:0b7c1b8e-3333-4a3b-9c2d-123456789abc:wireguard:wg0\nCafe:0b7c1b8e-2222-4a3b-9c2d-123456789abc:802-11-wireless:\n",
+		"systemctl is-active sshd.service":                  "active\n",
+		"systemctl is-active avahi-daemon.service":          "active\n",
+	}})
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "ssh", "server", "home", "add"); code != ExitOK {
+		t.Fatalf("%d\n%s%s", code, out, errOut)
+	}
+	b, _ := os.ReadFile(filepath.Join(sb, "sysroot", homeNetworksFile))
+	if !strings.Contains(string(b), u1+" Home:5G\n") {
+		t.Fatalf("home-networks:\n%s", b)
+	}
+	if code, _, _ := runCLI(t, "--root", sb, "--yes", "ssh", "server", "home", "add", "VPN"); code == ExitOK {
+		t.Fatal("a VPN was accepted as home")
+	}
+	if code, out, errOut := runCLI(t, "--root", sb, "ssh", "server", "names"); code != ExitOK || !strings.Contains(out, "mdns4_minimal [NOTFOUND=return] resolve") {
+		t.Fatalf("%d\n%s%s", code, out, errOut)
+	}
+	code, out, _ := runCLI(t, "--root", sb, "--json", "ssh", "server")
+	var res struct{ Data sshServerData }
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != ExitOK {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !res.Data.Installed || !res.Data.Reachable || !res.Data.MDNSNames || len(res.Data.Networks) != 2 || !res.Data.Networks[0].Home {
+		t.Fatalf("%+v", res.Data)
+	}
+	if code, _, _ := runCLI(t, "--root", sb, "ssh", "server", "home", "remove", "Home:5G"); code != ExitOK {
+		t.Fatal("remove")
+	}
+	if b, _ := os.ReadFile(filepath.Join(sb, "sysroot", homeNetworksFile)); strings.Contains(string(b), u1) {
+		t.Fatalf("still listed:\n%s", b)
+	}
+}
+
+func TestSSHAuthorizeRevoke(t *testing.T) {
+	ed := "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	other := "AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf"
+	sb, dir := sshSandbox(t, map[string]string{"authorized_keys": "ssh-ed25519 " + other + " mine\n"})
+	withFake(t, &run.Fake{Outputs: map[string]string{
+		"curl -fsSL --max-time 10 -- https://github.com/someone.keys": "ssh-ed25519 " + ed + "\nssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ\n",
+	}})
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "ssh", "authorize", "--github", "someone"); code != ExitOK || !strings.Contains(out+errOut, "skipped") {
+		t.Fatalf("%d\n%s%s", code, out, errOut)
+	}
+	if code, _, _ := runCLI(t, "--root", sb, "--yes", "ssh", "authorize", "--key", `command="sh" ssh-ed25519 `+ed, "--device", "x"); code != ExitOK {
+		t.Fatal("a refused key should be skipped, not fail")
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "authorized_keys"))
+	if strings.Count(string(b), "\n") != 2 || !strings.Contains(string(b), "overdrive:github-someone:") || strings.Contains(string(b), "command=") {
+		t.Fatalf("authorized_keys:\n%s", b)
+	}
+	if code, _, _ := runCLI(t, "--root", sb, "ssh", "revoke", "github-someone", "--confirm", "nope"); code == ExitOK {
+		t.Fatal("wrong confirm")
+	}
+	if code, _, _ := runCLI(t, "--root", sb, "ssh", "revoke", "mine", "--confirm", "mine"); code == ExitOK {
+		t.Fatal("revoked the user's own line")
+	}
+	if code, out, errOut := runCLI(t, "--root", sb, "ssh", "revoke", "github-someone", "--confirm", "github-someone"); code != ExitOK {
+		t.Fatalf("%d\n%s%s", code, out, errOut)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "authorized_keys")); string(b) != "ssh-ed25519 "+other+" mine\n" {
+		t.Fatalf("left:\n%s", b)
+	}
+}

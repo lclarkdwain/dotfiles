@@ -72,7 +72,8 @@ func ScanLine(line string, deny []string) []Hit {
 
 func allowedEmail(addr, domain string) bool {
 	domain = strings.ToLower(domain)
-	for _, ok := range []string{"example.com", "example.org"} {
+	// openssh.com names OpenSSH's own algorithms and extensions (sk-ssh-ed25519@openssh.com).
+	for _, ok := range []string{"example.com", "example.org", "openssh.com"} {
 		if domain == ok || strings.HasSuffix(domain, "."+ok) {
 			return true
 		}

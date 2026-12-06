@@ -46,6 +46,8 @@ func TestScanLine(t *testing.T) {
 		{"noreply " + "37160059+x" + "@" + "users.noreply.github.com", []string{"email address"}},
 		{"git clone git" + "@" + "github.com:me/repo.git", []string{}},
 		{"icon" + "@" + "2x.png", []string{}},
+		{"PubkeyAcceptedAlgorithms sk-ssh-ed25519" + "@" + "openssh.com", []string{}},
+		{"me" + "@" + "openssh.org", []string{"email address"}},
 		{"cd " + homeDir, []string{"home path"}},
 		{"cd " + macHome, []string{"home path"}},
 		{"no absolute /home/<user> paths", []string{}},

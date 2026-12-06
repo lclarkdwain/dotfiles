@@ -1,6 +1,6 @@
-summary = "OpenSSH server, with the firewall opening for it"
+summary  = "OpenSSH server for a machine that stays home: keys only, reachable on home networks only"
 requires = ["system/core/firewall"]
-units = ["sshd.service"]
+units    = ["sshd.service", "avahi-daemon.service"]
 
 [packages]
-repo = ["openssh"]
+repo = ["openssh", "avahi", "nss-mdns"]

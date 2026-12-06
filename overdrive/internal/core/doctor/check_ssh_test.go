@@ -38,3 +38,32 @@ func TestCheckSSH(t *testing.T) {
 		t.Errorf("fix %v", got)
 	}
 }
+
+func TestCheckSSHServer(t *testing.T) {
+	env, _ := sandbox(t, nil)
+	env.User = "me"
+	one(t, checkSSHServer(env), OK)
+	put := func(rel, body string) {
+		p := env.Roots.SysPath(rel)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(body), 0o644)
+	}
+	put("etc/ssh/sshd_config.d/10-overdrive.conf", "AllowGroups wheel\n")
+	put("etc/group", "wheel:x:998:other\n")
+	put("sys/class/dmi/id/chassis_type", "3\n")
+	got := map[Severity]int{}
+	for _, f := range checkSSHServer(env) {
+		got[f.Severity]++
+	}
+	if got[Error] != 1 || got[Warn] != 1 || got[Info] != 1 {
+		t.Fatalf("%v", got)
+	}
+	put("etc/group", "wheel:x:998:other,me\n")
+	put("etc/overdrive/home-networks", "# h\n0b7c1b8e-1111-4a3b-9c2d-123456789abc Home\n")
+	p := filepath.Join(env.Roots.Home, ".ssh", "authorized_keys")
+	os.MkdirAll(filepath.Dir(p), 0o700)
+	os.WriteFile(p, []byte("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl me\n"), 0o600)
+	one(t, checkSSHServer(env), OK)
+	put("sys/class/dmi/id/chassis_type", "10\n")
+	one(t, checkSSHServer(env), Warn)
+}
