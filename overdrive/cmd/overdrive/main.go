@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 
 	"overdrive/internal/core/cli"
 
@@ -15,5 +16,10 @@ import (
 )
 
 func main() {
-	os.Exit(cli.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	args := os.Args[1:]
+	// SSH_ASKPASS names a program, not a command line: overdrive-askpass is a link to this binary.
+	if filepath.Base(os.Args[0]) == "overdrive-askpass" {
+		args = append([]string{"askpass", "ask"}, args...)
+	}
+	os.Exit(cli.Main(args, os.Stdin, os.Stdout, os.Stderr))
 }

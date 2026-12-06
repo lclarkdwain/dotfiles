@@ -1,6 +1,7 @@
 //@ pragma IconTheme Papirus-Dark
 import QtQuick
 import Quickshell
+import qs.modules.askpass
 import qs.modules.bar
 import qs.modules.dashboard
 import qs.modules.hud
@@ -24,6 +25,7 @@ ShellRoot {
     // started here so scripts can reach `qs ipc call sounds` before any event has played
     readonly property var sounds: Sounds
 
+    Askpass {}
     Launcher {}
     Dashboard {}
     Notifications {}

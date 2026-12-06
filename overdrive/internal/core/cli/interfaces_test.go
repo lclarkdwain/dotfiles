@@ -74,7 +74,7 @@ func TestInterfacesJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &env); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if len(env.Data) != 4 || env.Data[0].Name != "compositor" || env.Data[0].Members[0].Kind != "do" || env.Data[0].Providers == nil {
+	if len(env.Data) != 5 || env.Data[1].Name != "compositor" || env.Data[1].Members[0].Kind != "do" || env.Data[1].Providers == nil {
 		t.Errorf("data %+v", env.Data)
 	}
 }

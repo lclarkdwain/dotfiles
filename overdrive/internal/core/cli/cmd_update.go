@@ -60,6 +60,8 @@ func (env *Env) trusted(argv []string) []string {
 	switch out[i] {
 	case "sudo":
 		out[i] = env.Roots.SysPath("usr/bin/sudo")
+	case "pkexec":
+		out[i] = env.Roots.SysPath("usr/bin/pkexec")
 	case "paru":
 		out[i] = env.Roots.SysPath("usr/bin/paru")
 		out = slices.Insert(out, i+1, "--sudo", env.Roots.SysPath("usr/bin/sudo"))

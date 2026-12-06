@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Overdrive's root-side steps when the shell runs them, through pkexec (ADR 0010, 0020):
+     only `/usr/bin/overdrive priv …`; in a terminal the same steps are printed sudo calls. -->
+<policyconfig>
+  <vendor>Overdrive</vendor>
+  <action id="org.overdrive.priv">
+    <description>Run one of Overdrive's root-side steps</description>
+    <message>Overdrive needs administrator rights to change a system setting</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/overdrive</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">priv</annotate>
+  </action>
+</policyconfig>

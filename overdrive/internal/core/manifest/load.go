@@ -43,6 +43,7 @@ var rootPrefixes = []string{
 	"usr/lib/systemd/system-preset",
 	"usr/lib/systemd/zram-generator.conf.d",
 	"usr/share/polkit-1/rules.d",
+	"usr/share/polkit-1/actions",
 	"usr/share/libalpm/hooks",
 	"usr/share/sddm/themes",
 	"usr/share/overdrive",

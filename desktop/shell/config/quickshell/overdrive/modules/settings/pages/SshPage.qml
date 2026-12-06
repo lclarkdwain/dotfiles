@@ -1,6 +1,6 @@
 // SSH (ADR 0019): identities, keys, known hosts, keys on GitHub and this machine's server mode.
-// The page only runs `overdrive ssh`; whatever needs a passphrase, sudo or a typed confirmation
-// opens a terminal.
+// The page only runs `overdrive ssh`. Root steps ask through polkit, key passphrases through the
+// shell's dialog; a typed confirmation, a new passphrase or a pairing still opens a terminal.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -345,13 +345,13 @@ Page {
             Button {
                 visible: root.server !== null && root.server.names_module && !root.server.mdns_names
                 text: "NAMES ON"
-                onClicked: root.inTerminal(["overdrive", "ssh", "server", "names"])
+                onClicked: root.background("NAMES ON", ["--yes", "ssh", "server", "names"])
             }
 
             Button {
                 visible: root.server !== null && root.server.installed
                 text: "CHECK SSHD"
-                onClicked: root.inTerminal(["overdrive", "ssh", "server", "check"])
+                onClicked: root.background("CHECK SSHD", ["ssh", "server", "check"])
             }
 
             Button {
@@ -376,7 +376,7 @@ Page {
 
             Button {
                 text: net.modelData.home ? "NOT HOME" : "MARK HOME"
-                onClicked: root.inTerminal(["overdrive", "ssh", "server", "home", net.modelData.home ? "remove" : "add", net.modelData.uuid])
+                onClicked: root.background(net.modelData.home ? "NOT HOME" : "MARK HOME", ["--yes", "ssh", "server", "home", net.modelData.home ? "remove" : "add", net.modelData.uuid])
             }
         }
     }

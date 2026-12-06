@@ -10,7 +10,7 @@ func TestDefinitionsLoad(t *testing.T) {
 	for _, i := range All() {
 		names = append(names, i.Name)
 	}
-	if got := strings.Join(names, " "); got != "compositor lock shell wallpaper" {
+	if got := strings.Join(names, " "); got != "askpass compositor lock shell wallpaper" {
 		t.Errorf("interfaces %q", got)
 	}
 	if l, _ := Lookup("lock"); l.Default != "lock" {

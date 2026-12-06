@@ -355,7 +355,8 @@ func (env *Env) ghAddKey(login, pub, name string) error {
 }
 
 // sshTest tries an alias: a git host by its greeting, any other host by running `true` there.
-// With --json it never prompts (BatchMode); in a terminal ssh may ask for the key's passphrase.
+// In a terminal ssh may ask for the key's passphrase; without one the shell's dialog asks, or
+// with no dialog it never prompts (BatchMode).
 func (env *Env) sshTest(alias string) (ok bool, account, detail string) {
 	defer func() {
 		if env.Roots.Sandbox {
@@ -377,12 +378,10 @@ func (env *Env) sshTestWith(config, alias string) (ok bool, account, detail stri
 	if env.Roots.Sandbox {
 		return false, "", "sandbox: not tested"
 	}
-	args := []string{"-F", config, "-o", "ConnectTimeout=10"}
-	if env.Out.JSON() || !IsTTY(env.Stdin) {
-		args = append(args, "-o", "BatchMode=yes")
-	}
+	extra, extraEnv := env.sshArgs()
+	args := append([]string{"-F", config, "-o", "ConnectTimeout=10"}, extra...)
 	if ssh.GitHost(s.HostName) {
-		out, err := env.Run.Output(env.Ctx, "ssh", append(append(args, "-T"), alias)...)
+		out, err := env.runSSH(extraEnv, append(append(args, "-T"), alias)...)
 		var ee *run.ExitError
 		if errors.As(err, &ee) {
 			out += "\n" + ee.Stderr
@@ -392,7 +391,7 @@ func (env *Env) sshTestWith(config, alias string) (ok bool, account, detail stri
 		}
 		return false, "", fmt.Sprintf("%s did not accept the key yet: %s", s.HostName, strings.TrimSpace(lastLine(out)))
 	}
-	if _, err := env.Run.Output(env.Ctx, "ssh", append(args, alias, "true")...); err != nil {
+	if _, err := env.runSSH(extraEnv, append(args, alias, "true")...); err != nil {
 		return false, "", fmt.Sprintf("%s: %v", alias, err)
 	}
 	return true, "", fmt.Sprintf("logged in to %s", s.Describe())

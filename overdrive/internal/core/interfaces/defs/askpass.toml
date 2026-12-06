@@ -1,0 +1,11 @@
+name = "askpass"
+version = 1
+providers = "one"
+summary = "Asks the user for a secret in a dialog: SSH passphrases for Overdrive's own ssh runs"
+default = "ask"
+
+[[members]]
+name = "ask"
+kind = "do"
+since = 1
+summary = "show PROMPT, print the answer on stdout; exit 1 when cancelled"

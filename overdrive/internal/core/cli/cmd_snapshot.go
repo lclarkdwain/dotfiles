@@ -98,7 +98,12 @@ func (env *Env) privStep(verb string, args ...string) int {
 	if env.Roots.Sandbox {
 		return cmdPriv(env, a)
 	}
-	argv := append([]string{"sudo", env.Roots.SysPath("usr/bin/overdrive"), "priv"}, a...)
+	// With no terminal for sudo to ask on (the shell's pages), polkit's agent asks (ADR 0020).
+	elevate := "sudo"
+	if !IsTTY(env.Stdin) {
+		elevate = "pkexec"
+	}
+	argv := append([]string{elevate, env.Roots.SysPath("usr/bin/overdrive"), "priv"}, a...)
 	fmt.Fprintf(env.Stdout, "==> %s\n", strings.Join(argv, " "))
 	run := env.trusted(argv)
 	c := exec.CommandContext(env.Ctx, run[0], run[1:]...)

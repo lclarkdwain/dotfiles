@@ -522,6 +522,7 @@ func (p *Plan) renderMain(version, tarSHA string) string {
 	w("\npackage() {\n")
 	w("\tcd \"$srcdir/%s\"\n", SrcDir)
 	w("\tinstall -Dm755 overdrive/overdrive \"$pkgdir/usr/bin/overdrive\"\n")
+	w("\tln -s overdrive \"$pkgdir/usr/bin/overdrive-askpass\"\n")
 	w("\tinstall -d \"$pkgdir/usr/share/overdrive\"\n")
 	if len(p.dirs) > 0 {
 		w("\tcp -r --preserve=mode %s \"$pkgdir/usr/share/overdrive/\"\n", strings.Join(quoteAll(p.dirs), " "))
