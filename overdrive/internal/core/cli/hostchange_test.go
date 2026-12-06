@@ -150,3 +150,15 @@ func TestHostProfileAndExtensionRemove(t *testing.T) {
 		t.Fatal("the clone went without --delete-clone")
 	}
 }
+
+// The page reads these lists' lengths: they are [] when empty, never null.
+func TestHostChangeJSONLists(t *testing.T) {
+	sb, _ := hostSandbox(t)
+	withFake(t, &run.Fake{})
+	_, out, _ := runCLI(t, "--root", sb, "--json", "module", "disable", "desktop/base", "--plan")
+	for _, k := range []string{`"turns_on": []`, `"packages_to_install": []`, `"packages_no_longer_needed": []`} {
+		if !strings.Contains(out, k) {
+			t.Errorf("no %s in\n%s", k, out)
+		}
+	}
+}

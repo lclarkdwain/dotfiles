@@ -18,11 +18,14 @@ import (
 const hostBackupsKept = 20
 
 type hostChangeData struct {
-	Changes []string     `json:"changes"`
-	On      []string     `json:"turns_on"`
-	Off     []string     `json:"turns_off"`
-	Install []string     `json:"packages_to_install"`
+	Changes []string `json:"changes"`
+	On      []string `json:"turns_on"`
+	Off     []string `json:"turns_off"`
+	Install []string `json:"packages_to_install"`
+	// Leaving are offered for removal after the apply: Overdrive's own packages and dependencies
+	// it installed. Kept are no longer needed but were installed by the user; nothing removes them.
 	Leaving []string     `json:"packages_no_longer_needed"`
+	Kept    []string     `json:"packages_left_installed"`
 	Plan    *engine.Plan `json:"plan"`
 	Backup  string       `json:"backup,omitempty"`
 	Written bool         `json:"written"`
@@ -80,13 +83,19 @@ func (env *Env) changeHost(edit hostEdit, planOnly, noApply bool) int {
 	if err != nil {
 		return fail(err)
 	}
-	d := hostChangeData{Changes: changes}
+	d := hostChangeData{Changes: changes, Install: []string{}, Leaving: []string{}, Kept: []string{}}
 	d.On, d.Off = moduleDiff(oldRes, res)
 	oldWant, want := wantedFrom(oldRes), wantedFrom(res)
-	d.Install = env.missingPackages(want)
+	d.Install = append(d.Install, env.missingPackages(want)...)
+	deps, _ := env.Run.Output(env.Ctx, "pacman", "-Qqd")
+	asDep := strings.Fields(deps)
 	for _, p := range oldWant {
-		if !slices.Contains(want, p) && !slices.Contains(d.Leaving, p) {
+		switch {
+		case slices.Contains(want, p) || slices.Contains(d.Leaving, p) || slices.Contains(d.Kept, p):
+		case strings.HasPrefix(p, "overdrive-") || slices.Contains(asDep, p):
 			d.Leaving = append(d.Leaving, p)
+		case len(env.missingPackages([]string{p})) == 0:
+			d.Kept = append(d.Kept, p)
 		}
 	}
 	s.host, s.repo = nh, repo
@@ -105,6 +114,7 @@ func (env *Env) changeHost(edit hostEdit, planOnly, noApply bool) int {
 	list("turns off:", d.Off)
 	list("packages to install:", d.Install)
 	list("packages no longer needed (removal asks separately):", d.Leaving)
+	list("no longer needed, but you installed them, so they stay:", d.Kept)
 	keep := 0
 	for _, a := range d.Plan.Actions {
 		if a.Op == engine.OpKeep {
@@ -166,6 +176,7 @@ func (env *Env) changeHost(edit hostEdit, planOnly, noApply bool) int {
 
 // moduleDiff lists the modules a change turns on and off.
 func moduleDiff(old, now *manifest.Resolution) (on, off []string) {
+	on, off = []string{}, []string{}
 	ids := func(r *manifest.Resolution) map[string]bool {
 		m := map[string]bool{}
 		for _, x := range r.Enabled {

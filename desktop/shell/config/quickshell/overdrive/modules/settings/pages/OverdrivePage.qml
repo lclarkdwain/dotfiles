@@ -1,0 +1,349 @@
+// What this machine runs (ADR 0020): profile, modules with switches, extensions. Every change
+// goes through the overdrive CLI, which plans, asks and writes the host file.
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.components
+import qs.services
+import qs.theme
+import ".."
+
+Page {
+    id: root
+
+    property var host: null
+    property var modules: []
+    property var extensions: []
+    // module id -> wanted on/off, only where it differs from now
+    property var pending: ({})
+    // the CLI's plan for the pending changes
+    property var review: null
+    property string error: ""
+    property bool busy: false
+    property string filter: ""
+
+    readonly property var pendingArgs: Object.keys(pending).sort().map(id => id + "=" + (pending[id] ? "on" : "off"))
+    readonly property bool needsRoot: review !== null && (review.packages_to_install.length > 0 || review.packages_no_longer_needed.length > 0)
+
+    readonly property var groups: {
+        const order = [];
+        const by = {};
+        const rows = modules.filter(m => filter === "" || (m.id + " " + m.summary).toLowerCase().includes(filter.toLowerCase()));
+        for (const m of rows) {
+            const p = m.id.split("/");
+            const name = m.origin ? "EXTENSION " + m.origin.toUpperCase() : (p.length > 2 ? p[0] + " " + p[1] : p[0]).toUpperCase();
+            if (!by[name]) {
+                by[name] = [];
+                order.push(name);
+            }
+            by[name].push(m);
+        }
+        return order.map(n => ({ name: n, rows: by[n] }));
+    }
+
+    function load() {
+        error = "";
+        hostP.running = true;
+        modP.running = true;
+        extP.running = true;
+    }
+
+    // the CLI's --json envelope; questions and events come as single lines before it
+    function envelope(text) {
+        try {
+            return JSON.parse(text);
+        } catch (e) {
+            const lines = text.trim().split("\n");
+            try {
+                return JSON.parse(lines[lines.length - 1]);
+            } catch (e2) {
+                return null;
+            }
+        }
+    }
+
+    function errorsOf(env) {
+        if (!env)
+            return "overdrive gave no answer";
+        return (env.messages || []).filter(m => m.level === "error").map(m => m.text).join("\n");
+    }
+
+    function wanted(m) {
+        return m.id in pending ? pending[m.id] : m.state === "enabled";
+    }
+
+    function flip(m) {
+        const p = Object.assign({}, pending);
+        const now = m.state === "enabled";
+        if (m.id in p)
+            delete p[m.id];
+        else
+            p[m.id] = !now;
+        pending = p;
+        review = null;
+    }
+
+    function quote(s) {
+        return "'" + String(s).replace(/'/g, "'\\''") + "'";
+    }
+
+    // commands that need a password or an answer run in a terminal
+    function inTerminal(args) {
+        Quickshell.execDetached([...Config.terminal, "sh", "-c", args.map(quote).join(" ") + "; printf '\\npress enter to close'; read -r _"]);
+    }
+
+    function startReview() {
+        busy = true;
+        error = "";
+        planP.command = ["overdrive", "--json", "module", "set", ...pendingArgs, "--plan"];
+        planP.running = true;
+    }
+
+    function apply() {
+        if (needsRoot) {
+            inTerminal(["overdrive", "module", "set", ...pendingArgs]);
+            pending = {};
+            review = null;
+            return;
+        }
+        busy = true;
+        applyP.command = ["overdrive", "--json", "--yes", "module", "set", ...pendingArgs];
+        applyP.running = true;
+    }
+
+    Component.onCompleted: load()
+
+    Process {
+        id: hostP
+        command: ["overdrive", "--json", "host", "show"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const env = root.envelope(text);
+                root.host = env ? env.data : null;
+                if (!root.host)
+                    root.error = root.errorsOf(env);
+            }
+        }
+    }
+
+    Process {
+        id: modP
+        command: ["overdrive", "--json", "module", "list"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const env = root.envelope(text);
+                root.modules = env && env.data ? env.data : [];
+            }
+        }
+    }
+
+    Process {
+        id: extP
+        command: ["overdrive", "--json", "extension", "list"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const env = root.envelope(text);
+                root.extensions = env && env.data ? env.data : [];
+            }
+        }
+    }
+
+    Process {
+        id: planP
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const env = root.envelope(text);
+                root.busy = false;
+                if (env && env.data && env.data.changes) {
+                    const d = env.data;
+                    for (const k of ["changes", "turns_on", "turns_off", "packages_to_install", "packages_no_longer_needed", "packages_left_installed"])
+                        d[k] = d[k] || [];
+                    d.plan = d.plan || { actions: [] };
+                    root.review = d;
+                } else {
+                    root.review = null;
+                    root.error = root.errorsOf(env);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: applyP
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const env = root.envelope(text);
+                root.busy = false;
+                if (!env || env.exit !== 0)
+                    root.error = root.errorsOf(env) || "the apply stopped (exit " + (env ? env.exit : "?") + ")";
+                root.pending = {};
+                root.review = null;
+                root.load();
+            }
+        }
+    }
+
+    Timer {
+        id: reloadLater
+        interval: 800
+        onTriggered: root.load()
+    }
+
+    // the host file decides what is on: reload when anything changes it (this page, a terminal, an editor)
+    FileView {
+        path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/overdrive/host.toml"
+        watchChanges: true
+        onFileChanged: reloadLater.restart()
+    }
+
+    // ---- this machine
+    Heading { text: "THIS MACHINE" }
+
+    SettingRow {
+        label: root.host ? "PROFILE  " + root.host.profile.toUpperCase() : "PROFILE"
+        description: root.host ? root.host.mode.toUpperCase() + " MODE  //  " + root.host.hardware.gpu.join(" + ").toUpperCase() + " · " + (root.host.hardware.chassis || "?").toUpperCase() + " · " + Redact.mask((root.host.hardware.vendor || "?").toUpperCase()) + (root.host.hardware_detected ? "  (DETECTED)" : "  (FROM THE HOST FILE)") + "\nHardware is edited by hand in " + root.host.file : "Reading the host file…"
+
+        Button {
+            text: "REFRESH"
+            enabled: !root.busy
+            onClicked: root.load()
+        }
+    }
+
+    Note {
+        visible: root.error !== ""
+        width: parent.width
+        wrapMode: Text.Wrap
+        elide: Text.ElideNone
+        color: Theme.alert
+        text: root.error
+    }
+
+    // ---- pending changes and their review
+    SettingRow {
+        visible: root.pendingArgs.length > 0
+        label: root.pendingArgs.length + (root.pendingArgs.length === 1 ? " CHANGE" : " CHANGES")
+        description: root.review === null ? root.pendingArgs.join("   ") : root.review.changes.join("\n") + (root.review.turns_on.length ? "\nTurns on: " + root.review.turns_on.join(", ") : "") + (root.review.turns_off.length ? "\nTurns off: " + root.review.turns_off.join(", ") : "") + (root.review.packages_to_install.length ? "\nInstalls: " + root.review.packages_to_install.join(" ") : "") + (root.review.packages_no_longer_needed.length ? "\nOffered for removal after the apply: " + root.review.packages_no_longer_needed.join(" ") : "") + (root.review.packages_left_installed.length ? "\nStays installed (you installed it; remove with pacman if you like): " + root.review.packages_left_installed.join(" ") : "") + "\n" + (root.review.plan.actions || []).filter(a => a.op !== "keep").length + " files change" + (root.needsRoot ? "\nPackages need your password: APPLY opens a terminal." : "")
+
+        Row {
+            spacing: 8
+
+            Button {
+                text: "DISCARD"
+                enabled: !root.busy
+                onClicked: {
+                    root.pending = {};
+                    root.review = null;
+                }
+            }
+
+            Button {
+                visible: root.review === null
+                text: root.busy ? "PLANNING…" : "REVIEW"
+                primary: true
+                enabled: !root.busy
+                onClicked: root.startReview()
+            }
+
+            Button {
+                visible: root.review !== null
+                text: root.busy ? "APPLYING…" : "APPLY"
+                primary: true
+                enabled: !root.busy
+                onClicked: root.apply()
+            }
+        }
+    }
+
+    // ---- modules
+    Heading { text: "MODULES : " + root.modules.filter(m => m.state === "enabled").length + " ON" }
+
+    Field {
+        width: parent.width
+        hint: "FILTER MODULES"
+        onTextChanged: root.filter = text
+    }
+
+    Repeater {
+        model: root.groups
+
+        Column {
+            id: group
+
+            required property var modelData
+
+            width: parent.width
+            spacing: 0
+
+            Note { text: group.modelData.name }
+
+            Repeater {
+                model: group.modelData.rows
+
+                SettingRow {
+                    id: row
+
+                    required property var modelData
+                    readonly property bool filtered: modelData.state === "filtered"
+                    readonly property bool changed: modelData.id in root.pending
+
+                    label: modelData.id.split("/").pop().toUpperCase() + (changed ? (root.pending[modelData.id] ? "  // TURNS ON" : "  // TURNS OFF") : "")
+                    description: modelData.summary + "\n" + modelData.id + (filtered ? "  //  NOT FOR THIS MACHINE: " + modelData.reason : "") + (modelData.state === "disabled" ? "  //  OFF IN THE HOST FILE" : "") + (modelData.required_by.length ? "  //  NEEDED BY " + modelData.required_by.join(", ") : "")
+
+                    Toggle {
+                        on: root.wanted(row.modelData)
+                        opacity: row.filtered ? 0.35 : 1
+                        onToggled: if (!row.filtered && !root.busy) root.flip(row.modelData)
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- extensions
+    Heading { text: "EXTENSIONS : " + root.extensions.length }
+
+    Repeater {
+        model: root.extensions
+
+        SettingRow {
+            id: ext
+
+            required property var modelData
+
+            label: modelData.name.toUpperCase()
+            description: Redact.mask(modelData.path) + "\n" + (modelData.cloned ? modelData.modules.length + " modules" + (modelData.incoming > 0 ? "  //  " + modelData.incoming + " incoming (update to pull)" : "") : "not cloned yet")
+
+            Button {
+                text: "REMOVE"
+                danger: true
+                enabled: !root.busy
+                onClicked: root.inTerminal(["overdrive", "extension", "remove", ext.modelData.name])
+            }
+        }
+    }
+
+    SettingRow {
+        label: "ADD AN EXTENSION"
+        description: "A git repository of your own modules. Opens a terminal: it may set up an SSH key first."
+
+        Row {
+            spacing: 8
+
+            Field {
+                id: url
+                width: 260
+                hint: "GIT URL"
+            }
+
+            Button {
+                text: "ADD"
+                enabled: url.text.trim() !== "" && !root.busy
+                onClicked: {
+                    root.inTerminal(["overdrive", "extension", "add", url.text.trim()]);
+                    url.text = "";
+                }
+            }
+        }
+    }
+}
