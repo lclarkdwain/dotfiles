@@ -190,7 +190,7 @@ _claude-term-unmark() {
 
 # Settings both accounts share (status line etc.), layered over each account's
 # own settings.json via --settings so an update here reaches both.
-: ${CLAUDE_SHARED_SETTINGS:=${XDG_DATA_HOME:-$HOME/.local/share}/overdrive/claude/settings.shared.json}
+: ${CLAUDE_SHARED_SETTINGS:=${XDG_DATA_HOME:-$HOME/.local/share}/claude-shared/settings.shared.json}
 
 _claude-shared-settings() {
   [[ -r $CLAUDE_SHARED_SETTINGS ]] && print -rl -- --settings "$CLAUDE_SHARED_SETTINGS"
