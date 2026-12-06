@@ -53,8 +53,9 @@ Page {
         return "'" + String(s).replace(/'/g, "'\\''") + "'";
     }
 
+    // the page reloads when the terminal's command ends, and once soon after it opens
     function inTerminal(args) {
-        Quickshell.execDetached([...Config.promptTerminal, "sh", "-c", args.map(quote).join(" ") + "; printf '\\npress enter to close'; read -r _"]);
+        Quickshell.execDetached([...Config.promptTerminal, "sh", "-c", args.map(quote).join(" ") + "; qs -c overdrive ipc call sshpage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
         reloadLater.restart();
     }
 
@@ -146,6 +147,11 @@ Page {
                 root.load();
             }
         }
+    }
+
+    IpcHandler {
+        target: "sshpage"
+        function reload(): void { root.load(); }
     }
 
     Timer {
@@ -391,7 +397,10 @@ Page {
             Button {
                 text: "PAIR"
                 enabled: peer.text.trim() !== ""
-                onClicked: root.inTerminal(["overdrive", "ssh", "pair", peer.text.trim()])
+                onClicked: {
+                    root.inTerminal(["overdrive", "ssh", "pair", peer.text.trim()]);
+                    peer.text = "";
+                }
             }
         }
     }
