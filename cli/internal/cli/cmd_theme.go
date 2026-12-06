@@ -464,14 +464,15 @@ func (env *Env) moduleThemeTargets() ([]themeOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := env.Roots.SysPath("usr/share/overdrive")
+	dir, checkout := env.Roots.SysPath("usr/share/overdrive"), ""
 	if h.Mode == "dev" {
-		dir = h.Checkout
-		if rest, ok := strings.CutPrefix(dir, "~/"); ok {
-			dir = filepath.Join(env.Roots.Home, rest)
+		checkout = h.Checkout
+		if rest, ok := strings.CutPrefix(checkout, "~/"); ok {
+			checkout = filepath.Join(env.Roots.Home, rest)
 		}
+		dir = checkout
 	}
-	repo, err := manifest.LoadRepo(dir)
+	repo, err := env.loadModules(h, dir, checkout, true)
 	if err != nil {
 		return nil, err
 	}

@@ -130,3 +130,19 @@ func TestCanonical(t *testing.T) {
 		}
 	}
 }
+
+func TestAddExtensionAllOrNothing(t *testing.T) {
+	r := extRepo(t)
+	old := r.Modules["personal/claude"]
+	err := r.AddExtension("personal", tree(t, map[string]string{
+		"extension.toml":     "schema = 1\nname = \"personal\"\n",
+		"claude/module.toml": "summary = \"new\"\n",
+		"bad/module.toml":    "summary = \"b\"\n[hooks]\npost_apply = [\"x\"]\n",
+	}))
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if r.Modules["personal/claude"] != old || r.Modules["personal/bad"] != nil || len(r.Modules) != 3 {
+		t.Fatalf("modules after a failed load: %v", sortedIDs(r.Modules))
+	}
+}

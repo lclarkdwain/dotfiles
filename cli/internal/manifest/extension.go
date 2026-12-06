@@ -61,6 +61,7 @@ func (r *Repo) AddExtension(name, dir string) error {
 	}
 	var errs []error
 	var added []*Module
+	replaced := map[string]*Module{}
 	for _, d := range dirs {
 		id := name + "/" + d
 		m, err := loadModule(filepath.Join(dir, d), id, User)
@@ -73,6 +74,9 @@ func (r *Repo) AddExtension(name, dir string) error {
 			errs = append(errs, fmt.Errorf("module %s: already loaded from %s", id, old.Dir))
 			continue
 		}
+		if old, ok := r.Modules[id]; ok {
+			replaced[id] = old
+		}
 		r.Modules[id] = m
 		added = append(added, m)
 	}
@@ -81,7 +85,16 @@ func (r *Repo) AddExtension(name, dir string) error {
 		errs = append(errs, r.validateExtensionModule(m)...)
 	}
 	errs = append(errs, validateRequires(r)...)
-	return errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil {
+		for _, m := range added { // all or nothing, so a caller may skip a broken extension
+			delete(r.Modules, m.ID)
+		}
+		for id, old := range replaced {
+			r.Modules[id] = old
+		}
+		return err
+	}
+	return nil
 }
 
 // extensionModules returns the module directories of an extension: each directly under its root.

@@ -263,3 +263,32 @@ func TestFileInsideALinkedParentIsBlocked(t *testing.T) {
 		t.Error("planning wrote through the link")
 	}
 }
+
+func TestReleaseLinksExtensionFiles(t *testing.T) {
+	f := newFixture(t, "release")
+	own := f.module("desktop/a", map[string]string{"config/a/x": "x", "bin/a": "x"})
+	ext := f.module("w/b", map[string]string{"config/b/x": "x", "bin/b": "x", "units/b.service": "x"})
+	ext.Origin = "w"
+	kinds := map[string]ledger.Kind{}
+	for _, a := range f.plan(own, ext).Actions {
+		kinds[a.Path] = a.Kind
+	}
+	want := map[string]ledger.Kind{
+		"$XDG_CONFIG_HOME/a/x":                    ledger.KindCopy,
+		"$XDG_CONFIG_HOME/b/x":                    ledger.KindLink,
+		"$HOME/.local/bin/b":                      ledger.KindLink,
+		"$XDG_CONFIG_HOME/systemd/user/b.service": ledger.KindLink,
+	}
+	if len(kinds) != len(want) {
+		t.Fatalf("actions = %v", kinds)
+	}
+	for p, k := range want {
+		if kinds[p] != k {
+			t.Errorf("%s: kind %v, want %v", p, kinds[p], k)
+		}
+	}
+	f.apply(f.plan(own, ext))
+	if got, err := os.Readlink(filepath.Join(f.roots.Home, ".local/bin/b")); err != nil || got != filepath.Join(ext.Dir, "bin/b") {
+		t.Fatalf("bin/b link = %q, %v", got, err)
+	}
+}

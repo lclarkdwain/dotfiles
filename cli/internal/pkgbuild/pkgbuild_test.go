@@ -419,3 +419,34 @@ func TestFingerprint(t *testing.T) {
 		t.Error("a new dependency kept the module's fingerprint")
 	}
 }
+
+func TestGenerateSkipsExtensionFiles(t *testing.T) {
+	repo, mods := fixture(t)
+	ext := t.TempDir()
+	for _, p := range []string{"module.toml", "bin/ext-tool", "units/ext.service"} {
+		if err := os.MkdirAll(filepath.Join(ext, filepath.Dir(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(ext, p), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mods = append(mods, &manifest.Module{ID: "w/tool", Dir: ext, Scope: manifest.User, Origin: "w",
+		Packages: manifest.Packages{Repo: []string{"jq"}, AUR: []string{"ext-aur"}}})
+	plan, err := Generate(input(repo, mods))
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := render(t, plan)["overdrive"].PKGBUILD
+	if !strings.Contains(main, "'jq'") {
+		t.Errorf("extension repo package missing from depends:\n%s", main)
+	}
+	for _, no := range []string{"ext-tool", "ext.service", "ext-aur"} {
+		if strings.Contains(main, no) {
+			t.Errorf("%s leaked into the package:\n%s", no, main)
+		}
+	}
+	if strings.Contains(strings.Join(plan.AUR, " "), "ext-aur") {
+		t.Errorf("AUR = %v", plan.AUR)
+	}
+}

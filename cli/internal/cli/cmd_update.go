@@ -596,7 +596,7 @@ func (env *Env) outdatedPackages(s *setup, all bool) ([]string, error) {
 // wantedPackages lists what the enabled modules install: each system module's overdrive-*
 // package and the user modules' repo packages. A host.toml change alters it with no commit.
 func (env *Env) wantedPackages(s *setup) []string {
-	repo, err := manifest.LoadRepo(s.checkout)
+	repo, err := env.loadModules(s.host, s.checkout, s.checkout, false)
 	if err != nil {
 		return nil
 	}
@@ -756,7 +756,7 @@ type resolved struct {
 
 // resolvePlan loads the modules from s.checkout, as the run just updated it, and plans them.
 func (env *Env) resolvePlan(s *setup) (resolved, error) {
-	repo, err := manifest.LoadRepo(s.checkout)
+	repo, err := env.loadModules(s.host, s.checkout, s.checkout, false)
 	if err != nil {
 		return resolved{}, err
 	}

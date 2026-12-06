@@ -423,6 +423,11 @@ func parseHost(file string, data []byte) (*Host, error) {
 	case h.Mode == "dev" && h.Checkout == "":
 		return nil, fmt.Errorf("%s: dev mode needs checkout", file)
 	}
+	for _, name := range sortedKeys(h.Extensions) {
+		if h.Extensions[name].URL == "" {
+			return nil, fmt.Errorf("%s: [extensions.%s] needs url", file, name)
+		}
+	}
 	return h, nil
 }
 

@@ -287,6 +287,9 @@ func Generate(in Input) (*Plan, error) {
 		for _, d := range m.Packages.Repo {
 			userDep[d] = true
 		}
+		if m.Origin != "" { // offered on the user's yes, never a dependency
+			continue
+		}
 		// The loader refuses these too; install puts this package before paru runs.
 		for _, d := range m.Packages.AUR {
 			errs = append(errs, fmt.Errorf("module %s: AUR package %s belongs in a system module", m.ID, d))
@@ -423,7 +426,7 @@ func userFiles(mods []*manifest.Module) ([]userFile, error) {
 	var errs []error
 	seen := map[string]string{"usr/bin/overdrive": "the overdrive binary"}
 	for _, m := range sortedMods(mods) {
-		if m.Scope != manifest.User {
+		if m.Scope != manifest.User || m.Origin != "" { // extensions link their own bin/ and units/
 			continue
 		}
 		files, err := m.Files()

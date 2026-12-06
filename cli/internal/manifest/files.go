@@ -28,7 +28,7 @@ func (m *Module) Files() ([]File, error) {
 				rel, err := filepath.Rel(m.Dir, p)
 				if err == nil && slices.Contains(m.LinkDirs, filepath.ToSlash(rel)) {
 					brel, _ := filepath.Rel(dir, p)
-					files = append(files, File{Module: m.ID, Base: b, Rel: filepath.ToSlash(brel), Src: p, Mode: 0o755, Dir: true})
+					files = append(files, File{Module: m.ID, Base: b, Rel: filepath.ToSlash(brel), Src: p, Mode: 0o755, Dir: true, Origin: m.Origin})
 					return fs.SkipDir
 				}
 				return nil
@@ -44,7 +44,7 @@ func (m *Module) Files() ([]File, error) {
 			if err != nil {
 				return err
 			}
-			files = append(files, File{Module: m.ID, Base: b, Rel: filepath.ToSlash(rel), Src: p, Mode: info.Mode().Perm()})
+			files = append(files, File{Module: m.ID, Base: b, Rel: filepath.ToSlash(rel), Src: p, Mode: info.Mode().Perm(), Origin: m.Origin})
 			return nil
 		})
 		if err != nil {

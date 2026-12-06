@@ -81,8 +81,9 @@ type Engine struct {
 	AllowLive bool
 }
 
-func (e *Engine) kind() ledger.Kind {
-	if e.Mode == "release" {
+// kind is how f is deployed: extension files are always linked from their clone (ADR 0014).
+func (e *Engine) kind(f manifest.File) ledger.Kind {
+	if e.Mode == "release" && f.Origin == "" {
 		return ledger.KindCopy
 	}
 	return ledger.KindLink
@@ -111,8 +112,9 @@ func (e *Engine) Plan(mods []*manifest.Module) (*Plan, error) {
 		if m.Scope != manifest.User {
 			continue
 		}
+		release := e.Mode == "release" && m.Origin == ""
 		files, err := m.Files()
-		if err == nil && e.Mode == "release" {
+		if err == nil && release {
 			files, err = expandDirs(files)
 		}
 		if err != nil {
@@ -121,7 +123,7 @@ func (e *Engine) Plan(mods []*manifest.Module) (*Plan, error) {
 		}
 		for i := range files {
 			f := files[i]
-			if e.Mode == "release" && (f.Base == manifest.BaseBin || f.Base == manifest.BaseUnits) {
+			if release && (f.Base == manifest.BaseBin || f.Base == manifest.BaseUnits) {
 				continue // the package installs these
 			}
 			abs := e.Dest(f)
@@ -163,7 +165,7 @@ func (e *Engine) PlanUninstall(ids []string) (*Plan, error) {
 }
 
 func (e *Engine) planFile(f manifest.File, abs string) Action {
-	a := Action{Path: e.Roots.ContractVars(abs), Module: f.Module, Kind: e.kind(), Source: e.Roots.ContractVars(f.Src), abs: abs, file: &f}
+	a := Action{Path: e.Roots.ContractVars(abs), Module: f.Module, Kind: e.kind(f), Source: e.Roots.ContractVars(f.Src), abs: abs, file: &f}
 	if prev, ok := e.Ledger.Get(a.Path); ok {
 		a.prev = &prev
 	}
@@ -225,7 +227,7 @@ func (e *Engine) planRemovals(match func(ledger.Entry) bool) ([]Action, error) {
 
 // matches reports whether the file at abs is already what f deploys.
 func (e *Engine) matches(abs string, fi fs.FileInfo, f manifest.File) bool {
-	if e.kind() == ledger.KindLink {
+	if e.kind(f) == ledger.KindLink {
 		t, err := os.Readlink(abs)
 		return err == nil && t == f.Src
 	}

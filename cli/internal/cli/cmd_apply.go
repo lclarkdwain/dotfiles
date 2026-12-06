@@ -294,7 +294,7 @@ func (env *Env) loadRepo() (*setup, error) {
 		}
 		dir = s.checkout
 	}
-	if s.repo, err = manifest.LoadRepo(dir); err != nil {
+	if s.repo, err = env.loadModules(h, dir, s.checkout, false); err != nil {
 		return nil, err
 	}
 	return s, nil

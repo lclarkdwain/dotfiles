@@ -83,6 +83,7 @@ type File struct {
 	Src    string      // absolute source path in the module
 	Mode   fs.FileMode // permission bits of the source
 	Dir    bool        // a link_dirs directory, deployed as one link
+	Origin string      // the module's extension, or "" for Overdrive's own
 }
 
 // Profile lists which modules a kind of machine gets.
@@ -103,6 +104,14 @@ type Host struct {
 	Disable  []string       `toml:"disable"`
 	Hardware *hw.Info       `toml:"hardware"` // overrides detection when set
 	Options  map[string]any `toml:"options"`
+	// Extensions are git repos of user modules, by name (ADR 0014).
+	Extensions map[string]HostExtension `toml:"extensions"`
+}
+
+// HostExtension is where an extension comes from and where its clone lives.
+type HostExtension struct {
+	URL  string `toml:"url"`
+	Path string `toml:"path"` // optional; "~/" is expanded against $HOME
 }
 
 // Repo is every module and profile in a checkout or in /usr/share/overdrive.

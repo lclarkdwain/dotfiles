@@ -368,6 +368,8 @@ func TestLoadHost(t *testing.T) {
 		"dev.toml":     "schema = 1\nprofile = \"d\"\n",
 		"profile.toml": "schema = 1\nmode = \"release\"\n",
 		"unknown.toml": "schema = 1\nprofile = \"d\"\nmode = \"release\"\nprofle = \"x\"\n",
+		"ext.toml":     "schema = 1\nprofile = \"d\"\nmode = \"release\"\n[extensions.w]\nurl = \"git@x:w.git\"\npath = \"~/code/w\"\n",
+		"nourl.toml":   "schema = 1\nprofile = \"d\"\nmode = \"release\"\n[extensions.w]\npath = \"~/w\"\n",
 	})
 	h, err := LoadHost(filepath.Join(dir, "ok.toml"))
 	if err != nil {
@@ -382,6 +384,9 @@ func TestLoadHost(t *testing.T) {
 	if h, err := LoadHost(filepath.Join(dir, "release.toml")); err != nil || h.Mode != "release" || h.Hardware != nil {
 		t.Fatalf("release: %+v, %v", h, err)
 	}
+	if h, err := LoadHost(filepath.Join(dir, "ext.toml")); err != nil || h.Extensions["w"] != (HostExtension{URL: "git@x:w.git", Path: "~/code/w"}) {
+		t.Fatalf("extensions: %+v, %v", h, err)
+	}
 	if _, err := LoadHost(filepath.Join(dir, "missing.toml")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing: %v", err)
 	}
@@ -391,6 +396,7 @@ func TestLoadHost(t *testing.T) {
 		"dev.toml":     "dev mode needs checkout",
 		"profile.toml": "profile is required",
 		"unknown.toml": "unknown key profle",
+		"nourl.toml":   "[extensions.w] needs url",
 	} {
 		if _, err := LoadHost(filepath.Join(dir, file)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", file, err, want)
