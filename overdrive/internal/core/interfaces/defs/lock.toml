@@ -1,0 +1,11 @@
+name = "lock"
+version = 1
+providers = "one"
+summary = "Locks the screen"
+default = "lock"
+
+[[members]]
+name = "lock"
+kind = "do"
+since = 1
+summary = "lock now; returns once the screen is locked"

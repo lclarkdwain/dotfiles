@@ -1,0 +1,40 @@
+name = "shell"
+version = 1
+providers = "one"
+summary = "The bar, launcher, panels and notifications, run as a supervised user service"
+
+[[members]]
+name = "start"
+kind = "do"
+since = 1
+summary = "start the shell, clearing a crash-loop stop first"
+
+[[members]]
+name = "stop"
+kind = "do"
+since = 1
+summary = "stop the shell and everything it started"
+
+[[members]]
+name = "restart"
+kind = "do"
+since = 1
+summary = "restart the shell"
+
+[[members]]
+name = "status"
+kind = "get"
+since = 1
+summary = "the service's state, restarts and memory"
+
+[[members]]
+name = "logs"
+kind = "do"
+since = 1
+summary = "the shell's log; -f follows it"
+
+[[members]]
+name = "run"
+kind = "do"
+since = 1
+summary = "the service's own start command: attach to the compositor and become the shell"

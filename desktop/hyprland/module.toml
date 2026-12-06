@@ -1,6 +1,9 @@
 summary   = "Hyprland: binds, window rules, monitors, lock screen fallback and idle"
 default   = true
 requires  = ["desktop/session", "desktop/theme"]
+provides  = ["compositor@1"]
+# hypridle locks with `overdrive lock`; binds stop and restart the shell.
+uses      = ["lock@1", "shell@1"]
 # One link, as before the cutover: Hyprland reloads on save, and editors replace the files they save.
 link_dirs = ["config/hypr"]
 

@@ -612,10 +612,8 @@ func fileMode(path string) fs.FileMode {
 // themeReload makes the running apps pick up the new colours; each step is best effort.
 func (env *Env) themeReload(palette *theme.Scheme) []string {
 	var done []string
-	if os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") != "" {
-		if _, err := env.Run.Output(env.Ctx, "hyprctl", "reload"); err == nil {
-			done = append(done, "hyprland")
-		}
+	if err := env.Call("compositor", "reload"); err == nil {
+		done = append(done, "compositor")
 	}
 	// pkill exits 1 when no kitty runs
 	if _, err := env.Run.Output(env.Ctx, "pkill", "-USR1", "-x", "kitty"); err == nil {

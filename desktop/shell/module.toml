@@ -1,6 +1,9 @@
 summary   = "overdrive-shell: the Quickshell bar, launcher, panels and lock screen"
 default   = true
 requires  = ["desktop/session", "desktop/theme"]
+provides  = ["shell@1", "lock@1"]
+# The wallpaper picker sets it with `overdrive wallpaper set`.
+uses      = ["wallpaper@1"]
 # One link, not a link per file: Quickshell's hot reload loses files that git or an editor replaces.
 link_dirs = ["config/quickshell/overdrive"]
 

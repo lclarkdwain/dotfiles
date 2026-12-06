@@ -1,6 +1,7 @@
 package hypr
 
 import (
+	"os"
 	"time"
 
 	"overdrive/internal/core/cli"
@@ -10,6 +11,16 @@ import (
 
 func init() {
 	cli.Register(cli.Command{Name: "hypr", Summary: "Hyprland event handlers (hotplug, rehome)", Run: cmdHypr})
+	cli.Provide("compositor", "reload", cli.Handler{Do: reload})
+}
+
+// reload asks the running Hyprland to re-read its config, desktop.json included.
+func reload(env *cli.Env, _ ...string) error {
+	if os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") == "" {
+		return cli.ErrNotRunning
+	}
+	_, err := env.IPC().Output(env.Ctx, "hyprctl", "reload")
+	return err
 }
 
 // cmdSleep is swapped in tests.

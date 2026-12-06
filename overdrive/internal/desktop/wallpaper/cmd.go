@@ -11,7 +11,11 @@ import (
 )
 
 func init() {
-	cli.Register(cli.Command{Name: "wallpaper", Summary: "set, restore or build thumbnails for the wallpaper", Run: cmdWallpaper})
+	for _, m := range []string{"set", "restore", "thumbs"} {
+		cli.Provide("wallpaper", m, cli.Handler{Run: func(env *cli.Env, args []string) int {
+			return cmdWallpaper(env, append([]string{m}, args...))
+		}})
+	}
 }
 
 // folder is the picker's folder: $OVERDRIVE_WALLPAPERS, else ~/Pictures/Wallpapers.

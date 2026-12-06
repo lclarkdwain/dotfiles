@@ -7,10 +7,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 
+	"overdrive/internal/core/interfaces"
 	"overdrive/internal/core/root"
 	"overdrive/internal/core/run"
 )
@@ -120,6 +122,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return ExitOK
 	}
 	cmd, ok := commands[name]
+	if i, isIface := interfaces.Lookup(name); !ok && isIface {
+		cmd, ok = interfaceCommand(i), true
+	}
 	if !ok {
 		fmt.Fprintf(stderr, "overdrive: unknown command %q\n", name)
 		usage(stderr)
@@ -148,7 +153,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return cmd.Run(env, rest[1:])
 }
 
-// flags returns a FlagSet for a command that also accepts the global flags.
+// Flags returns a FlagSet for a command that also accepts the global flags.
 func (env *Env) Flags(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet("overdrive "+name, flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
@@ -156,7 +161,7 @@ func (env *Env) Flags(name string) *flag.FlagSet {
 	return fs
 }
 
-// parse parses a command's flags and reports the exit code to return when parsing stops it.
+// Parse parses a command's flags and reports the exit code to return when parsing stops it.
 func Parse(fs *flag.FlagSet, args []string) (int, bool) {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -170,18 +175,22 @@ func Parse(fs *flag.FlagSet, args []string) (int, bool) {
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: overdrive [--root DIR] [--json] [-v] <command> [args]")
 	fmt.Fprintln(w, "\ncommands:")
-	names := make([]string, 0, len(commands))
-	for n := range commands {
-		names = append(names, n)
+	summaries := map[string]string{}
+	for n, c := range commands {
+		summaries[n] = c.Summary
 	}
-	sort.Strings(names)
-	for _, n := range names {
-		fmt.Fprintf(w, "  %-10s %s\n", n, commands[n].Summary)
+	for _, i := range interfaces.All() {
+		if _, ok := summaries[i.Name]; !ok {
+			summaries[i.Name] = interfaceCommand(i).Summary
+		}
+	}
+	for _, n := range slices.Sorted(maps.Keys(summaries)) {
+		fmt.Fprintf(w, "  %-10s %s\n", n, summaries[n])
 	}
 	fmt.Fprintln(w, "\nglobal flags: --root DIR, --dry-run, --yes, --json, -v, --no-color")
 }
 
-// unknownSub reports an unknown or missing subcommand.
+// UnknownSub reports an unknown or missing subcommand.
 func UnknownSub(env *Env, cmd string, args []string, subs ...string) int {
 	if len(args) == 0 {
 		fmt.Fprintf(env.Stderr, "overdrive %s: missing subcommand (%s)\n", cmd, strings.Join(subs, ", "))

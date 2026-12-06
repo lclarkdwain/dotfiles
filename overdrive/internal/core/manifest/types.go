@@ -45,8 +45,11 @@ type Module struct {
 	// Binds and Scratchpads are what the module adds to the desktop (ADR 0017).
 	Binds       []Bind       `toml:"binds"`
 	Scratchpads []Scratchpad `toml:"scratchpads"`
-	Validate    []Validate   `toml:"validate"`
-	Hooks       Hooks        `toml:"hooks"`
+	// Provides and Uses name the interfaces the module implements and calls, "lock@1" (ADR 0018).
+	Provides []string   `toml:"provides"`
+	Uses     []string   `toml:"uses"`
+	Validate []Validate `toml:"validate"`
+	Hooks    Hooks      `toml:"hooks"`
 	// Units are the system units the module's package enables through a preset (system scope).
 	Units []string `toml:"units"`
 	// UserUnits are packaged user units (hypridle.service) apply enables with `systemctl --user`.

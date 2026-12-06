@@ -15,40 +15,41 @@ import (
 )
 
 func init() {
-	cli.Register(cli.Command{Name: "shell", Summary: "run or control the shell (start, stop, restart, status, logs, run)", Run: cmdShell})
-	cli.Register(cli.Command{Name: "lock", Summary: "lock with the shell, falling back to hyprlock", Run: cmdLock})
 	cli.Register(cli.Command{Name: "recover", Summary: "step-by-step repair of a stuck session, from a TTY", Run: cmdRecover})
+	for _, verb := range []string{"start", "restart"} {
+		// reset-failed first: a unit that hit its crash-loop limit refuses to start otherwise.
+		cli.Provide("shell", verb, cli.Handler{Run: plain("shell "+verb, func(env *cli.Env) int {
+			return systemctl(env, "reset-failed "+Unit, verb+" "+Unit)
+		})})
+	}
+	cli.Provide("shell", "stop", cli.Handler{Run: plain("shell stop", func(env *cli.Env) int { return systemctl(env, "stop "+Unit) })})
+	cli.Provide("shell", "status", cli.Handler{Run: plain("shell status", shellStatus)})
+	cli.Provide("shell", "run", cli.Handler{Run: plain("shell run", shellRun)})
+	cli.Provide("shell", "logs", cli.Handler{Run: shellLogs})
+	cli.Provide("lock", "lock", cli.Handler{Run: plain("lock", lockScreen)})
 }
 
-var shellSubs = []string{"start", "stop", "restart", "status", "logs", "run"}
-
-func cmdShell(env *cli.Env, args []string) int {
-	if len(args) == 0 {
-		return cli.UnknownSub(env, "shell", args, shellSubs...)
+// plain wraps a member that takes no arguments beyond the global flags.
+func plain(name string, f func(env *cli.Env) int) func(*cli.Env, []string) int {
+	return func(env *cli.Env, args []string) int {
+		if code, ok := cli.Parse(env.Flags(name), args); !ok {
+			return code
+		}
+		return f(env)
 	}
-	fs := env.Flags("shell " + args[0])
-	follow := fs.Bool("f", false, "logs: follow")
-	if code, ok := cli.Parse(fs, args[1:]); !ok {
+}
+
+func shellLogs(env *cli.Env, args []string) int {
+	fs := env.Flags("shell logs")
+	follow := fs.Bool("f", false, "follow")
+	if code, ok := cli.Parse(fs, args); !ok {
 		return code
 	}
-	switch args[0] {
-	case "start", "restart":
-		// reset-failed first: a unit that hit its crash-loop limit refuses to start otherwise.
-		return systemctl(env, "reset-failed "+Unit, args[0]+" "+Unit)
-	case "stop":
-		return systemctl(env, "stop "+Unit)
-	case "status":
-		return shellStatus(env)
-	case "logs":
-		a := []string{"--user", "-u", Unit, "-n", "200", "--no-pager"}
-		if *follow {
-			a = append(a, "-f")
-		}
-		return env.Passthrough("journalctl", a...)
-	case "run":
-		return shellRun(env)
+	a := []string{"--user", "-u", Unit, "-n", "200", "--no-pager"}
+	if *follow {
+		a = append(a, "-f")
 	}
-	return cli.UnknownSub(env, "shell", args, shellSubs...)
+	return env.Passthrough("journalctl", a...)
 }
 
 // systemctl runs `systemctl --user` steps in order; --dry-run prints them.
@@ -137,12 +138,8 @@ func shellRun(env *cli.Env) int {
 	return cli.ExitFailed
 }
 
-// cmdLock is hypridle's lock_cmd: the shell's lock if it confirms within a second, else hyprlock.
-func cmdLock(env *cli.Env, args []string) int {
-	fs := env.Flags("lock")
-	if code, ok := cli.Parse(fs, args); !ok {
-		return code
-	}
+// lockScreen is hypridle's lock_cmd: the shell's lock if it confirms within a second, else hyprlock.
+func lockScreen(env *cli.Env) int {
 	env.Run.Output(env.Ctx, "qs", "-c", "overdrive", "ipc", "call", "lock", "lock")
 	for range 10 {
 		if out, _ := env.Run.Output(env.Ctx, "qs", "-c", "overdrive", "ipc", "call", "lock", "isLocked"); strings.TrimSpace(out) == "true" {

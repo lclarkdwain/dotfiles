@@ -64,3 +64,13 @@ func TestRecoverWithoutTerminalOnlyReports(t *testing.T) {
 		}
 	}
 }
+
+func TestLockIsTheDefaultMember(t *testing.T) {
+	f := &run.Fake{Outputs: map[string]string{"qs -c overdrive ipc call lock lock": "", "qs -c overdrive ipc call lock isLocked": "true\n"}, Errors: map[string]error{}, Paths: map[string]bool{}}
+	clitest.Fake(t, f)
+	for _, args := range [][]string{{"lock"}, {"lock", "lock"}} {
+		if code, _, errOut := clitest.Run(t, args...); code != cli.ExitOK {
+			t.Errorf("%v: exit %d: %s", args, code, errOut)
+		}
+	}
+}

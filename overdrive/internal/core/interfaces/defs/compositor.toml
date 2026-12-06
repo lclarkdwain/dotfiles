@@ -1,0 +1,10 @@
+name = "compositor"
+version = 1
+providers = "one"
+summary = "Draws the windows and owns the keyboard: binds, workspaces, outputs"
+
+[[members]]
+name = "reload"
+kind = "do"
+since = 1
+summary = "re-read the configuration, desktop.json included"

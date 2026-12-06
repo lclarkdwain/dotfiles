@@ -256,6 +256,7 @@ func validateModule(m *Module) []error {
 	}
 
 	validateDesktop(m, bad)
+	validateInterfaces(m, bad)
 	if h := m.Hooks.AfterRender; h != "" {
 		fi, err := os.Lstat(filepath.Join(m.Dir, filepath.FromSlash(h)))
 		switch {

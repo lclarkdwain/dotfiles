@@ -1,0 +1,22 @@
+name = "wallpaper"
+version = 1
+providers = "one"
+summary = "Shows the wallpaper and remembers it across logins"
+
+[[members]]
+name = "set"
+kind = "do"
+since = 1
+summary = "show an image and remember it; the dynamic scheme follows it"
+
+[[members]]
+name = "restore"
+kind = "do"
+since = 1
+summary = "show the remembered image again"
+
+[[members]]
+name = "thumbs"
+kind = "do"
+since = 1
+summary = "build the picker's thumbnails for the wallpaper folder"

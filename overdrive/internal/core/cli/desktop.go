@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -46,10 +47,10 @@ func (env *Env) writeDesktop(d *manifest.Desktop) {
 		env.Out.Note("warn", "desktop.json not written: %v", err)
 		return
 	}
-	// stands in for the compositor interface's reload member until it exists (ADR 0018)
-	if !env.Roots.Sandbox && os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") != "" {
-		if _, err := env.Run.Output(env.Ctx, "hyprctl", "reload"); err != nil {
-			env.Out.Note("warn", "desktop.json changed, but Hyprland did not reload: %v", err)
-		}
+	if env.Roots.Sandbox {
+		return
+	}
+	if err := env.Call("compositor", "reload"); err != nil && !errors.Is(err, ErrNotRunning) {
+		env.Out.Note("warn", "desktop.json changed, but the compositor did not reload: %v", err)
 	}
 }

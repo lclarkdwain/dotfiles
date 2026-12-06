@@ -1,6 +1,8 @@
 summary  = "The overdrive shell as a supervised user service"
 default  = true
 requires = ["system/core/session"]
+# hyprpaper, through `overdrive wallpaper`.
+provides = ["wallpaper@1"]
 
 user_units = ["hyprpaper.service", "hypridle.service", "hyprpolkitagent.service"]
 

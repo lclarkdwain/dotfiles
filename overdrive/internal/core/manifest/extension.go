@@ -176,6 +176,12 @@ func Uses(m *Module) []string {
 	if len(m.Scratchpads) > 0 {
 		used = append(used, "scratchpads")
 	}
+	if len(m.Provides) > 0 {
+		used = append(used, "provides")
+	}
+	if len(m.Uses) > 0 {
+		used = append(used, "uses")
+	}
 	return used
 }
 

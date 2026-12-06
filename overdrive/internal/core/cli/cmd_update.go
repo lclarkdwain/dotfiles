@@ -816,6 +816,13 @@ func (env *Env) resolvePlan(s *setup) (resolved, error) {
 	if err != nil {
 		return resolved{}, err
 	}
+	warnings, err := manifest.CheckInterfaces(res.Enabled)
+	if err != nil {
+		return resolved{}, err
+	}
+	for _, w := range warnings {
+		env.Out.Note("warn", "%s", w)
+	}
 	data := &applyData{Hardware: info}
 	for _, m := range res.Enabled {
 		data.Modules = append(data.Modules, m.ID)
