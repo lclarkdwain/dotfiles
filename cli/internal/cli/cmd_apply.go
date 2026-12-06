@@ -31,8 +31,10 @@ type setup struct {
 	unlock     func()
 }
 
-func (env *Env) load(lock bool) (*setup, int) {
-	s, err := env.loadRepo()
+// load reads the host and its modules. lenient skips an extension that cannot be loaded, with a
+// warning, for commands that only report (ADR 0014).
+func (env *Env) load(lock, lenient bool) (*setup, int) {
+	s, err := env.loadRepo(lenient)
 	if err != nil {
 		env.Out.Note("error", "%v", err)
 		return nil, ExitFailed
@@ -86,7 +88,11 @@ func cmdApply(env *Env, args []string) int {
 		return ExitUsage
 	}
 	preview := *planOnly || env.Global.DryRun
-	s, code := env.load(!preview)
+	if err := env.cloneExtensions(preview); err != nil {
+		env.Out.Note("error", "%v", err)
+		return env.Out.Finish(ExitFailed, nil)
+	}
+	s, code := env.load(!preview, preview)
 	if s == nil {
 		return code
 	}
@@ -123,7 +129,7 @@ func cmdUninstall(env *Env, args []string) int {
 		return ExitUsage
 	}
 	preview := *planOnly || env.Global.DryRun
-	s, code := env.load(!preview)
+	s, code := env.load(!preview, false)
 	if s == nil {
 		return code
 	}
@@ -273,7 +279,7 @@ func opColor(op engine.Op) string {
 }
 
 // loadRepo reads the host file and the module tree it points at.
-func (env *Env) loadRepo() (*setup, error) {
+func (env *Env) loadRepo(lenient bool) (*setup, error) {
 	hostPath := filepath.Join(env.Roots.Config, "overdrive", "host.toml")
 	h, err := manifest.LoadHost(hostPath)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -294,7 +300,7 @@ func (env *Env) loadRepo() (*setup, error) {
 		}
 		dir = s.checkout
 	}
-	if s.repo, err = env.loadModules(h, dir, s.checkout, false); err != nil {
+	if s.repo, err = env.loadModules(h, dir, s.checkout, lenient); err != nil {
 		return nil, err
 	}
 	return s, nil

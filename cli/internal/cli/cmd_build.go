@@ -48,7 +48,7 @@ func cmdBuild(env *Env, args []string) int {
 	}
 	o := env.Out
 	// Live is fine: build writes only to $XDG_CACHE_HOME/overdrive.
-	s, code := env.load(false)
+	s, code := env.load(false, false)
 	if s == nil {
 		return code
 	}

@@ -105,3 +105,70 @@ func TestLoadModulesBinShadow(t *testing.T) {
 		t.Fatalf("unowned: %v", err)
 	}
 }
+
+func cloneEnv(t *testing.T) (*Env, *strings.Builder, *run.Fake) {
+	t.Helper()
+	env, out := sandboxEnv(t, t.TempDir())
+	f := &run.Fake{}
+	env.Run = f
+	host := "schema = 1\nprofile = \"d\"\nmode = \"release\"\n" +
+		"[extensions.have]\nurl = \"git@x:have.git\"\npath = \"~/code/have\"\n" +
+		"[extensions.w]\nurl = \"git@x:w.git\"\npath = \"~/code/w\"\n"
+	for p, c := range map[string]string{
+		filepath.Join(env.Roots.Config, "overdrive/host.toml"):    host,
+		filepath.Join(env.Roots.Home, "code/have/extension.toml"): "x",
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return env, out, f
+}
+
+func TestCloneExtensions(t *testing.T) {
+	env, out, f := cloneEnv(t)
+	want := "env GIT_TERMINAL_PROMPT=0 git clone --quiet -- git@x:w.git " + filepath.Join(env.Roots.Home, "code/w")
+	f.Outputs = map[string]string{want: ""}
+	if err := env.cloneExtensions(false); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Calls) != 1 || f.Calls[0] != want {
+		t.Fatalf("calls = %q", f.Calls)
+	}
+	if !strings.Contains(out.String(), "cloning extension w into $HOME/code/w") {
+		t.Fatalf("out = %q", out.String())
+	}
+}
+
+func TestCloneExtensionsPreview(t *testing.T) {
+	env, out, f := cloneEnv(t)
+	if err := env.cloneExtensions(true); err != nil || len(f.Calls) != 0 {
+		t.Fatalf("err %v, calls %q", err, f.Calls)
+	}
+	if got := out.String(); got != "would clone extension w into $HOME/code/w\n" {
+		t.Fatalf("out = %q", got)
+	}
+}
+
+func TestCloneExtensionsFails(t *testing.T) {
+	env, _, f := cloneEnv(t)
+	f.Errors = map[string]error{"env GIT_TERMINAL_PROMPT=0 git clone --quiet -- git@x:w.git " + filepath.Join(env.Roots.Home, "code/w"): errors.New("Permission denied (publickey)")}
+	err := env.cloneExtensions(false)
+	if err == nil || !strings.Contains(err.Error(), "extension w: cloning git@x:w.git failed") || !strings.Contains(err.Error(), "publickey") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestCloneExtensionsSandboxHome(t *testing.T) {
+	env, _, f := cloneEnv(t)
+	host := "schema = 1\nprofile = \"d\"\nmode = \"release\"\n[extensions.w]\nurl = \"u\"\npath = \"/opt/w\"\n"
+	if err := os.WriteFile(filepath.Join(env.Roots.Config, "overdrive/host.toml"), []byte(host), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.cloneExtensions(false); err == nil || !strings.Contains(err.Error(), "only under its home") || len(f.Calls) != 0 {
+		t.Fatalf("err %v, calls %q", err, f.Calls)
+	}
+}

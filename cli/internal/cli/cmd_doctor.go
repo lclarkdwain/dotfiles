@@ -136,7 +136,7 @@ func (env *Env) doctorEnv(st *doctor.State) *doctor.Env {
 // enabledModules resolves the host's modules for the checks that compare against them, and names
 // the dev-mode checkout; nil and empty if the host file or the repo cannot be read.
 func (env *Env) enabledModules() ([]*manifest.Module, string) {
-	s, err := env.loadRepo()
+	s, err := env.loadRepo(true)
 	if err != nil {
 		return nil, ""
 	}

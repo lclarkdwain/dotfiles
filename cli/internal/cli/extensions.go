@@ -132,3 +132,41 @@ func inside(p string, dirs []string) string {
 	}
 	return ""
 }
+
+// cloneExtensions clones each extension the host lists whose clone is missing. Access is the
+// user's own (an SSH key, an agent, gh); git is never allowed to ask for a password.
+func (env *Env) cloneExtensions(preview bool) error {
+	h, err := manifest.LoadHost(filepath.Join(env.Roots.Config, "overdrive", "host.toml"))
+	if err != nil {
+		return nil // load reports it
+	}
+	names := make([]string, 0, len(h.Extensions))
+	for n := range h.Extensions {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		e := h.Extensions[n]
+		dir := env.extensionPath(n, e)
+		if _, err := os.Lstat(dir); err == nil || !filepath.IsAbs(dir) {
+			continue
+		}
+		where := env.Roots.ContractVars(dir)
+		if preview {
+			env.Out.Printf("would clone extension %s into %s\n", n, where)
+			continue
+		}
+		if env.Roots.Sandbox && inside(dir, []string{env.Roots.Home}) == "" {
+			return fmt.Errorf("extension %s: a sandbox clones only under its home, not %s", n, dir)
+		}
+		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+			return err
+		}
+		env.Out.Printf("cloning extension %s into %s\n", n, where)
+		if out, err := env.Run.Output(env.Ctx, "env", "GIT_TERMINAL_PROMPT=0", "git", "clone", "--quiet", "--", e.URL, dir); err != nil {
+			return fmt.Errorf("extension %s: cloning %s failed; check this machine can reach it (an SSH key or gh), then run apply again\n%s",
+				n, e.URL, strings.TrimSpace(out+" "+err.Error()))
+		}
+	}
+	return nil
+}

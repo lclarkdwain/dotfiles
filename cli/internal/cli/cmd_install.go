@@ -118,7 +118,7 @@ func cmdInstall(env *Env, args []string) int {
 	}
 
 	// 4. Build, 5. plan, 6. apply.
-	s, code := env.load(true)
+	s, code := env.load(true, false)
 	if s == nil {
 		return o.Finish(code, data)
 	}

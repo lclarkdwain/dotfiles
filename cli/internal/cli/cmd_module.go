@@ -87,7 +87,7 @@ func moduleList(env *Env, args []string) int {
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
-	s, code := env.load(false)
+	s, code := env.load(false, true)
 	if s == nil {
 		return code
 	}
@@ -122,7 +122,7 @@ func moduleInfoCmd(env *Env, args []string) int {
 		fmt.Fprintln(env.Stderr, "overdrive module info: name exactly one module")
 		return ExitUsage
 	}
-	s, code := env.load(false)
+	s, code := env.load(false, true)
 	if s == nil {
 		return code
 	}
