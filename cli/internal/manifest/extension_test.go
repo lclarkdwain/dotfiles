@@ -1,9 +1,12 @@
 package manifest
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
+
+	"overdrive/internal/extapi"
 )
 
 func extRepo(t *testing.T) *Repo {
@@ -23,7 +26,7 @@ func extRepo(t *testing.T) *Repo {
 func TestAddExtension(t *testing.T) {
 	r := extRepo(t)
 	dir := tree(t, map[string]string{
-		"extension.toml":                     "schema = 1\nname = \"personal\"\n",
+		"extension.toml":                     "api = 1\nname = \"personal\"\n",
 		"claude/module.toml":                 "summary = \"new\"\nrequires = [\"desktop/zsh\"]\n",
 		"claude/home/.claude-personal/x.md":  "x",
 		"spotify/module.toml":                "summary = \"s\"\nrequires = [\"personal/claude\"]\n[packages]\nrepo = [\"spotify-launcher\"]\naur = [\"spicetify-cli\"]\n[[theme]]\ntemplate = \"color.ini\"\ndest = \"$XDG_CONFIG_HOME/spicetify/Themes/o/color.ini\"\n",
@@ -32,7 +35,7 @@ func TestAddExtension(t *testing.T) {
 		".git/hooks/module.toml":             "ignored",
 		"README.md":                          "x",
 	})
-	if err := r.AddExtension("personal", dir); err != nil {
+	if _, err := r.AddExtension("personal", dir); err != nil {
 		t.Fatal(err)
 	}
 	c := r.Modules["personal/claude"]
@@ -53,16 +56,16 @@ func TestAddExtensionErrors(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		"bad name":      {"Work", map[string]string{"extension.toml": "schema = 1\nname = \"Work\"\n"}, "lower-case"},
-		"reserved":      {"desktop", map[string]string{"extension.toml": "schema = 1\nname = \"desktop\"\n"}, "lower-case"},
+		"bad name":      {"Work", map[string]string{"extension.toml": "api = 1\nname = \"Work\"\n"}, "lower-case"},
+		"reserved":      {"desktop", map[string]string{"extension.toml": "api = 1\nname = \"desktop\"\n"}, "lower-case"},
 		"no file":       {"w", map[string]string{"a/module.toml": "summary = \"a\"\n"}, "extension.toml"},
-		"no schema":     {"w", map[string]string{"extension.toml": "name = \"w\"\n"}, "needs schema = 1"},
-		"newer schema":  {"w", map[string]string{"extension.toml": "schema = 2\nname = \"w\"\n"}, "update Overdrive"},
-		"name mismatch": {"w", map[string]string{"extension.toml": "schema = 1\nname = \"x\"\n"}, "must agree"},
-		"unknown key":   {"w", map[string]string{"extension.toml": "schema = 1\nname = \"w\"\nfoo = 1\n"}, "unknown key foo"},
-		"nested":        {"w", map[string]string{"extension.toml": "schema = 1\nname = \"w\"\n", "a/b/module.toml": "summary = \"b\"\n"}, "directly under its root, not at a/b"},
-		"top module":    {"w", map[string]string{"extension.toml": "schema = 1\nname = \"w\"\n", "module.toml": "summary = \"b\"\n"}, "not at ."},
-		"clash":         {"w", map[string]string{"extension.toml": "schema = 1\nname = \"w\"\n", "zsh/module.toml": "summary = \"z\"\n"}, ""},
+		"no api":        {"w", map[string]string{"extension.toml": "name = \"w\"\n"}, "needs api = 1"},
+		"newer api":     {"w", map[string]string{"extension.toml": "api = 2\nname = \"w\"\n"}, "update Overdrive"},
+		"name mismatch": {"w", map[string]string{"extension.toml": "api = 1\nname = \"x\"\n"}, "must agree"},
+		"unknown key":   {"w", map[string]string{"extension.toml": "api = 1\nname = \"w\"\nfoo = 1\n"}, "unknown key foo"},
+		"nested":        {"w", map[string]string{"extension.toml": "api = 1\nname = \"w\"\n", "a/b/module.toml": "summary = \"b\"\n"}, "directly under its root, not at a/b"},
+		"top module":    {"w", map[string]string{"extension.toml": "api = 1\nname = \"w\"\n", "module.toml": "summary = \"b\"\n"}, "not at ."},
+		"clash":         {"w", map[string]string{"extension.toml": "api = 1\nname = \"w\"\n", "zsh/module.toml": "summary = \"z\"\n"}, ""},
 		"root":          {"w", mod("a", "summary = \"a\"\n", "root/etc/x"), "root is not allowed"},
 		"post_apply":    {"w", mod("a", "summary = \"a\"\n[hooks]\npost_apply = [\"x\"]\n"), "hooks.post_apply"},
 		"validate":      {"w", mod("a", "summary = \"a\"\n[[validate]]\nglob = \"*\"\nrun = [\"x\"]\n"), "validate is not"},
@@ -84,12 +87,12 @@ func TestAddExtensionErrors(t *testing.T) {
 				c.want = "already loaded"
 			}
 			if name == "cross require" {
-				if err := r.AddExtension("personal", tree(t, map[string]string{"extension.toml": "schema = 1\nname = \"personal\"\n", "claude/module.toml": "summary = \"c\"\n"})); err != nil {
+				if _, err := r.AddExtension("personal", tree(t, map[string]string{"extension.toml": "api = 1\nname = \"personal\"\n", "claude/module.toml": "summary = \"c\"\n"})); err != nil {
 					t.Fatal(err)
 				}
 				c.want = "from extension personal"
 			}
-			err := r.AddExtension(c.name, tree(t, c.files))
+			_, err := r.AddExtension(c.name, tree(t, c.files))
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want %q", err, c.want)
 			}
@@ -99,7 +102,7 @@ func TestAddExtensionErrors(t *testing.T) {
 
 // mod is an extension "w" with one module a: its module.toml and empty files at paths.
 func mod(name, toml string, paths ...string) map[string]string {
-	f := map[string]string{"extension.toml": "schema = 1\nname = \"w\"\n", name + "/module.toml": toml}
+	f := map[string]string{"extension.toml": "api = 1\nname = \"w\"\n", name + "/module.toml": toml}
 	for _, p := range paths {
 		f[name+"/"+p] = "x"
 	}
@@ -108,11 +111,11 @@ func mod(name, toml string, paths ...string) map[string]string {
 
 func TestExtensionReplacesPersonalOnly(t *testing.T) {
 	r := extRepo(t)
-	ext := map[string]string{"extension.toml": "schema = 1\nname = \"personal\"\n", "claude/module.toml": "summary = \"c\"\n"}
-	if err := r.AddExtension("personal", tree(t, ext)); err != nil {
+	ext := map[string]string{"extension.toml": "api = 1\nname = \"personal\"\n", "claude/module.toml": "summary = \"c\"\n"}
+	if _, err := r.AddExtension("personal", tree(t, ext)); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.AddExtension("personal", tree(t, ext)); err == nil || !strings.Contains(err.Error(), "already loaded") {
+	if _, err := r.AddExtension("personal", tree(t, ext)); err == nil || !strings.Contains(err.Error(), "already loaded") {
 		t.Fatalf("second load: %v", err)
 	}
 }
@@ -134,8 +137,8 @@ func TestCanonical(t *testing.T) {
 func TestAddExtensionAllOrNothing(t *testing.T) {
 	r := extRepo(t)
 	old := r.Modules["personal/claude"]
-	err := r.AddExtension("personal", tree(t, map[string]string{
-		"extension.toml":     "schema = 1\nname = \"personal\"\n",
+	_, err := r.AddExtension("personal", tree(t, map[string]string{
+		"extension.toml":     "api = 1\nname = \"personal\"\n",
 		"claude/module.toml": "summary = \"new\"\n",
 		"bad/module.toml":    "summary = \"b\"\n[hooks]\npost_apply = [\"x\"]\n",
 	}))
@@ -144,5 +147,69 @@ func TestAddExtensionAllOrNothing(t *testing.T) {
 	}
 	if r.Modules["personal/claude"] != old || r.Modules["personal/bad"] != nil || len(r.Modules) != 3 {
 		t.Fatalf("modules after a failed load: %v", sortedIDs(r.Modules))
+	}
+}
+
+func TestSkipsModulesWithGoneRequirements(t *testing.T) {
+	r := extRepo(t)
+	notes, err := r.AddExtension("w", tree(t, map[string]string{
+		"extension.toml":    "api = 1\nname = \"w\"\n",
+		"slack/module.toml": "summary = \"s\"\nrequires = [\"desktop/gone\"]\n",
+		"chain/module.toml": "summary = \"c\"\nrequires = [\"w/slack\"]\n",
+		"fine/module.toml":  "summary = \"f\"\nrequires = [\"desktop/zsh\"]\n",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Modules["w/slack"] != nil || r.Modules["w/chain"] != nil || r.Modules["w/fine"] == nil {
+		t.Fatalf("modules = %v", sortedIDs(r.Modules))
+	}
+	want := []string{
+		"w/slack skipped: it requires desktop/gone, which is not available",
+		"w/chain skipped: it requires w/slack, which is not available",
+	}
+	if !reflect.DeepEqual(notes, want) {
+		t.Fatalf("notes = %q", notes)
+	}
+}
+
+func TestOwnMissingRequirementIsAnError(t *testing.T) {
+	r := extRepo(t)
+	_, err := r.AddExtension("w", tree(t, map[string]string{
+		"extension.toml": "api = 1\nname = \"w\"\n",
+		"a/module.toml":  "summary = \"a\"\nrequires = [\"w/typo\"]\n",
+	}))
+	if err == nil || !strings.Contains(err.Error(), `requires unknown module "w/typo"`) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAPIUse(t *testing.T) {
+	saved := extapi.Registry
+	t.Cleanup(func() { extapi.Registry = saved })
+	extapi.Registry = []extapi.Capability{
+		{Name: "module", Since: 1, Status: extapi.Stable},
+		{Name: "binds.add", Since: 2, Status: extapi.Stable},
+		{Name: "scratchpads.add", Since: 1, Status: extapi.Deprecated, Replacement: "overlays.add", RemovedIn: 3},
+		{Name: "theme.template", Since: 1, Status: extapi.Removed, Replacement: "themes.add"},
+	}
+	dir := tree(t, map[string]string{
+		"a.lua":       "require('overdrive').binds.add{}\nrequire('overdrive').scratchpads.add{}\n",
+		"theme/t":     "x",
+		"module.toml": "x",
+	})
+	m := &Module{ID: "w/a", Dir: dir, Theme: []ThemeTarget{{Template: "t", Dest: "$HOME/t"}}}
+	if got := Uses(m); !reflect.DeepEqual(got, []string{"module", "theme.template", "binds.add", "scratchpads.add"}) {
+		t.Fatalf("uses = %v", got)
+	}
+	notes, errs := apiUse(m, 1)
+	if !reflect.DeepEqual(notes, []string{"w/a uses scratchpads.add, deprecated and removed in API 3: use overlays.add"}) {
+		t.Errorf("notes = %q", notes)
+	}
+	msgs := errors.Join(errs...).Error()
+	for _, want := range []string{"theme.template was removed from the extension API; use themes.add", "binds.add needs extension API 2; set api = 2"} {
+		if !strings.Contains(msgs, want) {
+			t.Errorf("errors %q lack %q", msgs, want)
+		}
 	}
 }

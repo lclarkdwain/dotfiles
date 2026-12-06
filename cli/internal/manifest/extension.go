@@ -10,15 +10,14 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-)
 
-// ExtensionSchema is the extension interface this binary implements (ADR 0014).
-const ExtensionSchema = 1
+	"overdrive/internal/extapi"
+)
 
 // ExtensionFile is the extension.toml at the top of an extension repo.
 type ExtensionFile struct {
-	Schema int    `toml:"schema"`
-	Name   string `toml:"name"`
+	API  int    `toml:"api"` // the extension API version it is written for (ADR 0016)
+	Name string `toml:"name"`
 }
 
 var (
@@ -31,33 +30,35 @@ var (
 		"config/git/config.identities"}
 )
 
-// AddExtension loads the extension cloned at dir as name/<module> modules. During the move out
-// of personal/ (ADR 0014, migration step 4) an extension module replaces the personal/ one with
-// the same id.
-func (r *Repo) AddExtension(name, dir string) error {
+// AddExtension loads the extension cloned at dir as name/<module> modules, and returns warnings
+// for what loaded with a caveat or was skipped. During the move out of personal/ (ADR 0014,
+// migration step 4) an extension module replaces the personal/ one with the same id.
+func (r *Repo) AddExtension(name, dir string) ([]string, error) {
 	if !extNameRe.MatchString(name) || slices.Contains(reservedExt, name) {
-		return fmt.Errorf("extension %q: a name is lower-case letters, digits and dashes, and not %s", name, strings.Join(reservedExt, ", "))
+		return nil, fmt.Errorf("extension %q: a name is lower-case letters, digits and dashes, and not %s", name, strings.Join(reservedExt, ", "))
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "extension.toml"))
 	if err != nil {
-		return fmt.Errorf("extension %s: %w", name, err)
+		return nil, fmt.Errorf("extension %s: %w", name, err)
 	}
 	var ef ExtensionFile
 	if err := decode(name+"/extension.toml", data, &ef); err != nil {
-		return err
+		return nil, err
 	}
 	switch {
-	case ef.Schema < 1:
-		return fmt.Errorf("extension %s: extension.toml needs schema = %d", name, ExtensionSchema)
-	case ef.Schema > ExtensionSchema:
-		return fmt.Errorf("extension %s: needs extension schema %d, this Overdrive knows %d; update Overdrive", name, ef.Schema, ExtensionSchema)
+	case ef.API < 1:
+		return nil, fmt.Errorf("extension %s: extension.toml needs api = %d", name, extapi.Current)
+	case ef.API > extapi.Current:
+		return nil, fmt.Errorf("extension %s: needs extension API %d, this Overdrive knows %d; update Overdrive", name, ef.API, extapi.Current)
+	case ef.API < extapi.Oldest:
+		return nil, fmt.Errorf("extension %s: written for extension API %d, which this Overdrive no longer loads (oldest %d); see the deprecation notes", name, ef.API, extapi.Oldest)
 	case ef.Name != name:
-		return fmt.Errorf("extension %s: extension.toml names it %q; the host file and extension.toml must agree", name, ef.Name)
+		return nil, fmt.Errorf("extension %s: extension.toml names it %q; the host file and extension.toml must agree", name, ef.Name)
 	}
 
 	dirs, err := extensionModules(name, dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var errs []error
 	var added []*Module
@@ -80,21 +81,108 @@ func (r *Repo) AddExtension(name, dir string) error {
 		r.Modules[id] = m
 		added = append(added, m)
 	}
-	for _, m := range added {
+	undo := func(m *Module) {
+		delete(r.Modules, m.ID)
+		if old, ok := replaced[m.ID]; ok {
+			r.Modules[m.ID] = old
+		}
+	}
+	notes, kept := r.skipOrphans(name, added, undo)
+	for _, m := range kept {
 		errs = append(errs, validateModule(m)...)
 		errs = append(errs, r.validateExtensionModule(m)...)
+		n, e := apiUse(m, ef.API)
+		notes, errs = append(notes, n...), append(errs, e...)
 	}
 	errs = append(errs, validateRequires(r)...)
 	if err := errors.Join(errs...); err != nil {
-		for _, m := range added { // all or nothing, so a caller may skip a broken extension
-			delete(r.Modules, m.ID)
+		for _, m := range kept { // all or nothing, so a caller may skip a broken extension
+			undo(m)
 		}
-		for id, old := range replaced {
-			r.Modules[id] = old
-		}
-		return err
+		return nil, err
 	}
-	return nil
+	return notes, nil
+}
+
+// skipOrphans drops modules that require a public module Overdrive no longer has, and those
+// that require a dropped one: public module names are not API (ADR 0016).
+func (r *Repo) skipOrphans(name string, added []*Module, undo func(*Module)) ([]string, []*Module) {
+	var notes []string
+	skipped := map[string]bool{}
+	kept := slices.Clone(added)
+	for changed := true; changed; {
+		changed = false
+		for i := 0; i < len(kept); i++ {
+			m := kept[i]
+			for _, req := range m.Requires {
+				// A missing module of its own is the author's mistake; validateRequires reports it.
+				if _, ok := r.Modules[req]; ok || !skipped[req] && strings.HasPrefix(req, name+"/") {
+					continue
+				}
+				notes = append(notes, fmt.Sprintf("%s skipped: it requires %s, which is not available", m.ID, req))
+				undo(m)
+				skipped[m.ID] = true
+				kept = slices.Delete(kept, i, i+1)
+				i--
+				changed = true
+				break
+			}
+		}
+	}
+	return notes, kept
+}
+
+// apiUse checks the capabilities m uses against the registry and the extension's declared API.
+func apiUse(m *Module, api int) (notes []string, errs []error) {
+	for _, name := range Uses(m) {
+		c, ok := extapi.Lookup(name)
+		switch {
+		case !ok:
+		case c.Status == extapi.Removed:
+			errs = append(errs, fmt.Errorf("module %s: %s was removed from the extension API; use %s", m.ID, name, c.Replacement))
+		case c.Since > api:
+			errs = append(errs, fmt.Errorf("module %s: %s needs extension API %d; set api = %d in extension.toml", m.ID, name, c.Since, c.Since))
+		case c.Status == extapi.Deprecated:
+			notes = append(notes, fmt.Sprintf("%s uses %s, deprecated and removed in API %d: use %s", m.ID, name, c.RemovedIn, c.Replacement))
+		}
+	}
+	return notes, errs
+}
+
+// Uses lists the portable capabilities m uses, found from its files (ADR 0016).
+func Uses(m *Module) []string {
+	used := []string{"module"}
+	if len(m.Packages.Repo) > 0 {
+		used = append(used, "packages.repo")
+	}
+	if len(m.Packages.AUR) > 0 {
+		used = append(used, "packages.aur")
+	}
+	if len(m.Theme) > 0 {
+		used = append(used, "theme.template")
+	}
+	calls := map[string]bool{}
+	_ = filepath.WalkDir(m.Dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(p) != ".lua" {
+			return nil
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return nil
+		}
+		for _, c := range []string{"binds.add", "scratchpads.add"} {
+			if strings.Contains(string(data), c) {
+				calls[c] = true
+			}
+		}
+		return nil
+	})
+	for _, c := range []string{"binds.add", "scratchpads.add"} {
+		if calls[c] {
+			used = append(used, c)
+		}
+	}
+	return used
 }
 
 // extensionModules returns the module directories of an extension: each directly under its root.

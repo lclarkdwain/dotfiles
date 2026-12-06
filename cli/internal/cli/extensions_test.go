@@ -20,7 +20,7 @@ func extSandbox(t *testing.T, files map[string]string) (*Env, *manifest.Host, st
 	co := filepath.Join(env.Roots.Home, ".dotfiles")
 	all := map[string]string{
 		filepath.Join(co, "desktop/zsh/module.toml"):           "summary = \"z\"\n",
-		filepath.Join(env.Roots.Home, "code/w/extension.toml"): "schema = 1\nname = \"w\"\n",
+		filepath.Join(env.Roots.Home, "code/w/extension.toml"): "api = 1\nname = \"w\"\n",
 	}
 	for p, c := range files {
 		all[filepath.Join(env.Roots.Home, "code/w", p)] = c

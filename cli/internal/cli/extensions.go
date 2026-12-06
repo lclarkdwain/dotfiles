@@ -62,7 +62,11 @@ func (env *Env) addExtension(repo *manifest.Repo, name, dir string) error {
 	if _, err := os.Stat(dir); err != nil {
 		return fmt.Errorf("extension %s: no clone at %s", name, env.Roots.ContractVars(dir))
 	}
-	return repo.AddExtension(name, dir)
+	notes, err := repo.AddExtension(name, dir)
+	for _, n := range notes {
+		env.Out.Note("warn", "extension %s: %s", name, n)
+	}
+	return err
 }
 
 // checkExtensions applies the refusals that need this machine: no extension file may land in
