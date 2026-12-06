@@ -1,0 +1,113 @@
+package cli
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+
+	"overdrive/internal/core/manifest"
+)
+
+// moduleSet turns modules on or off through the host file (ADR 0020).
+func moduleSet(env *Env, args []string, on bool) int {
+	verb := map[bool]string{true: "enable", false: "disable"}[on]
+	fs := env.Flags("module " + verb)
+	planOnly := fs.Bool("plan", false, "show the change and its plan, write nothing")
+	noApply := fs.Bool("no-apply", false, "write the host file without applying")
+	if code, ok := Parse(fs, reorderFlags(fs, args)); !ok {
+		return code
+	}
+	if fs.NArg() == 0 {
+		fmt.Fprintf(env.Stderr, "overdrive module %s: name one or more modules\n", verb)
+		return ExitUsage
+	}
+	ids := fs.Args()
+	return env.changeHost(func(s *setup, data []byte) ([]byte, []string, error) {
+		known := make([]string, 0, len(s.repo.Modules))
+		for id := range s.repo.Modules {
+			known = append(known, id)
+		}
+		sort.Strings(known)
+		res, err := s.repo.Resolve(s.host, env.hardware(s))
+		if err != nil {
+			return nil, nil, err
+		}
+		state := map[string]string{}
+		for _, m := range res.Enabled {
+			state[m.ID] = "on"
+		}
+		for _, f := range res.Filtered {
+			state[f.Module.ID] = "filtered: " + f.Reason
+		}
+		enable, disable := slices.Clone(s.host.Enable), slices.Clone(s.host.Disable)
+		var changes []string
+		for _, id := range ids {
+			m, ok := s.repo.Modules[id]
+			switch {
+			case !ok:
+				return nil, nil, fmt.Errorf("no module %s%s", id, nearest(id, known))
+			case on && state[id] == "on":
+				env.Out.Note("info", "%s is already on", id)
+			case on && slices.Contains(disable, id):
+				disable = slices.DeleteFunc(disable, func(x string) bool { return x == id })
+				changes = append(changes, "disable: drop "+id)
+			case on && len(state[id]) > 0:
+				return nil, nil, fmt.Errorf("%s does not fit this machine (%s); [hardware] in the host file is edited by hand", id, state[id][len("filtered: "):])
+			case on:
+				if ok, why := m.Matches(env.hardware(s)); !ok {
+					return nil, nil, fmt.Errorf("%s does not fit this machine (%s); [hardware] in the host file is edited by hand", id, why)
+				}
+				enable = append(enable, id)
+				changes = append(changes, "enable: add "+id)
+			case state[id] != "on":
+				env.Out.Note("info", "%s is already off", id)
+			case slices.Contains(enable, id):
+				enable = slices.DeleteFunc(enable, func(x string) bool { return x == id })
+				changes = append(changes, "enable: drop "+id)
+			default:
+				disable = append(disable, id)
+				changes = append(changes, "disable: add "+id)
+			}
+		}
+		if len(changes) == 0 {
+			return data, nil, nil
+		}
+		out, err := manifest.SetHostKey(data, "enable", manifest.TOMLList(enable))
+		if err == nil {
+			out, err = manifest.SetHostKey(out, "disable", manifest.TOMLList(disable))
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if !on {
+			nh, err := manifest.LoadHostBytes(out)
+			if err != nil {
+				return nil, nil, err
+			}
+			res, err := s.repo.Resolve(nh, env.hardware(s))
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, m := range res.Enabled {
+				if slices.Contains(ids, m.ID) {
+					return nil, nil, fmt.Errorf("%s stays on: %s require it", m.ID, requiredBy(res, m.ID))
+				}
+			}
+		}
+		return out, changes, nil
+	}, *planOnly, *noApply)
+}
+
+// requiredBy lists the enabled modules that require id.
+func requiredBy(res *manifest.Resolution, id string) string {
+	var by []string
+	for _, m := range res.Enabled {
+		if slices.Contains(m.Requires, id) {
+			by = append(by, m.ID)
+		}
+	}
+	if len(by) == 0 {
+		return "other modules"
+	}
+	return fmt.Sprint(by)
+}

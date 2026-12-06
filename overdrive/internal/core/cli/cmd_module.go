@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "module", Summary: "list modules or show one (list, info)", Run: cmdModule})
+	Register(Command{Name: "module", Summary: "list, show, enable or disable modules (list, info, enable, disable)", Run: cmdModule})
 }
 
 type moduleRow struct {
@@ -21,32 +21,37 @@ type moduleRow struct {
 	Reason  string `json:"reason,omitempty"`
 	Scope   string `json:"scope"`
 	Summary string `json:"summary"`
+	// Origin is the extension the module comes from; empty for the repo's own.
+	Origin     string   `json:"origin,omitempty"`
+	Requires   []string `json:"requires"`
+	RequiredBy []string `json:"required_by"`
 }
 
 type moduleInfo struct {
 	moduleRow
-	Default    bool              `json:"default"`
-	Requires   []string          `json:"requires"`
-	RequiredBy []string          `json:"required_by"`
-	When       map[string]string `json:"when,omitempty"`
-	Packages   manifest.Packages `json:"packages"`
-	Units      []string          `json:"units,omitempty"`
-	Sources    []string          `json:"sources,omitempty"`
-	Files      []string          `json:"files"`
-	Deployed   int               `json:"deployed"` // ledger entries
+	Default  bool              `json:"default"`
+	When     map[string]string `json:"when,omitempty"`
+	Packages manifest.Packages `json:"packages"`
+	Units    []string          `json:"units,omitempty"`
+	Sources  []string          `json:"sources,omitempty"`
+	Files    []string          `json:"files"`
+	Deployed int               `json:"deployed"` // ledger entries
 }
 
 func cmdModule(env *Env, args []string) int {
+	subs := []string{"list", "info", "enable", "disable"}
 	if len(args) == 0 {
-		return UnknownSub(env, "module", args, "list", "info")
+		return UnknownSub(env, "module", args, subs...)
 	}
 	switch args[0] {
 	case "list":
 		return moduleList(env, args[1:])
 	case "info":
 		return moduleInfoCmd(env, args[1:])
+	case "enable", "disable":
+		return moduleSet(env, args[1:], args[0] == "enable")
 	}
-	return UnknownSub(env, "module", args, "list", "info")
+	return UnknownSub(env, "module", args, subs...)
 }
 
 // moduleRows resolves the host and gives every module in the repo its state.
@@ -67,7 +72,13 @@ func (env *Env) moduleRows(s *setup) ([]moduleRow, error) {
 		state[f.Module.ID] = moduleRow{State: "filtered", Reason: f.Reason}
 	}
 	for _, id := range res.Disabled {
-		state[id] = moduleRow{State: "disabled"}
+		state[id] = moduleRow{State: "disabled", Reason: "the host file disables it"}
+	}
+	by := map[string][]string{}
+	for id, m := range s.repo.Modules {
+		for _, req := range m.Requires {
+			by[req] = append(by[req], id)
+		}
 	}
 	var rows []moduleRow
 	for id, m := range s.repo.Modules {
@@ -75,7 +86,9 @@ func (env *Env) moduleRows(s *setup) ([]moduleRow, error) {
 		if !ok {
 			r.State = "opt-in"
 		}
-		r.ID, r.Scope, r.Summary = id, string(m.Scope), m.Summary
+		r.ID, r.Scope, r.Summary, r.Origin = id, string(m.Scope), m.Summary, m.Origin
+		r.Requires, r.RequiredBy = append([]string{}, m.Requires...), append([]string{}, by[id]...)
+		sort.Strings(r.RequiredBy)
 		rows = append(rows, r)
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
@@ -136,21 +149,13 @@ func moduleInfoCmd(env *Env, args []string) int {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitFailed, nil)
 	}
-	mi := moduleInfo{Default: m.Default, Requires: m.Requires, When: m.When, Packages: m.Packages,
+	mi := moduleInfo{Default: m.Default, When: m.When, Packages: m.Packages,
 		Units: m.Units, Sources: m.Sources, Deployed: len(s.eng.Ledger.ByModule(m.ID))}
 	for _, r := range rows {
 		if r.ID == m.ID {
 			mi.moduleRow = r
 		}
 	}
-	for id, other := range s.repo.Modules {
-		for _, req := range other.Requires {
-			if req == m.ID {
-				mi.RequiredBy = append(mi.RequiredBy, id)
-			}
-		}
-	}
-	sort.Strings(mi.RequiredBy)
 	files, err := m.Files()
 	if err != nil {
 		env.Out.Note("error", "%v", err)
@@ -177,7 +182,7 @@ func moduleInfoCmd(env *Env, args []string) int {
 	}
 	o.Printf("  %-12s %s\n", "summary", m.Summary)
 	if mi.Reason != "" {
-		o.Printf("  %-12s %s\n", "filtered", mi.Reason)
+		o.Printf("  %-12s %s\n", mi.State, mi.Reason)
 	}
 	field("requires", m.Requires)
 	field("required by", mi.RequiredBy)

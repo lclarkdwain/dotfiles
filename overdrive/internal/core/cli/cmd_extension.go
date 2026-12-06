@@ -13,7 +13,7 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "extension", Summary: "work with extensions (add, check)", Run: cmdExtension})
+	Register(Command{Name: "extension", Summary: "work with extensions (list, add, remove, check)", Run: cmdExtension})
 }
 
 func cmdExtension(env *Env, args []string) int {
@@ -22,8 +22,12 @@ func cmdExtension(env *Env, args []string) int {
 		return extensionCheck(env, args[1:])
 	case len(args) > 0 && args[0] == "add":
 		return extensionAdd(env, args[1:])
+	case len(args) > 0 && args[0] == "list":
+		return extensionList(env, args[1:])
+	case len(args) > 0 && args[0] == "remove":
+		return extensionRemove(env, args[1:])
 	}
-	return UnknownSub(env, "extension", args, "add", "check")
+	return UnknownSub(env, "extension", args, "list", "add", "remove", "check")
 }
 
 type extCheckData struct {

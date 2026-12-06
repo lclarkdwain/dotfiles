@@ -1,0 +1,142 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"overdrive/internal/core/run"
+)
+
+// hostSandbox has a checkout with a profile module, an opt-in one and a profile, an extension "w"
+// with one module, and a host file with comments.
+func hostSandbox(t *testing.T) (sb, host string) {
+	t.Helper()
+	sb = t.TempDir()
+	files := map[string]string{
+		"home/.dotfiles/profiles/desktop.toml":        "summary = \"d\"\nmodules = [\"desktop/**\"]\n",
+		"home/.dotfiles/profiles/small.toml":          "summary = \"s\"\nmodules = [\"desktop/base\"]\n",
+		"home/.dotfiles/desktop/base/module.toml":     "summary = \"b\"\ndefault = true\n",
+		"home/.dotfiles/desktop/base/config/base/x":   "x",
+		"home/.dotfiles/desktop/extra/module.toml":    "summary = \"e\"\ndefault = false\n",
+		"home/.dotfiles/desktop/extra/config/extra/y": "y",
+		"home/.dotfiles/desktop/needs/module.toml":    "summary = \"n\"\ndefault = false\nrequires = [\"desktop/base\"]\n",
+		"home/.dotfiles/desktop/nv/module.toml":       "summary = \"v\"\ndefault = false\n[when]\ngpu = \"nvidia\"\n",
+		"home/code/w/extension.toml":                  "api = 1\nname = \"w\"\n",
+		"home/code/w/tool/module.toml":                "summary = \"t\"\n",
+		"home/code/w/tool/config/tool/z":              "z",
+		"home/.config/overdrive/host.toml": `schema = 1
+# kept
+profile = "desktop"   # this one
+mode = "dev"
+checkout = "~/.dotfiles"
+enable = ["w/tool"]
+disable = []
+
+[hardware]
+gpu = ["amd"]
+chassis = "desktop"
+
+[extensions.w]
+url = "git@x:w.git"
+path = "~/code/w"
+`,
+	}
+	for p, c := range files {
+		full := filepath.Join(sb, p)
+		os.MkdirAll(filepath.Dir(full), 0o755)
+		if err := os.WriteFile(full, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return sb, filepath.Join(sb, "home/.config/overdrive/host.toml")
+}
+
+func readFile(t *testing.T, p string) string {
+	t.Helper()
+	b, _ := os.ReadFile(p)
+	return string(b)
+}
+
+func TestModuleEnableDisable(t *testing.T) {
+	sb, host := hostSandbox(t)
+	withFake(t, &run.Fake{})
+	before := readFile(t, host)
+	if code, out, errOut := runCLI(t, "--root", sb, "module", "enable", "desktop/extra", "--plan"); code != ExitPending || !strings.Contains(out, "turns on:  desktop/extra") || readFile(t, host) != before {
+		t.Fatalf("plan: %d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "module", "enable", "desktop/extra"); code != ExitOK {
+		t.Fatalf("enable: %d\n%s%s", code, out, errOut)
+	}
+	h := readFile(t, host)
+	if !strings.Contains(h, "# kept\nprofile = \"desktop\"   # this one\n") || !strings.Contains(h, `enable = ["w/tool", "desktop/extra"]`) {
+		t.Fatalf("host:\n%s", h)
+	}
+	if _, err := os.Lstat(filepath.Join(sb, "home/.config/extra/y")); err != nil {
+		t.Fatalf("not applied: %v", err)
+	}
+	backups, _ := os.ReadDir(filepath.Join(sb, "home/.local/state/overdrive/host-backups"))
+	if len(backups) != 1 || readFile(t, filepath.Join(sb, "home/.local/state/overdrive/host-backups", backups[0].Name())) != before {
+		t.Fatalf("backups %v", backups)
+	}
+
+	// off again: an opt-in leaves enable; a profile module goes to disable
+	runCLI(t, "--root", sb, "--yes", "module", "disable", "desktop/extra")
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "module", "disable", "desktop/base", "--no-apply"); code != ExitOK {
+		t.Fatalf("disable: %d\n%s%s", code, out, errOut)
+	}
+	if h := readFile(t, host); !strings.Contains(h, `enable = ["w/tool"]`) || !strings.Contains(h, `disable = ["desktop/base"]`) {
+		t.Fatalf("host:\n%s", h)
+	}
+	runCLI(t, "--root", sb, "--yes", "module", "enable", "desktop/base", "--no-apply")
+	if h := readFile(t, host); !strings.Contains(h, "disable = []") {
+		t.Fatalf("host:\n%s", h)
+	}
+
+	mid := readFile(t, host)
+	for _, c := range []struct{ args, want string }{
+		{"enable desktop/nope", "no module desktop/nope"},
+		{"enable desktop/nv", "does not fit this machine (gpu = nvidia)"},
+	} {
+		code, out, errOut := runCLI(t, append([]string{"--root", sb, "--yes", "module"}, strings.Fields(c.args)...)...)
+		if code == ExitOK || !strings.Contains(out+errOut, c.want) || readFile(t, host) != mid {
+			t.Errorf("%s: %d\n%s%s", c.args, code, out, errOut)
+		}
+	}
+	runCLI(t, "--root", sb, "--yes", "module", "enable", "desktop/needs", "--no-apply")
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "module", "disable", "desktop/base"); code == ExitOK || !strings.Contains(out+errOut, "desktop/needs") {
+		t.Errorf("disabling a requirement: %d\n%s%s", code, out, errOut)
+	}
+}
+
+func TestHostProfileAndExtensionRemove(t *testing.T) {
+	sb, host := hostSandbox(t)
+	withFake(t, &run.Fake{})
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "host", "profile", "personal"); code == ExitOK || !strings.Contains(out+errOut, "no profile personal; there are: [desktop small]") {
+		t.Fatalf("%d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "host", "profile", "small", "--no-apply"); code != ExitOK || !strings.Contains(readFile(t, host), "profile = \"small\"   # this one") {
+		t.Fatalf("%d\n%s%s\n%s", code, out, errOut, readFile(t, host))
+	}
+	runCLI(t, "--root", sb, "--yes", "host", "profile", "desktop")
+	if _, err := os.Lstat(filepath.Join(sb, "home/.config/tool/z")); err != nil {
+		t.Fatalf("extension module not applied: %v", err)
+	}
+	if code, out, errOut := runCLI(t, "--root", sb, "extension", "list"); code != ExitOK || !strings.Contains(out, "w ") || !strings.Contains(out, "1 modules") {
+		t.Fatalf("list: %d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "extension", "remove", "w"); code != ExitOK {
+		t.Fatalf("remove: %d\n%s%s", code, out, errOut)
+	}
+	h := readFile(t, host)
+	if strings.Contains(h, "extensions.w") || !strings.Contains(h, "enable = []") || !strings.Contains(h, "[hardware]\ngpu = [\"amd\"]") {
+		t.Fatalf("host:\n%s", h)
+	}
+	if _, err := os.Lstat(filepath.Join(sb, "home/.config/tool/z")); err == nil {
+		t.Fatal("the extension's link stayed")
+	}
+	if _, err := os.Stat(filepath.Join(sb, "home/code/w/extension.toml")); err != nil {
+		t.Fatal("the clone went without --delete-clone")
+	}
+}

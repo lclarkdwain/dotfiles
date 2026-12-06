@@ -678,6 +678,11 @@ func (env *Env) wantedPackages(s *setup) []string {
 	if err != nil {
 		return nil
 	}
+	return wantedFrom(res)
+}
+
+// wantedFrom lists what a resolution's modules install.
+func wantedFrom(res *manifest.Resolution) []string {
 	var want []string
 	for _, m := range res.Enabled {
 		if m.Scope == manifest.System {
