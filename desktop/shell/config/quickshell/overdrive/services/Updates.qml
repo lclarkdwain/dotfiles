@@ -24,7 +24,7 @@ Singleton {
     readonly property int total: system + (overdrive ? 1 : 0) + extensions
 
     function run(script) {
-        Quickshell.execDetached([...Config.terminal, "sh", "-c", script + "; overdrive update --check >/dev/null; printf '\\npress enter to close'; read -r _"]);
+        Quickshell.execDetached([...Config.promptTerminal, "sh", "-c", script + "; overdrive update --check >/dev/null; printf '\\npress enter to close'; read -r _"]);
     }
 
     function updateSystem() {

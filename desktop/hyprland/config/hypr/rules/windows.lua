@@ -58,7 +58,11 @@ local kinds = {
     {
         tag = "float_50_60",
         rule = { float = true, size = "(monitor_w*0.5) (monitor_h*0.6)", center = true },
-        class = { "nwg-look", "system-config-printer" },
+        class = {
+            "nwg-look",
+            "system-config-printer",
+            "overdrive-prompt", -- terminals the settings window opens, so they sit above it
+        },
     },
     -- games: solid, allowed to tear for latency, and the screen stays awake
     {

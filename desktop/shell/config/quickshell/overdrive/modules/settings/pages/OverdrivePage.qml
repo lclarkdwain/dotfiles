@@ -91,7 +91,7 @@ Page {
 
     // commands that need a password or an answer run in a terminal; the page reloads when it ends
     function inTerminal(args) {
-        Quickshell.execDetached([...Config.terminal, "sh", "-c", args.map(quote).join(" ") + "; qs -c overdrive ipc call overdrivepage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
+        Quickshell.execDetached([...Config.promptTerminal, "sh", "-c", args.map(quote).join(" ") + "; qs -c overdrive ipc call overdrivepage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
     }
 
     IpcHandler {

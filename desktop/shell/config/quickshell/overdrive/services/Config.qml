@@ -15,6 +15,7 @@ Singleton {
     property alias clock: adapter.clock
     property alias weather: adapter.weather
     property alias terminal: adapter.terminal
+    property alias promptTerminal: adapter.promptTerminal
     property alias pin: adapter.pin
     property alias style: adapter.style
     property alias vpn: adapter.vpn
@@ -136,6 +137,8 @@ Singleton {
 
             // command prefix that runs a program in a terminal
             property list<string> terminal: ["wezterm", "start", "--"]
+            // the same for terminals the settings window opens (prompts, the scheme editor); Hyprland floats this class
+            property list<string> promptTerminal: ["foot", "--app-id=overdrive-prompt", "--"]
 
             property JsonObject weather: JsonObject {
                 property string city: ""

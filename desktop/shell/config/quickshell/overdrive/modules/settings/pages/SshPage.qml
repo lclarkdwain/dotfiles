@@ -54,7 +54,7 @@ Page {
     }
 
     function inTerminal(args) {
-        Quickshell.execDetached([...Config.terminal, "sh", "-c", args.map(quote).join(" ") + "; printf '\\npress enter to close'; read -r _"]);
+        Quickshell.execDetached([...Config.promptTerminal, "sh", "-c", args.map(quote).join(" ") + "; printf '\\npress enter to close'; read -r _"]);
         reloadLater.restart();
     }
 
