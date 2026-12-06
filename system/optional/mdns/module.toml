@@ -1,0 +1,6 @@
+summary  = "Find the owner's machines by name (host.local) on home networks: avahi with nss-mdns"
+requires = ["system/core/firewall"]
+units    = ["avahi-daemon.service"]
+
+[packages]
+repo = ["avahi", "nss-mdns"]

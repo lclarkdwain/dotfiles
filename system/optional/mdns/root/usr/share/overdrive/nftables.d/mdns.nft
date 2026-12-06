@@ -1,0 +1,5 @@
+# Home networks (ADR 0019): the NetworkManager hook puts a home connection's interface in this
+# set; mdns answers on it only. optional/sshd opens its ports on the same set. insert, not add:
+# an appended rule would land after the input chain's reject.
+add set inet filter overdrive_home { type ifname; comment "interfaces on home networks (optional/mdns)"; }
+insert rule inet filter input iifname @overdrive_home udp dport 5353 accept comment "mDNS, home only (optional/mdns)"

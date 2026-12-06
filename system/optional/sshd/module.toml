@@ -1,6 +1,6 @@
 summary  = "OpenSSH server for a machine that stays home: keys only, reachable on home networks only"
-requires = ["system/core/firewall"]
-units    = ["sshd.service", "avahi-daemon.service"]
+requires = ["system/core/firewall", "system/optional/mdns"]
+units    = ["sshd.service"]
 
 [packages]
-repo = ["openssh", "avahi", "nss-mdns"]
+repo = ["openssh"]

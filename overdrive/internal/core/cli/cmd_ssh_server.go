@@ -90,8 +90,9 @@ func (env *Env) connections() ([]nmConnection, error) {
 }
 
 type sshServerData struct {
-	Installed bool           `json:"installed"` // the hardening drop-in is on this machine
-	SSHD      string         `json:"sshd"`      // systemctl is-active
+	Names     bool           `json:"names_module"` // optional/mdns: home networks and .local names
+	Installed bool           `json:"installed"`    // optional/sshd: the hardening drop-in is here
+	SSHD      string         `json:"sshd"`         // systemctl is-active
 	Avahi     string         `json:"avahi"`
 	MDNSNames bool           `json:"mdns_names"` // nsswitch resolves .local
 	Networks  []nmConnection `json:"networks"`
@@ -124,7 +125,7 @@ func sshServer(env *Env, args []string) int {
 		out, _ := env.Run.Output(env.Ctx, "systemctl", "is-active", unit)
 		return strings.TrimSpace(out)
 	}
-	d := sshServerData{Installed: fileExists(env.Roots.SysPath(sshdDropIn)), SSHD: active("sshd.service"), Avahi: active("avahi-daemon.service")}
+	d := sshServerData{Names: env.mdnsInstalled(), Installed: fileExists(env.Roots.SysPath(sshdDropIn)), SSHD: active("sshd.service"), Avahi: active("avahi-daemon.service")}
 	if b, err := os.ReadFile(env.Roots.SysPath("etc/nsswitch.conf")); err == nil {
 		d.MDNSNames = strings.Contains(string(b), "mdns4_minimal")
 	}
@@ -143,10 +144,15 @@ func sshServer(env *Env, args []string) int {
 		d.Reachable = d.Reachable || (c.Home && c.Device != "")
 	}
 	if !o.JSON() {
-		if !d.Installed {
-			o.Printf("server mode is off: enable system/optional/sshd in the host file, then overdrive apply\n")
-		} else {
+		switch {
+		case !d.Names:
+			o.Printf("off: enable system/optional/mdns (find machines by name) or system/optional/sshd (server mode), then overdrive apply\n")
+		case !d.Installed:
+			o.Printf("sshd     %s\navahi    %s\n", o.paint(dim, "off (system/optional/sshd)"), d.Avahi)
+		default:
 			o.Printf("sshd     %s\navahi    %s\n", d.SSHD, d.Avahi)
+		}
+		if d.Names {
 			names := "on: this machine answers as its hostname.local"
 			if !d.MDNSNames {
 				names = o.paint(yellow, "off: overdrive ssh server names")
@@ -168,8 +174,11 @@ func sshServer(env *Env, args []string) int {
 			}
 			o.Printf("%s %-24s %s%s\n", label, c.Name, state, mark)
 		}
-		if d.Installed && !d.Reachable {
+		switch {
+		case d.Installed && !d.Reachable:
 			o.Printf("%s\n", o.paint(yellow, "not reachable now: no home network is up (overdrive ssh server home add)"))
+		case d.Names && !d.Reachable:
+			o.Printf("%s\n", o.paint(dim, ".local names work on home networks only; none is up"))
 		}
 	}
 	if d.Installed && d.Laptop {
@@ -178,9 +187,17 @@ func sshServer(env *Env, args []string) int {
 	return o.Finish(ExitOK, d)
 }
 
+// mdnsInstalled reports whether optional/mdns, which owns the home networks, is on this machine.
+func (env *Env) mdnsInstalled() bool { return fileExists(env.Roots.SysPath(homeHook)) }
+
+var errNoMDNS = errors.New("home networks and .local names come with system/optional/mdns: enable it, then overdrive apply")
+
 // sshServerHome lists, adds or removes home networks; changes are one printed sudo step each.
 func sshServerHome(env *Env, args []string) int {
 	o := env.Out
+	if len(args) > 0 && args[0] != "list" && !env.mdnsInstalled() {
+		return env.RefuseOrFail(errNoMDNS)
+	}
 	if len(args) == 0 || args[0] == "list" {
 		conns, err := env.connections()
 		if err != nil {
@@ -234,7 +251,11 @@ func sshServerHome(env *Env, args []string) int {
 		}
 	}
 	if !remove {
-		ok, err := env.askYes("go", fmt.Sprintf("Mark %q as a home network? sshd and pairing will be reachable from it", c.Name), true)
+		what := ".local names will be answered on it"
+		if fileExists(env.Roots.SysPath(sshdDropIn)) {
+			what = "sshd and pairing will be reachable from it"
+		}
+		ok, err := env.askYes("go", fmt.Sprintf("Mark %q as a home network? %s", c.Name, what), true)
 		if err != nil || !ok {
 			return env.RefuseOrFail(errors.New("cancelled; nothing changed"))
 		}
@@ -248,6 +269,9 @@ func sshServerNames(env *Env, args []string) int {
 	off := fs.Bool("off", false, "stop resolving .local names")
 	if code, ok := Parse(fs, args); !ok {
 		return code
+	}
+	if !*off && !env.mdnsInstalled() {
+		return env.RefuseOrFail(errNoMDNS)
 	}
 	a := []string{}
 	if *off {

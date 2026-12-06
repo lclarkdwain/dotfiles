@@ -1,0 +1,6 @@
+summary  = "sshd open on every network, for the throwaway acceptance-test VM only; never a real machine"
+requires = ["system/core/firewall"]
+units    = ["sshd.service"]
+
+[packages]
+repo = ["openssh"]

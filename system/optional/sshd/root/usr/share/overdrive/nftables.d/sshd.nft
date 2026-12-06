@@ -1,8 +1,6 @@
-# Home networks only (ADR 0019): the NetworkManager hook puts a home connection's interface in
-# this set, and only private and link-local sources are let in, so a global IPv6 address on a home
-# interface does not open sshd to the internet. insert, not add: an appended rule would land after
-# the input chain's reject.
-add set inet filter overdrive_home { type ifname; comment "interfaces on home networks (optional/sshd)"; }
+# sshd and pairing on home networks only (ADR 0019): the set comes from optional/mdns, and only
+# private and link-local sources are let in, so a global IPv6 address on a home interface does not
+# open sshd to the internet. insert, not add: an appended rule would land after the input chain's
+# reject.
 insert rule inet filter input iifname @overdrive_home ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } ct state new tcp dport { 22, 47022 } accept comment "sshd and pairing, home only (optional/sshd)"
 insert rule inet filter input iifname @overdrive_home ip6 saddr { fe80::/10, fc00::/7 } ct state new tcp dport { 22, 47022 } accept comment "sshd and pairing, home only (optional/sshd)"
-insert rule inet filter input iifname @overdrive_home udp dport 5353 accept comment "mDNS, home only (optional/sshd)"

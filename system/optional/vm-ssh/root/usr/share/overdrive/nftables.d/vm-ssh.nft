@@ -1,0 +1,3 @@
+# The VM test reaches its guest only over SSH, through QEMU's user network; no home network exists
+# there. insert, not add: an appended rule would land after the input chain's reject.
+insert rule inet filter input ct state new tcp dport ssh accept comment "allow sshd (optional/vm-ssh, test VM only)"

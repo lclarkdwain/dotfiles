@@ -360,6 +360,7 @@ func TestSSHServerHome(t *testing.T) {
 	for p, c := range map[string]string{
 		"etc/nsswitch.conf": "hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns\n",
 		sshdDropIn:          "AllowGroups wheel\n",
+		homeHook:            "#!/bin/sh\n",
 	} {
 		p = filepath.Join(sb, "sysroot", p)
 		os.MkdirAll(filepath.Dir(p), 0o755)
@@ -388,7 +389,7 @@ func TestSSHServerHome(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil || code != ExitOK {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !res.Data.Installed || !res.Data.Reachable || !res.Data.MDNSNames || len(res.Data.Networks) != 2 || !res.Data.Networks[0].Home {
+	if !res.Data.Names || !res.Data.Installed || !res.Data.Reachable || !res.Data.MDNSNames || len(res.Data.Networks) != 2 || !res.Data.Networks[0].Home {
 		t.Fatalf("%+v", res.Data)
 	}
 	if code, _, _ := runCLI(t, "--root", sb, "ssh", "server", "home", "remove", "Home:5G"); code != ExitOK {
@@ -427,5 +428,16 @@ func TestSSHAuthorizeRevoke(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "authorized_keys")); string(b) != "ssh-ed25519 "+other+" mine\n" {
 		t.Fatalf("left:\n%s", b)
+	}
+}
+
+func TestSSHServerNeedsMDNS(t *testing.T) {
+	sb := t.TempDir()
+	withFake(t, &run.Fake{Outputs: map[string]string{"nmcli -t -f NAME,UUID,TYPE,DEVICE connection show": ""}})
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "ssh", "server", "home", "add"); code == ExitOK || !strings.Contains(out+errOut, "optional/mdns") {
+		t.Fatalf("%d\n%s%s", code, out, errOut)
+	}
+	if code, _, _ := runCLI(t, "--root", sb, "ssh", "server", "names"); code == ExitOK {
+		t.Fatal("names without the mdns module")
 	}
 }
