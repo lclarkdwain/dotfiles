@@ -1,85 +1,9 @@
--- Personal Hyprland settings: monitors, session, apps and window rules. Loaded last by ../hyprland.lua.
+-- Personal Hyprland settings: session, apps and window rules. Loaded last by ../hyprland.lua.
 
 local home = os.getenv("HOME")
 
--- Monitors: "preferred" drops to 60 Hz and "highrr" to 1024x768
+-- Monitors: the owner's layout comes from an extension's hypr.d drop-in
 hl.monitor({ output = "", mode = "highres", position = "auto", scale = 1 })
-
-hl.monitor({
-    output = "desc:HKC OVERSEAS LIMITED 34E6UC 0000000000001",
-    mode = "3440x1440@180",
-    position = "0x0",
-    scale = 1,
-})
-
--- Main screen gets workspaces 1-10 and the cursor, side screen 11-20. Read from DRM.
--- Laptop: the external is main, panel on its left. Desktop: the monitor whose EDID names main_model
-local main_model = "34E6UC"
-local internal_prefixes = { "eDP", "LVDS", "DSI" }
-local function connected_outputs()
-    local internal, external = {}, {}
-    local ok, p = pcall(io.popen, "grep -lx connected /sys/class/drm/card*-*/status 2>/dev/null")
-    if not ok or not p then
-        return internal, external
-    end
-    local out = p:read("*a") or ""
-    p:close()
-    for dir, name in out:gmatch("(/sys/class/drm/card%d+%-([^/]+))/status") do
-        local is_internal = false
-        for _, prefix in ipairs(internal_prefixes) do
-            if name:sub(1, #prefix) == prefix then
-                is_internal = true
-            end
-        end
-        if is_internal then
-            table.insert(internal, name)
-        else
-            local f = io.open(dir .. "/edid", "rb")
-            local edid = f and f:read("*a") or ""
-            if f then
-                f:close()
-            end
-            -- The main model goes first, so external[1] is the main screen
-            table.insert(external, edid:find(main_model, 1, true) and 1 or #external + 1, name)
-        end
-    end
-    return internal, external
-end
-
-local internal, external = connected_outputs()
-for _, panel in ipairs(internal) do
-    hl.monitor({ output = panel, mode = "highres", position = "auto-left", scale = 1 })
-end
-
-local main, side = external[1] or internal[1], internal[1] or external[2]
-if main and side then
-    for ws = 1, 10 do
-        hl.workspace_rule({ workspace = tostring(ws), monitor = main, default = ws == 1 })
-        hl.workspace_rule({ workspace = tostring(ws + 10), monitor = side, default = ws == 1 })
-    end
-    hl.config({ cursor = { default_monitor = main } })
-end
-
--- Hotplug, laptops only: reload when an external comes or goes (no loop); restart shell, its bar breaks
--- when an output vanishes. Not on desktops: their monitors drop off DRM in power-save, and a shell
--- restart under the lock screen kills it. `overdrive hypr hotplug` waits for the outputs to settle
-if #internal > 0 then
-    local on_hotplug = "overdrive hypr hotplug"
-    local has_external = #external > 0
-    for _, event in ipairs({ "monitor.added", "monitor.removed" }) do
-        hl.on(event, function()
-            local _, now_external = connected_outputs()
-            if (#now_external > 0) ~= has_external then
-                hl.exec_cmd(on_hotplug)
-            end
-        end)
-    end
-elseif #internal == 0 then
-    -- Desktop: only move workspaces back to their screens when one reconnects
-    hl.on("monitor.added", function()
-        hl.exec_cmd("overdrive hypr rehome")
-    end)
-end
 
 -- NVIDIA as the render GPU; skipped when uwsm/env-hyprland put the Intel iGPU first
 local nvidia = not os.getenv("AQ_DRM_DEVICES") and io.open("/proc/driver/nvidia/version", "r")
@@ -143,7 +67,6 @@ to_workspace("3", { { class = "^(zen|firefox|Firefox)$" } })
 to_workspace("4", { { class = "^(chromium|google-chrome|brave-browser)$" } })
 to_workspace("5", { { class = "^([Tt]hunar|org.gnome.Nautilus)$" } })
 to_workspace("8", { { class = "^(md.obsidian.Obsidian|[Oo]bsidian)$" } }) -- native Wayland app id, then Xwayland
-to_workspace("special:communication", { { class = "^([Ss]lack)$" } }) -- upstream's communication tag misses Slack
 to_workspace("9", {
     { class = "^([Ss]team)$" },
     { class = "^(com.heroicgameslauncher.hgl)$" },
@@ -186,18 +109,6 @@ hl.window_rule({
     float = true,
     center = true,
     size = "(monitor_w*0.5) (monitor_h*0.6)",
-})
-
--- Zoom: its Xwayland popups open as normal windows, so float all but the main ones
-hl.window_rule({
-    match = { class = "^(zoom)$", title = "negative:^(Zoom Workplace|Zoom Meeting|Meeting)$" },
-    float = true,
-})
-hl.window_rule({ match = { class = "^(zoom)$", title = "^(menu window|confirm window)$" }, stay_focused = true }) -- menus close on mouse move otherwise
-hl.window_rule({
-    match = { class = "^(zoom)$", title = "^(as_toolbar|zoom_linux_float_video_window)$" }, -- share toolbar, mini video
-    pin = true,
-    no_initial_focus = true,
 })
 
 -- yazi (Super+E) joins Thunar on the files workspace

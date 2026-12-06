@@ -1,11 +1,7 @@
 {
     "toggles": {
         "communication": {
-            "discord": { "enable": false },
-            "slack": { "enable": true, "match": [{ "class": "slack" }], "move": true }
-        },
-        "music": {
-            "spotify": { "enable": false }
+            "discord": { "enable": false }
         },
         "todo": {
             "todoist": { "enable": false }

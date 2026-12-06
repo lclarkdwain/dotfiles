@@ -68,7 +68,7 @@ Page {
 
     Process {
         id: render
-        onExited: code => root.status = code === 0 ? "SCHEME APPLIED  //  GTK, QT, BTOP, ZEN AND SPOTIFY ON THEIR NEXT LAUNCH" : "THEME RENDER FAILED  //  RUN overdrive theme render IN A TERMINAL"
+        onExited: code => root.status = code === 0 ? "SCHEME APPLIED  //  GTK, QT, BTOP AND ZEN ON THEIR NEXT LAUNCH" : "THEME RENDER FAILED  //  RUN overdrive theme render IN A TERMINAL"
     }
 
     FolderListModel {
@@ -224,7 +224,7 @@ Page {
         Note {
             width: parent.width
             wrapMode: Text.Wrap
-            text: "ONE SCHEME COLOURS THE SHELL, HYPRLAND, LOCK SCREEN, TERMINALS, EDITORS, GTK, QT, ZEN AND SPOTIFY. DYNAMIC TAKES ITS COLOURS FROM THE WALLPAPER AND FOLLOWS EVERY CHANGE. GTK, QT, BTOP, ZEN AND SPOTIFY PICK IT UP ON THEIR NEXT LAUNCH."
+            text: "ONE SCHEME COLOURS THE SHELL, HYPRLAND, LOCK SCREEN, TERMINALS, EDITORS, GTK, QT AND ZEN. DYNAMIC TAKES ITS COLOURS FROM THE WALLPAPER AND FOLLOWS EVERY CHANGE. GTK, QT, BTOP AND ZEN PICK IT UP ON THEIR NEXT LAUNCH."
         }
 
         FolderListModel {
