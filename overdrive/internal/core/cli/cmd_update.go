@@ -18,6 +18,7 @@ import (
 	"overdrive/internal/core/manifest"
 	"overdrive/internal/core/pkgbuild"
 	"overdrive/internal/core/snapshot"
+	"overdrive/internal/core/ssh"
 	"overdrive/internal/core/update"
 	"overdrive/internal/core/version"
 )
@@ -323,6 +324,11 @@ func (u *updateRun) finish(code int, msg string) int {
 	switch code {
 	case ExitOK:
 		u.entry.Result = "ok"
+		if n, err := ssh.Prune(u.env.sshBackups(), time.Now()); err != nil {
+			o.Note("warn", "pruning key backups: %v", err)
+		} else if n > 0 {
+			o.Note("info", "pruned %d private-key backups past 30 days", n)
+		}
 	case ExitRefused, ExitPending:
 		result = "refused"
 		u.entry.Result = "refused: " + msg

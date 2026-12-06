@@ -8,18 +8,19 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "ssh", Summary: "manage SSH keys and aliases (list, setup, test, copy, adopt, remove, restore, hosts)", Run: cmdSSH})
+	Register(Command{Name: "ssh", Summary: "manage SSH keys and aliases (list, setup, test, adopt, rotate, passphrase, remove, restore, hosts, …)", Run: cmdSSH})
 }
 
 func cmdSSH(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{"list": sshList, "setup": sshSetup, "test": sshTestCmd, "copy": sshCopy,
-		"adopt": sshAdopt, "remove": sshRemove, "restore": sshRestore, "hosts": sshHosts}
+		"adopt": sshAdopt, "remove": sshRemove, "restore": sshRestore, "hosts": sshHosts,
+		"rotate": sshRotate, "passphrase": sshPassphrase, "prune": sshPrune}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "ssh", args, "list", "setup", "test", "copy", "adopt", "remove", "restore", "hosts")
+	return UnknownSub(env, "ssh", args, "list", "setup", "test", "copy", "adopt", "remove", "restore", "hosts", "rotate", "passphrase")
 }
 
 func (env *Env) sshDir() string { return filepath.Join(env.Roots.Home, ".ssh") }
@@ -42,7 +43,9 @@ type sshAlias struct {
 	Owned    bool         `json:"owned"` // in Overdrive's file, so Overdrive may edit it
 	Settings ssh.Settings `json:"settings"`
 	// NoKeyFile is set when none of its identity files exists: a typo, a moved key, or agent-only.
-	NoKeyFile bool `json:"no_key_file,omitempty"`
+	NoKeyFile bool      `json:"no_key_file,omitempty"`
+	Repos     []string  `json:"repos"`               // repositories whose remotes go through it
+	LastTest  *ssh.Test `json:"last_test,omitempty"` // from ssh.json
 }
 
 // sshList shows keys, aliases and the agent, read-only (ADR 0015, 0019).
@@ -70,6 +73,7 @@ func sshList(env *Env, args []string) int {
 		return o.Finish(ExitFailed, nil)
 	}
 	own := filepath.Join(dir, ssh.OwnFile)
+	usage, tests := env.sshUsage(), ssh.LoadState(env.sshStateFile()).Tests
 	byPath := map[string]int{}
 	for _, k := range keys {
 		byPath[k.Path] = len(data.Keys)
@@ -81,7 +85,13 @@ func sshList(env *Env, args []string) int {
 			o.Note("warn", "%s: ssh -G: %v", n.Name, err)
 			continue
 		}
-		a := sshAlias{Name: n.Name, File: env.Roots.ContractVars(n.File), Owned: n.File == own, Settings: s, NoKeyFile: true}
+		a := sshAlias{Name: n.Name, File: env.Roots.ContractVars(n.File), Owned: n.File == own, Settings: s, NoKeyFile: true, Repos: usage[n.Name]}
+		if a.Repos == nil {
+			a.Repos = []string{}
+		}
+		if t, ok := tests[n.Name]; ok {
+			a.LastTest = &t
+		}
 		files := make([]string, len(s.IdentityFiles))
 		for i, f := range s.IdentityFiles {
 			if k, ok := byPath[f]; ok {
@@ -138,6 +148,20 @@ func printSSHList(env *Env, d sshListData) {
 		o.Printf("%s %s  %s  %s\n", label, a.Name, a.Settings.Describe(), o.paint(dim, owner))
 		if a.NoKeyFile {
 			o.Printf("           %s\n", o.paint(yellow, "no key file found (agent only, or moved?)"))
+		}
+		if a.LastTest != nil {
+			res := "passed"
+			if !a.LastTest.OK {
+				res = o.paint(yellow, "failed")
+			}
+			o.Printf("           last test %s %s\n", res, o.paint(dim, a.LastTest.Time.Local().Format("2006-01-02 15:04")))
+		}
+		switch len(a.Repos) {
+		case 0:
+		case 1:
+			o.Printf("           used by %s\n", a.Repos[0])
+		default:
+			o.Printf("           used by %s and %d more\n", a.Repos[0], len(a.Repos)-1)
 		}
 	}
 	switch {

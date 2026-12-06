@@ -114,6 +114,14 @@ type Host struct {
 	Options  map[string]any `toml:"options"`
 	// Extensions are git repos of user modules, by name (ADR 0014).
 	Extensions map[string]HostExtension `toml:"extensions"`
+	SSH        HostSSH                  `toml:"ssh"`
+}
+
+// HostSSH configures the SSH manager (ADR 0019).
+type HostSSH struct {
+	// Repos are folders the usage scan looks through for git remotes, besides the checkout and the
+	// extension clones; "~/" is expanded against $HOME.
+	Repos []string `toml:"repos"`
 }
 
 // HostExtension is where an extension comes from and where its clone lives.

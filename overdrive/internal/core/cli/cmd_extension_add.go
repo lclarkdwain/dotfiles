@@ -16,40 +16,10 @@ import (
 
 var extNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-// remote is the SSH form of a git URL: git@host:path or ssh://user@host[:port]/path.
-type remote struct {
-	User, Host, Path string
-}
-
-func parseRemote(url string) (remote, bool) {
-	if rest, ok := strings.CutPrefix(url, "ssh://"); ok {
-		userHost, path, ok := strings.Cut(rest, "/")
-		if !ok {
-			return remote{}, false
-		}
-		user, host, found := strings.Cut(userHost, "@")
-		if !found {
-			user, host = "", userHost
-		}
-		host, _, _ = strings.Cut(host, ":")
-		return remote{user, host, path}, host != ""
-	}
-	if strings.Contains(url, "://") {
-		return remote{}, false
-	}
-	userHost, path, ok := strings.Cut(url, ":")
-	if !ok || strings.Contains(userHost, "/") {
-		return remote{}, false
-	}
-	user, host, found := strings.Cut(userHost, "@")
-	if !found {
-		user, host = "", userHost
-	}
-	return remote{user, host, path}, host != "" && path != ""
-}
+func parseRemote(url string) (ssh.Remote, bool) { return ssh.ParseRemote(url) }
 
 // through is the URL with the host replaced by an alias, which then supplies user and key.
-func (r remote) through(alias string) string { return "git@" + alias + ":" + r.Path }
+func through(r ssh.Remote, alias string) string { return "git@" + alias + ":" + r.Path }
 
 // extensionName guesses a name from the repository: overdrive-personal.git → personal.
 func extensionName(url string) string {
@@ -150,7 +120,7 @@ func (env *Env) reachRepo(url string) (string, error) {
 			}
 			continue
 		}
-		u := r.through(pick)
+		u := through(r, pick)
 		if err := try(u); err != nil {
 			env.event("refused", "%s cannot reach it either", pick)
 			continue

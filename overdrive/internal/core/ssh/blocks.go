@@ -128,3 +128,34 @@ func IdentityFileOf(sshDir, alias string) ([]string, bool) {
 	}
 	return files, true
 }
+
+// SetIdentityFile points alias's section in Overdrive's file at one key.
+func SetIdentityFile(sshDir, alias, key string) error {
+	file := ownPath(sshDir)
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	lines, blk, ok := FindBlock(string(b), alias)
+	if !ok {
+		return fmt.Errorf("%s is not in Overdrive's file", alias)
+	}
+	var out []string
+	out = append(out, lines[:blk.Start+1]...)
+	done := false
+	for _, l := range lines[blk.Start+1 : blk.End] {
+		if k, _ := directive(l); k == "identityfile" {
+			if !done {
+				out = append(out, "  IdentityFile "+key+"\n")
+				done = true
+			}
+			continue
+		}
+		out = append(out, l)
+	}
+	if !done {
+		out = append(out, "  IdentityFile "+key+"\n")
+	}
+	out = append(out, lines[blk.End:]...)
+	return fsops.WriteFile(file, []byte(strings.Join(out, "")), 0o600)
+}

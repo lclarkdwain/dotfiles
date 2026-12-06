@@ -119,6 +119,9 @@ func sshRemove(env *Env, args []string) int {
 	if !ok {
 		return fail(fmt.Errorf("%s is not in Overdrive's file; adopt it first, or edit your own config", alias))
 	}
+	if repos := env.sshUsage()[alias]; len(repos) > 0 && !*force {
+		return fail(fmt.Errorf("repositories still reach their remote through %s; nothing changed (--force to remove it anyway):\n  %s", alias, strings.Join(repos, "\n  ")))
+	}
 	var keys []string
 	if *withKey {
 		for _, f := range files {

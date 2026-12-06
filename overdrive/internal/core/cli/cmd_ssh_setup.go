@@ -365,7 +365,11 @@ func (env *Env) sshTest(alias string) (ok bool, account, detail string) {
 		st.Tests[alias] = ssh.Test{Time: time.Now().UTC().Truncate(time.Second), OK: ok, Account: account}
 		_ = st.Save(env.sshStateFile())
 	}()
-	config := filepath.Join(env.sshDir(), "config")
+	return env.sshTestWith(filepath.Join(env.sshDir(), "config"), alias)
+}
+
+// sshTestWith tries an alias as config defines it.
+func (env *Env) sshTestWith(config, alias string) (ok bool, account, detail string) {
 	s, err := ssh.Resolve(env.Ctx, env.Run, config, env.Roots.Home, alias)
 	if err != nil {
 		return false, "", fmt.Sprintf("ssh -G %s: %v", alias, err)

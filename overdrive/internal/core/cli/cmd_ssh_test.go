@@ -139,10 +139,10 @@ func TestSSHSetupRefusals(t *testing.T) {
 }
 
 func TestParseRemote(t *testing.T) {
-	for url, want := range map[string]remote{
-		"git@github.com:me/overdrive-x.git":        {"git", "github.com", "me/overdrive-x.git"},
-		"ssh://git@gitlab.com:2222/me/overdrive-x": {"git", "gitlab.com", "me/overdrive-x"},
-		"github.com-me:me/overdrive-x.git":         {"", "github.com-me", "me/overdrive-x.git"},
+	for url, want := range map[string]ssh.Remote{
+		"git@github.com:me/overdrive-x.git":        {User: "git", Host: "github.com", Path: "me/overdrive-x.git"},
+		"ssh://git@gitlab.com:2222/me/overdrive-x": {User: "git", Host: "gitlab.com", Path: "me/overdrive-x"},
+		"github.com-me:me/overdrive-x.git":         {User: "", Host: "github.com-me", Path: "me/overdrive-x.git"},
 	} {
 		if got, ok := parseRemote(url); !ok || got != want {
 			t.Errorf("%s: %+v %v", url, got, ok)
