@@ -4,7 +4,7 @@ set -eu
 
 top=$(git rev-parse --show-toplevel)
 bin="$top/.build/overdrive"
-(cd "$top/cli" && go build -o "$bin" ./cmd/overdrive) || {
+(cd "$top/overdrive" && go build -o "$bin" ./cmd/overdrive) || {
 	echo "overdrive hook: building the CLI failed" >&2
 	exit 1
 }

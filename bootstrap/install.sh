@@ -24,7 +24,7 @@ say "sudo pacman -Syu --needed git base-devel go"
 sudo pacman -Syu --needed $yes git base-devel go
 
 here=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd) || here=
-if [ -n "$here" ] && [ -f "$here/cli/go.mod" ]; then
+if [ -n "$here" ] && [ -f "$here/overdrive/go.mod" ]; then
 	checkout=$here
 elif [ -d "$checkout/.git" ]; then
 	say "using the existing checkout at $checkout"
@@ -32,11 +32,11 @@ else
 	say "cloning $repo_url ($ref) into $checkout"
 	git clone --branch "$ref" "$repo_url" "$checkout"
 fi
-[ -f "$checkout/cli/go.mod" ] || die "$checkout has no cli/go.mod: not an overdrive checkout"
+[ -f "$checkout/overdrive/go.mod" ] || die "$checkout has no overdrive/go.mod: not an overdrive checkout"
 
 say "building overdrive"
 mkdir -p "$bin_dir"
-(cd "$checkout/cli" && go build -trimpath -o "$bin_dir/overdrive" ./cmd/overdrive)
+(cd "$checkout/overdrive" && go build -trimpath -o "$bin_dir/overdrive" ./cmd/overdrive)
 
 [ -z "${OVERDRIVE_YES:-}" ] || set -- --yes "$@"
 exec "$bin_dir/overdrive" install --checkout "$checkout" "$@"

@@ -15,7 +15,7 @@ broken desktop, not a failing test.
 
 | directory | holds |
 | --------- | ----- |
-| `cli/` | Go module `overdrive`: the CLI and engine |
+| `overdrive/` | Go module `overdrive`: the program (core and desktop components) |
 | `desktop/` | user-scope modules, one directory per tool |
 | `system/` | system-scope modules: `core/`, `hardware/`, `optional/` |
 | `personal/` | the user's own modules (still bound by the public-repo rules) |
@@ -29,8 +29,8 @@ broken desktop, not a failing test.
 
 - **Enabled modules only.** The engine writes to the real `$HOME` or `/` only for modules the
   host file enables; without a host file, every writing command needs `--root DIR`. Only
-  `cli/internal/root` may read `$HOME`, the XDG variables or absolute system paths;
-  `internal/root/guard_test.go` enforces it.
+  `overdrive/internal/core/root` may read `$HOME`, the XDG variables or absolute system paths;
+  `internal/core/root/guard_test.go` enforces it.
 - Never `git checkout` or `git switch` in this repo: it swaps the live desktop config.
 - Logic goes in Go. POSIX sh only for leaf pipelines a keybind calls; it must pass
   `shellcheck` and `sh -n`.
