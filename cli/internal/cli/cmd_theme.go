@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"overdrive/internal/fsops"
 	"overdrive/internal/hw"
@@ -309,6 +311,7 @@ type themeOutput struct {
 	Dest     string `json:"dest"`
 	src      string
 	base     string // the root the dest hangs from; broken links below it are cleared
+	origin   string // the extension it comes from, or ""
 }
 
 type themeRender struct {
@@ -317,6 +320,7 @@ type themeRender struct {
 	Outputs  []themeOutput `json:"outputs"`
 	Palette  string        `json:"palette"`
 	Reloaded []string      `json:"reloaded"`
+	Hooks    []string      `json:"hooks,omitempty"` // render hooks that ran, by module
 	DryRun   bool          `json:"dry_run,omitempty"`
 }
 
@@ -352,7 +356,7 @@ func (env *Env) renderTheme(name string, reload bool) (*themeRender, error) {
 	if err != nil {
 		return nil, err
 	}
-	targets, source, err := env.themeTargets()
+	targets, hooks, source, err := env.themeTargets()
 	if err != nil {
 		return nil, err
 	}
@@ -377,7 +381,7 @@ func (env *Env) renderTheme(name string, reload bool) (*themeRender, error) {
 		Reloaded: []string{}, DryRun: env.Global.DryRun}
 	for i, t := range targets {
 		if !env.Global.DryRun {
-			if err := env.writeThemeFile(t.base, t.Dest, texts[i]); err != nil {
+			if err := env.writeThemeFile(t, texts[i]); err != nil {
 				return r, err
 			}
 		}
@@ -386,14 +390,36 @@ func (env *Env) renderTheme(name string, reload bool) (*themeRender, error) {
 	if env.Global.DryRun {
 		return r, nil
 	}
-	if err := env.writeThemeFile(env.Roots.State, palettePath, palette.PaletteJSON(name)); err != nil {
+	if err := env.writeThemeFile(themeOutput{Dest: palettePath, base: env.Roots.State}, palette.PaletteJSON(name)); err != nil {
 		return r, err
 	}
 	if reload && !env.Roots.Sandbox {
 		r.Reloaded = env.themeReload(palette)
 	}
+	r.Hooks = env.runRenderHooks(hooks, name, palettePath)
 	return r, nil
 }
+
+// renderHook is an enabled module's hooks.after_render.
+type renderHook struct{ module, path string }
+
+// runRenderHooks runs each hook in turn with a time limit; a failing one is only a warning.
+func (env *Env) runRenderHooks(hooks []renderHook, scheme, palette string) []string {
+	var ran []string
+	for _, h := range hooks {
+		ctx, cancel := context.WithTimeout(env.Ctx, renderHookLimit)
+		_, err := env.Run.Output(ctx, "env", "OVERDRIVE_SCHEME="+scheme, "OVERDRIVE_PALETTE="+palette, h.path)
+		cancel()
+		if err != nil {
+			env.Out.Note("warn", "%s: render hook failed: %v", h.module, err)
+			continue
+		}
+		ran = append(ran, h.module)
+	}
+	return ran
+}
+
+const renderHookLimit = 30 * time.Second
 
 // schemePalette resolves a scheme name to its colours, falling back to signal as the script did.
 func (env *Env) schemePalette(name string, base *theme.Scheme) (*theme.Scheme, string, error) {
@@ -427,42 +453,70 @@ func (env *Env) schemePalette(name string, base *theme.Scheme) (*theme.Scheme, s
 	return base, "signal", nil
 }
 
-// themeTargets are the enabled modules' [[theme]] entries. Until the theme module is cut over
-// none has any, and the targets come from the legacy targets.toml beside the schemes (in the
-// checkout, through the ~/.config/overdrive link).
-func (env *Env) themeTargets() ([]themeOutput, string, error) {
-	out, err := env.moduleThemeTargets()
-	if err != nil || len(out) > 0 {
-		return out, "modules", err
+// themeTargets are Overdrive's own targets, then the enabled extension modules'. Overdrive's
+// come from its modules' [[theme]] entries, or until the theme module is cut over from the
+// legacy targets.toml beside the schemes. Two targets may not share a destination.
+func (env *Env) themeTargets() ([]themeOutput, []renderHook, string, error) {
+	mods, hooks, err := env.moduleThemeTargets()
+	if err != nil {
+		return nil, nil, "", err
 	}
+	var own, ext []themeOutput
+	for _, o := range mods {
+		if o.origin == "" {
+			own = append(own, o)
+		} else {
+			ext = append(ext, o)
+		}
+	}
+	source := "modules"
+	if len(own) == 0 {
+		if own, err = env.legacyTargets(); err != nil {
+			return nil, nil, "", err
+		}
+		source = "legacy"
+	}
+	out := append(own, ext...)
+	seen := map[string]string{}
+	for _, o := range out {
+		if prev, dup := seen[o.Dest]; dup {
+			return nil, nil, "", fmt.Errorf("%s is rendered from both %s and %s", env.Roots.ContractVars(o.Dest), prev, o.Template)
+		}
+		seen[o.Dest] = o.Template
+	}
+	return out, hooks, source, nil
+}
+
+func (env *Env) legacyTargets() ([]themeOutput, error) {
 	dir := env.themeDir()
 	b, err := os.ReadFile(filepath.Join(dir, "targets.toml"))
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	legacy, err := theme.ParseLegacyTargets(b)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
+	var out []themeOutput
 	for _, t := range legacy {
 		for _, o := range t.Outputs {
 			if !filepath.IsLocal(o) {
-				return nil, "", fmt.Errorf("targets.toml: %s: %q must stay under $XDG_CONFIG_HOME", t.Template, o)
+				return nil, fmt.Errorf("targets.toml: %s: %q must stay under $XDG_CONFIG_HOME", t.Template, o)
 			}
 			out = append(out, themeOutput{Template: t.Template, Dest: filepath.Join(env.Roots.Config, o),
 				src: filepath.Join(dir, "templates", t.Template), base: env.Roots.Config})
 		}
 	}
-	return out, "legacy", nil
+	return out, nil
 }
 
-func (env *Env) moduleThemeTargets() ([]themeOutput, error) {
+func (env *Env) moduleThemeTargets() ([]themeOutput, []renderHook, error) {
 	h, err := manifest.LoadHost(filepath.Join(env.themeDir(), "host.toml"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	dir, checkout := env.Roots.SysPath("usr/share/overdrive"), ""
 	if h.Mode == "dev" {
@@ -474,7 +528,7 @@ func (env *Env) moduleThemeTargets() ([]themeOutput, error) {
 	}
 	repo, err := env.loadModules(h, dir, checkout, true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	info := hw.Detect(env.Roots)
 	if h.Hardware != nil {
@@ -482,30 +536,39 @@ func (env *Env) moduleThemeTargets() ([]themeOutput, error) {
 	}
 	res, err := repo.Resolve(h, info)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []themeOutput
+	var hooks []renderHook
 	for _, m := range res.Enabled {
 		for _, t := range m.Theme {
 			dest, err := env.Roots.ExpandVars(t.Dest)
 			if err != nil {
-				return nil, fmt.Errorf("%s: theme %s: %w", m.ID, t.Template, err)
+				return nil, nil, fmt.Errorf("%s: theme %s: %w", m.ID, t.Template, err)
 			}
 			v, _, _ := strings.Cut(t.Dest, "/")
 			base, err := env.Roots.ExpandVars(v)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			out = append(out, themeOutput{Template: t.Template, Dest: dest,
-				src: filepath.Join(m.Dir, "theme", t.Template), base: base})
+				src: filepath.Join(m.Dir, "theme", t.Template), base: base, origin: m.Origin})
+		}
+		if m.Hooks.AfterRender != "" {
+			hooks = append(hooks, renderHook{m.ID, filepath.Join(m.Dir, filepath.FromSlash(m.Hooks.AfterRender))})
 		}
 	}
-	return out, nil
+	return out, hooks, nil
 }
 
 // writeThemeFile writes through a symlinked output, and first clears dangling links on the way
-// down from base: a folder that left the repo would otherwise block the mkdir.
-func (env *Env) writeThemeFile(base, dest string, data []byte) error {
+// down from base: a folder that left the repo would otherwise block the mkdir. An extension's
+// output is written only to a plain file, never through a link (ADR 0014).
+func (env *Env) writeThemeFile(o themeOutput, data []byte) error {
+	base, dest := o.base, o.Dest
+	if st, err := os.Lstat(dest); o.origin != "" && err == nil && st.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf("%s is a link; extension %s writes theme files only to plain files", env.Roots.ContractVars(dest), o.origin)
+	}
 	if rel, err := filepath.Rel(base, dest); err == nil && filepath.IsLocal(rel) {
 		p := base
 		for _, part := range strings.Split(rel, string(filepath.Separator)) {
@@ -522,6 +585,9 @@ func (env *Env) writeThemeFile(base, dest string, data []byte) error {
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
+	}
+	if o.origin != "" {
+		return fsops.WriteInPlace(dest, data, fileMode(dest))
 	}
 	return fsops.WriteInPlace(theme.WriteThrough(dest), data, fileMode(dest))
 }
@@ -566,4 +632,24 @@ func (env *Env) themeReload(palette *theme.Scheme) []string {
 		done = []string{}
 	}
 	return done
+}
+
+// renderNewTemplates renders the theme once when an enabled module's template has never been
+// written, so a newly added one does not wait for the next scheme change.
+func (env *Env) renderNewTemplates(res *manifest.Resolution) {
+	for _, m := range res.Enabled {
+		for _, t := range m.Theme {
+			dest, err := env.Roots.ExpandVars(t.Dest)
+			if err != nil {
+				continue
+			}
+			if _, err := os.Lstat(dest); err == nil {
+				continue
+			}
+			if _, err := env.renderTheme(env.selectedScheme(), true); err != nil {
+				env.Out.Note("warn", "rendering the theme for new templates: %v", err)
+			}
+			return
+		}
+	}
 }

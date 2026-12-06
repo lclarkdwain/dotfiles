@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overdrive/internal/extapi"
+	"overdrive/internal/hw"
 )
 
 func extRepo(t *testing.T) *Repo {
@@ -56,28 +57,30 @@ func TestAddExtensionErrors(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		"bad name":      {"Work", map[string]string{"extension.toml": "api = 1\nname = \"Work\"\n"}, "lower-case"},
-		"reserved":      {"desktop", map[string]string{"extension.toml": "api = 1\nname = \"desktop\"\n"}, "lower-case"},
-		"no file":       {"w", map[string]string{"a/module.toml": "summary = \"a\"\n"}, "extension.toml"},
-		"no api":        {"w", map[string]string{"extension.toml": "name = \"w\"\n"}, "needs api = 1"},
-		"newer api":     {"w", map[string]string{"extension.toml": "api = 2\nname = \"w\"\n"}, "update Overdrive"},
-		"name mismatch": {"w", map[string]string{"extension.toml": "api = 1\nname = \"x\"\n"}, "must agree"},
-		"unknown key":   {"w", map[string]string{"extension.toml": "api = 1\nname = \"w\"\nfoo = 1\n"}, "unknown key foo"},
-		"nested":        {"w", map[string]string{"extension.toml": "api = 1\nname = \"w\"\n", "a/b/module.toml": "summary = \"b\"\n"}, "directly under its root, not at a/b"},
-		"top module":    {"w", map[string]string{"extension.toml": "api = 1\nname = \"w\"\n", "module.toml": "summary = \"b\"\n"}, "not at ."},
-		"clash":         {"w", map[string]string{"extension.toml": "api = 1\nname = \"w\"\n", "zsh/module.toml": "summary = \"z\"\n"}, ""},
-		"root":          {"w", mod("a", "summary = \"a\"\n", "root/etc/x"), "root is not allowed"},
-		"post_apply":    {"w", mod("a", "summary = \"a\"\n[hooks]\npost_apply = [\"x\"]\n"), "hooks.post_apply"},
-		"validate":      {"w", mod("a", "summary = \"a\"\n[[validate]]\nglob = \"*\"\nrun = [\"x\"]\n"), "validate is not"},
-		"overdrive pkg": {"w", mod("a", "summary = \"a\"\n[packages]\nrepo = [\"overdrive-x\"]\n"), "overdrive-x"},
-		"bad pkg":       {"w", mod("a", "summary = \"a\"\n[packages]\naur = [\"Bad Name\"]\n"), "Bad Name"},
-		"own config":    {"w", mod("a", "summary = \"a\"\n", "config/overdrive/host.toml"), "keeps for itself"},
-		"own via home":  {"w", mod("a", "summary = \"a\"\n", "home/.local/state/overdrive/x"), "keeps for itself"},
-		"ssh config":    {"w", mod("a", "summary = \"a\"\n", "home/.ssh/config"), "keeps for itself"},
-		"identities":    {"w", mod("a", "summary = \"a\"\n", "home/.config/git/config.identities"), "keeps for itself"},
-		"theme own":     {"w", mod("a", "summary = \"a\"\n[[theme]]\ntemplate = \"t\"\ndest = \"$XDG_DATA_HOME/overdrive/x\"\n", "theme/t"), "theme[0] writes"},
-		"linked dir":    {"w", mod("a", "summary = \"a\"\n", "config/hypr/conf.d/w.lua"), "desktop/hyprland links whole"},
-		"cross require": {"w", mod("a", "summary = \"a\"\nrequires = [\"personal/claude\"]\n"), ""},
+		"bad name":         {"Work", map[string]string{"extension.toml": "api = 1\nname = \"Work\"\n"}, "lower-case"},
+		"reserved":         {"desktop", map[string]string{"extension.toml": "api = 1\nname = \"desktop\"\n"}, "lower-case"},
+		"no file":          {"w", map[string]string{"a/module.toml": "summary = \"a\"\n"}, "extension.toml"},
+		"no api":           {"w", map[string]string{"extension.toml": "name = \"w\"\n"}, "needs api = 1"},
+		"newer api":        {"w", map[string]string{"extension.toml": "api = 2\nname = \"w\"\n"}, "update Overdrive"},
+		"name mismatch":    {"w", map[string]string{"extension.toml": "api = 1\nname = \"x\"\n"}, "must agree"},
+		"unknown key":      {"w", map[string]string{"extension.toml": "api = 1\nname = \"w\"\nfoo = 1\n"}, "unknown key foo"},
+		"nested":           {"w", map[string]string{"extension.toml": "api = 1\nname = \"w\"\n", "a/b/module.toml": "summary = \"b\"\n"}, "directly under its root, not at a/b"},
+		"top module":       {"w", map[string]string{"extension.toml": "api = 1\nname = \"w\"\n", "module.toml": "summary = \"b\"\n"}, "not at ."},
+		"clash":            {"w", map[string]string{"extension.toml": "api = 1\nname = \"w\"\n", "zsh/module.toml": "summary = \"z\"\n"}, ""},
+		"root":             {"w", mod("a", "summary = \"a\"\n", "root/etc/x"), "root is not allowed"},
+		"post_apply":       {"w", mod("a", "summary = \"a\"\n[hooks]\npost_apply = [\"x\"]\n"), "hooks.post_apply"},
+		"validate":         {"w", mod("a", "summary = \"a\"\n[[validate]]\nglob = \"*\"\nrun = [\"x\"]\n"), "validate is not"},
+		"overdrive pkg":    {"w", mod("a", "summary = \"a\"\n[packages]\nrepo = [\"overdrive-x\"]\n"), "overdrive-x"},
+		"bad pkg":          {"w", mod("a", "summary = \"a\"\n[packages]\naur = [\"Bad Name\"]\n"), "Bad Name"},
+		"own config":       {"w", mod("a", "summary = \"a\"\n", "config/overdrive/host.toml"), "keeps for itself"},
+		"own via home":     {"w", mod("a", "summary = \"a\"\n", "home/.local/state/overdrive/x"), "keeps for itself"},
+		"ssh config":       {"w", mod("a", "summary = \"a\"\n", "home/.ssh/config"), "keeps for itself"},
+		"identities":       {"w", mod("a", "summary = \"a\"\n", "home/.config/git/config.identities"), "keeps for itself"},
+		"theme own":        {"w", mod("a", "summary = \"a\"\n[[theme]]\ntemplate = \"t\"\ndest = \"$XDG_DATA_HOME/overdrive/x\"\n", "theme/t"), "theme[0] writes"},
+		"linked dir":       {"w", mod("a", "summary = \"a\"\n", "config/hypr/conf.d/w.lua"), "desktop/hyprland links whole"},
+		"cross require":    {"w", mod("a", "summary = \"a\"\nrequires = [\"personal/claude\"]\n"), ""},
+		"hook outside bin": {"w", mod("a", "summary = \"a\"\n[hooks]\nafter_render = \"run.sh\"\n", "run.sh"), "must be a program in the module's bin/"},
+		"hook not exec":    {"w", mod("a", "summary = \"a\"\n[hooks]\nafter_render = \"bin/x\"\n", "bin/x"), "is not an executable file"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -211,5 +214,29 @@ func TestAPIUse(t *testing.T) {
 		if !strings.Contains(msgs, want) {
 			t.Errorf("errors %q lack %q", msgs, want)
 		}
+	}
+}
+
+func TestResolveEnablesExtensionDefaults(t *testing.T) {
+	r := extRepo(t)
+	r.Profiles["p"] = &Profile{Name: "p", Modules: []string{"desktop/zsh"}}
+	if _, err := r.AddExtension("w", tree(t, map[string]string{
+		"extension.toml":   "api = 1\nname = \"w\"\n",
+		"on/module.toml":   "summary = \"on\"\ndefault = true\n",
+		"off/module.toml":  "summary = \"off\"\n",
+		"gone/module.toml": "summary = \"g\"\ndefault = true\n",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.Resolve(&Host{Profile: "p", Enable: []string{"w/off"}, Disable: []string{"w/gone"}}, hw.Info{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range res.Enabled {
+		got = append(got, m.ID)
+	}
+	if !reflect.DeepEqual(got, []string{"desktop/zsh", "w/off", "w/on"}) {
+		t.Fatalf("enabled = %v", got)
 	}
 }

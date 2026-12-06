@@ -117,6 +117,7 @@ func cmdApply(env *Env, args []string) int {
 	}
 	code = env.deploy(s, &data, preview)
 	if code == ExitOK && !preview {
+		env.renderNewTemplates(res)
 		env.offerAUR(s.repo, res)
 	}
 	return code

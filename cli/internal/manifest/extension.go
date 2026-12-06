@@ -167,6 +167,9 @@ func Uses(m *Module) []string {
 	if len(m.Theme) > 0 {
 		used = append(used, "theme.template")
 	}
+	if m.Hooks.AfterRender != "" {
+		used = append(used, "hooks.after_render")
+	}
 	calls := map[string]bool{}
 	_ = filepath.WalkDir(m.Dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || filepath.Ext(p) != ".lua" {

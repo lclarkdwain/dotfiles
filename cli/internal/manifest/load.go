@@ -255,6 +255,16 @@ func validateModule(m *Module) []error {
 		}
 	}
 
+	if h := m.Hooks.AfterRender; h != "" {
+		fi, err := os.Lstat(filepath.Join(m.Dir, filepath.FromSlash(h)))
+		switch {
+		case !cleanRel(h) || !strings.HasPrefix(h, "bin/"):
+			bad("hooks.after_render %q must be a program in the module's bin/", h)
+		case err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0:
+			bad("hooks.after_render %q is not an executable file", h)
+		}
+	}
+
 	for _, k := range sortedKeys(m.When) {
 		if !whenKeys[k] {
 			bad("[when] key %q is not one of gpu, chassis, vendor, root_fs, battery", k)

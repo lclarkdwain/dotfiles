@@ -73,6 +73,8 @@ type Validate struct {
 
 type Hooks struct {
 	PostApply []string `toml:"post_apply"`
+	// AfterRender is a program in the module, run after every theme render (ADR 0014).
+	AfterRender string `toml:"after_render"`
 }
 
 // File is one deployable file of a module.

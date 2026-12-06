@@ -90,8 +90,8 @@ func (m *Module) Matches(info hw.Info) (bool, string) {
 	return true, ""
 }
 
-// Resolve works out which modules the host gets: profile, + enable, - disable, requires
-// closure, then [when] filtering, in dependency order.
+// Resolve works out which modules the host gets: profile and extensions' defaults, + enable,
+// - disable, requires closure, then [when] filtering, in dependency order.
 func (r *Repo) Resolve(h *Host, info hw.Info) (*Resolution, error) {
 	chain, err := r.profileChain(h.Profile)
 	if err != nil {
@@ -132,6 +132,11 @@ func (r *Repo) Resolve(h *Host, info hw.Info) (*Resolution, error) {
 			if !hit {
 				return nil, fmt.Errorf("profile %s: pattern %q matches no module", p.Name, pat)
 			}
+		}
+	}
+	for _, id := range ids { // listing an extension enables its default modules (ADR 0014)
+		if m := r.Modules[id]; m.Origin != "" && m.Default {
+			want[id] = true
 		}
 	}
 	for _, id := range h.Enable {
