@@ -14,13 +14,13 @@ func init() {
 func cmdSSH(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{"list": sshList, "setup": sshSetup, "test": sshTestCmd, "copy": sshCopy,
 		"adopt": sshAdopt, "remove": sshRemove, "restore": sshRestore, "hosts": sshHosts,
-		"rotate": sshRotate, "passphrase": sshPassphrase, "prune": sshPrune}
+		"rotate": sshRotate, "passphrase": sshPassphrase, "prune": sshPrune, "github": sshGitHub}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "ssh", args, "list", "setup", "test", "copy", "adopt", "remove", "restore", "hosts", "rotate", "passphrase")
+	return UnknownSub(env, "ssh", args, "list", "setup", "test", "copy", "adopt", "remove", "restore", "hosts", "rotate", "passphrase", "github")
 }
 
 func (env *Env) sshDir() string { return filepath.Join(env.Roots.Home, ".ssh") }

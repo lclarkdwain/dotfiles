@@ -307,3 +307,49 @@ func TestSSHHosts(t *testing.T) {
 		t.Fatalf("backups %+v", ms)
 	}
 }
+
+func TestSSHGitHub(t *testing.T) {
+	blob := "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	sb, dir := sshSandbox(t, map[string]string{
+		"config.d/zz-overdrive": "Host gh-me\n  HostName github.com\n  IdentityFile ~/.ssh/k\n",
+		"config":                "Include config.d/zz-overdrive\n",
+		"k":                     "x",
+		"k.pub":                 "ssh-ed25519 " + blob + " me\n",
+	})
+	fp := ssh.Published["github.com"]["ssh-ed25519"]
+	f := &run.Fake{Paths: map[string]bool{"gh": true}, Outputs: map[string]string{
+		"gh auth status --hostname github.com --json hosts":       `{"hosts":{"github.com":[{"login":"alice","active":true,"scopes":"admin:public_key, repo"}]}}`,
+		"gh auth token --hostname github.com --user alice":        "tok\n",
+		"GH_TOKEN=… gh api --paginate user/keys":                  `[{"id":11,"title":"laptop","key":"ssh-ed25519 ` + blob + `","created_at":"2026-01-01T00:00:00Z"},{"id":12,"title":"old","key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf","created_at":"2025-01-01T00:00:00Z"}]`,
+		"ssh-keygen -l -f " + filepath.Join(dir, "k.pub"):         "256 " + fp + " me (ED25519)\n",
+		"ssh -F " + filepath.Join(dir, "config") + " -G -- gh-me": "hostname github.com\nidentityfile ~/.ssh/k\n",
+	}}
+	withFake(t, f)
+	code, out, errOut := runCLI(t, "--root", sb, "--json", "ssh", "github")
+	var res struct{ Data sshGitHubData }
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != ExitOK {
+		t.Fatalf("%v %d\n%s%s", err, code, out, errOut)
+	}
+	if len(res.Data.Keys) != 2 || res.Data.Keys[0].Local == "" || res.Data.Keys[0].Aliases[0] != "gh-me" || res.Data.Keys[1].Local != "" ||
+		!slices.Contains(res.Data.Missing, "admin:ssh_signing_key") {
+		t.Fatalf("%+v", res.Data)
+	}
+	if code, out, errOut = runCLI(t, "--root", sb, "ssh", "github", "remove", "11", "--confirm", "11"); code == ExitOK || !strings.Contains(out+errOut, "gh-me") {
+		t.Fatalf("removed a key in use: %d\n%s%s", code, out, errOut)
+	}
+	if code, _, _ = runCLI(t, "--root", sb, "ssh", "github", "remove", "12", "--confirm", "11"); code == ExitOK {
+		t.Fatal("a wrong --confirm went through")
+	}
+	if code, out, errOut = runCLI(t, "--root", sb, "ssh", "github", "remove", "12", "--confirm", "12"); code != ExitOK || !strings.Contains(out+errOut, "not sent") {
+		t.Fatalf("%d\n%s%s", code, out, errOut)
+	}
+	for _, c := range f.Calls {
+		if strings.Contains(c, "DELETE") {
+			t.Fatalf("sandbox sent %q", c)
+		}
+	}
+	ms, _ := ssh.Backups(filepath.Join(sb, "home/.local/state/overdrive/ssh-backups"))
+	if len(ms) != 1 || !strings.Contains(ms[0].Reason, "key 12") {
+		t.Fatalf("backups %+v", ms)
+	}
+}

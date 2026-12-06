@@ -200,7 +200,19 @@ func sshRotate(env *Env, args []string) int {
 	data := map[string]string{"alias": alias, "new_key": env.Roots.ContractVars(newKey), "old_key": env.Roots.ContractVars(old), "switched": "yes", "backup": m.ID}
 	oldPub, _ := os.ReadFile(old + ".pub")
 	fp, _ := env.Run.Output(env.Ctx, "ssh-keygen", "-l", "-f", old+".pub")
-	if page, ok := keyPages[s.HostName]; ok {
+	oldFP := ""
+	if f := strings.Fields(fp); len(f) > 1 {
+		oldFP = f[1]
+	}
+	ghAcc, ghK, onGitHub := ghAccount{}, ghKey{}, false
+	if s.HostName == "github.com" {
+		ghAcc, ghK, onGitHub = env.githubFind(oldFP)
+	}
+	if onGitHub {
+		if _, err := env.githubDelete(ghAcc, ghK, "", false); err != nil {
+			o.Note("warn", "the old key stays on %s: %v; overdrive ssh github remove %d --account %s", ghAcc.Login, err, ghK.ID, ghAcc.Login)
+		}
+	} else if page, ok := keyPages[s.HostName]; ok {
 		env.event("retire", "Remove the old key from %s: %s (%s)", s.HostName, strings.Replace(page, "/new", "", 1), strings.TrimSpace(fp))
 	} else {
 		env.event("retire", "Remove this line from ~/.ssh/authorized_keys on %s:\n%s", s.HostName, strings.TrimSpace(string(oldPub)))
