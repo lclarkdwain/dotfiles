@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"overdrive/internal/root"
 	"overdrive/internal/run"
 	"overdrive/internal/update"
 )
@@ -295,4 +296,23 @@ func sortedSet(m map[string]bool) string {
 	}
 	sort.Strings(s)
 	return strings.Join(s, " ")
+}
+
+func TestTrusted(t *testing.T) {
+	env := &Env{Roots: root.Roots{Sys: "/"}}
+	for _, c := range []struct{ in, want string }{
+		{"sudo pacman -Syu", "/usr/bin/sudo pacman -Syu"},
+		{"env A=1 paru -S x", "/usr/bin/env A=1 /usr/bin/paru --sudo /usr/bin/sudo -S x"},
+		{"paru -S x", "/usr/bin/paru --sudo /usr/bin/sudo -S x"},
+		{"git clone u d", "git clone u d"},
+		{"env A=1", "/usr/bin/env A=1"},
+	} {
+		in := strings.Fields(c.in)
+		if got := strings.Join(env.trusted(in), " "); got != c.want {
+			t.Errorf("trusted(%q) = %q, want %q", c.in, got, c.want)
+		}
+		if strings.Join(in, " ") != c.in {
+			t.Errorf("trusted(%q) changed its input", c.in)
+		}
+	}
 }

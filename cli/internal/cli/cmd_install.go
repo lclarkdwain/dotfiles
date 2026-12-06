@@ -288,7 +288,8 @@ func (env *Env) interactive(step string) error {
 		f[1] = env.Roots.SysPath("usr/bin/overdrive") // never a binary the user can write
 	}
 	fmt.Fprintf(env.Stdout, "==> %s\n", strings.Join(f, " "))
-	c := exec.CommandContext(env.Ctx, f[0], f[1:]...)
+	run := env.trusted(f)
+	c := exec.CommandContext(env.Ctx, run[0], run[1:]...)
 	c.Stdin, c.Stdout, c.Stderr = env.Stdin, env.Stdout, env.Stderr
 	if env.Global.Yes && (f[0] == "paru" || f[0] == "makepkg" || (len(f) > 1 && f[1] == "pacman")) {
 		c.Args = append(c.Args, "--noconfirm")

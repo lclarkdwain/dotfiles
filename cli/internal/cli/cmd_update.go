@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,13 +33,37 @@ var stepExec = func(env *Env, argv []string, capture bool) (string, error) {
 		env.Out.Printf("%s %s\n", env.Out.paint(dim, "sandbox, not run:"), strings.Join(argv, " "))
 		return "", nil
 	}
+	run := env.trusted(argv)
 	if capture {
-		return env.Run.Output(env.Ctx, argv[0], argv[1:]...)
+		return env.Run.Output(env.Ctx, run[0], run[1:]...)
 	}
 	fmt.Fprintf(env.Stdout, "==> %s\n", strings.Join(argv, " "))
-	c := exec.CommandContext(env.Ctx, argv[0], argv[1:]...)
+	c := exec.CommandContext(env.Ctx, run[0], run[1:]...)
 	c.Stdin, c.Stdout, c.Stderr = env.Stdin, env.Stdout, env.Stderr
 	return "", c.Run()
+}
+
+// trusted runs sudo, and the programs that call it, from /usr/bin: an earlier PATH entry the user
+// can write would otherwise see the password.
+func (env *Env) trusted(argv []string) []string {
+	out := slices.Clone(argv)
+	i := 0
+	if out[0] == "env" {
+		out[0] = env.Roots.SysPath("usr/bin/env")
+		for i = 1; i < len(out) && strings.Contains(out[i], "="); i++ {
+		}
+	}
+	if i >= len(out) {
+		return out
+	}
+	switch out[i] {
+	case "sudo":
+		out[i] = env.Roots.SysPath("usr/bin/sudo")
+	case "paru":
+		out[i] = env.Roots.SysPath("usr/bin/paru")
+		out = slices.Insert(out, i+1, "--sudo", env.Roots.SysPath("usr/bin/sudo"))
+	}
+	return out
 }
 
 type updatePaths struct{ journal, news, progress, status, legacy, pkg string }

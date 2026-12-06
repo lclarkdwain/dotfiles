@@ -100,7 +100,8 @@ func (env *Env) privStep(verb string, args ...string) int {
 	}
 	argv := append([]string{"sudo", env.Roots.SysPath("usr/bin/overdrive"), "priv"}, a...)
 	fmt.Fprintf(env.Stdout, "==> %s\n", strings.Join(argv, " "))
-	c := exec.CommandContext(env.Ctx, argv[0], argv[1:]...)
+	run := env.trusted(argv)
+	c := exec.CommandContext(env.Ctx, run[0], run[1:]...)
 	c.Stdin, c.Stdout, c.Stderr = env.Stdin, env.Stdout, env.Stderr
 	if err := c.Run(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
