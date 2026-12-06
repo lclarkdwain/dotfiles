@@ -86,7 +86,7 @@ func LoadRepo(dir string) (*Repo, error) {
 			return nil, err
 		}
 		for _, id := range found {
-			m, err := loadModule(abs, id, t.scope)
+			m, err := loadModule(filepath.Join(abs, filepath.FromSlash(id)), id, t.scope)
 			if err != nil {
 				errs = append(errs, err)
 				continue
@@ -134,8 +134,7 @@ func findModules(repo, tree string) ([]string, error) {
 	return ids, err
 }
 
-func loadModule(repo, id string, scope Scope) (*Module, error) {
-	dir := filepath.Join(repo, filepath.FromSlash(id))
+func loadModule(dir, id string, scope Scope) (*Module, error) {
 	file := filepath.Join(dir, "module.toml")
 	m := &Module{}
 	if fi, err := os.Lstat(file); err != nil {
@@ -291,7 +290,7 @@ func validateModule(m *Module) []error {
 		}
 	}
 	// install puts the overdrive package, which carries user modules' depends, before paru.
-	if len(m.Packages.AUR) > 0 && m.Scope != System {
+	if len(m.Packages.AUR) > 0 && m.Scope != System && m.Origin == "" {
 		bad("AUR packages go in a system module; user modules take repo packages only")
 	}
 	if len(m.Sources) > 0 && m.Scope != System {

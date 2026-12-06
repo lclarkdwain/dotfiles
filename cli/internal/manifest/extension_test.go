@@ -1,0 +1,132 @@
+package manifest
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func extRepo(t *testing.T) *Repo {
+	t.Helper()
+	r, err := LoadRepo(tree(t, map[string]string{
+		"desktop/hyprland/module.toml":   "summary = \"h\"\nlink_dirs = [\"config/hypr\"]\n",
+		"desktop/hyprland/config/hypr/x": "x",
+		"desktop/zsh/module.toml":        "summary = \"z\"\n",
+		"personal/claude/module.toml":    "summary = \"old\"\n",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestAddExtension(t *testing.T) {
+	r := extRepo(t)
+	dir := tree(t, map[string]string{
+		"extension.toml":                     "schema = 1\nname = \"personal\"\n",
+		"claude/module.toml":                 "summary = \"new\"\nrequires = [\"desktop/zsh\"]\n",
+		"claude/home/.claude-personal/x.md":  "x",
+		"spotify/module.toml":                "summary = \"s\"\nrequires = [\"personal/claude\"]\n[packages]\nrepo = [\"spotify-launcher\"]\naur = [\"spicetify-cli\"]\n[[theme]]\ntemplate = \"color.ini\"\ndest = \"$XDG_CONFIG_HOME/spicetify/Themes/o/color.ini\"\n",
+		"spotify/theme/color.ini":            "x",
+		"spotify/config/hypr.d/personal.lua": "x",
+		".git/hooks/module.toml":             "ignored",
+		"README.md":                          "x",
+	})
+	if err := r.AddExtension("personal", dir); err != nil {
+		t.Fatal(err)
+	}
+	c := r.Modules["personal/claude"]
+	if c.Summary != "new" || c.Origin != "personal" || c.Scope != User || !strings.HasPrefix(c.Dir, dir) {
+		t.Fatalf("personal/claude = %+v", c)
+	}
+	if got := r.Modules["personal/spotify"].Packages.AUR; !reflect.DeepEqual(got, []string{"spicetify-cli"}) {
+		t.Fatalf("aur = %v", got)
+	}
+	if r.Modules["desktop/zsh"].Origin != "" {
+		t.Fatal("public module got an origin")
+	}
+}
+
+func TestAddExtensionErrors(t *testing.T) {
+	cases := map[string]struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		"bad name":      {"Work", map[string]string{"extension.toml": "schema = 1\nname = \"Work\"\n"}, "lower-case"},
+		"reserved":      {"desktop", map[string]string{"extension.toml": "schema = 1\nname = \"desktop\"\n"}, "lower-case"},
+		"no file":       {"w", map[string]string{"a/module.toml": "summary = \"a\"\n"}, "extension.toml"},
+		"no schema":     {"w", map[string]string{"extension.toml": "name = \"w\"\n"}, "needs schema = 1"},
+		"newer schema":  {"w", map[string]string{"extension.toml": "schema = 2\nname = \"w\"\n"}, "update Overdrive"},
+		"name mismatch": {"w", map[string]string{"extension.toml": "schema = 1\nname = \"x\"\n"}, "must agree"},
+		"unknown key":   {"w", map[string]string{"extension.toml": "schema = 1\nname = \"w\"\nfoo = 1\n"}, "unknown key foo"},
+		"nested":        {"w", map[string]string{"extension.toml": "schema = 1\nname = \"w\"\n", "a/b/module.toml": "summary = \"b\"\n"}, "directly under its root, not at a/b"},
+		"top module":    {"w", map[string]string{"extension.toml": "schema = 1\nname = \"w\"\n", "module.toml": "summary = \"b\"\n"}, "not at ."},
+		"clash":         {"w", map[string]string{"extension.toml": "schema = 1\nname = \"w\"\n", "zsh/module.toml": "summary = \"z\"\n"}, ""},
+		"root":          {"w", mod("a", "summary = \"a\"\n", "root/etc/x"), "root is not allowed"},
+		"post_apply":    {"w", mod("a", "summary = \"a\"\n[hooks]\npost_apply = [\"x\"]\n"), "hooks.post_apply"},
+		"validate":      {"w", mod("a", "summary = \"a\"\n[[validate]]\nglob = \"*\"\nrun = [\"x\"]\n"), "validate is not"},
+		"overdrive pkg": {"w", mod("a", "summary = \"a\"\n[packages]\nrepo = [\"overdrive-x\"]\n"), "overdrive-x"},
+		"bad pkg":       {"w", mod("a", "summary = \"a\"\n[packages]\naur = [\"Bad Name\"]\n"), "Bad Name"},
+		"own config":    {"w", mod("a", "summary = \"a\"\n", "config/overdrive/host.toml"), "keeps for itself"},
+		"own via home":  {"w", mod("a", "summary = \"a\"\n", "home/.local/state/overdrive/x"), "keeps for itself"},
+		"ssh config":    {"w", mod("a", "summary = \"a\"\n", "home/.ssh/config"), "keeps for itself"},
+		"identities":    {"w", mod("a", "summary = \"a\"\n", "home/.config/git/config.identities"), "keeps for itself"},
+		"theme own":     {"w", mod("a", "summary = \"a\"\n[[theme]]\ntemplate = \"t\"\ndest = \"$XDG_DATA_HOME/overdrive/x\"\n", "theme/t"), "theme[0] writes"},
+		"linked dir":    {"w", mod("a", "summary = \"a\"\n", "config/hypr/conf.d/w.lua"), "desktop/hyprland links whole"},
+		"cross require": {"w", mod("a", "summary = \"a\"\nrequires = [\"personal/claude\"]\n"), ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := extRepo(t)
+			if name == "clash" {
+				r.Modules["w/zsh"] = r.Modules["desktop/zsh"]
+				c.want = "already loaded"
+			}
+			if name == "cross require" {
+				if err := r.AddExtension("personal", tree(t, map[string]string{"extension.toml": "schema = 1\nname = \"personal\"\n", "claude/module.toml": "summary = \"c\"\n"})); err != nil {
+					t.Fatal(err)
+				}
+				c.want = "from extension personal"
+			}
+			err := r.AddExtension(c.name, tree(t, c.files))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// mod is an extension "w" with one module a: its module.toml and empty files at paths.
+func mod(name, toml string, paths ...string) map[string]string {
+	f := map[string]string{"extension.toml": "schema = 1\nname = \"w\"\n", name + "/module.toml": toml}
+	for _, p := range paths {
+		f[name+"/"+p] = "x"
+	}
+	return f
+}
+
+func TestExtensionReplacesPersonalOnly(t *testing.T) {
+	r := extRepo(t)
+	ext := map[string]string{"extension.toml": "schema = 1\nname = \"personal\"\n", "claude/module.toml": "summary = \"c\"\n"}
+	if err := r.AddExtension("personal", tree(t, ext)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AddExtension("personal", tree(t, ext)); err == nil || !strings.Contains(err.Error(), "already loaded") {
+		t.Fatalf("second load: %v", err)
+	}
+}
+
+func TestCanonical(t *testing.T) {
+	for in, want := range map[string]string{
+		"home/.config/git/config": "config/git/config",
+		"home/.local/share/x":     "data/x",
+		"home/.ssh/config":        "ssh/config",
+		"home/plain":              "home/plain",
+		"config/hypr":             "config/hypr",
+	} {
+		if got := canonical(in); got != want {
+			t.Errorf("canonical(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

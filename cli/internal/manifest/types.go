@@ -33,6 +33,8 @@ type Module struct {
 	ID    string `toml:"-"`
 	Dir   string `toml:"-"` // absolute
 	Scope Scope  `toml:"-"`
+	// Origin is the extension the module comes from, or "" for Overdrive's own.
+	Origin string `toml:"-"`
 
 	Summary  string            `toml:"summary"`
 	Default  bool              `toml:"default"`
