@@ -15,13 +15,13 @@ func cmdSSH(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{"list": sshList, "setup": sshSetup, "test": sshTestCmd, "copy": sshCopy,
 		"adopt": sshAdopt, "remove": sshRemove, "restore": sshRestore, "hosts": sshHosts,
 		"rotate": sshRotate, "passphrase": sshPassphrase, "prune": sshPrune, "github": sshGitHub, "server": sshServer,
-		"authorized": sshAuthorized, "authorize": sshAuthorize, "revoke": sshRevoke}
+		"authorized": sshAuthorized, "authorize": sshAuthorize, "revoke": sshRevoke, "pair": sshPair}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "ssh", args, "list", "setup", "test", "copy", "adopt", "remove", "restore", "hosts", "rotate", "passphrase", "github", "server", "authorized", "authorize", "revoke")
+	return UnknownSub(env, "ssh", args, "list", "setup", "test", "copy", "adopt", "remove", "restore", "hosts", "rotate", "passphrase", "github", "server", "authorized", "authorize", "revoke", "pair")
 }
 
 func (env *Env) sshDir() string { return filepath.Join(env.Roots.Home, ".ssh") }
