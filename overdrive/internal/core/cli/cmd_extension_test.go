@@ -54,6 +54,21 @@ func TestExtensionCheck(t *testing.T) {
 	}
 }
 
+func TestExtensionCheckByName(t *testing.T) {
+	env, out, _ := checkSandbox(t, map[string]string{"extension.toml": "api = 1\nname = \"w\"\n"})
+	host := filepath.Join(env.Roots.Config, "overdrive/host.toml")
+	data, _ := os.ReadFile(host)
+	if err := os.WriteFile(host, append(data, "[extensions.w]\nurl = \"git@example.org:w.git\"\npath = \"~/code/w\"\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := cmdExtension(env, []string{"check", "w"}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if !strings.Contains(out.String(), "extension w (api 1) at $HOME/code/w\n") {
+		t.Fatalf("output:\n%s", out)
+	}
+}
+
 func TestExtensionCheckErrors(t *testing.T) {
 	env, out, dir := checkSandbox(t, map[string]string{
 		"extension.toml": "api = 1\nname = \"w\"\n",

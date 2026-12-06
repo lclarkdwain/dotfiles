@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -46,6 +47,22 @@ type extCheckModule struct {
 	Uses []string `json:"uses"`
 }
 
+// extensionByName turns the name of an extension the host file lists into its folder; a path,
+// or a name the host file does not list, is returned as given.
+func (env *Env) extensionByName(arg string) string {
+	if strings.ContainsRune(arg, os.PathSeparator) || arg == "." || arg == ".." {
+		return arg
+	}
+	h, err := manifest.LoadHost(env.hostPath())
+	if err != nil {
+		return arg
+	}
+	if e, ok := h.Extensions[arg]; ok {
+		return env.extensionPath(arg, e)
+	}
+	return arg
+}
+
 // extensionCheck loads an extension against this Overdrive, as apply would, and lints its files,
 // for its author to run before pushing (ADR 0016).
 func extensionCheck(env *Env, args []string) int {
@@ -54,12 +71,12 @@ func extensionCheck(env *Env, args []string) int {
 		return code
 	}
 	if fset.NArg() > 1 {
-		fmt.Fprintln(env.Stderr, "overdrive extension check: give at most one PATH")
+		fmt.Fprintln(env.Stderr, "overdrive extension check: give at most one NAME or PATH")
 		return ExitUsage
 	}
 	dir := "."
 	if fset.NArg() == 1 {
-		dir = fset.Arg(0)
+		dir = env.extensionByName(fset.Arg(0))
 	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
