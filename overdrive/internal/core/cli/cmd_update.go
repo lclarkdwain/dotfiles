@@ -97,6 +97,11 @@ func cmdUpdate(env *Env, args []string) int {
 	if *check {
 		return updateCheck(env)
 	}
+	if !*system {
+		if code, handed := env.handOver(); handed {
+			return code
+		}
+	}
 	s, code := env.load(!env.Global.DryRun, false)
 	if s == nil {
 		return code
