@@ -1,10 +1,18 @@
 -- Special workspaces that hold particular apps: music, chat, to-do, the system monitor.
 -- Showing one starts its apps if they are not running and pulls in any that opened elsewhere.
--- user/toggles.json adds apps or changes these, merged key by key:
+-- Extensions add apps with require("overdrive").scratchpads.add; user/toggles.json then adds or
+-- changes any of them, merged key by key:
 --   { "toggles": { "<workspace>": { "<app>": { "enable", "match", "command", "move" } } } }
 local json = require("lib.json")
 
 local M = {}
+local added = {}
+
+-- add makes app part of workspace ws, as if it were one of the defaults
+function M.add(ws, name, app)
+    added[ws] = added[ws] or {}
+    added[ws][name] = app
+end
 
 local function defaults()
     return {
@@ -45,6 +53,12 @@ end
 -- read on every toggle, so edits to toggles.json apply without a reload
 local function load()
     local conf = defaults()
+    for ws, apps in pairs(added) do
+        conf[ws] = conf[ws] or {}
+        for name, app in pairs(apps) do
+            conf[ws][name] = app
+        end
+    end
     local dir = os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")
     local f = io.open(dir .. "/hypr/user/toggles.json", "r")
     if not f then

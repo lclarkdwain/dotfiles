@@ -208,39 +208,63 @@ local function flags_for(entry, key)
     return entry.flags
 end
 
+local M = {}
 local sheet = {}
-for _, group in ipairs(groups) do
-    local shown = { name = group.name, binds = {} }
-    for _, entry in ipairs(group) do
-        local id, label, keys, action = entry[1], entry[2], d.binds[entry[1]] or entry[3], entry[4]
-        for _, key in ipairs(list(keys)) do
-            if entry.numbered then
-                for i = 1, 10 do
-                    hl.bind(key .. " + " .. i % 10, entry.numbered(i), flags_for(entry, key))
-                end
-            else
-                hl.bind(key, action, flags_for(entry, key))
+
+local function bind(entry, shown)
+    local id, label, keys, action = entry[1], entry[2], d.binds[entry[1]] or entry[3], entry[4]
+    for _, key in ipairs(list(keys)) do
+        if entry.numbered then
+            for i = 1, 10 do
+                hl.bind(key .. " + " .. i % 10, entry.numbered(i), flags_for(entry, key))
             end
-        end
-        for _, key in ipairs(entry.quiet or {}) do
+        else
             hl.bind(key, action, flags_for(entry, key))
         end
-        if label then
-            shown.binds[#shown.binds + 1] =
-                { id = id, label = label, keys = list(keys), numbered = entry.numbered ~= nil }
-        end
     end
-    if #shown.binds > 0 then
-        sheet[#sheet + 1] = shown
+    for _, key in ipairs(entry.quiet or {}) do
+        hl.bind(key, action, flags_for(entry, key))
+    end
+    if label then
+        shown.binds[#shown.binds + 1] = { id = id, label = label, keys = list(keys), numbered = entry.numbered ~= nil }
     end
 end
 
 -- the cheat sheet reads what is actually bound, overrides included
-local runtime = os.getenv("XDG_RUNTIME_DIR")
-if runtime then
-    local f = io.open(runtime .. "/overdrive-keybinds.json", "w")
+local function write()
+    local runtime = os.getenv("XDG_RUNTIME_DIR")
+    local f = runtime and io.open(runtime .. "/overdrive-keybinds.json", "w")
     if f then
         f:write(json.encode(sheet))
         f:close()
     end
 end
+
+for _, group in ipairs(groups) do
+    local shown = { name = group.name, binds = {} }
+    for _, entry in ipairs(group) do
+        bind(entry, shown)
+    end
+    if #shown.binds > 0 then
+        sheet[#sheet + 1] = shown
+    end
+end
+write()
+
+-- add binds one entry after the config loaded, into the named sheet group (made if new)
+function M.add(entry, group)
+    local shown
+    for _, g in ipairs(sheet) do
+        if g.name == group then
+            shown = g
+        end
+    end
+    if not shown then
+        shown = { name = group, binds = {} }
+        sheet[#sheet + 1] = shown
+    end
+    bind(entry, shown)
+    write()
+end
+
+return M

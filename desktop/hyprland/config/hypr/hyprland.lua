@@ -50,3 +50,25 @@ require("keys.binds")
 
 ensure(hypr .. "/user/user.lua")
 require("user.user")
+
+-- extensions' files, in name order: $XDG_CONFIG_HOME/hypr.d/*.lua (ADR 0014). A broken one is
+-- reported and skipped, so it never takes the rest of the config with it.
+local dropins = (os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")) .. "/hypr.d"
+local ls = io.popen("ls -1 '" .. dropins:gsub("'", [['"'"']]) .. "' 2>/dev/null")
+local files = {}
+for name in (ls and ls:read("*a") or ""):gmatch("[^\n]+") do
+    if name:match("%.lua$") then
+        files[#files + 1] = name
+    end
+end
+if ls then
+    ls:close()
+end
+table.sort(files)
+for _, name in ipairs(files) do
+    local ok, err = pcall(dofile, dropins .. "/" .. name)
+    if not ok then
+        local msg = tostring(err):gsub("'", [['"'"']])
+        hl.exec_cmd("notify-send -a hyprland -u critical 'hypr.d/" .. name:gsub("'", "") .. " failed' '" .. msg .. "'")
+    end
+end
