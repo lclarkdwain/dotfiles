@@ -66,7 +66,7 @@ func extensionAdd(env *Env, args []string) int {
 	fs := env.Flags("extension add")
 	name := fs.String("name", "", "the extension's name (default: from the URL, overdrive-<name>)")
 	path := fs.String("path", "", "where to clone it (default ~/.local/share/overdrive/extensions/<name>)")
-	if code, ok := Parse(fs, reorderFlags(args)); !ok {
+	if code, ok := Parse(fs, reorderFlags(fs, args)); !ok {
 		return code
 	}
 	o := env.Out

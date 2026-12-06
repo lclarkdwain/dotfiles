@@ -105,6 +105,10 @@ func ParseDenylist(text string) []string {
 	return out
 }
 
+// AllowPrivateKey marks a Go source line whose key armour is a label the code matches or a test
+// fixture, never a key. It lifts the private-key rule for that line alone; nothing else.
+const AllowPrivateKey = "devcheck:allow private-key"
+
 // ScanDiff scans the added lines of a unified diff.
 func ScanDiff(diff string, deny []string) []Problem {
 	var out []Problem
@@ -127,6 +131,9 @@ func ScanDiff(diff string, deny []string) []Problem {
 		case strings.HasPrefix(l, "+"):
 			if file != "" {
 				for _, h := range ScanLine(l[1:], deny) {
+					if h.Rule == "private key" && strings.HasSuffix(file, ".go") && strings.Contains(l, AllowPrivateKey) {
+						continue
+					}
 					out = append(out, Problem{Path: file, Line: line, Tool: "public-scan", Severity: SevError,
 						Message: h.Rule + " (" + h.Masked + ") must not be committed to the public repo"})
 				}

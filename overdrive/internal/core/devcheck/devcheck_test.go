@@ -2,6 +2,7 @@ package devcheck
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -321,5 +322,25 @@ func TestQMLLintChoice(t *testing.T) {
 	}
 	if len(res.Problems) != 1 || res.Problems[0].Tool != "qmllint" {
 		t.Errorf("problems %+v", res.Problems)
+	}
+}
+
+// The allow marker lifts only the private-key rule, only in Go source.
+func TestScanDiffAllowPrivateKey(t *testing.T) {
+	mark := " // " + AllowPrivateKey
+	diff := strings.Join([]string{
+		"diff --git a/x.go b/x.go", "--- a/x.go", "+++ b/x.go", "@@ -0,0 +1,3 @@",
+		`+const h = "` + pemHead + `"` + mark,
+		`+const t = "` + ghToken + `"` + mark,
+		`+const u = "` + pemHead + `"`,
+		"diff --git a/k.txt b/k.txt", "--- a/k.txt", "+++ b/k.txt", "@@ -0,0 +1 @@",
+		"+" + pemHead + mark,
+	}, "\n")
+	var got []string
+	for _, p := range ScanDiff(diff, nil) {
+		got = append(got, fmt.Sprintf("%s:%d", p.Path, p.Line))
+	}
+	if strings.Join(got, " ") != "x.go:2 x.go:3 k.txt:1" {
+		t.Fatalf("problems at %v", got)
 	}
 }

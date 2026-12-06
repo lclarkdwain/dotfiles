@@ -8,17 +8,18 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "ssh", Summary: "manage SSH keys and aliases (list, setup, test, copy)", Run: cmdSSH})
+	Register(Command{Name: "ssh", Summary: "manage SSH keys and aliases (list, setup, test, copy, adopt, remove, restore)", Run: cmdSSH})
 }
 
 func cmdSSH(env *Env, args []string) int {
-	subs := map[string]func(*Env, []string) int{"list": sshList, "setup": sshSetup, "test": sshTestCmd, "copy": sshCopy}
+	subs := map[string]func(*Env, []string) int{"list": sshList, "setup": sshSetup, "test": sshTestCmd, "copy": sshCopy,
+		"adopt": sshAdopt, "remove": sshRemove, "restore": sshRestore}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "ssh", args, "list", "setup", "test", "copy")
+	return UnknownSub(env, "ssh", args, "list", "setup", "test", "copy", "adopt", "remove", "restore")
 }
 
 func (env *Env) sshDir() string { return filepath.Join(env.Roots.Home, ".ssh") }
@@ -116,6 +117,11 @@ func printSSHList(env *Env, d sshListData) {
 			agent = "  in agent"
 		}
 		o.Printf("%s %s  %s %d  %s%s\n", label, filepath.Base(k.Path), k.Type, k.Bits, o.paint(dim, k.Fingerprint), agent)
+		pass := map[string]string{"yes": "passphrase", "no": o.paint(yellow, "no passphrase"), "unknown": "passphrase unknown"}[k.Passphrase]
+		o.Printf("           %s  %s\n", pass, o.paint(dim, "file dated "+k.FileDate))
+		if k.Weakness != "" {
+			o.Printf("           %s\n", o.paint(yellow, k.Weakness))
+		}
 	}
 	if len(d.Aliases) == 0 {
 		o.Printf("aliases  none\n")

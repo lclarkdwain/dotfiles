@@ -63,6 +63,9 @@ type Key struct {
 	Bits        int    `json:"bits"`
 	Fingerprint string `json:"fingerprint"`
 	Comment     string `json:"comment"`
+	Passphrase  string `json:"passphrase"`         // yes, no or unknown
+	FileDate    string `json:"file_date"`          // the private key's mtime: copying resets it
+	Weakness    string `json:"weakness,omitempty"` // why to replace it
 }
 
 // Keys lists the key pairs in dir, by file name; a .pub without a private key is not a pair.
@@ -87,6 +90,10 @@ func Keys(ctx context.Context, r run.Runner, dir string) ([]Key, error) {
 			continue
 		}
 		k.Path = priv
+		k.Passphrase, k.Weakness = Passphrase(priv), Weakness(k)
+		if st, err := os.Stat(priv); err == nil {
+			k.FileDate = st.ModTime().Format("2006-01-02")
+		}
 		out = append(out, k)
 	}
 	return out, nil

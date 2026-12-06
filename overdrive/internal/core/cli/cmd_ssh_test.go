@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overdrive/internal/core/run"
+	"overdrive/internal/core/ssh"
 )
 
 func sshSandbox(t *testing.T, files map[string]string) (sb, dir string) {
@@ -182,5 +183,94 @@ func TestExtensionAddRefusedThenAlias(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"ask":"identity"`) || !strings.Contains(out.String(), `"choices":["github.com-me","new","cancel"]`) {
 		t.Fatalf("the choice was not offered:\n%s", out.String())
+	}
+}
+
+func TestSSHRemoveAndRestore(t *testing.T) {
+	sb, dir := sshSandbox(t, map[string]string{
+		"config":                "Include config.d/zz-overdrive\nHost other\n  IdentityFile ~/.ssh/k\n",
+		"config.d/zz-overdrive": "# header\n\nHost gh-a\n  HostName github.com\n  IdentityFile ~/.ssh/k\n\nHost gh-b\n  HostName github.com\n",
+		"k":                     "secret",
+		"k.pub":                 "ssh-ed25519 AAAA c\n",
+	})
+	config := filepath.Join(dir, "config")
+	withFake(t, &run.Fake{Outputs: map[string]string{
+		"ssh -F " + config + " -G -- other": "identityfile ~/.ssh/k\n",
+		"ssh -F " + config + " -G -- gh-a":  "identityfile ~/.ssh/k\n",
+	}})
+	root := []string{"--root", sb}
+	code, out, errOut := runCLI(t, append(root, "--yes", "ssh", "remove", "gh-a", "--key", "--confirm", "gh-a")...)
+	if code == ExitOK || !strings.Contains(out+errOut, "alias other") {
+		t.Fatalf("in-use key was not refused: %d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut = runCLI(t, append(root, "ssh", "remove", "gh-a", "--key", "--confirm", "nope", "--force")...); code == ExitOK {
+		t.Fatalf("wrong --confirm went through:\n%s%s", out, errOut)
+	}
+	if code, out, errOut = runCLI(t, append(root, "--yes", "ssh", "remove", "gh-a", "--key", "--confirm", "gh-a", "--force")...); code != ExitOK {
+		t.Fatalf("remove: %d\n%s%s", code, out, errOut)
+	}
+	own, _ := os.ReadFile(filepath.Join(dir, "config.d/zz-overdrive"))
+	if strings.Contains(string(own), "gh-a") || !strings.Contains(string(own), "Host gh-b") || fileExists(filepath.Join(dir, "k")) {
+		t.Fatalf("after remove:\n%s", own)
+	}
+	if code, _, _ = runCLI(t, append(root, "ssh", "remove", "other")...); code == ExitOK {
+		t.Fatal("removed an alias from the user's own config")
+	}
+	code, out, _ = runCLI(t, append(root, "--json", "ssh", "restore")...)
+	var res struct{ Data []ssh.Manifest }
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != ExitOK || len(res.Data) != 1 {
+		t.Fatalf("list: %v %d\n%s", err, code, out)
+	}
+	if code, out, errOut = runCLI(t, append(root, "--yes", "ssh", "restore", res.Data[0].ID)...); code != ExitOK {
+		t.Fatalf("restore: %d\n%s%s", code, out, errOut)
+	}
+	own, _ = os.ReadFile(filepath.Join(dir, "config.d/zz-overdrive"))
+	if b, _ := os.ReadFile(filepath.Join(dir, "k")); string(b) != "secret" || !strings.Contains(string(own), "Host gh-a") {
+		t.Fatalf("not restored:\n%s", own)
+	}
+	if st, _ := os.Stat(filepath.Join(dir, "k")); st.Mode().Perm() != 0o600 {
+		t.Errorf("key mode %v", st.Mode())
+	}
+}
+
+func TestSSHRemoveDestroyKeepsNoKey(t *testing.T) {
+	sb, dir := sshSandbox(t, map[string]string{
+		"config.d/zz-overdrive": "Host gh-a\n  IdentityFile ~/.ssh/k\n",
+		"k":                     "secret",
+		"k.pub":                 "ssh-ed25519 AAAA c\n",
+	})
+	withFake(t, &run.Fake{})
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "ssh", "remove", "gh-a", "--key", "--destroy", "--confirm", "gh-a"); code != ExitOK {
+		t.Fatalf("%d\n%s%s", code, out, errOut)
+	}
+	ms, _ := ssh.Backups(filepath.Join(sb, "home/.local/state/overdrive/ssh-backups"))
+	if len(ms) != 1 {
+		t.Fatalf("backups %+v", ms)
+	}
+	for _, f := range ms[0].Files {
+		if strings.HasPrefix(filepath.Base(f.Original), "k") {
+			t.Fatalf("a destroyed key was backed up: %s", f.Original)
+		}
+	}
+	_ = dir
+}
+
+func TestSSHAdopt(t *testing.T) {
+	sb, dir := sshSandbox(t, map[string]string{
+		"config": "Host mine\n  HostName mine.lan\n  User me\n\nHost two names\n  User x\n",
+	})
+	config := filepath.Join(dir, "config")
+	withFake(t, &run.Fake{Outputs: map[string]string{"ssh -F " + config + " -G -- mine": "hostname mine.lan\nuser me\n"}})
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "ssh", "adopt", "mine"); code != ExitOK {
+		t.Fatalf("%d\n%s%s", code, out, errOut)
+	}
+	own, _ := os.ReadFile(filepath.Join(dir, "config.d/zz-overdrive"))
+	conf, _ := os.ReadFile(config)
+	if !strings.Contains(string(own), "Host mine\n  HostName mine.lan\n  User me\n") || strings.Contains(string(conf), "Host mine") ||
+		!strings.Contains(string(conf), "Include config.d/zz-overdrive") {
+		t.Fatalf("own:\n%s\nconfig:\n%s", own, conf)
+	}
+	if code, _, _ := runCLI(t, "--root", sb, "--yes", "ssh", "adopt", "two"); code == ExitOK {
+		t.Fatal("adopted a shared Host line")
 	}
 }

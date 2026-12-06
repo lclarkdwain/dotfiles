@@ -43,23 +43,14 @@ func AddBlock(sshDir string, id Identity) error {
 	if !ValidAlias(id.Alias) {
 		return fmt.Errorf("alias %q: use letters, digits, dot, dash and underscore", id.Alias)
 	}
-	file := filepath.Join(sshDir, OwnFile)
-	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-		return err
-	}
-	old, err := os.ReadFile(file)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	s := string(old)
-	if s == "" {
-		s = "# Written by overdrive ssh; edit through `overdrive ssh`. Your own hosts belong in ~/.ssh/config.\n"
-	}
-	if !strings.HasSuffix(s, "\n") {
-		s += "\n"
-	}
-	return fsops.WriteFile(file, []byte(s+"\n"+id.Block()), 0o600)
+	return AppendText(sshDir, id.Block())
 }
+
+const ownHeader = "# Written by overdrive ssh; edit through `overdrive ssh`. Your own hosts belong in ~/.ssh/config.\n"
+
+func ownPath(sshDir string) string { return filepath.Join(sshDir, OwnFile) }
+
+func dirOf(p string) string { return filepath.Dir(p) }
 
 // The lines that make ssh read Overdrive's file first and extensions' drop-ins last (ADR 0015).
 const (
@@ -145,7 +136,23 @@ func WriteGitIdentities(gitDir string, add GitIdentity) error {
 	if err := fsops.WriteFile(filepath.Join(dir, add.Alias), []byte("[user]\n\temail = "+add.Email+"\n"), 0o644); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(dir)
+	return writeIdentitiesIndex(gitDir)
+}
+
+// RemoveGitIdentity drops an alias's email; removed reports whether it had one.
+func RemoveGitIdentity(gitDir, alias string) (removed bool, err error) {
+	err = os.Remove(filepath.Join(gitDir, "identities", alias))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, writeIdentitiesIndex(gitDir)
+}
+
+func writeIdentitiesIndex(gitDir string) error {
+	entries, err := os.ReadDir(filepath.Join(gitDir, "identities"))
 	if err != nil {
 		return err
 	}

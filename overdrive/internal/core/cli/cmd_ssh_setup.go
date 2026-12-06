@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/user"
@@ -55,7 +56,7 @@ func sshSetup(env *Env, args []string) int {
 	keyArg := fs.String("key", "new", "new, or the path of an existing private key")
 	email := fs.String("email", "", "git email for repositories reached through this alias")
 	account := fs.String("account", "", "the GitHub account gh adds the key to")
-	if code, ok := Parse(fs, reorderFlags(args)); !ok {
+	if code, ok := Parse(fs, reorderFlags(fs, args)); !ok {
 		return code
 	}
 	o, dir := env.Out, env.sshDir()
@@ -435,16 +436,21 @@ func sshCopy(env *Env, args []string) int {
 }
 
 // reorderFlags moves flags before the positional arguments, so `ssh setup NAME --host H` works.
-func reorderFlags(args []string) []string {
+// A flag takes the next argument unless the set says it is a switch.
+func reorderFlags(fs *flag.FlagSet, args []string) []string {
 	var flags, pos []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
 		if !strings.HasPrefix(a, "-") || a == "-" {
 			pos = append(pos, a)
 			continue
 		}
 		flags = append(flags, a)
-		if !strings.Contains(a, "=") && i+1 < len(args) && takesValue(a) {
+		if !strings.Contains(a, "=") && i+1 < len(args) && !isSwitch(fs, strings.TrimLeft(a, "-")) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -452,10 +458,11 @@ func reorderFlags(args []string) []string {
 	return append(flags, pos...)
 }
 
-func takesValue(flag string) bool {
-	switch strings.TrimLeft(flag, "-") {
-	case "json", "yes", "dry-run", "v", "no-color":
-		return false
+func isSwitch(fs *flag.FlagSet, name string) bool {
+	f := fs.Lookup(name)
+	if f == nil {
+		return true
 	}
-	return true
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && b.IsBoolFlag()
 }
