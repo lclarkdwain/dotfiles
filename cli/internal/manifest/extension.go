@@ -37,12 +37,8 @@ func (r *Repo) AddExtension(name, dir string) ([]string, error) {
 	if !extNameRe.MatchString(name) || slices.Contains(reservedExt, name) {
 		return nil, fmt.Errorf("extension %q: a name is lower-case letters, digits and dashes, and not %s", name, strings.Join(reservedExt, ", "))
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "extension.toml"))
+	ef, err := ReadExtensionFile(name, dir)
 	if err != nil {
-		return nil, fmt.Errorf("extension %s: %w", name, err)
-	}
-	var ef ExtensionFile
-	if err := decode(name+"/extension.toml", data, &ef); err != nil {
 		return nil, err
 	}
 	switch {
@@ -102,6 +98,16 @@ func (r *Repo) AddExtension(name, dir string) ([]string, error) {
 		return nil, err
 	}
 	return notes, nil
+}
+
+// ReadExtensionFile reads dir/extension.toml; label names it in errors.
+func ReadExtensionFile(label, dir string) (ExtensionFile, error) {
+	var ef ExtensionFile
+	data, err := os.ReadFile(filepath.Join(dir, "extension.toml"))
+	if err != nil {
+		return ef, fmt.Errorf("extension %s: %w", label, err)
+	}
+	return ef, decode(label+"/extension.toml", data, &ef)
 }
 
 // skipOrphans drops modules that require a public module Overdrive no longer has, and those
