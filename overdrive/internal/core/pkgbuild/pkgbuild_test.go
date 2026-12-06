@@ -450,3 +450,17 @@ func TestGenerateSkipsExtensionFiles(t *testing.T) {
 		t.Errorf("AUR = %v", plan.AUR)
 	}
 }
+
+func TestScriptletStarts(t *testing.T) {
+	got := scriptlet([]string{"sshd.service"}, []string{"sshd.service"})
+	install, upgrade, _ := strings.Cut(got, "post_upgrade")
+	if !strings.Contains(install, "systemctl start sshd.service\n") {
+		t.Errorf("post_install does not start it:\n%s", got)
+	}
+	if strings.Contains(upgrade, "start") {
+		t.Errorf("an upgrade starts a unit the user may have stopped:\n%s", got)
+	}
+	if strings.Contains(scriptlet([]string{"nftables.service"}, nil), "start") {
+		t.Error("a unit not in start_units is started")
+	}
+}

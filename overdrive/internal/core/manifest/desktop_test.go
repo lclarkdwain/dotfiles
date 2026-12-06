@@ -95,3 +95,16 @@ func TestMergeDesktopKeyCase(t *testing.T) {
 		t.Fatalf("one bind listing a key twice: %v", err)
 	}
 }
+
+func TestValidateStartUnits(t *testing.T) {
+	for toml, want := range map[string]string{
+		"units = [\"a.service\"]\nstart_units = [\"a.service\"]\n": "",
+		"units = [\"a.service\"]\nstart_units = [\"b.service\"]\n": "start_units: \"b.service\" is not one of units",
+	} {
+		dir := tree(t, map[string]string{"system/optional/m/module.toml": "summary = \"m\"\n" + toml})
+		_, err := LoadRepo(dir)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: err = %v; want %q", toml, err, want)
+		}
+	}
+}

@@ -269,7 +269,9 @@ func Generate(in Input) (*Plan, error) {
 			sort.Strings(units)
 			p.install = p.name + ".install"
 			p.preset = "usr/lib/systemd/system-preset/80-" + p.name + ".preset"
-			p.scriptlet = scriptlet(units)
+			start := append([]string(nil), m.StartUnits...)
+			sort.Strings(start)
+			p.scriptlet = scriptlet(units, start)
 		}
 		out.pkgs[p.name] = p
 		out.Packages = append(out.Packages, p.name)
@@ -357,10 +359,14 @@ func (p *Plan) PKGBUILD(name, version, tarSHA string) (*Package, error) {
 	return out, nil
 }
 
-func scriptlet(units []string) string {
+func scriptlet(units, start []string) string {
 	u := strings.Join(units, " ")
-	return "post_install() {\n\tsystemctl preset " + u + "\n}\n\n" +
-		"post_upgrade() {\n\tpost_install\n}\n\n" +
+	install := "\tsystemctl preset " + u + "\n"
+	if len(start) > 0 {
+		install += "\tsystemctl start " + strings.Join(start, " ") + "\n"
+	}
+	return "post_install() {\n" + install + "}\n\n" +
+		"post_upgrade() {\n\tsystemctl preset " + u + "\n}\n\n" +
 		// No --now: removing overdrive-sddm or -network must not end the session or cut the network.
 		"pre_remove() {\n\tsystemctl disable " + u + "\n}\n"
 }

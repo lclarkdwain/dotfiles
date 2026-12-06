@@ -52,6 +52,9 @@ type Module struct {
 	Hooks    Hooks      `toml:"hooks"`
 	// Units are the system units the module's package enables through a preset (system scope).
 	Units []string `toml:"units"`
+	// StartUnits, a subset of Units, are also started when the package is first installed, not
+	// only at the next boot; upgrades leave a stopped one stopped.
+	StartUnits []string `toml:"start_units"`
 	// UserUnits are packaged user units (hypridle.service) apply enables with `systemctl --user`.
 	UserUnits []string `toml:"user_units"`
 	// Sources name entries of packaging/sources.toml (pinned downloads) the package ships.

@@ -1,6 +1,8 @@
 summary  = "OpenSSH server for a machine that stays home: keys only, reachable on home networks only"
 requires = ["system/core/firewall", "system/optional/mdns"]
 units    = ["sshd.service"]
+# turning server mode on starts it (and makes its host keys) without waiting for a reboot
+start_units = ["sshd.service"]
 
 [packages]
 repo = ["openssh"]

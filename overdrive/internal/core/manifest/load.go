@@ -296,6 +296,11 @@ func validateModule(m *Module) []error {
 			bad("unit %q must be a name like nftables.service", u)
 		}
 	}
+	for _, u := range m.StartUnits {
+		if !slices.Contains(m.Units, u) {
+			bad("start_units: %q is not one of units", u)
+		}
+	}
 	if len(m.UserUnits) > 0 && m.Scope == System {
 		bad("user_units are for user modules")
 	}
