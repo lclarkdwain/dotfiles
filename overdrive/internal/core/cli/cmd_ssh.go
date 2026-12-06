@@ -8,18 +8,18 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "ssh", Summary: "manage SSH keys and aliases (list, setup, test, copy, adopt, remove, restore)", Run: cmdSSH})
+	Register(Command{Name: "ssh", Summary: "manage SSH keys and aliases (list, setup, test, copy, adopt, remove, restore, hosts)", Run: cmdSSH})
 }
 
 func cmdSSH(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{"list": sshList, "setup": sshSetup, "test": sshTestCmd, "copy": sshCopy,
-		"adopt": sshAdopt, "remove": sshRemove, "restore": sshRestore}
+		"adopt": sshAdopt, "remove": sshRemove, "restore": sshRestore, "hosts": sshHosts}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "ssh", args, "list", "setup", "test", "copy", "adopt", "remove", "restore")
+	return UnknownSub(env, "ssh", args, "list", "setup", "test", "copy", "adopt", "remove", "restore", "hosts")
 }
 
 func (env *Env) sshDir() string { return filepath.Join(env.Roots.Home, ".ssh") }

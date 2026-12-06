@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -272,5 +273,37 @@ func TestSSHAdopt(t *testing.T) {
 	}
 	if code, _, _ := runCLI(t, "--root", sb, "--yes", "ssh", "adopt", "two"); code == ExitOK {
 		t.Fatal("adopted a shared Host line")
+	}
+}
+
+func TestSSHHosts(t *testing.T) {
+	blob := "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	sb, dir := sshSandbox(t, map[string]string{
+		"config":      "Host desk\n  HostName desk.local\n",
+		"known_hosts": "github.com ssh-ed25519 " + blob + "\ngitlab.com ssh-ed25519 " + blob + "\n",
+	})
+	config, known := filepath.Join(dir, "config"), filepath.Join(dir, "known_hosts")
+	f := &run.Fake{Outputs: map[string]string{"ssh -F " + config + " -G -- desk": "hostname desk.local\nport 22\n",
+		"ssh-keygen -R gitlab.com -f " + known: "# Host gitlab.com found\n"}}
+	withFake(t, f)
+	code, out, _ := runCLI(t, "--root", sb, "--json", "ssh", "hosts")
+	var res struct{ Data []sshHostEntry }
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != ExitOK || len(res.Data) != 2 {
+		t.Fatalf("%v %d\n%s", err, code, out)
+	}
+	if res.Data[0].Trust != "published" || res.Data[1].Conflict == "" {
+		t.Fatalf("%+v", res.Data)
+	}
+	if code, _, _ = runCLI(t, "--root", sb, "--yes", "ssh", "hosts", "forget", "bitbucket.org"); code == ExitOK {
+		t.Fatal("forgot a host that is not there")
+	}
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "ssh", "hosts", "forget", "gitlab.com"); code != ExitOK {
+		t.Fatalf("%d\n%s%s", code, out, errOut)
+	}
+	if !slices.Contains(f.Calls, "ssh-keygen -R gitlab.com -f "+known) {
+		t.Fatalf("calls %v", f.Calls)
+	}
+	if ms, _ := ssh.Backups(filepath.Join(sb, "home/.local/state/overdrive/ssh-backups")); len(ms) != 1 || ms[0].Reason != "forget gitlab.com" {
+		t.Fatalf("backups %+v", ms)
 	}
 }

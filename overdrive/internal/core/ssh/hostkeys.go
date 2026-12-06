@@ -87,19 +87,6 @@ func Scan(ctx context.Context, r run.Runner, host string, port int) (HostKey, er
 	return HostKey{}, fmt.Errorf("%s presented no ed25519 host key", host)
 }
 
-// Verify checks a scanned key against the host's published fingerprint. ok is false with no error
-// when the host publishes none, so the user must confirm it.
-func Verify(host string, k HostKey) (ok bool, err error) {
-	want, known := Published[host][k.Type]
-	switch {
-	case !known:
-		return false, nil
-	case want != k.Fingerprint:
-		return false, fmt.Errorf("%s presented %s, but %s publishes %s; not trusted", host, k.Fingerprint, host, want)
-	}
-	return true, nil
-}
-
 // Known reports whether known_hosts already holds a key for name.
 func Known(ctx context.Context, r run.Runner, file, name string) bool {
 	out, err := r.Output(ctx, "ssh-keygen", "-F", name, "-f", file)

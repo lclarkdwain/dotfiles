@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"overdrive/internal/core/root"
 	"overdrive/internal/core/run"
@@ -205,8 +206,13 @@ func tildePath(env *Env, p string) string {
 	return p
 }
 
+func (env *Env) sshStateFile() string {
+	return filepath.Join(env.Roots.State, "overdrive", "ssh.json")
+}
+
 // trustHost makes sure known_hosts holds the host's key: a git host's must match the fingerprint
-// it publishes; any other host's is shown for the user to accept.
+// it publishes, a pinned host's its pin; any other host's is shown for the user to accept and is
+// pinned then. A contradiction is never accepted.
 func (env *Env) trustHost(host string, port int) (string, error) {
 	file, name := filepath.Join(env.sshDir(), "known_hosts"), ssh.KnownName(host, port)
 	if ssh.Known(env.Ctx, env.Run, file, name) {
@@ -220,18 +226,22 @@ func (env *Env) trustHost(host string, port int) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("fetching %s's host key: %w", host, err)
 	}
-	how := "verified"
-	switch ok, err := ssh.Verify(host, k); {
-	case err != nil:
-		return "", err
-	case !ok:
+	st := ssh.LoadState(env.sshStateFile())
+	how, conflict := ssh.Trusted(host, name, k.Type, k.Fingerprint, st.Pins)
+	switch {
+	case conflict != "":
+		return "", fmt.Errorf("%s presents %s %s, but %s; not trusted. If the host really changed its key, check it out of band", host, k.Type, k.Fingerprint, conflict)
+	case how == "":
 		yes, err := env.askYes("hostkey", fmt.Sprintf("%s presents %s %s. Trust it?", host, k.Type, k.Fingerprint), false)
 		if err != nil || !yes {
-			return "", fmt.Errorf("%s's host key not trusted; the alias is written, test it once you have checked the key", host)
+			return "", fmt.Errorf("%s's host key not trusted; nothing added to known_hosts", host)
 		}
-		how = "confirmed"
+		how, st.Pins[name] = "confirmed", k.Type+" "+k.Fingerprint
+		if err := st.Save(env.sshStateFile()); err != nil {
+			return "", err
+		}
 	default:
-		env.event("hostkey", "%s's host key matches the fingerprint it publishes", host)
+		env.event("hostkey", "%s's host key matches the %s fingerprint", host, how)
 	}
 	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -347,6 +357,14 @@ func (env *Env) ghAddKey(login, pub, name string) error {
 // sshTest tries an alias: a git host by its greeting, any other host by running `true` there.
 // With --json it never prompts (BatchMode); in a terminal ssh may ask for the key's passphrase.
 func (env *Env) sshTest(alias string) (ok bool, account, detail string) {
+	defer func() {
+		if env.Roots.Sandbox {
+			return
+		}
+		st := ssh.LoadState(env.sshStateFile())
+		st.Tests[alias] = ssh.Test{Time: time.Now().UTC().Truncate(time.Second), OK: ok, Account: account}
+		_ = st.Save(env.sshStateFile())
+	}()
 	config := filepath.Join(env.sshDir(), "config")
 	s, err := ssh.Resolve(env.Ctx, env.Run, config, env.Roots.Home, alias)
 	if err != nil {

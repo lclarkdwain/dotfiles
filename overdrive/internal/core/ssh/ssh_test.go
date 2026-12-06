@@ -2,6 +2,8 @@ package ssh
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -115,15 +117,22 @@ func TestPublishedFingerprints(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ok, err := Verify(host, HostKey{Type: "ssh-ed25519", Key: blob, Fingerprint: fp}); !ok || err != nil {
-			t.Errorf("%s: %s: %v %v", host, fp, ok, err)
+		if how, conflict := Trusted(host, host, "ssh-ed25519", fp, nil); how != "published" || conflict != "" {
+			t.Errorf("%s: %s: %q %q", host, fp, how, conflict)
 		}
 	}
-	if _, err := Verify("github.com", HostKey{Type: "ssh-ed25519", Fingerprint: "SHA256:evil"}); err == nil {
+	if how, conflict := Trusted("github.com", "github.com", "ssh-ed25519", "SHA256:evil", nil); how != "" || conflict == "" {
 		t.Error("a mismatch was accepted")
 	}
-	if ok, err := Verify("desk.local", HostKey{Type: "ssh-ed25519", Fingerprint: "SHA256:x"}); ok || err != nil {
-		t.Errorf("unknown host: %v %v", ok, err)
+	pins := map[string]string{"[desk.local]:22": "ssh-ed25519 SHA256:x"}
+	if how, conflict := Trusted("desk.local", "desk.local", "ssh-ed25519", "SHA256:x", pins); how != "" || conflict != "" {
+		t.Errorf("unknown host: %q %q", how, conflict)
+	}
+	if how, _ := Trusted("desk.local", "[desk.local]:22", "ssh-ed25519", "SHA256:x", pins); how != "pinned" {
+		t.Errorf("pin: %q", how)
+	}
+	if _, conflict := Trusted("desk.local", "[desk.local]:22", "ssh-ed25519", "SHA256:y", pins); conflict == "" {
+		t.Error("a key against its pin was accepted")
 	}
 }
 
@@ -314,5 +323,34 @@ func TestBackupRestorePrune(t *testing.T) {
 	ms, _ := Backups(root)
 	if len(ms) != 2 || ms[1].Files[0].Stored != "" || ms[1].Files[1].Stored == "" {
 		t.Fatalf("%+v", ms)
+	}
+}
+
+func TestKnownHosts(t *testing.T) {
+	blob := "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	salt := []byte("0123456789abcdefghij")
+	m := hmac.New(sha1.New, salt)
+	m.Write([]byte("[desk.local]:2222"))
+	hashed := "|1|" + base64.StdEncoding.EncodeToString(salt) + "|" + base64.StdEncoding.EncodeToString(m.Sum(nil))
+	file := filepath.Join(t.TempDir(), "known_hosts")
+	write(t, file, "# c\ngithub.com ssh-ed25519 "+blob+"\n"+hashed+" ssh-ed25519 "+blob+"\n@revoked *.bad,!ok.bad ssh-rsa "+blob+"\n")
+	es, err := ReadKnownHosts(file)
+	if err != nil || len(es) != 3 {
+		t.Fatalf("%+v %v", es, err)
+	}
+	if !es[0].Matches("github.com") || es[0].Matches("gitlab.com") || es[0].Fingerprint != Published["github.com"]["ssh-ed25519"] || es[0].Line != 2 {
+		t.Errorf("plain: %+v", es[0])
+	}
+	if !es[1].Hashed || !es[1].Matches("[desk.local]:2222") || es[1].Matches("desk.local") {
+		t.Errorf("hashed: %+v", es[1])
+	}
+	if es[2].Marker != "@revoked" || !es[2].Matches("x.bad") || es[2].Matches("ok.bad") {
+		t.Errorf("patterns: %+v", es[2])
+	}
+	st := filepath.Join(t.TempDir(), "s", "ssh.json")
+	s := LoadState(st)
+	s.Pins["a"] = "ssh-ed25519 SHA256:x"
+	if err := s.Save(st); err != nil || LoadState(st).Pins["a"] != "ssh-ed25519 SHA256:x" {
+		t.Fatal(err)
 	}
 }
