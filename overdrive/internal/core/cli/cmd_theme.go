@@ -19,6 +19,7 @@ import (
 
 	"overdrive/internal/core/fsops"
 	"overdrive/internal/core/hw"
+	"overdrive/internal/core/ledger"
 	"overdrive/internal/core/manifest"
 	"overdrive/internal/core/root"
 	"overdrive/internal/core/theme"
@@ -312,6 +313,7 @@ type themeOutput struct {
 	src      string
 	base     string // the root the dest hangs from; broken links below it are cleared
 	origin   string // the extension it comes from, or ""
+	module   string // the module that declares it; "" for the legacy targets
 }
 
 type themeRender struct {
@@ -379,6 +381,12 @@ func (env *Env) renderTheme(name string, reload bool) (*themeRender, error) {
 	palettePath := filepath.Join(env.Roots.State, "overdrive", "palette.json")
 	r := &themeRender{Scheme: name, Targets: source, Palette: env.Roots.ContractVars(palettePath),
 		Reloaded: []string{}, DryRun: env.Global.DryRun}
+	var written []themeOutput
+	defer func() {
+		if err := env.recordGenerated(written); err != nil {
+			env.Out.Note("warn", "theme outputs not recorded in the ledger: %v", err)
+		}
+	}()
 	for i, t := range targets {
 		if !env.Global.DryRun {
 			if err := env.writeThemeFile(t, texts[i]); err != nil {
@@ -391,6 +399,9 @@ func (env *Env) renderTheme(name string, reload bool) (*themeRender, error) {
 			}
 		}
 		r.Outputs = append(r.Outputs, themeOutput{Template: t.Template, Dest: env.Roots.ContractVars(t.Dest)})
+		if t.module != "" && !env.Global.DryRun {
+			written = append(written, t)
+		}
 	}
 	if env.Global.DryRun {
 		return r, nil
@@ -403,6 +414,32 @@ func (env *Env) renderTheme(name string, reload bool) (*themeRender, error) {
 	}
 	r.Hooks = env.runRenderHooks(hooks, name, palettePath)
 	return r, nil
+}
+
+// recordGenerated puts the module outputs a render wrote in the ledger, so a plan removes them
+// with their module. A path the ledger gives to something else is left alone.
+func (env *Env) recordGenerated(outs []themeOutput) error {
+	if len(outs) == 0 {
+		return nil
+	}
+	path := filepath.Join(env.Roots.State, "overdrive", "ledger.json")
+	l, err := ledger.Load(path)
+	if err != nil {
+		return err
+	}
+	for _, o := range outs {
+		p := env.Roots.ContractVars(o.Dest)
+		if prev, ok := l.Get(p); ok && (prev.Kind != ledger.KindGenerated || prev.Module != o.module) {
+			env.Out.Note("warn", "%s is also deployed by %s; not recorded for %s", p, prev.Module, o.module)
+			continue
+		}
+		sum, err := fsops.HashFile(o.Dest)
+		if err != nil {
+			return err
+		}
+		l.Put(ledger.Entry{Path: p, Kind: ledger.KindGenerated, Module: o.module, SHA256: sum, WrittenAt: time.Now()})
+	}
+	return l.Save(path)
 }
 
 // renderHook is an enabled module's hooks.after_render.
@@ -557,7 +594,7 @@ func (env *Env) moduleThemeTargets() ([]themeOutput, []renderHook, error) {
 				return nil, nil, err
 			}
 			out = append(out, themeOutput{Template: t.Template, Dest: dest,
-				src: filepath.Join(m.Dir, "theme", t.Template), base: base, origin: m.Origin})
+				src: filepath.Join(m.Dir, "theme", t.Template), base: base, origin: m.Origin, module: m.ID})
 		}
 		if m.Hooks.AfterRender != "" {
 			hooks = append(hooks, renderHook{m.ID, filepath.Join(m.Dir, filepath.FromSlash(m.Hooks.AfterRender))})

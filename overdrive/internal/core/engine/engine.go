@@ -142,6 +142,14 @@ func (e *Engine) Plan(mods []*manifest.Module) (*Plan, error) {
 	for _, a := range p.Actions {
 		wanted[a.Path] = true
 	}
+	// Theme outputs are written by renders, not by plans; an enabled module keeps its own.
+	for _, m := range mods {
+		for _, t := range m.Theme {
+			if abs, err := e.Roots.ExpandVars(t.Dest); err == nil {
+				wanted[e.Roots.ContractVars(abs)] = true
+			}
+		}
+	}
 	removals, err := e.planRemovals(func(en ledger.Entry) bool { return !wanted[en.Path] })
 	if err != nil {
 		return nil, err

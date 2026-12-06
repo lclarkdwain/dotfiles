@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"overdrive/internal/core/ledger"
 	"overdrive/internal/core/run"
 )
 
@@ -120,5 +121,40 @@ func TestRenderExtensionNeverBelowLink(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(elsewhere, "sub/color.ini")); err == nil {
 		t.Fatal("wrote below a linked folder")
+	}
+}
+
+// A module's rendered outputs are its own: kept while it is enabled, removed with it.
+func TestRenderedOutputsLeaveWithTheirModule(t *testing.T) {
+	const dest = "$XDG_CONFIG_HOME/spot-test/color.ini"
+	env, f, hook := themeExtSandbox(t, dest)
+	palette := filepath.Join(env.Roots.State, "overdrive/palette.json")
+	f.Outputs["/usr/bin/env OVERDRIVE_SCHEME=moss OVERDRIVE_PALETTE="+palette+" "+hook] = ""
+	if _, err := env.renderTheme("moss", false); err != nil {
+		t.Fatal(err)
+	}
+	l, err := ledger.Load(filepath.Join(env.Roots.State, "overdrive/ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, ok := l.Get(dest); !ok || e.Kind != ledger.KindGenerated || e.Module != "w/spot" {
+		t.Fatalf("ledger entry %+v, %v", e, ok)
+	}
+	out := filepath.Join(env.Roots.Config, "spot-test/color.ini")
+	if _, plan, _ := runCLI(t, "--root", env.Global.Root, "apply", "--plan"); strings.Contains(plan, "spot-test") {
+		t.Fatalf("an enabled module's output is planned:\n%s", plan)
+	}
+	host := filepath.Join(env.Roots.Config, "overdrive/host.toml")
+	if err := os.WriteFile(host, []byte("schema = 1\nprofile = \"p\"\ncheckout = \"~/co\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, plan, _ := runCLI(t, "--root", env.Global.Root, "apply", "--plan"); code != ExitPending || !strings.Contains(plan, "remove  "+dest+" w/spot") {
+		t.Fatalf("exit %d:\n%s", code, plan)
+	}
+	if code, _, errOut := runCLI(t, "--root", env.Global.Root, "apply"); code != ExitOK {
+		t.Fatalf("apply: exit %d: %s", code, errOut)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("the output stayed after its module left")
 	}
 }
