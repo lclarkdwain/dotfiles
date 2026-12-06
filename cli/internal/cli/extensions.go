@@ -20,6 +20,9 @@ func (env *Env) extensionPath(name string, e manifest.HostExtension) string {
 	if rest, ok := strings.CutPrefix(e.Path, "~/"); ok {
 		return filepath.Join(env.Roots.Home, rest)
 	}
+	if filepath.IsAbs(e.Path) {
+		return filepath.Clean(e.Path)
+	}
 	return e.Path
 }
 
@@ -75,10 +78,11 @@ func (env *Env) checkExtensions(repo *manifest.Repo, checkout string, clones []s
 	r := env.Roots
 	forbid := []string{filepath.Join(r.Config, "overdrive"), filepath.Join(r.Data, "overdrive"), filepath.Join(r.State, "overdrive")}
 	if checkout != "" {
-		forbid = append(forbid, checkout)
+		forbid = append(forbid, filepath.Clean(checkout))
 	}
 	forbid = append(forbid, clones...)
 	e := &engine.Engine{Roots: r}
+	binDir := filepath.Dir(e.Dest(manifest.File{Base: manifest.BaseBin, Rel: "x"}))
 	var errs []error
 	ids := make([]string, 0, len(repo.Modules))
 	for id, m := range repo.Modules {
@@ -96,11 +100,25 @@ func (env *Env) checkExtensions(repo *manifest.Repo, checkout string, clones []s
 		}
 		var dests []string
 		for _, f := range files {
-			dests = append(dests, e.Dest(f))
-			if f.Base == manifest.BaseBin && !f.Dir {
-				if sys := r.SysPath("usr/bin/" + f.Rel); env.shadows(sys) {
-					errs = append(errs, fmt.Errorf("module %s: bin/%s would shadow /usr/bin/%s", id, f.Rel, f.Rel))
+			d := e.Dest(f)
+			dests = append(dests, d)
+			if f.Dir {
+				for _, fd := range forbid {
+					if inside(fd, []string{d}) != "" {
+						errs = append(errs, fmt.Errorf("module %s: linked folder %s holds %s", id, r.ContractVars(d), r.ContractVars(fd)))
+					}
 				}
+			}
+			// by destination, so home/.local/bin/x is caught as bin/x is
+			if filepath.Dir(d) != binDir {
+				continue
+			}
+			name := filepath.Base(d)
+			switch {
+			case strings.HasPrefix(name, "overdrive"):
+				errs = append(errs, fmt.Errorf("module %s: %s takes the name of Overdrive's own program", id, r.ContractVars(d)))
+			case env.shadows(r.SysPath("usr/bin/" + name)):
+				errs = append(errs, fmt.Errorf("module %s: %s would shadow /usr/bin/%s", id, r.ContractVars(d), name))
 			}
 		}
 		for _, t := range m.Theme {
@@ -167,7 +185,8 @@ func (env *Env) cloneExtensions(preview bool) error {
 			return err
 		}
 		env.Out.Printf("cloning extension %s into %s\n", n, where)
-		if out, err := env.Run.Output(env.Ctx, "env", "GIT_TERMINAL_PROMPT=0", "git", "clone", "--quiet", "--", e.URL, dir); err != nil {
+		ge := env.gitEnv()
+		if out, err := env.Run.Output(env.Ctx, ge[0], append(ge[1:], "git", "clone", "--quiet", "--", e.URL, dir)...); err != nil {
 			return fmt.Errorf("extension %s: cloning %s failed; check this machine can reach it (an SSH key or gh), then run apply again\n%s",
 				n, e.URL, strings.TrimSpace(out+" "+err.Error()))
 		}

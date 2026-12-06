@@ -215,7 +215,8 @@ local own = {} -- every combination Overdrive's own list binds, normalised
 local order = { SUPER = 1, CTRL = 2, ALT = 3, SHIFT = 4 }
 local alias = { CONTROL = "CTRL", MOD4 = "SUPER", WIN = "SUPER" }
 
--- the CLI's form (ADR 0017): modifiers SUPER, CTRL, ALT, SHIFT in that order, then the key
+-- the CLI's form (ADR 0017): modifiers SUPER, CTRL, ALT, SHIFT in that order, then the key;
+-- upper case throughout, as Hyprland matches key names regardless of case
 local function normalize(combo)
     local mods, key = {}, nil
     for part in combo:gmatch("[^+]+") do
@@ -231,7 +232,7 @@ local function normalize(combo)
         return order[a] < order[b]
     end)
     mods[#mods + 1] = key
-    return table.concat(mods, " + ")
+    return table.concat(mods, " + "):upper()
 end
 
 local function bind(entry, shown, keys)

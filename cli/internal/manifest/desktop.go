@@ -196,11 +196,13 @@ func MergeDesktop(mods []*Module) (*Desktop, error) {
 				return nil, fmt.Errorf("module %s: bind %s: %w", m.ID, b.ID, err)
 			}
 			for _, k := range keys {
-				if prev, dup := keyOwner[k]; dup {
-					errs = append(errs, fmt.Sprintf("%s is bound by both %s and %s:%s", k, prev, m.ID, b.ID))
+				id := m.ID + ":" + b.ID
+				// Hyprland matches key names regardless of case, so SUPER + q is SUPER + Q
+				if prev, dup := keyOwner[strings.ToUpper(k)]; dup && prev != id {
+					errs = append(errs, fmt.Sprintf("%s is bound by both %s and %s", k, prev, id))
 					continue
 				}
-				keyOwner[k] = m.ID + ":" + b.ID
+				keyOwner[strings.ToUpper(k)] = id
 			}
 			d.Binds = append(d.Binds, DesktopBind{Module: m.ID, ID: m.ID + ":" + b.ID, Keys: keys, Label: b.Label,
 				Group: b.Group, Run: b.Run, App: b.App, Scratchpad: b.Scratchpad})

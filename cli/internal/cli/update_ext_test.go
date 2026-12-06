@@ -27,7 +27,7 @@ func extUpdateEnv(t *testing.T) (*Env, *run.Fake, *manifest.Host, func(string) s
 		}
 	}
 	git := func(n string) string {
-		return "env GIT_TERMINAL_PROMPT=0 git -C " + filepath.Join(env.Roots.Home, "code", n) + " "
+		return "env GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=ssh -o BatchMode=yes git -C " + filepath.Join(env.Roots.Home, "code", n) + " "
 	}
 	for _, n := range []string{"a", "gone"} {
 		f.Outputs[git(n)+"rev-parse --abbrev-ref @{u}"] = "origin/main\n"
@@ -37,9 +37,10 @@ func extUpdateEnv(t *testing.T) (*Env, *run.Fake, *manifest.Host, func(string) s
 	f.Outputs[git("a")+"fetch --quiet"] = ""
 	f.Outputs[git("a")+"log --oneline HEAD..@{u}"] = "abc123 add slack\n"
 	f.Outputs[git("a")+"diff --stat HEAD..@{u}"] = " slack/module.toml | 2 +\n"
-	f.Outputs[git("a")+"diff --name-only HEAD..@{u}"] = "slack/module.toml\nslack/x.lua\n"
-	f.Outputs[git("a")+"diff --name-only HEAD"] = "slack/x.lua\n"
-	f.Outputs[git("a")+"ls-files --others --exclude-standard"] = ""
+	f.Outputs[git("a")+"merge-base --is-ancestor HEAD @{u}"] = ""
+	f.Outputs[git("a")+"diff --name-only HEAD..@{u} -z"] = "slack/module.toml\x00slack/my notes.lua\x00"
+	f.Outputs[git("a")+"diff --name-only HEAD -z"] = "slack/my notes.lua\x00"
+	f.Outputs[git("a")+"ls-files --others -z"] = ""
 	return env, f, h, git
 }
 
@@ -49,7 +50,7 @@ func TestFetchExtensions(t *testing.T) {
 	if len(pulls) != 1 || pulls[0].Name != "extension a" || pulls[0].Incoming != "abc123 add slack" {
 		t.Fatalf("pulls = %+v", pulls)
 	}
-	if !reflect.DeepEqual(pulls[0].Conflicts, []string{"slack/x.lua"}) {
+	if !reflect.DeepEqual(pulls[0].Conflicts, []string{"slack/my notes.lua"}) {
 		t.Fatalf("conflicts = %v", pulls[0].Conflicts)
 	}
 	var notes []string
@@ -74,5 +75,25 @@ func TestConfirmPull(t *testing.T) {
 	env.Stdin = strings.NewReader("y\n") // not a terminal
 	if env.confirmPull("Pull?", nil, false) {
 		t.Fatal("no terminal should answer no")
+	}
+}
+
+func TestFetchExtensionsDiverged(t *testing.T) {
+	env, f, h, git := extUpdateEnv(t)
+	delete(f.Outputs, git("a")+"merge-base --is-ancestor HEAD @{u}")
+	f.Errors[git("a")+"merge-base --is-ancestor HEAD @{u}"] = errors.New("exit 1")
+	if pulls := env.fetchExtensions(h); len(pulls) != 1 || !pulls[0].Diverged {
+		t.Fatalf("pulls = %+v", pulls)
+	}
+}
+
+func TestGitEnvTerminal(t *testing.T) {
+	env, _, _, _ := extUpdateEnv(t)
+	if e := env.gitEnv(); !strings.Contains(strings.Join(e, " "), "BatchMode=yes") {
+		t.Fatalf("no terminal: %v", e)
+	}
+	t.Setenv("GIT_SSH_COMMAND", "ssh -i key")
+	if e := env.gitEnv(); strings.Contains(strings.Join(e, " "), "BatchMode") {
+		t.Fatalf("user's own ssh command overridden: %v", e)
 	}
 }

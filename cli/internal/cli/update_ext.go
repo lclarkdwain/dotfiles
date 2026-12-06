@@ -17,11 +17,35 @@ type pull struct {
 	Incoming  string   `json:"incoming"`
 	Stat      string   `json:"stat"`
 	Conflicts []string `json:"conflicts,omitempty"` // uncommitted files an incoming commit touches
+	Diverged  bool     `json:"diverged,omitempty"`  // has local commits @{u} lacks: no fast-forward
+}
+
+// gitEnv keeps git from waiting on a prompt nobody will answer: never for a password, and with
+// no terminal, not for an SSH passphrase either (unless the user chose their own ssh command).
+func (env *Env) gitEnv() []string {
+	e := []string{"env", "GIT_TERMINAL_PROMPT=0"}
+	if f, ok := env.Stdin.(*os.File); (!ok || !isTerminal(f)) && os.Getenv("GIT_SSH_COMMAND") == "" {
+		e = append(e, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
+	}
+	return e
 }
 
 func (env *Env) gitIn(dir string, a ...string) (string, error) {
-	out, err := env.Run.Output(env.Ctx, "env", append([]string{"GIT_TERMINAL_PROMPT=0", "git", "-C", dir}, a...)...)
+	e := env.gitEnv()
+	out, err := env.Run.Output(env.Ctx, e[0], append(append(e[1:], "git", "-C", dir), a...)...)
 	return strings.TrimSpace(out), err
+}
+
+// gitList runs a git command that lists paths NUL-separated, so names with spaces survive.
+func (env *Env) gitList(dir string, a ...string) []string {
+	out, _ := env.gitIn(dir, append(a, "-z")...)
+	var paths []string
+	for _, p := range strings.Split(out, "\x00") {
+		if p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths
 }
 
 // incoming fills in what @{u} brings to the repo at p.Dir, which was just fetched.
@@ -31,14 +55,15 @@ func (env *Env) incoming(p *pull) {
 		return
 	}
 	p.Stat, _ = env.gitIn(p.Dir, "diff", "--stat", "HEAD..@{u}")
-	touched, _ := env.gitIn(p.Dir, "diff", "--name-only", "HEAD..@{u}")
-	edited, _ := env.gitIn(p.Dir, "diff", "--name-only", "HEAD")
-	untracked, _ := env.gitIn(p.Dir, "ls-files", "--others", "--exclude-standard")
+	if _, err := env.gitIn(p.Dir, "merge-base", "--is-ancestor", "HEAD", "@{u}"); err != nil {
+		p.Diverged = true
+	}
 	mine := map[string]bool{}
-	for _, f := range strings.Fields(edited + "\n" + untracked) {
+	// ignored files too: git overwrites those without asking
+	for _, f := range append(env.gitList(p.Dir, "diff", "--name-only", "HEAD"), env.gitList(p.Dir, "ls-files", "--others")...) {
 		mine[f] = true
 	}
-	for _, f := range strings.Fields(touched) {
+	for _, f := range env.gitList(p.Dir, "diff", "--name-only", "HEAD..@{u}") {
 		if mine[f] {
 			p.Conflicts = append(p.Conflicts, f)
 		}

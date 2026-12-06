@@ -165,11 +165,11 @@ func laneFake(co string, files ...string) *run.Fake {
 	g := "git -C " + co + " "
 	return &run.Fake{Outputs: map[string]string{
 		g + statusKey(): "",
-		g + "rev-parse --abbrev-ref --symbolic-full-name @{u}":        "origin/main\n",
-		"env GIT_TERMINAL_PROMPT=0 " + g + "log --oneline HEAD..@{u}": "",
-		g + "ls-files -co --exclude-standard -z":                      strings.Join(files, "\x00") + "\x00",
-		g + "rev-parse --short HEAD":                                  "abc1234\n",
-		g + "rev-list --count abc1234":                                "1\n",
+		g + "rev-parse --abbrev-ref --symbolic-full-name @{u}":                                             "origin/main\n",
+		"env GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=ssh -o BatchMode=yes " + g + "log --oneline HEAD..@{u}": "",
+		g + "ls-files -co --exclude-standard -z":                                                           strings.Join(files, "\x00") + "\x00",
+		g + "rev-parse --short HEAD":                                                                       "abc1234\n",
+		g + "rev-list --count abc1234":                                                                     "1\n",
 	}, Errors: map[string]error{}, Paths: map[string]bool{}}
 }
 

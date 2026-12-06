@@ -240,3 +240,25 @@ func TestResolveEnablesExtensionDefaults(t *testing.T) {
 		t.Fatalf("enabled = %v", got)
 	}
 }
+
+func TestExtensionLinkDirsAboveProtected(t *testing.T) {
+	for name, c := range map[string]struct{ dir, want string }{
+		"ssh":     {"home/.ssh", "holds ssh/config"},
+		"git":     {"config/git", "holds config/git/config.identities"},
+		"state":   {"home/.local/state", "would link a whole base folder"},
+		"own dir": {"config", "would link a whole base folder"},
+		"fine":    {"config/kanban", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := extRepo(t)
+			_, err := r.AddExtension("w", tree(t, map[string]string{
+				"extension.toml":        "api = 1\nname = \"w\"\n",
+				"a/module.toml":         "summary = \"a\"\nlink_dirs = [\"" + c.dir + "\"]\n",
+				"a/" + c.dir + "/.keep": "",
+			}))
+			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+}

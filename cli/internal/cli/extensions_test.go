@@ -97,11 +97,11 @@ func TestLoadModulesBinShadow(t *testing.T) {
 		Outputs: map[string]string{"pacman -Qqo " + env.Roots.SysPath("usr/bin/moved"): "overdrive\n", "pacman -Qqo " + env.Roots.SysPath("usr/bin/ls"): "coreutils\n"},
 	}
 	_, err := env.loadModules(h, co, co, false)
-	if err == nil || !strings.Contains(err.Error(), "bin/ls would shadow /usr/bin/ls") || strings.Contains(err.Error(), "moved") || strings.Contains(err.Error(), "fresh") {
+	if err == nil || !strings.Contains(err.Error(), "/.local/bin/ls would shadow /usr/bin/ls") || strings.Contains(err.Error(), "moved") || strings.Contains(err.Error(), "fresh") {
 		t.Fatalf("err = %v", err)
 	}
 	env.Run = &run.Fake{Errors: map[string]error{"pacman -Qqo " + env.Roots.SysPath("usr/bin/moved"): errors.New("no owner")}}
-	if _, err := env.loadModules(h, co, co, false); err == nil || !strings.Contains(err.Error(), "bin/moved would shadow") {
+	if _, err := env.loadModules(h, co, co, false); err == nil || !strings.Contains(err.Error(), "/.local/bin/moved would shadow") {
 		t.Fatalf("unowned: %v", err)
 	}
 }
@@ -130,7 +130,7 @@ func cloneEnv(t *testing.T) (*Env, *strings.Builder, *run.Fake) {
 
 func TestCloneExtensions(t *testing.T) {
 	env, out, f := cloneEnv(t)
-	want := "env GIT_TERMINAL_PROMPT=0 git clone --quiet -- git@x:w.git " + filepath.Join(env.Roots.Home, "code/w")
+	want := "env GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=ssh -o BatchMode=yes git clone --quiet -- git@x:w.git " + filepath.Join(env.Roots.Home, "code/w")
 	f.Outputs = map[string]string{want: ""}
 	if err := env.cloneExtensions(false); err != nil {
 		t.Fatal(err)
@@ -155,7 +155,7 @@ func TestCloneExtensionsPreview(t *testing.T) {
 
 func TestCloneExtensionsFails(t *testing.T) {
 	env, _, f := cloneEnv(t)
-	f.Errors = map[string]error{"env GIT_TERMINAL_PROMPT=0 git clone --quiet -- git@x:w.git " + filepath.Join(env.Roots.Home, "code/w"): errors.New("Permission denied (publickey)")}
+	f.Errors = map[string]error{"env GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=ssh -o BatchMode=yes git clone --quiet -- git@x:w.git " + filepath.Join(env.Roots.Home, "code/w"): errors.New("Permission denied (publickey)")}
 	err := env.cloneExtensions(false)
 	if err == nil || !strings.Contains(err.Error(), "extension w: cloning git@x:w.git failed") || !strings.Contains(err.Error(), "publickey") {
 		t.Fatalf("err = %v", err)
@@ -170,5 +170,36 @@ func TestCloneExtensionsSandboxHome(t *testing.T) {
 	}
 	if err := env.cloneExtensions(false); err == nil || !strings.Contains(err.Error(), "only under its home") || len(f.Calls) != 0 {
 		t.Fatalf("err %v, calls %q", err, f.Calls)
+	}
+}
+
+func TestLoadModulesBinNamesByDestination(t *testing.T) {
+	for name, file := range map[string]string{
+		"own name":     "a/bin/overdrive",
+		"own script":   "a/bin/overdrive-clipboard",
+		"through home": "a/home/.local/bin/ls",
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, h, co := extSandbox(t, map[string]string{"a/module.toml": "summary = \"a\"\n", file: "x"})
+			ls := env.Roots.SysPath("usr/bin/ls")
+			os.MkdirAll(filepath.Dir(ls), 0o755)
+			os.WriteFile(ls, nil, 0o755)
+			env.Run = &run.Fake{Outputs: map[string]string{"pacman -Qqo " + ls: "coreutils\n"}}
+			_, err := env.loadModules(h, co, co, false)
+			if err == nil || !strings.Contains(err.Error(), "Overdrive's own program") && !strings.Contains(err.Error(), "would shadow /usr/bin/ls") {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+}
+
+func TestLoadModulesCleansCheckout(t *testing.T) {
+	env, h, co := extSandbox(t, map[string]string{"a/module.toml": "summary = \"a\"\n", "a/home/.dotfiles/x": "x"})
+	if _, err := env.loadModules(h, co, co+"/", false); err == nil || !strings.Contains(err.Error(), "is inside $HOME/.dotfiles") {
+		t.Fatalf("err = %v", err)
+	}
+	h.Extensions["w"] = manifest.HostExtension{URL: "u", Path: filepath.Join(env.Roots.Home, "code/w") + "/"}
+	if p := env.extensionPath("w", h.Extensions["w"]); strings.HasSuffix(p, "/") {
+		t.Fatalf("path = %q", p)
 	}
 }

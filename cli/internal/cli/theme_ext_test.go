@@ -45,7 +45,7 @@ func themeExtSandbox(t *testing.T, dest string) (*Env, *run.Fake, string) {
 func TestRenderWithExtension(t *testing.T) {
 	env, f, hook := themeExtSandbox(t, "$XDG_CONFIG_HOME/spicetify/Themes/overdrive/color.ini")
 	palette := filepath.Join(env.Roots.State, "overdrive/palette.json")
-	f.Outputs["env OVERDRIVE_SCHEME=moss OVERDRIVE_PALETTE="+palette+" "+hook] = ""
+	f.Outputs["/usr/bin/env OVERDRIVE_SCHEME=moss OVERDRIVE_PALETTE="+palette+" "+hook] = ""
 	r, err := env.renderTheme("moss", false)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestRenderWithExtension(t *testing.T) {
 func TestRenderHookFailureIsAWarning(t *testing.T) {
 	env, f, hook := themeExtSandbox(t, "$XDG_CONFIG_HOME/spicetify/color.ini")
 	palette := filepath.Join(env.Roots.State, "overdrive/palette.json")
-	f.Errors["env OVERDRIVE_SCHEME=moss OVERDRIVE_PALETTE="+palette+" "+hook] = &run.ExitError{Code: 1}
+	f.Errors["/usr/bin/env OVERDRIVE_SCHEME=moss OVERDRIVE_PALETTE="+palette+" "+hook] = &run.ExitError{Code: 1}
 	r, err := env.renderTheme("moss", false)
 	if err != nil || len(r.Hooks) != 0 {
 		t.Fatalf("err %v, hooks %v", err, r.Hooks)
@@ -85,17 +85,40 @@ func TestRenderRefusesSharedDest(t *testing.T) {
 
 func TestRenderExtensionNeverThroughLink(t *testing.T) {
 	env, f, hook := themeExtSandbox(t, "$XDG_CONFIG_HOME/spicetify/color.ini")
-	f.Outputs["env OVERDRIVE_SCHEME=moss OVERDRIVE_PALETTE="+filepath.Join(env.Roots.State, "overdrive/palette.json")+" "+hook] = ""
+	f.Outputs["/usr/bin/env OVERDRIVE_SCHEME=moss OVERDRIVE_PALETTE="+filepath.Join(env.Roots.State, "overdrive/palette.json")+" "+hook] = ""
 	target := filepath.Join(env.Roots.Home, "elsewhere")
 	link := filepath.Join(env.Roots.Config, "spicetify/color.ini")
 	os.MkdirAll(filepath.Dir(link), 0o755)
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.renderTheme("moss", false); err == nil || !strings.Contains(err.Error(), "is a link") {
-		t.Fatalf("err = %v", err)
+	r, err := env.renderTheme("moss", false)
+	if err != nil || len(r.Hooks) != 1 {
+		t.Fatalf("one extension's output stopped the render: %v, hooks %v", err, r.Hooks)
+	}
+	if m := env.Out.messages; len(m) == 0 || !strings.Contains(m[0].Text, "is a link") {
+		t.Fatalf("messages = %v", m)
 	}
 	if _, err := os.Stat(target); err == nil {
 		t.Fatal("wrote through the link")
+	}
+	if _, err := os.Stat(filepath.Join(env.Roots.State, "overdrive/palette.json")); err != nil {
+		t.Fatal("palette.json not written after the bad output")
+	}
+}
+
+func TestRenderExtensionNeverBelowLink(t *testing.T) {
+	env, f, hook := themeExtSandbox(t, "$XDG_CONFIG_HOME/spicetify/sub/color.ini")
+	f.Outputs["/usr/bin/env OVERDRIVE_SCHEME=moss OVERDRIVE_PALETTE="+filepath.Join(env.Roots.State, "overdrive/palette.json")+" "+hook] = ""
+	elsewhere := filepath.Join(env.Roots.Home, "elsewhere")
+	os.MkdirAll(elsewhere, 0o755)
+	if err := os.Symlink(elsewhere, filepath.Join(env.Roots.Config, "spicetify")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.renderTheme("moss", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(elsewhere, "sub/color.ini")); err == nil {
+		t.Fatal("wrote below a linked folder")
 	}
 }

@@ -382,7 +382,12 @@ func (env *Env) renderTheme(name string, reload bool) (*themeRender, error) {
 	for i, t := range targets {
 		if !env.Global.DryRun {
 			if err := env.writeThemeFile(t, texts[i]); err != nil {
-				return r, err
+				if t.origin == "" {
+					return r, err
+				}
+				// one extension's bad output must not half-apply the theme for the rest
+				env.Out.Note("warn", "%v", err)
+				continue
 			}
 		}
 		r.Outputs = append(r.Outputs, themeOutput{Template: t.Template, Dest: env.Roots.ContractVars(t.Dest)})
@@ -408,7 +413,7 @@ func (env *Env) runRenderHooks(hooks []renderHook, scheme, palette string) []str
 	var ran []string
 	for _, h := range hooks {
 		ctx, cancel := context.WithTimeout(env.Ctx, renderHookLimit)
-		_, err := env.Run.Output(ctx, "env", "OVERDRIVE_SCHEME="+scheme, "OVERDRIVE_PALETTE="+palette, h.path)
+		_, err := env.Run.Output(ctx, "/usr/bin/env", "OVERDRIVE_SCHEME="+scheme, "OVERDRIVE_PALETTE="+palette, h.path)
 		cancel()
 		if err != nil {
 			env.Out.Note("warn", "%s: render hook failed: %v", h.module, err)
@@ -574,6 +579,9 @@ func (env *Env) writeThemeFile(o themeOutput, data []byte) error {
 		for _, part := range strings.Split(rel, string(filepath.Separator)) {
 			p = filepath.Join(p, part)
 			if st, err := os.Lstat(p); err == nil && st.Mode()&fs.ModeSymlink != 0 {
+				if o.origin != "" && p != dest {
+					return fmt.Errorf("%s is a link; extension %s writes theme files only below plain folders", env.Roots.ContractVars(p), o.origin)
+				}
 				if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) {
 					if err := os.Remove(p); err != nil {
 						return err
@@ -587,7 +595,8 @@ func (env *Env) writeThemeFile(o themeOutput, data []byte) error {
 		return err
 	}
 	if o.origin != "" {
-		return fsops.WriteInPlace(dest, data, fileMode(dest))
+		// replaced by rename, so a link put there after the check is replaced, not followed
+		return fsops.WriteFile(dest, data, fileMode(dest))
 	}
 	return fsops.WriteInPlace(theme.WriteThrough(dest), data, fileMode(dest))
 }

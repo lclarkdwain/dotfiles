@@ -309,6 +309,7 @@ func (env *Env) loadRepo(lenient bool) (*setup, error) {
 		if rest, ok := strings.CutPrefix(s.checkout, "~/"); ok {
 			s.checkout = filepath.Join(env.Roots.Home, rest)
 		}
+		s.checkout = filepath.Clean(s.checkout)
 		if !filepath.IsAbs(s.checkout) {
 			return nil, fmt.Errorf("%s: checkout must be absolute or start with ~/", env.Roots.ContractVars(hostPath))
 		}

@@ -81,3 +81,15 @@ func TestMergeDesktop(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeDesktopKeyCase(t *testing.T) {
+	a := &Module{ID: "w/a", Binds: []Bind{{ID: "x", Key: "SUPER + q", Run: "a"}}}
+	b := &Module{ID: "w/b", Binds: []Bind{{ID: "y", Key: "SUPER + Q", Run: "b"}}}
+	if _, err := MergeDesktop([]*Module{a, b}); err == nil || !strings.Contains(err.Error(), "bound by both w/a:x and w/b:y") {
+		t.Fatalf("err = %v", err)
+	}
+	self := &Module{ID: "w/c", Binds: []Bind{{ID: "z", Key: []any{"SUPER + k", "super + K"}, Run: "c"}}}
+	if _, err := MergeDesktop([]*Module{self}); err != nil {
+		t.Fatalf("one bind listing a key twice: %v", err)
+	}
+}

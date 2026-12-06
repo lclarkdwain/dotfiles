@@ -47,7 +47,13 @@ require("rules.windows")
 require("rules.layers")
 require("rules.workspaces")
 require("keys.binds")
-require("lib.desktop")
+-- modules' binds and scratchpads; a fault there must not cost the rest of the config
+local ok, err = pcall(require, "lib.desktop")
+if not ok then
+    hl.exec_cmd(
+        "notify-send -a hyprland -u critical 'lib/desktop.lua failed' '" .. tostring(err):gsub("'", [['"'"']]) .. "'"
+    )
+end
 
 ensure(hypr .. "/user/user.lua")
 require("user.user")

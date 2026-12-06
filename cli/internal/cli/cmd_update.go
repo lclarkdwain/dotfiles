@@ -520,11 +520,19 @@ func updateOverdrive(env *Env, s *setup, all, review bool) int {
 		pulls = append(pulls, co)
 	}
 	pulls = append(pulls, env.fetchExtensions(s.host)...)
-	var conflicts []string
+	var conflicts, diverged []string
 	for _, p := range pulls {
 		for _, f := range p.Conflicts {
 			conflicts = append(conflicts, p.Name+": "+f)
 		}
+		if p.Diverged {
+			diverged = append(diverged, p.Name)
+		}
+	}
+	// every repo must be able to fast-forward before any moves (ADR 0014)
+	if len(diverged) > 0 {
+		o.Note("error", "local commits not on the remote; push or rebase them first:\n%s", indent(strings.Join(diverged, "\n")))
+		return u.finish(ExitRefused, "diverged")
 	}
 	if len(conflicts) > 0 {
 		o.Note("error", "incoming commits touch files with uncommitted changes; commit or stash them first:\n%s", indent(strings.Join(conflicts, "\n")))

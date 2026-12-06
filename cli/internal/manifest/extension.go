@@ -269,6 +269,27 @@ func (r *Repo) validateExtensionModule(m *Module) []error {
 			check(fmt.Sprintf("theme[%d]", i), rel)
 		}
 	}
+	// a linked folder must not hold what Overdrive protects, or it would land in the clone
+	protected := append(slices.Clone(ownDirs), ownFiles...)
+	for _, o := range r.Modules {
+		if o.Origin == "" {
+			for _, l := range o.LinkDirs {
+				protected = append(protected, path.Clean(canonical(l+"/")))
+			}
+		}
+	}
+	for _, l := range m.LinkDirs {
+		c := path.Clean(canonical(l + "/"))
+		if slices.Contains([]string{"home", "config", "data", "state", "local"}, c) {
+			bad("link_dirs %q would link a whole base folder", l)
+			continue
+		}
+		for _, p := range protected {
+			if within(p, []string{c}) {
+				bad("link_dirs %q holds %s, which Overdrive keeps for itself", l, p)
+			}
+		}
+	}
 	return errs
 }
 
