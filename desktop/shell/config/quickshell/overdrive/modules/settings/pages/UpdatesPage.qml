@@ -35,6 +35,18 @@ Page {
     }
 
     SettingRow {
+        visible: Updates.reboot.length > 0
+        label: "RESTART NEEDED"
+        description: Updates.reboot.map(r => "· " + r).join("\n")
+
+        Button {
+            text: "RESTART"
+            danger: true
+            onClicked: Panels.toggle("power")
+        }
+    }
+
+    SettingRow {
         label: "SYSTEM : " + Updates.system
         description: Updates.repo + " from the official repos, " + Updates.aur + " from the AUR (trusted maintainers only)." + (Updates.news > 0 ? "\n" + Updates.news + " unread Arch news: shown before anything installs." : "") + (Updates.kernel ? "\nA new kernel: reboot afterwards." : "") + "\nOpens a terminal: it needs your password."
 

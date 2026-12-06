@@ -142,6 +142,28 @@ PanelWindow {
             }
         }
 
+        // a reboot is needed (kernel, boot-time settings, a service waiting for boot); a click opens the power menu
+        Plate {
+            id: rebootPlate
+            visible: Updates.reboot.length > 0
+            x: (updatesPlate.visible ? updatesPlate.x : clockPlate.x) - 14 - width
+            anchors.verticalCenter: parent.verticalCenter
+            interactive: true
+            onClicked: Panels.toggle("power")
+
+            Key {
+                text: "RST"
+                layer.enabled: bar.waving
+                layer.effect: Halo {}
+            }
+            Value {
+                text: Updates.reboot.length
+                color: Theme.alert
+                layer.enabled: bar.waving
+                layer.effect: Halo {}
+            }
+        }
+
         // cava runs only while something plays
         GlitchVisualiser {
             visible: Config.bar.visualiser && Media.playing

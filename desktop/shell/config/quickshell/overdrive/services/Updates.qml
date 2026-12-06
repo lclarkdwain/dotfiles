@@ -19,6 +19,8 @@ Singleton {
     property string checked: ""
     // [{ name, from, to, aur }]
     property var packages: []
+    // why the machine needs a reboot, from `overdrive status`; empty when it does not
+    property var reboot: []
 
     readonly property int system: repo + aur
     readonly property int total: system + (overdrive ? 1 : 0) + extensions
@@ -46,6 +48,32 @@ Singleton {
             run(lanes.join(" && "));
     }
 
+    function checkReboot() {
+        if (!rebootP.running)
+            rebootP.running = true;
+    }
+
+    Process {
+        id: rebootP
+        command: ["overdrive", "--json", "status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.reboot = JSON.parse(text).data.reboot || [];
+                } catch (e) {}
+            }
+        }
+    }
+
+    // a terminal run ends with `update --check`, which rewrites the cache and so rechecks this too
+    Timer {
+        interval: 10 * 60 * 1000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.checkReboot()
+    }
+
     FileView {
         path: (Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache") + "/overdrive/updates.json"
         watchChanges: true
@@ -67,6 +95,7 @@ Singleton {
             root.stale = !!s.stale;
             root.checked = s.checked || "";
             const p = s.pending || {};
+            root.checkReboot();
             root.packages = (p.repo || []).map(x => ({ name: x.name, from: x.from, to: x.to, aur: false })).concat((p.aur || []).map(x => ({ name: x.name, from: x.from, to: x.to, aur: true })));
         }
     }

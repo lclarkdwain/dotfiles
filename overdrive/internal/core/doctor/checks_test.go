@@ -169,7 +169,7 @@ func TestAllChecksRegistered(t *testing.T) {
 	want := []string{"bluetooth.untrusted", "boot.userspace", "checkout.git", "firewall.active", "gpu.faults", "gpu.nvidia-dkms",
 		"gpu.nvidia-env", "gpu.nvidia-rtd3", "gpu.vulkan", "journal.coredumps", "journal.errors", "kernel.reboot-required",
 		"memory.swap", "memory.usage", "packages.broken-libs", "packages.orphans", "packages.overdrive", "packages.pacnew",
-		"security.groups", "snapshots.timeline", "ssh.health", "ssh.server", "storage.free", "theme.rendered", "time.ntp", "time.rtc", "units.failed"}
+		"security.groups", "snapshots.timeline", "ssh.health", "ssh.server", "storage.free", "system.reboot-pending", "theme.rendered", "time.ntp", "time.rtc", "units.failed"}
 	var got []string
 	for _, c := range Checks() {
 		got = append(got, c.ID)

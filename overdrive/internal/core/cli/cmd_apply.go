@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"overdrive/internal/core/doctor"
 	"overdrive/internal/core/engine"
 	"overdrive/internal/core/fsops"
 	"overdrive/internal/core/hw"
@@ -222,7 +223,25 @@ func (env *Env) deploy(s *setup, data *applyData, preview bool) int {
 		o.Note("error", "%v", err)
 		return o.Finish(ExitFailed, data)
 	}
+	env.noteReboot()
 	return o.Finish(ExitOK, data)
+}
+
+// rebootReasons is doctor's view of why the machine needs a reboot (status, apply, update).
+func (env *Env) rebootReasons() []string {
+	mods, _ := env.enabledModules()
+	r := doctor.RebootReasons(&doctor.Env{Ctx: env.Ctx, Roots: env.Roots, Run: env.Run, Modules: mods})
+	if r == nil {
+		r = []string{}
+	}
+	return r
+}
+
+// noteReboot ends a run that changed the system with what still waits for a reboot.
+func (env *Env) noteReboot() {
+	for _, r := range env.rebootReasons() {
+		env.Out.Note("warn", "reboot needed: %s", r)
+	}
 }
 
 // previewExtras prints what an apply does beyond the plan: the desktop.json update, the theme

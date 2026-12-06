@@ -29,6 +29,8 @@ type status struct {
 	Host     bool        `json:"host"`
 	Hardware hw.Info     `json:"hardware"`
 	Shell    shellStatus `json:"shell"`
+	// Reboot lists why the machine needs a reboot; empty when it does not.
+	Reboot []string `json:"reboot"`
 }
 
 func cmdStatus(env *Env, args []string) int {
@@ -46,6 +48,7 @@ func cmdStatus(env *Env, args []string) int {
 		Host:     err == nil,
 		Hardware: hw.Detect(env.Roots),
 		Shell:    shellState(env),
+		Reboot:   env.rebootReasons(),
 	}
 
 	o := env.Out
@@ -67,6 +70,12 @@ func cmdStatus(env *Env, args []string) int {
 		o.Printf(", memory peak %s of %s", mib(sh.MemoryPeak), mib(sh.MemoryMax))
 	}
 	o.Printf("\n")
+	if len(st.Reboot) == 0 {
+		o.Printf("reboot    not needed\n")
+	}
+	for _, r := range st.Reboot {
+		o.Printf("reboot    needed: %s\n", r)
+	}
 	return o.Finish(ExitOK, st)
 }
 

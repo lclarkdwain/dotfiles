@@ -331,6 +331,7 @@ func (u *updateRun) finish(code int, msg string) int {
 		} else if n > 0 {
 			o.Note("info", "pruned %d private-key backups past 30 days", n)
 		}
+		u.env.noteReboot()
 	case ExitRefused, ExitPending:
 		result = "refused"
 		u.entry.Result = "refused: " + msg

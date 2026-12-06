@@ -1,0 +1,18 @@
+# Boot-time files take effect at the next boot: list the changed ones where `overdrive status`
+# and the shell read them. /run is cleared by the reboot, which is the point.
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = usr/lib/modprobe.d/*
+Target = usr/lib/modules-load.d/*
+Target = etc/mkinitcpio.conf.d/*
+Target = usr/lib/sysctl.d/*
+Target = usr/lib/systemd/zram-generator.conf.d/*
+
+[Action]
+Description = Noting settings that apply at the next boot...
+When = PostTransaction
+NeedsTargets
+Exec = /usr/bin/sh -c 'mkdir -p /run/overdrive && cat >> /run/overdrive/reboot-required'
