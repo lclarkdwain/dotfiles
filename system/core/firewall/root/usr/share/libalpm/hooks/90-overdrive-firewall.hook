@@ -1,0 +1,14 @@
+# nftables reads its rules only at start: reload when a module adds, changes or drops its rules.
+# A restart is one atomic nft -f (destroy table, then the full ruleset), and refills the home set.
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = usr/share/overdrive/nftables.conf
+Target = usr/share/overdrive/nftables.d/*
+
+[Action]
+Description = Reloading the firewall rules...
+When = PostTransaction
+Exec = /usr/bin/systemctl try-restart nftables.service
