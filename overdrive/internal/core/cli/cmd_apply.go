@@ -88,6 +88,7 @@ func cmdApply(env *Env, args []string) int {
 		return ExitUsage
 	}
 	preview := *planOnly || env.Global.DryRun
+	defer env.dropPreviews()
 	if err := env.cloneExtensions(preview); err != nil {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitFailed, nil)

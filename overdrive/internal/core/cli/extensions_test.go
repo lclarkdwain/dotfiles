@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -145,11 +146,63 @@ func TestCloneExtensions(t *testing.T) {
 
 func TestCloneExtensionsPreview(t *testing.T) {
 	env, out, f := cloneEnv(t)
-	if err := env.cloneExtensions(true); err != nil || len(f.Calls) != 0 {
-		t.Fatalf("err %v, calls %q", err, f.Calls)
+	if err := env.cloneExtensions(true); err != nil {
+		t.Fatal(err)
+	}
+	// The preview clones into a temporary folder only; an unreachable remote is a warning.
+	if len(f.Calls) != 1 || !strings.Contains(f.Calls[0], "git clone --quiet --depth 1 -- git@x:w.git "+os.TempDir()) {
+		t.Fatalf("calls %q", f.Calls)
 	}
 	if got := out.String(); got != "would clone extension w into $HOME/code/w\n" {
 		t.Fatalf("out = %q", got)
+	}
+	if len(env.previews) != 0 {
+		t.Errorf("previews %v after a failed clone", env.previews)
+	}
+	if _, err := os.Stat(filepath.Join(env.Roots.Home, "code/w")); err == nil {
+		t.Error("the preview cloned into the real path")
+	}
+}
+
+// A plan shows what an extension not cloned yet would deploy, from a throwaway clone.
+func TestPlanPreviewsUnclonedExtension(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	for p, c := range map[string]string{
+		"extension.toml":                "api = 1\nname = \"x\"\n",
+		"hello/module.toml":             "summary = \"h\"\ndefault = true\n",
+		"hello/config/x-test/hello.txt": "hi\n",
+	} {
+		p = filepath.Join(src, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v1"}} {
+		if out, err := exec.Command("git", append([]string{"-C", src}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	sb := filepath.Join(dir, "sb")
+	for p, c := range map[string]string{
+		"home/.config/overdrive/host.toml": "schema = 1\nprofile = \"p\"\ncheckout = \"~/co\"\n[extensions.x]\nurl = \"" + src + "\"\n",
+		"home/co/profiles/p.toml":          "modules = []\n",
+	} {
+		p = filepath.Join(sb, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	code, out, errOut := runCLI(t, "--root", sb, "apply", "--plan")
+	if code != ExitPending || !strings.Contains(out, "would clone extension x") || !strings.Contains(out, "$XDG_CONFIG_HOME/x-test/hello.txt") {
+		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(sb, "home", ".local", "share", "overdrive", "extensions", "x")); err == nil {
+		t.Error("the plan cloned for real")
+	}
+	if m, _ := filepath.Glob(filepath.Join(os.TempDir(), "overdrive-preview-*", "x", "extension.toml")); len(m) != 0 {
+		t.Errorf("preview clone left behind: %v", m)
 	}
 }
 

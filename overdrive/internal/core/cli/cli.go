@@ -70,6 +70,8 @@ func (c counter) IsBoolFlag() bool { return true }
 // Env is what a command runs with.
 type Env struct {
 	noEnable bool // apply --no-enable
+	// previews are temporary clones of extensions a preview shows before they are cloned for real.
+	previews map[string]string
 	Ctx      context.Context
 	Global   *Global
 	Roots    root.Roots

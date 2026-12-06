@@ -500,6 +500,7 @@ func updateOverdrive(env *Env, s *setup, all, review bool) int {
 		o.Note("error", "the current branch has no upstream to update from")
 		return o.Finish(ExitRefused, nil)
 	}
+	defer env.dropPreviews()
 	if err := env.cloneExtensions(env.Global.DryRun); err != nil {
 		o.Note("error", "%v", err)
 		return o.Finish(ExitFailed, nil)

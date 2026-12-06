@@ -43,7 +43,11 @@ func (env *Env) loadModules(h *manifest.Host, dir, checkout string, lenient bool
 	for _, n := range names {
 		p := env.extensionPath(n, h.Extensions[n])
 		clones = append(clones, p)
-		err := env.addExtension(repo, n, p)
+		from := p
+		if tmp := env.previews[n]; tmp != "" {
+			from = tmp
+		}
+		err := env.addExtension(repo, n, from)
 		if err == nil {
 			continue
 		}
@@ -155,6 +159,33 @@ func inside(p string, dirs []string) string {
 	return ""
 }
 
+// previewClone clones an extension into a temporary folder, so a preview can show what it would
+// deploy. dropPreviews removes it.
+func (env *Env) previewClone(name, url string) error {
+	tmp, err := os.MkdirTemp("", "overdrive-preview-")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(tmp, name)
+	ge := env.gitEnv()
+	if out, err := env.Run.Output(env.Ctx, ge[0], append(ge[1:], "git", "clone", "--quiet", "--depth", "1", "--", url, dir)...); err != nil {
+		os.RemoveAll(tmp)
+		return fmt.Errorf("cloning %s failed: %s", url, strings.TrimSpace(out+" "+err.Error()))
+	}
+	if env.previews == nil {
+		env.previews = map[string]string{}
+	}
+	env.previews[name] = dir
+	return nil
+}
+
+func (env *Env) dropPreviews() {
+	for _, dir := range env.previews {
+		os.RemoveAll(filepath.Dir(dir))
+	}
+	env.previews = nil
+}
+
 // cloneExtensions clones each extension the host lists whose clone is missing. Access is the
 // user's own (an SSH key, an agent, gh); git is never allowed to ask for a password.
 func (env *Env) cloneExtensions(preview bool) error {
@@ -176,6 +207,9 @@ func (env *Env) cloneExtensions(preview bool) error {
 		where := env.Roots.ContractVars(dir)
 		if preview {
 			env.Out.Printf("would clone extension %s into %s\n", n, where)
+			if err := env.previewClone(n, e.URL); err != nil {
+				env.Out.Note("warn", "extension %s: cannot preview its files: %v", n, err)
+			}
 			continue
 		}
 		if env.Roots.Sandbox && inside(dir, []string{env.Roots.Home}) == "" {
