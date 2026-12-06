@@ -19,6 +19,8 @@ Page {
     property var github: null
     property string status: ""
     property bool statusBad: false
+    toast: status
+    toastBad: statusBad
     property bool busy: false
 
     function load() {
@@ -152,14 +154,6 @@ Page {
         onTriggered: root.load()
     }
 
-    Note {
-        visible: root.status !== ""
-        width: parent.width
-        wrapMode: Text.Wrap
-        elide: Text.ElideNone
-        color: root.statusBad ? Theme.alert : Theme.accent
-        text: Redact.mask(root.status)
-    }
 
     // ---- identities: one Host alias each
     Heading { text: "IDENTITIES : " + (root.list ? root.list.aliases.length : 0) }

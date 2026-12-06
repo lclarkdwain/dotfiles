@@ -1,5 +1,6 @@
 // Scrolling page body for the settings window; children stack in a column
 import QtQuick
+import qs.services
 import qs.theme
 
 Flickable {
@@ -7,10 +8,13 @@ Flickable {
 
     default property alias content: column.data
     property int spacing: 10
+    // the outcome of the page's last action, pinned to the bottom so it shows wherever you scrolled
+    property string toast: ""
+    property bool toastBad: false
 
     clip: true
     contentWidth: width
-    contentHeight: column.implicitHeight + 8
+    contentHeight: column.implicitHeight + 8 + (toast !== "" ? toastBar.height : 0)
     boundsBehavior: Flickable.StopAtBounds
 
     Column {
@@ -37,5 +41,30 @@ Flickable {
         color: Theme.accent
         opacity: root.moving ? 0.9 : 0.35
         Behavior on opacity { NumberAnimation { duration: 250 } }
+    }
+
+    Rectangle {
+        id: toastBar
+        parent: root
+        z: 2
+        visible: root.toast !== ""
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: 6
+        height: toastText.implicitHeight + 16
+        color: Theme.mantle
+        border.color: root.toastBad ? Theme.alert : Theme.accent
+
+        Text {
+            id: toastText
+            anchors.fill: parent
+            anchors.margins: 8
+            wrapMode: Text.Wrap
+            text: Redact.mask(root.toast)
+            color: root.toastBad ? Theme.alert : Theme.accent
+            font.family: Theme.mono
+            font.pixelSize: 12
+        }
     }
 }

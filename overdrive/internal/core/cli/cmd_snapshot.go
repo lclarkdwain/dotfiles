@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -104,18 +105,49 @@ func (env *Env) privStep(verb string, args ...string) int {
 		elevate = "pkexec"
 	}
 	argv := append([]string{elevate, env.Roots.SysPath("usr/bin/overdrive"), "priv"}, a...)
-	fmt.Fprintf(env.Stdout, "==> %s\n", strings.Join(argv, " "))
+	// With --json, stdout carries only the envelope: the step's own text goes to stderr, and its
+	// errors become the envelope's messages.
+	out := env.Stdout
+	var errText strings.Builder
+	errOut := io.Writer(env.Stderr)
+	if env.Out.JSON() {
+		out = env.Stderr
+		errOut = io.MultiWriter(env.Stderr, &errText)
+	}
+	fmt.Fprintf(out, "==> %s\n", strings.Join(argv, " "))
 	run := env.trusted(argv)
 	c := exec.CommandContext(env.Ctx, run[0], run[1:]...)
-	c.Stdin, c.Stdout, c.Stderr = env.Stdin, env.Stdout, env.Stderr
+	c.Stdin, c.Stdout, c.Stderr = env.Stdin, out, errOut
 	if err := c.Run(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
+			if env.Out.JSON() {
+				env.notePrivErrors(elevate, ee.ExitCode(), errText.String())
+			}
 			return ee.ExitCode()
 		}
 		fmt.Fprintf(env.Stderr, "overdrive: %v\n", err)
 		return ExitFailed
 	}
 	return ExitOK
+}
+
+// notePrivErrors turns a failed root step's error lines into the envelope's messages.
+func (env *Env) notePrivErrors(elevate string, code int, text string) {
+	// pkexec: 126 when the prompt was dismissed, 127 when not authorised
+	if elevate == "pkexec" && (code == 126 || code == 127) {
+		env.Out.Note("error", "the password prompt was cancelled or refused; nothing changed")
+		return
+	}
+	var n int
+	for _, l := range strings.Split(text, "\n") {
+		if msg, ok := strings.CutPrefix(strings.TrimSpace(l), "error: "); ok {
+			env.Out.Note("error", "%s", msg)
+			n++
+		}
+	}
+	if n == 0 {
+		env.Out.Note("error", "the root step failed (exit %d)", code)
+	}
 }
 
 // restorer mounts the filesystem top level (live) or uses the sandbox's system root, where the

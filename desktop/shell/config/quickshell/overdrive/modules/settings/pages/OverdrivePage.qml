@@ -21,6 +21,8 @@ Page {
     property string error: ""
     property bool busy: false
     property string filter: ""
+    toast: error
+    toastBad: true
 
     readonly property var pendingArgs: Object.keys(pending).sort().map(id => id + "=" + (pending[id] ? "on" : "off"))
     readonly property bool needsRoot: review !== null && (review.packages_to_install.length > 0 || review.packages_no_longer_needed.length > 0)
@@ -213,15 +215,6 @@ Page {
             enabled: !root.busy
             onClicked: root.load()
         }
-    }
-
-    Note {
-        visible: root.error !== ""
-        width: parent.width
-        wrapMode: Text.Wrap
-        elide: Text.ElideNone
-        color: Theme.alert
-        text: root.error
     }
 
     // ---- pending changes and their review
