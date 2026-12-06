@@ -9,6 +9,7 @@ import (
 
 	"overdrive/internal/core/fsops"
 	"overdrive/internal/core/priv"
+	"overdrive/internal/core/run"
 )
 
 func init() {
@@ -373,7 +374,11 @@ func privSSHDCheck(env *Env, args []string) int {
 		return env.Out.Finish(ExitOK, nil)
 	}
 	if out, err := env.Run.Output(env.Ctx, "sshd", "-t"); err != nil {
-		env.Out.Note("error", "sshd -t refused the config; sshd not reloaded\n%s", strings.TrimSpace(out))
+		var ee *run.ExitError
+		if errors.As(err, &ee) {
+			out += "\n" + ee.Stderr
+		}
+		env.Out.Note("error", "sshd -t refused the config; sshd not reloaded: %s", strings.Join(strings.Fields(out), " "))
 		return env.Out.Finish(ExitFailed, nil)
 	}
 	out, err := env.Run.Output(env.Ctx, "sshd", "-T")
