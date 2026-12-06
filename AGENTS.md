@@ -43,8 +43,8 @@ broken desktop, not a failing test.
 - **Work out what a file is before editing it.** Two kinds live here and look
   like ordinary sources. Editing the wrong one loses the change silently.
   - *Generated* — a tool rewrites it. Edit the source, not the output.
-    `overdrive theme` renders `desktop/theme/config/overdrive/templates/` to the paths in
-    its `targets.toml`.
+    `overdrive theme` renders each module's `theme/` templates to the `[[theme]]` paths in its
+    `module.toml`.
   - *Vendored* — copied from an upstream project, then customised. Local changes
     are marked `LOCAL DEVIATION` / `LOCAL FIX`; grep before touching. Never run
     an upstream sync or update script — they overwrite the whole subtree.

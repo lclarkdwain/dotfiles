@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"overdrive/internal/core/manifest"
 )
 
 // The expected outputs come from the Python overdrive-theme (tests/golden/generate.sh), run on
@@ -46,19 +48,42 @@ func newCase(scheme string, accent, base *float64) func(*testing.T, *Scheme) (*S
 
 func f(v float64) *float64 { return &v }
 
+type target struct{ template, src, out string }
+
+// moduleTargets is every public module's [[theme]] output, as a path under the golden home.
+func moduleTargets(t *testing.T) []target {
+	t.Helper()
+	repo, err := manifest.LoadRepo(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []target
+	owner := map[string]string{}
+	for id, m := range repo.Modules {
+		for _, th := range m.Theme {
+			rel, ok := strings.CutPrefix(th.Dest, "$XDG_CONFIG_HOME/")
+			if !ok {
+				t.Fatalf("%s: %s is outside $XDG_CONFIG_HOME, which the golden set covers", id, th.Dest)
+			}
+			if o := owner[th.Template]; o != "" && o != id {
+				t.Fatalf("template %s is in both %s and %s", th.Template, o, id)
+			}
+			owner[th.Template] = id
+			out = append(out, target{th.Template, filepath.Join(m.Dir, "theme", th.Template), ".config/" + rel})
+		}
+	}
+	if len(out) < 25 {
+		t.Fatalf("found %d theme outputs; Overdrive's own modules have 25", len(out))
+	}
+	return out
+}
+
 func TestGolden(t *testing.T) {
 	signal, err := LoadScheme(filepath.Join(source, "schemes", "signal.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(source, "targets.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	targets, err := ParseLegacyTargets(b)
-	if err != nil {
-		t.Fatal(err)
-	}
+	targets := moduleTargets(t)
 
 	var cases []goldenCase
 	schemes, _ := filepath.Glob(filepath.Join(source, "schemes", "*.toml"))
@@ -103,17 +128,15 @@ func TestGolden(t *testing.T) {
 			palette, name := c.palette(t, signal)
 			got := map[string]string{}
 			for _, tg := range targets {
-				tmpl, err := ReadTemplate(filepath.Join(source, "templates", tg.Template))
+				tmpl, err := ReadTemplate(tg.src)
 				if err != nil {
 					t.Fatal(err)
 				}
-				text, err := Render(tmpl, palette, tg.Template)
+				text, err := Render(tmpl, palette, tg.template)
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, o := range tg.Outputs {
-					got[".config/"+o] = sum([]byte(text))
-				}
+				got[tg.out] = sum([]byte(text))
 			}
 			pj := palette.PaletteJSON(name)
 			got[".local/state/overdrive/palette.json"] = sum(pj)

@@ -4,3 +4,11 @@ default = true
 # wezterm-git (AUR) is what runs here; the repo package is the default for new machines.
 [packages]
 repo = ["wezterm"]
+
+[[theme]]
+template = "wezterm.toml"
+dest     = "$XDG_CONFIG_HOME/wezterm/colors/overdrive.toml"
+
+[[theme]]
+template = "wezterm-shell.lua"
+dest     = "$XDG_CONFIG_HOME/wezterm/colors/overdrive_shell.lua"

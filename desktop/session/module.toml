@@ -8,3 +8,7 @@ user_units = ["hyprpaper.service", "hypridle.service", "hyprpolkitagent.service"
 
 [packages]
 repo = ["uwsm", "hyprpaper", "hypridle"]
+
+[[theme]]
+template = "sddm.conf"
+dest     = "$XDG_CONFIG_HOME/overdrive/sddm.conf"

@@ -69,10 +69,9 @@ func TestThemeRenderLiveNeedsThemeEnabled(t *testing.T) {
 	for p, c := range map[string]string{
 		".config/overdrive/host.toml":           host,
 		".config/overdrive/schemes/signal.toml": string(signal),
-		".config/overdrive/templates/x.conf":    "plain\n",
-		".config/overdrive/targets.toml":        "\"x.conf\" = \"x/x.conf\"\n",
 		".dotfiles/profiles/p.toml":             "modules = []\n",
-		".dotfiles/desktop/theme/module.toml":   "summary = \"t\"\n",
+		".dotfiles/desktop/theme/module.toml":   "summary = \"t\"\n[[theme]]\ntemplate = \"x.conf\"\ndest = \"$XDG_CONFIG_HOME/x/x.conf\"\n",
+		".dotfiles/desktop/theme/theme/x.conf":  "plain\n",
 	} {
 		p = filepath.Join(home, p)
 		os.MkdirAll(filepath.Dir(p), 0o755)

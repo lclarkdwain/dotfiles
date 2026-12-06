@@ -3,3 +3,7 @@ default = true
 
 [packages]
 repo = ["fuzzel"]
+
+[[theme]]
+template = "fuzzel.ini"
+dest     = "$XDG_CONFIG_HOME/fuzzel/fuzzel.ini"

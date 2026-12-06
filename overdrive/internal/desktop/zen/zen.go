@@ -1,4 +1,4 @@
-package theme
+package zen
 
 import (
 	"bufio"
@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"overdrive/internal/core/fsops"
+	"overdrive/internal/core/theme"
 )
 
 // StyleZen links the rendered Zen styles into every Zen profile under zenDir and sets the accent
@@ -113,15 +114,5 @@ func setUserJS(path, accent string) error {
 	}
 	out += fmt.Sprintf("%s\nuser_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n"+
 		"user_pref(\"zen.theme.accent-color\", %q);\n%s\n", jsBegin, accent, jsEnd)
-	return fsops.WriteFile(WriteThrough(path), []byte(out), 0o644)
-}
-
-// WriteThrough follows a symlinked file, so writing updates its target and keeps the link.
-func WriteThrough(path string) string {
-	if st, err := os.Lstat(path); err == nil && st.Mode()&fs.ModeSymlink != 0 {
-		if real, err := filepath.EvalSymlinks(path); err == nil {
-			return real
-		}
-	}
-	return path
+	return fsops.WriteFile(theme.WriteThrough(path), []byte(out), 0o644)
 }

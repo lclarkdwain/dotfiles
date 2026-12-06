@@ -7,9 +7,11 @@ import (
 
 	// Built-in desktop components register their commands and checks (ADR 0018).
 	_ "overdrive/internal/desktop/hypr"
+	_ "overdrive/internal/desktop/kitty"
 	_ "overdrive/internal/desktop/sddm"
 	_ "overdrive/internal/desktop/session"
 	_ "overdrive/internal/desktop/wallpaper"
+	_ "overdrive/internal/desktop/zen"
 )
 
 func main() {

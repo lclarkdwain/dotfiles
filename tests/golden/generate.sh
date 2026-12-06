@@ -7,6 +7,20 @@ src=$(cd "$here/../.." && pwd)/desktop/theme/config/overdrive
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# The reference reads templates/ and targets.toml; build both from the modules' [[theme]] entries.
+python3 - "$here/../.." "$work/theme" <<'PY'
+import pathlib, sys, tomllib
+repo, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+(out / "templates").mkdir(parents=True)
+outputs = {}
+for mt in sorted(repo.glob("desktop/**/module.toml")):
+    for th in tomllib.loads(mt.read_text()).get("theme", []):
+        (out / "templates" / th["template"]).write_bytes((mt.parent / "theme" / th["template"]).read_bytes())
+        outputs.setdefault(th["template"], []).append(th["dest"].removeprefix("$XDG_CONFIG_HOME/"))
+lines = ['"%s" = [%s]' % (k, ", ".join('"%s"' % o for o in v)) for k, v in outputs.items()]
+(out / "targets.toml").write_text("\n".join(lines) + "\n")
+PY
+
 mkdir -p "$work/stubs"
 # shellcheck disable=SC2016 # the stubs expand their own variables when they run
 for c in hyprctl kitty pkill killall notify-send systemctl; do
@@ -24,7 +38,7 @@ run() {
 	shift 2
 	home="$work/$case"
 	mkdir -p "$home/.config/overdrive" "$home/.local/state/overdrive"
-	cp -r "$src/schemes" "$src/templates" "$src/targets.toml" "$home/.config/overdrive/"
+	cp -r "$src/schemes" "$work/theme/templates" "$work/theme/targets.toml" "$home/.config/overdrive/"
 	[ -z "${extra:-}" ] || cp "$extra" "$home/.config/overdrive/schemes/"
 	: >"$home/wallpaper.jpg"
 	ln -s "$home/wallpaper.jpg" "$home/.local/state/overdrive/wallpaper"

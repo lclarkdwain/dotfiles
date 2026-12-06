@@ -3,3 +3,7 @@ default = true
 
 [packages]
 repo = ["btop"]
+
+[[theme]]
+template = "btop.theme"
+dest     = "$XDG_CONFIG_HOME/btop/themes/overdrive.theme"

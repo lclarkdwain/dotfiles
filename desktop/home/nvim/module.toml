@@ -4,3 +4,7 @@ default = true
 [packages]
 # tree-sitter-cli builds parsers; ripgrep and fd back the pickers.
 repo = ["neovim", "tree-sitter-cli", "ripgrep", "fd"]
+
+[[theme]]
+template = "nvim.lua"
+dest     = "$XDG_CONFIG_HOME/nvim/lua/config/colors-overdrive.lua"

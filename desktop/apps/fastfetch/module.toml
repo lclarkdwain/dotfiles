@@ -3,3 +3,7 @@ default = true
 
 [packages]
 repo = ["fastfetch"]
+
+[[theme]]
+template = "fastfetch.jsonc"
+dest     = "$XDG_CONFIG_HOME/fastfetch/config.jsonc"

@@ -23,3 +23,7 @@ repo = [
   "curl",
   "pciutils",
 ]
+
+[[theme]]
+template = "Theme.qml"
+dest     = "$XDG_CONFIG_HOME/quickshell/overdrive/theme/Theme.qml"

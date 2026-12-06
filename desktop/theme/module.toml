@@ -1,4 +1,4 @@
-summary = "Colour schemes and the templates overdrive theme renders into each app"
+summary = "Colour schemes; each module keeps its own templates in theme/"
 default = true
 
 # magick builds the dynamic scheme from the wallpaper.

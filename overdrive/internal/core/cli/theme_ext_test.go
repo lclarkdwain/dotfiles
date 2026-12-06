@@ -51,10 +51,7 @@ func TestRenderWithExtension(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Targets != "legacy" {
-		t.Errorf("targets = %s; the legacy list must stay in use beside extensions", r.Targets)
-	}
-	for _, p := range []string{"kitty/kitty-themes/overdrive.conf", "spicetify/Themes/overdrive/color.ini"} {
+	for _, p := range []string{"spicetify/Themes/overdrive/color.ini"} {
 		if _, err := os.Stat(filepath.Join(env.Roots.Config, p)); err != nil {
 			t.Errorf("%s not rendered: %v", p, err)
 		}
@@ -79,6 +76,15 @@ func TestRenderHookFailureIsAWarning(t *testing.T) {
 
 func TestRenderRefusesSharedDest(t *testing.T) {
 	env, _, _ := themeExtSandbox(t, "$XDG_CONFIG_HOME/kitty/kitty-themes/overdrive.conf")
+	for p, c := range map[string]string{
+		"co/profiles/p.toml":                "modules = [\"desktop/*\"]\n",
+		"co/desktop/kitty/module.toml":      "summary = \"k\"\ndefault = true\n[[theme]]\ntemplate = \"kitty.conf\"\ndest = \"$XDG_CONFIG_HOME/kitty/kitty-themes/overdrive.conf\"\n",
+		"co/desktop/kitty/theme/kitty.conf": "x\n",
+	} {
+		p = filepath.Join(env.Roots.Home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
 	if _, err := env.renderTheme("moss", false); err == nil || !strings.Contains(err.Error(), "is rendered from both kitty.conf and color.ini") {
 		t.Fatalf("err = %v", err)
 	}

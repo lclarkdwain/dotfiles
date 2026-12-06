@@ -3,3 +3,7 @@ default = true
 
 [packages]
 repo = ["starship"]
+
+[[theme]]
+template = "starship.toml"
+dest     = "$XDG_CONFIG_HOME/starship/starship.toml"

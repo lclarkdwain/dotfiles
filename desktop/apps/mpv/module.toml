@@ -3,3 +3,11 @@ default = true
 
 [packages]
 repo = ["mpv"]
+
+[[theme]]
+template = "mpv.conf"
+dest     = "$XDG_CONFIG_HOME/mpv/mpv.conf"
+
+[[theme]]
+template = "mpv-osc.conf"
+dest     = "$XDG_CONFIG_HOME/mpv/script-opts/osc.conf"

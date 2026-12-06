@@ -1,3 +1,7 @@
 summary  = "zsh configuration: prompt, completion, history and plugin loading"
 default  = true
 requires = ["system/core/zsh"]
+
+[[theme]]
+template = "zsh-colors.zsh"
+dest     = "$XDG_CONFIG_HOME/zsh/.zshrc.d/overdrive-colors.zsh"

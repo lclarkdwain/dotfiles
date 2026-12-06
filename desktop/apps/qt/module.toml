@@ -3,3 +3,19 @@ default = true
 
 [packages]
 repo = ["kvantum", "qt5ct", "qt6ct", "papirus-icon-theme"]
+
+[[theme]]
+template = "qtct-colors.conf"
+dest     = "$XDG_CONFIG_HOME/qt5ct/colors/Overdrive.conf"
+
+[[theme]]
+template = "qtct-colors.conf"
+dest     = "$XDG_CONFIG_HOME/qt6ct/colors/Overdrive.conf"
+
+[[theme]]
+template = "kvantum.kvconfig"
+dest     = "$XDG_CONFIG_HOME/Kvantum/overdrive/overdrive.kvconfig"
+
+[[theme]]
+template = "kvantum.svg"
+dest     = "$XDG_CONFIG_HOME/Kvantum/overdrive/overdrive.svg"

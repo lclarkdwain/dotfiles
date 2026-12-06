@@ -1,0 +1,6 @@
+summary = "VS Code: the overdrive colour theme"
+default = true
+
+[[theme]]
+template = "vscode-theme.json"
+dest     = "$XDG_CONFIG_HOME/overdrive/vscode/themes/overdrive.json"

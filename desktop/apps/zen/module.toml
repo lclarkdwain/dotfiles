@@ -1,0 +1,10 @@
+summary = "Zen browser: overdrive styles and accent, applied to every profile"
+default = true
+
+[[theme]]
+template = "zen-userChrome.css"
+dest     = "$XDG_CONFIG_HOME/overdrive/zen/userChrome.css"
+
+[[theme]]
+template = "zen-userContent.css"
+dest     = "$XDG_CONFIG_HOME/overdrive/zen/userContent.css"

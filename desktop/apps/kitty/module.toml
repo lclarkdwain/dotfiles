@@ -3,3 +3,7 @@ default = true
 
 [packages]
 repo = ["kitty"]
+
+[[theme]]
+template = "kitty.conf"
+dest     = "$XDG_CONFIG_HOME/kitty/kitty-themes/overdrive.conf"

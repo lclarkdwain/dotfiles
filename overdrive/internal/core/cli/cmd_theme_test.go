@@ -23,7 +23,8 @@ var (
 	themeSource = filepath.Join("..", "..", "..", "..", "desktop", "theme", "config", "overdrive")
 )
 
-// themeSandbox is a --root tree holding copies of the repo's schemes, templates and targets.
+// themeSandbox is a --root tree holding copies of the repo's schemes and a dev host on the real
+// checkout, so a render uses the modules' own templates.
 func themeSandbox(t *testing.T) (string, root.Roots) {
 	t.Helper()
 	dir := t.TempDir()
@@ -35,10 +36,16 @@ func themeSandbox(t *testing.T) (string, root.Roots) {
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"schemes", "templates", "targets.toml"} {
-		if err := fsops.CopyTree(filepath.Join(themeSource, p), filepath.Join(dst, p)); err != nil {
-			t.Fatal(err)
-		}
+	if err := fsops.CopyTree(filepath.Join(themeSource, "schemes"), filepath.Join(dst, "schemes")); err != nil {
+		t.Fatal(err)
+	}
+	checkout, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := "schema = 1\nprofile = \"desktop\"\ncheckout = \"" + checkout + "\"\nenable = [\"desktop/apps/wezterm\"]\n"
+	if err := os.WriteFile(filepath.Join(dst, "host.toml"), []byte(host), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	return dir, r
 }
@@ -189,7 +196,10 @@ func sandboxEnv(t *testing.T, dir string) (*Env, *strings.Builder) {
 }
 
 func TestThemeRefusesLiveWrites(t *testing.T) {
-	dir, _ := themeSandbox(t)
+	dir, r := themeSandbox(t)
+	if err := os.Remove(filepath.Join(r.Config, "overdrive", "host.toml")); err != nil {
+		t.Fatal(err)
+	}
 	f := &run.Fake{}
 	withFake(t, f)
 	for _, args := range [][]string{{"render"}, {"set", "moss"}, {"new", "x", "10"}} {

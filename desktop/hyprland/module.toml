@@ -27,3 +27,11 @@ repo = [
   "jq",
   "python",
 ]
+
+[[theme]]
+template = "hypr-colors.lua"
+dest     = "$XDG_CONFIG_HOME/hypr/overdrive-colors.lua"
+
+[[theme]]
+template = "hyprlock-colors.conf"
+dest     = "$XDG_CONFIG_HOME/hypr/overdrive-colors.conf"
