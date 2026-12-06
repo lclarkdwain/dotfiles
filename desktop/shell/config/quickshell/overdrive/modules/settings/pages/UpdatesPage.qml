@@ -1,4 +1,5 @@
-// Pending package updates: counts, the full list, check now and update
+// Pending updates in two lanes, each run through overdrive in a terminal: the Arch lane (news,
+// pacman -Syu, trusted AUR upgrades) and the Overdrive lane (the checkout and extensions)
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -10,61 +11,49 @@ import ".."
 Page {
     id: root
 
-    // [{ name, from, to, aur }]
-    property var packages: []
+    readonly property var packages: Updates.packages
     property bool loading: false
-
-    function load() {
-        loading = true;
-        list.running = true;
-    }
-
-    Component.onCompleted: load()
-
-    Process {
-        id: list
-        command: ["sh", "-c", "checkupdates 2>/dev/null; command -v paru >/dev/null && paru -Qua 2>/dev/null | sed 's/^/aur /'"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                // "name old -> new", AUR lines prefixed with "aur "
-                root.packages = text.trim().split("\n").filter(l => l).map(l => {
-                    const aur = l.startsWith("aur ");
-                    const p = (aur ? l.slice(4) : l).split(/\s+/);
-                    return { name: p[0], from: p[1], to: p[3], aur };
-                });
-                root.loading = false;
-            }
-        }
-    }
 
     Process {
         id: recount
         command: ["overdrive", "update", "--check"]
-        onExited: root.load()
+        onExited: root.loading = false
     }
 
     SettingRow {
         label: Updates.total > 0 ? Updates.total + " UPDATES PENDING" : "UP TO DATE"
-        description: Updates.repo + " from the official repos, " + Updates.aur + " from the AUR. Checked every 6 hours."
+        description: (Updates.checked ? "Checked " + new Date(Updates.checked).toLocaleString(Qt.locale(), Locale.ShortFormat) : "Not checked yet") + ", and every 6 hours." + (Updates.stale ? "\nThe last check could not reach every source; the counts may be old." : "")
 
-        Row {
-            spacing: 8
-
-            Button {
-                text: root.loading ? "CHECKING..." : "CHECK NOW"
-                enabled: !root.loading
-                onClicked: {
-                    root.loading = true;
-                    recount.running = true;
-                }
+        Button {
+            text: root.loading ? "CHECKING..." : "CHECK NOW"
+            enabled: !root.loading
+            onClicked: {
+                root.loading = true;
+                recount.running = true;
             }
+        }
+    }
 
-            Button {
-                text: "UPDATE  (paru)"
-                primary: true
-                enabled: Updates.total > 0
-                onClicked: Updates.update()
-            }
+    SettingRow {
+        label: "SYSTEM : " + Updates.system
+        description: Updates.repo + " from the official repos, " + Updates.aur + " from the AUR (trusted maintainers only)." + (Updates.news > 0 ? "\n" + Updates.news + " unread Arch news: shown before anything installs." : "") + (Updates.kernel ? "\nA new kernel: reboot afterwards." : "") + "\nOpens a terminal: it needs your password."
+
+        Button {
+            text: "UPDATE SYSTEM"
+            primary: Updates.system > 0
+            enabled: Updates.system > 0 || Updates.news > 0
+            onClicked: Updates.updateSystem()
+        }
+    }
+
+    SettingRow {
+        label: "OVERDRIVE : " + ((Updates.overdrive ? 1 : 0) + Updates.extensions)
+        description: (Updates.overdrive ? "New Overdrive commits to pull." : "No new commits; updating still rebuilds packages after local changes.") + (Updates.extensions > 0 ? "\n" + Updates.extensions + " incoming in your extensions." : "") + "\nShows what is incoming and asks before pulling; opens a terminal."
+
+        Button {
+            text: "UPDATE OVERDRIVE"
+            primary: Updates.overdrive || Updates.extensions > 0
+            onClicked: Updates.updateOverdrive()
         }
     }
 
@@ -114,7 +103,7 @@ Page {
     }
 
     Note {
-        visible: !root.loading && root.packages.length === 0
-        text: "NOTHING TO UPDATE"
+        visible: root.packages.length === 0
+        text: "NO PACKAGES TO UPDATE"
     }
 }
