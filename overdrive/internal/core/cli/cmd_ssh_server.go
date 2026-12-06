@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -372,6 +373,13 @@ func privSSHDCheck(env *Env, args []string) int {
 	if env.Roots.Sandbox {
 		env.Out.Printf("sandbox: sshd -t not run\n")
 		return env.Out.Finish(ExitOK, nil)
+	}
+	// sshd makes its host keys on first start (sshdgenkeys.service); server mode only enables it
+	if keys, _ := filepath.Glob(env.Roots.SysPath("etc/ssh/ssh_host_*_key")); len(keys) == 0 && !env.Global.DryRun {
+		if _, err := env.Run.Output(env.Ctx, "ssh-keygen", "-A"); err != nil {
+			return env.RefuseOrFail(fmt.Errorf("making the host keys: %w", err))
+		}
+		env.Out.Printf("made the host keys (ssh-keygen -A)\n")
 	}
 	if out, err := env.Run.Output(env.Ctx, "sshd", "-t"); err != nil {
 		var ee *run.ExitError
