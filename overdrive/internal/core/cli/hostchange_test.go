@@ -104,6 +104,16 @@ func TestModuleEnableDisable(t *testing.T) {
 			t.Errorf("%s: %d\n%s%s", c.args, code, out, errOut)
 		}
 	}
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "module", "set", "desktop/extra=on", "desktop/base=off", "--no-apply"); code != ExitOK {
+		t.Fatalf("set: %d\n%s%s", code, out, errOut)
+	}
+	if h := readFile(t, host); !strings.Contains(h, `enable = ["w/tool", "desktop/extra"]`) || !strings.Contains(h, `disable = ["desktop/base"]`) {
+		t.Fatalf("host:\n%s", h)
+	}
+	runCLI(t, "--root", sb, "--yes", "module", "set", "desktop/extra=off", "desktop/base=on", "--no-apply")
+	if code, _, _ := runCLI(t, "--root", sb, "module", "set", "desktop/extra"); code != ExitUsage {
+		t.Error("set without =on/=off")
+	}
 	runCLI(t, "--root", sb, "--yes", "module", "enable", "desktop/needs", "--no-apply")
 	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "module", "disable", "desktop/base"); code == ExitOK || !strings.Contains(out+errOut, "desktop/needs") {
 		t.Errorf("disabling a requirement: %d\n%s%s", code, out, errOut)

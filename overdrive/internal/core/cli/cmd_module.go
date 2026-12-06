@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "module", Summary: "list, show, enable or disable modules (list, info, enable, disable)", Run: cmdModule})
+	Register(Command{Name: "module", Summary: "list, show, enable or disable modules (list, info, enable, disable, set)", Run: cmdModule})
 }
 
 type moduleRow struct {
@@ -39,7 +39,7 @@ type moduleInfo struct {
 }
 
 func cmdModule(env *Env, args []string) int {
-	subs := []string{"list", "info", "enable", "disable"}
+	subs := []string{"list", "info", "enable", "disable", "set"}
 	if len(args) == 0 {
 		return UnknownSub(env, "module", args, subs...)
 	}
@@ -48,8 +48,8 @@ func cmdModule(env *Env, args []string) int {
 		return moduleList(env, args[1:])
 	case "info":
 		return moduleInfoCmd(env, args[1:])
-	case "enable", "disable":
-		return moduleSet(env, args[1:], args[0] == "enable")
+	case "enable", "disable", "set":
+		return moduleSet(env, args[1:], args[0])
 	}
 	return UnknownSub(env, "module", args, subs...)
 }

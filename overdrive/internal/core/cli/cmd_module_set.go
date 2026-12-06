@@ -4,13 +4,19 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"overdrive/internal/core/manifest"
 )
 
-// moduleSet turns modules on or off through the host file (ADR 0020).
-func moduleSet(env *Env, args []string, on bool) int {
-	verb := map[bool]string{true: "enable", false: "disable"}[on]
+type moduleWant struct {
+	id string
+	on bool
+}
+
+// moduleSet turns modules on or off through the host file (ADR 0020): `enable` and `disable` take
+// IDs, `set` takes ID=on and ID=off together, as the Overdrive page sends them.
+func moduleSet(env *Env, args []string, verb string) int {
 	fs := env.Flags("module " + verb)
 	planOnly := fs.Bool("plan", false, "show the change and its plan, write nothing")
 	noApply := fs.Bool("no-apply", false, "write the host file without applying")
@@ -21,7 +27,19 @@ func moduleSet(env *Env, args []string, on bool) int {
 		fmt.Fprintf(env.Stderr, "overdrive module %s: name one or more modules\n", verb)
 		return ExitUsage
 	}
-	ids := fs.Args()
+	var wants []moduleWant
+	for _, a := range fs.Args() {
+		w := moduleWant{id: a, on: verb == "enable"}
+		if verb == "set" {
+			id, state, ok := strings.Cut(a, "=")
+			if !ok || (state != "on" && state != "off") {
+				fmt.Fprintf(env.Stderr, "overdrive module set: %q is not ID=on or ID=off\n", a)
+				return ExitUsage
+			}
+			w = moduleWant{id: id, on: state == "on"}
+		}
+		wants = append(wants, w)
+	}
 	return env.changeHost(func(s *setup, data []byte) ([]byte, []string, error) {
 		known := make([]string, 0, len(s.repo.Modules))
 		for id := range s.repo.Modules {
@@ -41,7 +59,8 @@ func moduleSet(env *Env, args []string, on bool) int {
 		}
 		enable, disable := slices.Clone(s.host.Enable), slices.Clone(s.host.Disable)
 		var changes []string
-		for _, id := range ids {
+		for _, w := range wants {
+			id, on := w.id, w.on
 			m, ok := s.repo.Modules[id]
 			switch {
 			case !ok:
@@ -79,7 +98,13 @@ func moduleSet(env *Env, args []string, on bool) int {
 		if err != nil {
 			return nil, nil, err
 		}
-		if !on {
+		var offs []string
+		for _, w := range wants {
+			if !w.on {
+				offs = append(offs, w.id)
+			}
+		}
+		if len(offs) > 0 {
 			nh, err := manifest.LoadHostBytes(out)
 			if err != nil {
 				return nil, nil, err
@@ -89,7 +114,7 @@ func moduleSet(env *Env, args []string, on bool) int {
 				return nil, nil, err
 			}
 			for _, m := range res.Enabled {
-				if slices.Contains(ids, m.ID) {
+				if slices.Contains(offs, m.ID) {
 					return nil, nil, fmt.Errorf("%s stays on: %s require it", m.ID, requiredBy(res, m.ID))
 				}
 			}

@@ -24,11 +24,16 @@ func cmdHost(env *Env, args []string) int {
 }
 
 type hostShowData struct {
-	File     string        `json:"file"`
-	Host     manifest.Host `json:"host"`
-	Hardware hw.Info       `json:"hardware"`
-	Detected bool          `json:"hardware_detected"` // no [hardware] in the file: detection is used
-	Profiles []string      `json:"profiles"`
+	File       string   `json:"file"`
+	Profile    string   `json:"profile"`
+	Mode       string   `json:"mode"`
+	Checkout   string   `json:"checkout,omitempty"`
+	Enable     []string `json:"enable"`
+	Disable    []string `json:"disable"`
+	Extensions []string `json:"extensions"`
+	Hardware   hw.Info  `json:"hardware"`
+	Detected   bool     `json:"hardware_detected"` // no [hardware] in the file: detection is used
+	Profiles   []string `json:"profiles"`
 }
 
 // hostShow prints the host file as the engine reads it.
@@ -41,7 +46,9 @@ func hostShow(env *Env, args []string) int {
 	if s == nil {
 		return code
 	}
-	d := hostShowData{File: env.Roots.ContractVars(env.hostPath()), Host: *s.host, Hardware: env.hardware(s), Detected: s.host.Hardware == nil}
+	d := hostShowData{File: env.Roots.ContractVars(env.hostPath()), Profile: s.host.Profile, Mode: s.host.Mode, Checkout: s.host.Checkout,
+		Enable: append([]string{}, s.host.Enable...), Disable: append([]string{}, s.host.Disable...), Extensions: []string{},
+		Hardware: env.hardware(s), Detected: s.host.Hardware == nil}
 	for name := range s.repo.Profiles {
 		d.Profiles = append(d.Profiles, name)
 	}
@@ -62,12 +69,11 @@ func hostShow(env *Env, args []string) int {
 		src = "detected"
 	}
 	field("hardware", fmt.Sprintf("gpu %v · %s · %s · root %s · battery %s  %s", h.GPU, orNone(h.Chassis), orNone(h.Vendor), orNone(h.RootFS), strconv.FormatBool(h.Battery), o.paint(dim, "("+src+")")))
-	names := make([]string, 0, len(s.host.Extensions))
 	for n := range s.host.Extensions {
-		names = append(names, n)
+		d.Extensions = append(d.Extensions, n)
 	}
-	sort.Strings(names)
-	field("extensions", manifest.TOMLList(names))
+	sort.Strings(d.Extensions)
+	field("extensions", manifest.TOMLList(d.Extensions))
 	return o.Finish(ExitOK, d)
 }
 
