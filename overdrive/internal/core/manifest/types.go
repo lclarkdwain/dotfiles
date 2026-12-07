@@ -36,9 +36,12 @@ type Module struct {
 	// Origin is the extension the module comes from, or "" for Overdrive's own.
 	Origin string `toml:"-"`
 
-	Summary  string            `toml:"summary"`
-	Default  bool              `toml:"default"`
-	Requires []string          `toml:"requires"`
+	Summary  string   `toml:"summary"`
+	Default  bool     `toml:"default"`
+	Requires []string `toml:"requires"`
+	// Replaces are the IDs this module had before a rename: update rewrites a host file that
+	// still names them (host fix).
+	Replaces []string          `toml:"replaces"`
 	Packages Packages          `toml:"packages"`
 	When     map[string]string `toml:"when"`
 	Theme    []ThemeTarget     `toml:"theme"`
@@ -103,6 +106,8 @@ type Profile struct {
 	Summary string   `toml:"summary"`
 	Extends string   `toml:"extends"`
 	Modules []string `toml:"modules"` // module IDs or patterns: "desktop/apps/*", "system/**"
+	// Replaces are the names this profile had before a rename.
+	Replaces []string `toml:"replaces"`
 }
 
 // Host is $XDG_CONFIG_HOME/overdrive/host.toml.

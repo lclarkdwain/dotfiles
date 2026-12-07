@@ -81,6 +81,7 @@ func (r *Repo) AddExtension(name, dir string) ([]string, error) {
 		notes, errs = append(notes, n...), append(errs, e...)
 	}
 	errs = append(errs, validateRequires(r)...)
+	errs = append(errs, validateReplaces(r)...)
 	if err := errors.Join(errs...); err != nil {
 		for _, m := range kept { // all or nothing, so a caller may skip a broken extension
 			undo(m)

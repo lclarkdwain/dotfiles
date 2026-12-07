@@ -95,13 +95,23 @@ func (m *Module) Matches(info hw.Info) (bool, string) {
 func (r *Repo) Resolve(h *Host, info hw.Info) (*Resolution, error) {
 	chain, err := r.profileChain(h.Profile)
 	if err != nil {
+		if to := r.profileReplacing(h.Profile); to != "" {
+			return nil, fmt.Errorf("%w; it is now %s: overdrive host fix rewrites the host file", err, to)
+		}
 		return nil, err
 	}
 	for _, list := range [][]string{h.Enable, h.Disable} {
 		for _, id := range list {
-			if _, ok := r.Modules[id]; !ok {
-				return nil, fmt.Errorf("host: unknown module %q", id)
+			if _, ok := r.Modules[id]; ok {
+				continue
 			}
+			if to := r.moduleReplacing(id); to != "" {
+				return nil, fmt.Errorf("host: unknown module %q; it is now %s: overdrive host fix rewrites the host file", id, to)
+			}
+			if r.namespaceLoaded(id) {
+				return nil, fmt.Errorf("host: unknown module %q; if it was removed, overdrive host fix drops it", id)
+			}
+			return nil, fmt.Errorf("host: unknown module %q", id)
 		}
 	}
 	disabled := map[string]bool{}

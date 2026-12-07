@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "host", Summary: "this machine's host file (show, profile)", Run: cmdHost})
+	Register(Command{Name: "host", Summary: "this machine's host file (show, profile, fix)", Run: cmdHost})
 }
 
 func cmdHost(env *Env, args []string) int {
@@ -19,8 +19,10 @@ func cmdHost(env *Env, args []string) int {
 		return hostShow(env, args[1:])
 	case len(args) > 0 && args[0] == "profile":
 		return hostProfile(env, args[1:])
+	case len(args) > 0 && args[0] == "fix":
+		return hostFix(env, args[1:])
 	}
-	return UnknownSub(env, "host", args, "show", "profile")
+	return UnknownSub(env, "host", args, "show", "profile", "fix")
 }
 
 type hostShowData struct {

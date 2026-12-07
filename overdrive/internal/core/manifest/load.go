@@ -113,6 +113,7 @@ func loadRepo(dir string, tolerant bool) (*Repo, error) {
 	if err := loadProfiles(r, &errs); err != nil {
 		return nil, err
 	}
+	errs = append(errs, validateReplaces(r)...)
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}

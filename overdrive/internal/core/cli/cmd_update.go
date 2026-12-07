@@ -621,6 +621,9 @@ func updateOverdrive(env *Env, s *setup, all, review bool) int {
 	if why := env.headlessRefusal(s); why != "" {
 		return u.finish(ExitRefused, why+"; run overdrive update in a terminal")
 	}
+	if code, stop := env.fixHostBeforePull(s, u, pulls); stop {
+		return code
+	}
 	u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
 	u.entry.Pre = u.snap(0)
 	u.prog.Set(update.PhaseOverdrive, "Pulling")
@@ -670,6 +673,9 @@ func updateRelease(env *Env, s *setup, all bool) int {
 		}
 	}
 	s.checkout = src
+	if code, stop := env.fixHostAgainst(s, u, src, "Rewrite the host file and install?", "nothing installed"); stop {
+		return code
+	}
 	if why := env.headlessRefusal(s); why != "" {
 		return u.finish(ExitRefused, why+"; run overdrive update in a terminal")
 	}
