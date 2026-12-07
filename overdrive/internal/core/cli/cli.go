@@ -40,8 +40,8 @@ type Global struct {
 	NoColor bool
 }
 
-// geteuid is a variable so the tests run as a user even where CI runs them as root.
-var geteuid = os.Geteuid
+// Geteuid is a variable so the tests (and clitest) run as a user even where CI runs them as root.
+var Geteuid = os.Geteuid
 
 func (g *Global) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.Root, "root", g.Root, "sandbox directory (home, sysroot, state)")
@@ -170,7 +170,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	// priv and priv-install are the root side; dev only reads the checkout, and CI runs it in a
 	// root container.
-	if geteuid() == 0 && name != "priv" && name != "priv-install" && name != "dev" {
+	if Geteuid() == 0 && name != "priv" && name != "priv-install" && name != "dev" {
 		return fail(ExitRefused, "refusing to run as root; it runs as your user and uses sudo per step")
 	}
 	roots, err := root.Resolve(g.Root)

@@ -16,6 +16,9 @@ import (
 func Run(t testing.TB, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
+	prev := cli.Geteuid
+	cli.Geteuid = func() int { return 1000 } // CI runs the tests as root, which Main refuses
+	defer func() { cli.Geteuid = prev }()
 	code := cli.Main(args, strings.NewReader(""), &out, &errOut)
 	return code, out.String(), errOut.String()
 }
