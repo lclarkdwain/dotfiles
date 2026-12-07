@@ -360,6 +360,13 @@ Page {
                 primary: true
                 onClicked: root.inTerminal(["overdrive", "ssh", "pair", "--allow"])
             }
+
+            // a terminal: the module change asks for the password, and removing the packages asks again
+            Button {
+                visible: root.server !== null && root.server.installed
+                text: "TURN OFF"
+                onClicked: root.inTerminal(["overdrive", "module", "set", "system/optional/sshd=off"])
+            }
         }
     }
 

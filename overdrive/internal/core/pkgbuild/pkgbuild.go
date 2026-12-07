@@ -365,10 +365,15 @@ func scriptlet(units, start []string) string {
 	if len(start) > 0 {
 		install += "\tsystemctl start " + strings.Join(start, " ") + "\n"
 	}
+	// No --now for units: removing overdrive-sddm or -network must not end the session or cut the
+	// network. What install starts, removal stops, so turning sshd off does not wait for a reboot.
+	remove := "\tsystemctl disable " + u + "\n"
+	if len(start) > 0 {
+		remove += "\tsystemctl stop " + strings.Join(start, " ") + "\n"
+	}
 	return "post_install() {\n" + install + "}\n\n" +
 		"post_upgrade() {\n\tsystemctl preset " + u + "\n}\n\n" +
-		// No --now: removing overdrive-sddm or -network must not end the session or cut the network.
-		"pre_remove() {\n\tsystemctl disable " + u + "\n}\n"
+		"pre_remove() {\n" + remove + "}\n"
 }
 
 func listRoot(dir string) ([]rootFile, error) {
