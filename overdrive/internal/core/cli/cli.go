@@ -134,8 +134,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		usage(stderr)
 		return ExitUsage
 	}
-	// priv is the root side; dev only reads the checkout, and CI runs it in a root container.
-	if geteuid() == 0 && name != "priv" && name != "dev" {
+	// priv and priv-install are the root side; dev only reads the checkout, and CI runs it in a
+	// root container.
+	if geteuid() == 0 && name != "priv" && name != "priv-install" && name != "dev" {
 		fmt.Fprintln(stderr, "overdrive: refusing to run as root; it runs as your user and uses sudo per step")
 		return ExitRefused
 	}

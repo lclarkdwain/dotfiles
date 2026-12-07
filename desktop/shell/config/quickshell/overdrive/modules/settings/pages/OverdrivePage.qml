@@ -21,11 +21,14 @@ Page {
     property string error: ""
     property bool busy: false
     property string filter: ""
+    // packages the last apply left behind (the CLI's removable); removing them is its own step, in a terminal
+    property var leftover: []
     toast: error
     toastBad: true
 
     readonly property var pendingArgs: Object.keys(pending).sort().map(id => id + "=" + (pending[id] ? "on" : "off"))
-    readonly property bool needsRoot: review !== null && (review.packages_to_install.length > 0 || review.packages_no_longer_needed.length > 0)
+    // an overdrive older than polkit installs sends no needs_terminal: any package then needs one
+    readonly property bool needsRoot: review !== null && (review.needs_terminal === undefined ? review.packages_to_install.length > 0 || review.packages_no_longer_needed.length > 0 : review.needs_terminal !== "")
 
     readonly property var groups: {
         const order = [];
@@ -90,13 +93,16 @@ Page {
     }
 
     // commands that need a password or an answer run in a terminal; the page reloads when it ends
-    function inTerminal(args) {
-        Quickshell.execDetached([...Config.promptTerminal, "sh", "-c", args.map(quote).join(" ") + "; qs -c overdrive ipc call overdrivepage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
+    // onSuccess names an IPC function below, called only when the command succeeds
+    function inTerminal(args, onSuccess) {
+        const ok = onSuccess ? " && qs -c overdrive ipc call overdrivepage " + onSuccess + " >/dev/null 2>&1" : "";
+        Quickshell.execDetached([...Config.promptTerminal, "sh", "-c", args.map(quote).join(" ") + ok + "; qs -c overdrive ipc call overdrivepage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
     }
 
     IpcHandler {
         target: "overdrivepage"
         function reload(): void { root.load(); }
+        function removed(): void { root.leftover = []; }
     }
 
     function startReview() {
@@ -183,6 +189,8 @@ Page {
                 root.busy = false;
                 if (!env || env.exit !== 0)
                     root.error = root.errorsOf(env) || "the apply stopped (exit " + (env ? env.exit : "?") + ")";
+                else
+                    root.leftover = env.data && env.data.removable ? env.data.removable : [];
                 root.pending = {};
                 root.review = null;
                 root.load();
@@ -221,7 +229,7 @@ Page {
     SettingRow {
         visible: root.pendingArgs.length > 0
         label: root.pendingArgs.length + (root.pendingArgs.length === 1 ? " CHANGE" : " CHANGES")
-        description: root.review === null ? root.pendingArgs.join("   ") : root.review.changes.join("\n") + (root.review.turns_on.length ? "\nTurns on: " + root.review.turns_on.join(", ") : "") + (root.review.turns_off.length ? "\nTurns off: " + root.review.turns_off.join(", ") : "") + (root.review.packages_to_install.length ? "\nInstalls: " + root.review.packages_to_install.join(" ") : "") + (root.review.packages_no_longer_needed.length ? "\nOffered for removal after the apply: " + root.review.packages_no_longer_needed.join(" ") : "") + (root.review.packages_left_installed.length ? "\nStays installed (you installed it; remove with pacman if you like): " + root.review.packages_left_installed.join(" ") : "") + "\n" + (root.review.plan.actions || []).filter(a => a.op !== "keep").length + " files change" + (root.needsRoot ? "\nPackages need your password: APPLY opens a terminal." : "")
+        description: root.review === null ? root.pendingArgs.join("   ") : root.review.changes.join("\n") + (root.review.turns_on.length ? "\nTurns on: " + root.review.turns_on.join(", ") : "") + (root.review.turns_off.length ? "\nTurns off: " + root.review.turns_off.join(", ") : "") + (root.review.packages_to_install.length ? "\nInstalls: " + root.review.packages_to_install.join(" ") : "") + (root.review.packages_no_longer_needed.length ? "\nNo longer needed (removing them is a separate step after the apply): " + root.review.packages_no_longer_needed.join(" ") : "") + (root.review.packages_left_installed.length ? "\nStays installed (you installed it; remove with pacman if you like): " + root.review.packages_left_installed.join(" ") : "") + "\n" + (root.review.plan.actions || []).filter(a => a.op !== "keep").length + " files change" + (root.needsRoot ? "\n" + (root.review.needs_terminal || "Packages need your password") + ": APPLY opens a terminal." : root.review.installs_packages ? "\nInstalling the packages asks for your password; the snapshots around it may ask too." : "")
 
         Row {
             spacing: 8
@@ -249,6 +257,28 @@ Page {
                 primary: true
                 enabled: !root.busy
                 onClicked: root.apply()
+            }
+        }
+    }
+
+    SettingRow {
+        visible: root.leftover.length > 0
+        label: "NO LONGER NEEDED"
+        description: root.leftover.join(" ") + "\nREMOVE opens a terminal: pacman lists what goes with them and asks."
+
+        Row {
+            spacing: 8
+
+            Button {
+                text: "KEEP"
+                onClicked: root.leftover = []
+            }
+
+            Button {
+                text: "REMOVE"
+                danger: true
+                enabled: !root.busy
+                onClicked: root.inTerminal(["sudo", "pacman", "-Rns", ...root.leftover], "removed")
             }
         }
     }

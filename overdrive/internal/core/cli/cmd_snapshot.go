@@ -95,16 +95,28 @@ func (env *Env) privStep(verb string, args ...string) int {
 	if env.Global.DryRun {
 		a = append(a, "--dry-run")
 	}
-	a = append(a, args...)
-	if env.Roots.Sandbox {
-		return cmdPriv(env, a)
+	return env.rootStep("priv", cmdPriv, append(a, args...))
+}
+
+// privInstall runs `sudo overdrive priv-install ARGS…` the same way.
+func (env *Env) privInstall(args ...string) int {
+	var a []string
+	if env.Global.DryRun {
+		a = append(a, "--dry-run")
 	}
-	// With no terminal for sudo to ask on (the shell's pages), polkit's agent asks (ADR 0020).
+	return env.rootStep("priv-install", cmdPrivInstall, append(a, args...))
+}
+
+// rootStep runs one root-side command, in this process when sandboxed.
+func (env *Env) rootStep(cmd string, inSandbox func(*Env, []string) int, a []string) int {
+	if env.Roots.Sandbox {
+		return inSandbox(env, a)
+	}
 	elevate := "sudo"
-	if !IsTTY(env.Stdin) {
+	if env.polkitCanAsk() {
 		elevate = "pkexec"
 	}
-	argv := append([]string{elevate, env.Roots.SysPath("usr/bin/overdrive"), "priv"}, a...)
+	argv := append([]string{elevate, env.Roots.SysPath("usr/bin/overdrive"), cmd}, a...)
 	// With --json, stdout carries only the envelope: the step's own text goes to stderr, and its
 	// errors become the envelope's messages.
 	out := env.Stdout

@@ -162,3 +162,22 @@ func TestHostChangeJSONLists(t *testing.T) {
 		}
 	}
 }
+
+// Packages to install need a terminal until the installed overdrive can install them via polkit.
+func TestHostChangeNeedsTerminal(t *testing.T) {
+	sb, _ := hostSandbox(t)
+	mod := filepath.Join(sb, "home/.dotfiles/desktop/pk/module.toml")
+	os.MkdirAll(filepath.Dir(mod), 0o755)
+	os.WriteFile(mod, []byte("summary = \"p\"\ndefault = false\n[packages]\nrepo = [\"htop\"]\n"), 0o644)
+	probe := filepath.Join(sb, "sysroot/usr/bin/overdrive") + " priv-install"
+	for code, want := range map[int]bool{ExitUsage: true, ExitRefused: false} {
+		withFake(t, &run.Fake{
+			Outputs: map[string]string{"pacman -T htop": "htop\n"},
+			Errors:  map[string]error{probe: &run.ExitError{Code: code}},
+		})
+		_, out, _ := runCLI(t, "--root", sb, "--json", "module", "enable", "desktop/pk", "--plan")
+		if got := strings.Contains(out, `"needs_terminal": "the installed overdrive`); got != want {
+			t.Errorf("probe exit %d: needs_terminal %v, want %v\n%s", code, got, want, out)
+		}
+	}
+}

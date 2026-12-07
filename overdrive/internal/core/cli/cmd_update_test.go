@@ -271,7 +271,10 @@ func TestOfferCleanup(t *testing.T) {
 	}}
 	calls := withSteps(t)
 	env, out := fixEnv(f, true)
-	env.offerCleanup([]string{"overdrive", "overdrive-zram"}, map[string]bool{"hyprpaper": true, "btop": true})
+	left := env.offerCleanup([]string{"overdrive", "overdrive-zram"}, map[string]bool{"hyprpaper": true, "btop": true})
+	if strings.Join(left, " ") != "hyprpaper overdrive-gaming" {
+		t.Errorf("left for the page: %v", left)
+	}
 	if !strings.Contains(out.String(), "hyprpaper overdrive-gaming steam") || !strings.Contains(out.String(), "sudo pacman -Rns hyprpaper overdrive-gaming\n") {
 		t.Errorf("output:\n%s", out)
 	}
@@ -283,8 +286,7 @@ func TestOfferCleanup(t *testing.T) {
 	}
 
 	env, out = fixEnv(&run.Fake{Outputs: map[string]string{"pacman -Qq": "overdrive\n"}}, false)
-	env.offerCleanup([]string{"overdrive"}, nil)
-	if out.Len() > 0 {
+	if left := env.offerCleanup([]string{"overdrive"}, nil); left != nil || out.Len() > 0 {
 		t.Errorf("nothing to remove, but said:\n%s", out)
 	}
 }

@@ -264,6 +264,8 @@ type updateRun struct {
 	entry   update.Entry
 	prog    *update.Progress
 	snapper bool
+	// removable is what offerCleanup left installed, for the page's REMOVE.
+	removable []string
 }
 
 func (env *Env) startRun(lane update.Lane, steps int) (*updateRun, error) {
@@ -297,7 +299,17 @@ func (u *updateRun) snap(pre int) int {
 		return 0
 	}
 	typ := map[bool]string{true: "pre", false: "post"}[pre == 0]
-	out, err := stepExec(u.env, append([]string{"sudo"}, snapshot.CreateArgs(typ, u.desc(), pre)...), true)
+	var out string
+	var err error
+	if u.env.viaPolkit() {
+		a := []string{"--type", typ, "--description", u.desc()}
+		if pre > 0 {
+			a = append(a, "--pre-number", strconv.Itoa(pre))
+		}
+		out, err = u.env.privOutput("snapshot-create", a...)
+	} else {
+		out, err = stepExec(u.env, append([]string{"sudo"}, snapshot.CreateArgs(typ, u.desc(), pre)...), true)
+	}
 	if err != nil {
 		u.env.Out.Note("warn", "%s snapshot: %v", typ, err)
 		return 0
@@ -350,7 +362,10 @@ func (u *updateRun) finish(code int, msg string) int {
 	if msg != "" && code != ExitOK {
 		o.Note("error", "%s", msg)
 	}
-	return o.Finish(code, u.entry)
+	return o.Finish(code, struct {
+		update.Entry
+		Removable []string `json:"removable,omitempty"`
+	}{u.entry, u.removable})
 }
 
 func updateSystem(env *Env, s *setup, ackNews bool) int {
@@ -588,6 +603,9 @@ func updateOverdrive(env *Env, s *setup, all, review bool) int {
 		if !env.confirm("Rebuild and apply?") {
 			return u.finish(ExitRefused, "not confirmed")
 		}
+		if why := env.headlessRefusal(s); why != "" {
+			return u.finish(ExitRefused, why+"; run overdrive update in a terminal")
+		}
 		u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
 		u.entry.Pre = u.snap(0)
 		return env.buildInstallApply(s, u, all)
@@ -598,6 +616,9 @@ func updateOverdrive(env *Env, s *setup, all, review bool) int {
 	}
 	if !env.confirmPull("Pull, rebuild and apply?", pulls, review) {
 		return u.finish(ExitRefused, "not confirmed")
+	}
+	if why := env.headlessRefusal(s); why != "" {
+		return u.finish(ExitRefused, why+"; run overdrive update in a terminal")
 	}
 	u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
 	u.entry.Pre = u.snap(0)
@@ -647,9 +668,12 @@ func updateRelease(env *Env, s *setup, all bool) int {
 			return u.finish(ExitFailed, strings.Join(step[3:], " ")+": "+err.Error())
 		}
 	}
+	s.checkout = src
+	if why := env.headlessRefusal(s); why != "" {
+		return u.finish(ExitRefused, why+"; run overdrive update in a terminal")
+	}
 	u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
 	u.entry.Pre = u.snap(0)
-	s.checkout = src
 	return env.buildInstallApply(s, u, all)
 }
 
@@ -704,6 +728,13 @@ func (env *Env) buildInstallApply(s *setup, u *updateRun, all bool) int {
 	if err != nil {
 		return u.finish(ExitFailed, err.Error())
 	}
+	// The callers checked before snapshotting or pulling; this catches what a pull brought in.
+	if !IsTTY(env.Stdin) && !env.Roots.Sandbox {
+		if why := env.headlessWhy(data.res); why != "" {
+			return u.finish(ExitRefused, why+"; run overdrive update in a terminal to build and install")
+		}
+	}
+	polkit := env.viaPolkit()
 	oldDeps := env.overdriveDeps()
 	u.prog.Set(update.PhaseOverdrive, "Building packages")
 	b, err := env.buildFor(s, data.res, !env.Roots.Sandbox, all)
@@ -723,12 +754,19 @@ func (env *Env) buildInstallApply(s *setup, u *updateRun, all bool) int {
 			}
 		}
 		// No --needed: only what moved is listed, and --rebuild-all reinstalls the same version.
-		pacman := append([]string{"sudo", "SNAP_PAC_SKIP=y", "pacman", "-U"}, b.paths...)
-		if env.Global.Yes {
-			pacman = append(pacman, "--noconfirm")
-		}
-		if _, err := stepExec(env, pacman, false); err != nil {
-			return u.finish(ExitFailed, "pacman -U: "+err.Error())
+		if polkit {
+			// pacman has no terminal to ask on; the run asked before it started.
+			if code := env.privInstall(append([]string{"--noconfirm"}, b.paths...)...); code != ExitOK {
+				return u.finish(ExitFailed, fmt.Sprintf("installing the packages failed (exit %d)", code))
+			}
+		} else {
+			pacman := append([]string{"sudo", "SNAP_PAC_SKIP=y", "pacman", "-U"}, b.paths...)
+			if env.Global.Yes {
+				pacman = append(pacman, "--noconfirm")
+			}
+			if _, err := stepExec(env, pacman, false); err != nil {
+				return u.finish(ExitFailed, "pacman -U: "+err.Error())
+			}
 		}
 	}
 	u.prog.Set(update.PhaseApply, "Applying")
@@ -736,7 +774,7 @@ func (env *Env) buildInstallApply(s *setup, u *updateRun, all bool) int {
 		return u.finish(code, "apply failed")
 	}
 	env.writeDesktop(data.desktop)
-	env.offerCleanup(b.Packages, oldDeps)
+	u.removable = env.offerCleanup(b.Packages, oldDeps)
 	env.offerAUR(s.repo, data.res)
 	u.prog.Set(update.PhasePostChecks, "Checking the result")
 	o.Printf("run overdrive doctor to check the result\n")
@@ -789,8 +827,9 @@ func (env *Env) installedOverdrive() []string {
 	return pkgs
 }
 
-// offerCleanup offers to remove disabled modules' packages and old dependencies nothing needs now.
-func (env *Env) offerCleanup(want []string, oldDeps map[string]bool) {
+// offerCleanup offers to remove disabled modules' packages and old dependencies nothing needs now,
+// and returns those it left installed.
+func (env *Env) offerCleanup(want []string, oldDeps map[string]bool) []string {
 	o := env.Out
 	keep := map[string]bool{}
 	for _, p := range want {
@@ -809,24 +848,26 @@ func (env *Env) offerCleanup(want []string, oldDeps map[string]bool) {
 		}
 	}
 	if len(targets) == 0 {
-		return
+		return nil
 	}
 	sort.Strings(targets)
 	all, err := env.Run.Output(env.Ctx, "pacman", append([]string{"-Rnsp", "--print-format", "%n"}, targets...)...)
 	if err != nil {
 		o.Note("warn", "no longer needed, but pacman would not remove them: %s", strings.Join(targets, " "))
-		return
+		return nil
 	}
 	o.Printf("no longer needed, with what only they need:\n%s\n", indent(strings.Join(strings.Fields(all), " ")))
 	pacman := append([]string{"sudo", "SNAP_PAC_SKIP=y", "pacman", "-Rns"}, targets...)
 	// Removal always waits for a person: --yes never takes packages away.
 	if env.Global.Yes || !env.confirmYes("Remove them?") {
 		o.Printf("to remove them: sudo pacman -Rns %s\n", strings.Join(targets, " "))
-		return
+		return targets
 	}
 	if _, err := stepExec(env, pacman, false); err != nil {
 		o.Note("warn", "pacman -Rns: %v", err)
+		return targets
 	}
+	return nil
 }
 
 type resolved struct {

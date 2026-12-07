@@ -27,8 +27,12 @@ type hostChangeData struct {
 	Leaving []string     `json:"packages_no_longer_needed"`
 	Kept    []string     `json:"packages_left_installed"`
 	Plan    *engine.Plan `json:"plan"`
-	Backup  string       `json:"backup,omitempty"`
-	Written bool         `json:"written"`
+	// Installs is whether the apply builds and installs packages (dev mode), which asks for the
+	// password; Terminal says why that needs a terminal, empty when polkit can ask.
+	Installs bool   `json:"installs_packages"`
+	Terminal string `json:"needs_terminal"`
+	Backup   string `json:"backup,omitempty"`
+	Written  bool   `json:"written"`
 }
 
 // hostEdit turns the current host file into the new one and says what it changed, one line each.
@@ -98,6 +102,9 @@ func (env *Env) changeHost(edit hostEdit, planOnly, noApply bool) int {
 			d.Kept = append(d.Kept, p)
 		}
 	}
+	if d.Installs = nh.Mode == "dev" && (len(d.Install) > 0 || len(d.Leaving) > 0); d.Installs {
+		d.Terminal = env.terminalNeeded(res)
+	}
 	s.host, s.repo = nh, repo
 	if d.Plan, err = s.eng.Plan(res.Enabled); err != nil {
 		return fail(err)
@@ -124,8 +131,16 @@ func (env *Env) changeHost(edit hostEdit, planOnly, noApply bool) int {
 		o.Printf("%s %s %s\n", o.paint(opColor(a.Op), fmt.Sprintf("%-7s", a.Op)), a.Path, o.paint(dim, a.Module))
 	}
 	o.Printf("%d to change, %d blocked, %d unchanged\n", d.Plan.Changes(), len(d.Plan.Blocked()), keep)
+	if d.Terminal != "" {
+		o.Note("info", "%s", d.Terminal)
+	}
 	if planOnly {
 		return o.Finish(ExitPending, d)
+	}
+	if d.Installs && !noApply && !IsTTY(env.Stdin) && !env.Roots.Sandbox {
+		if why := env.headlessWhy(res); why != "" {
+			return fail(fmt.Errorf("%s; nothing written", why))
+		}
 	}
 	if n := len(d.Plan.Blocked()); n > 0 && !noApply {
 		return fail(fmt.Errorf("%d files are blocked; nothing written", n))
