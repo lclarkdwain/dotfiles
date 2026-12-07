@@ -181,3 +181,47 @@ func TestHostChangeNeedsTerminal(t *testing.T) {
 		}
 	}
 }
+
+// --delete-clone deletes only clones Overdrive made, never a path the user named.
+func TestExtensionRemoveDeleteCloneScope(t *testing.T) {
+	sb, host := hostSandbox(t)
+	withFake(t, &run.Fake{})
+	before := readFile(t, host)
+	code, _, errOut := runCLI(t, "--root", sb, "--yes", "extension", "remove", "w", "--delete-clone", "--confirm", "w")
+	if code != ExitRefused || !strings.Contains(errOut, "only deletes clones under") || readFile(t, host) != before {
+		t.Fatalf("user path: exit %d: %s", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(sb, "home/code/w/extension.toml")); err != nil {
+		t.Fatal("the user's clone was deleted")
+	}
+
+	clone := filepath.Join(sb, "home/.local/share/overdrive/extensions/w")
+	os.MkdirAll(clone, 0o755)
+	os.CopyFS(clone, os.DirFS(filepath.Join(sb, "home/code/w")))
+	os.WriteFile(host, []byte(strings.Replace(before, "path = \"~/code/w\"\n", "", 1)), 0o644)
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "extension", "remove", "w", "--delete-clone", "--confirm", "w"); code != ExitOK {
+		t.Fatalf("own clone: exit %d: %s%s", code, out, errOut)
+	}
+	if _, err := os.Stat(clone); err == nil {
+		t.Fatal("Overdrive's own clone stayed")
+	}
+}
+
+// Turning on an opt-in module that is also in disable drops it from disable and adds it to enable.
+func TestModuleOnFromDisableOptIn(t *testing.T) {
+	sb, host := hostSandbox(t)
+	withFake(t, &run.Fake{})
+	h := strings.Replace(readFile(t, host), `disable = []`, `disable = ["desktop/extra"]`, 1)
+	os.WriteFile(host, []byte(strings.Replace(h, `profile = "desktop"`, `profile = "small"`, 1)), 0o644)
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "module", "set", "desktop/extra=on", "--no-apply"); code != ExitOK {
+		t.Fatalf("exit %d: %s%s", code, out, errOut)
+	}
+	h = readFile(t, host)
+	if !strings.Contains(h, `enable = ["w/tool", "desktop/extra"]`) || !strings.Contains(h, "disable = []") {
+		t.Fatalf("host:\n%s", h)
+	}
+	_, out, _ := runCLI(t, "--root", sb, "--json", "module", "list")
+	if !strings.Contains(out, `"id": "desktop/extra"`) || strings.Count(out, `"state": "enabled"`) < 3 {
+		t.Errorf("desktop/extra did not resolve on:\n%s", out)
+	}
+}

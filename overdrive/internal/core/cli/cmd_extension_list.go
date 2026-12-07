@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -103,6 +104,11 @@ func extensionRemove(env *Env, args []string) int {
 			changes = append(changes, key+": drop "+name+"/…")
 		}
 		if *delClone {
+			// Only clones Overdrive made: a path the user named may be a project of theirs, or $HOME.
+			base := filepath.Join(env.Roots.Data, "overdrive", "extensions") + string(filepath.Separator)
+			if !strings.HasPrefix(clone, base) {
+				return nil, nil, fmt.Errorf("--delete-clone only deletes clones under %s; %s is yours to delete", env.Roots.ContractVars(base), env.Roots.ContractVars(clone))
+			}
 			if err := env.typed(*confirm, name, "its clone "+env.Roots.ContractVars(clone)+" is deleted, with any commits not pushed"); err != nil {
 				return nil, nil, err
 			}

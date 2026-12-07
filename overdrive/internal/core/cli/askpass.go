@@ -21,10 +21,11 @@ func (env *Env) askpassEnv() []string {
 }
 
 // sshArgs are the options for an ssh run that must not stop on a prompt it cannot show: with the
-// dialog, only passphrases are asked (an unknown host key still fails); without it, nothing is.
+// dialog, only key passphrases are asked (an unknown host key or a password login still fails);
+// without it, nothing is.
 func (env *Env) sshArgs() (args, extraEnv []string) {
 	if e := env.askpassEnv(); e != nil {
-		return []string{"-o", "BatchMode=no", "-o", "StrictHostKeyChecking=yes"}, e
+		return []string{"-o", "BatchMode=no", "-o", "StrictHostKeyChecking=yes", "-o", "PreferredAuthentications=publickey"}, e
 	}
 	if env.Out.JSON() || !IsTTY(env.Stdin) {
 		return []string{"-o", "BatchMode=yes"}, nil

@@ -312,9 +312,6 @@ func (env *Env) enableUserUnits(r *engine.Result, packaged []string) error {
 		return err
 	}
 	steps := [][]string{{"--user", "daemon-reload"}}
-	if len(gone) > 0 {
-		steps = append(steps, append([]string{"--user", "reset-failed"}, gone...))
-	}
 	if len(enable) > 0 && !env.noEnable {
 		steps = append(steps, append([]string{"--user", "enable"}, enable...))
 	}
@@ -330,16 +327,19 @@ func (env *Env) enableUserUnits(r *engine.Result, packaged []string) error {
 	return nil
 }
 
-// dropGoneUnits stops removed units (still loaded until the reload) and deletes the links that
-// enabled them; a unit that is not loaded or not running is not an error.
+// dropGoneUnits stops removed units and clears their failed state while they are still loaded
+// (until the reload; reset-failed on an unloaded unit exits 1), then deletes the links that enabled
+// them. A unit that is not loaded, running or failed is not an error.
 func (env *Env) dropGoneUnits(gone []string) error {
 	if len(gone) == 0 {
 		return nil
 	}
-	if env.Roots.Sandbox {
-		env.Out.Printf("%s systemctl --user stop %s\n", env.Out.paint(dim, "sandbox, not run:"), strings.Join(gone, " "))
-	} else {
-		_, _ = env.Run.Output(env.Ctx, "systemctl", append([]string{"--user", "stop"}, gone...)...)
+	for _, verb := range []string{"stop", "reset-failed"} {
+		if env.Roots.Sandbox {
+			env.Out.Printf("%s systemctl --user %s %s\n", env.Out.paint(dim, "sandbox, not run:"), verb, strings.Join(gone, " "))
+		} else {
+			_, _ = env.Run.Output(env.Ctx, "systemctl", append([]string{"--user", verb}, gone...)...)
+		}
 	}
 	dir := filepath.Join(env.Roots.Config, "systemd", "user")
 	links, _ := filepath.Glob(filepath.Join(dir, "*.wants", "*"))

@@ -23,7 +23,8 @@ func (env *Env) extensionPath(name string, e manifest.HostExtension) string {
 	if filepath.IsAbs(e.Path) {
 		return filepath.Clean(e.Path)
 	}
-	return e.Path
+	// relative to $HOME, never to wherever the command runs
+	return filepath.Join(env.Roots.Home, e.Path)
 }
 
 // loadModules is the one loader every command uses: Overdrive's modules from dir and the host's

@@ -91,12 +91,41 @@ func moduleSet(env *Env, args []string, verb string) int {
 		if len(changes) == 0 {
 			return data, nil, nil
 		}
-		out, err := manifest.SetHostKey(data, "enable", manifest.TOMLList(enable))
-		if err == nil {
-			out, err = manifest.SetHostKey(out, "disable", manifest.TOMLList(disable))
+		write := func() ([]byte, error) {
+			out, err := manifest.SetHostKey(data, "enable", manifest.TOMLList(enable))
+			if err == nil {
+				out, err = manifest.SetHostKey(out, "disable", manifest.TOMLList(disable))
+			}
+			return out, err
 		}
+		out, err := write()
 		if err != nil {
 			return nil, nil, err
+		}
+		// Dropping an opt-in module from disable leaves it off: it needs enable too.
+		nh, err := manifest.LoadHostBytes(out)
+		if err != nil {
+			return nil, nil, err
+		}
+		if res, err = s.repo.Resolve(nh, env.hardware(s)); err != nil {
+			return nil, nil, err
+		}
+		var added bool
+		for _, w := range wants {
+			if !w.on || slices.ContainsFunc(res.Enabled, func(m *manifest.Module) bool { return m.ID == w.id }) || slices.Contains(enable, w.id) {
+				continue
+			}
+			if ok, why := s.repo.Modules[w.id].Matches(env.hardware(s)); !ok {
+				return nil, nil, fmt.Errorf("%s does not fit this machine (%s); [hardware] in the host file is edited by hand", w.id, why)
+			}
+			enable = append(enable, w.id)
+			changes = append(changes, "enable: add "+w.id)
+			added = true
+		}
+		if added {
+			if out, err = write(); err != nil {
+				return nil, nil, err
+			}
 		}
 		var offs []string
 		for _, w := range wants {
