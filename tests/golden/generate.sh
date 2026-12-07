@@ -38,7 +38,7 @@ run() {
 	shift 2
 	home="$work/$case"
 	mkdir -p "$home/.config/overdrive" "$home/.local/state/overdrive"
-	cp -r "$src/schemes" "$work/theme/templates" "$work/theme/targets.toml" "$home/.config/overdrive/"
+	cp -R "$src/schemes" "$work/theme/templates" "$work/theme/targets.toml" "$home/.config/overdrive/"
 	[ -z "${extra:-}" ] || cp "$extra" "$home/.config/overdrive/schemes/"
 	: >"$home/wallpaper.jpg"
 	ln -s "$home/wallpaper.jpg" "$home/.local/state/overdrive/wallpaper"
@@ -69,7 +69,7 @@ newcase() {
 	shift
 	scratch="$work/new-$name"
 	mkdir -p "$scratch/.config/overdrive"
-	cp -r "$src/schemes" "$scratch/.config/overdrive/"
+	cp -R "$src/schemes" "$scratch/.config/overdrive/"
 	env -u HYPRLAND_INSTANCE_SIGNATURE HOME="$scratch" XDG_CONFIG_HOME="$scratch/.config" \
 		XDG_STATE_HOME="$scratch/.local/state" PATH="$work/stubs:/usr/bin" \
 		python3 "$here/reference/overdrive-theme" --new "$@" >/dev/null
