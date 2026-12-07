@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -75,12 +76,18 @@ var whenKeys = map[string]bool{"gpu": true, "chassis": true, "vendor": true, "ro
 var themeDests = []string{"$XDG_CONFIG_HOME/", "$XDG_DATA_HOME/", "$HOME/"}
 
 // LoadRepo reads every module and profile under dir and validates them.
-func LoadRepo(dir string) (*Repo, error) {
+func LoadRepo(dir string) (*Repo, error) { return loadRepo(dir, false) }
+
+// LoadRepoTolerant is LoadRepo with unknown keys in module.toml and profiles skipped and listed
+// in Warnings instead of refused.
+func LoadRepoTolerant(dir string) (*Repo, error) { return loadRepo(dir, true) }
+
+func loadRepo(dir string, tolerant bool) (*Repo, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
-	r := &Repo{Root: abs, Modules: map[string]*Module{}, Profiles: map[string]*Profile{}}
+	r := &Repo{Root: abs, Modules: map[string]*Module{}, Profiles: map[string]*Profile{}, Tolerant: tolerant}
 	var errs []error
 
 	for _, t := range trees {
@@ -89,7 +96,7 @@ func LoadRepo(dir string) (*Repo, error) {
 			return nil, err
 		}
 		for _, id := range found {
-			m, err := loadModule(filepath.Join(abs, filepath.FromSlash(id)), id, t.scope)
+			m, err := r.loadModule(filepath.Join(abs, filepath.FromSlash(id)), id, t.scope, r.Tolerant)
 			if err != nil {
 				errs = append(errs, err)
 				continue
@@ -137,7 +144,7 @@ func findModules(repo, tree string) ([]string, error) {
 	return ids, err
 }
 
-func loadModule(dir, id string, scope Scope) (*Module, error) {
+func (r *Repo) loadModule(dir, id string, scope Scope, tolerant bool) (*Module, error) {
 	file := filepath.Join(dir, "module.toml")
 	m := &Module{}
 	if fi, err := os.Lstat(file); err != nil {
@@ -149,12 +156,33 @@ func loadModule(dir, id string, scope Scope) (*Module, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := decode(id+"/module.toml", data, m); err != nil {
+	if err := r.decodeTolerant(id+"/module.toml", data, m, tolerant); err != nil {
 		return nil, err
 	}
 	m.ID, m.Dir, m.Scope = id, dir, scope
 	return m, nil
 }
+
+// decodeTolerant is decode, except that with tolerant unknown keys are skipped and noted.
+func (r *Repo) decodeTolerant(name string, data []byte, v any, tolerant bool) error {
+	err := decode(name, data, v)
+	var unknown *unknownKeys
+	if !tolerant || !errors.As(err, &unknown) {
+		return err
+	}
+	// the strict pass may have filled part of v
+	rv := reflect.ValueOf(v).Elem()
+	rv.Set(reflect.Zero(rv.Type()))
+	if err := toml.NewDecoder(bytes.NewReader(data)).Decode(v); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	r.Warnings = append(r.Warnings, fmt.Sprintf("%s: unknown key %s skipped", name, unknown.keys))
+	return nil
+}
+
+type unknownKeys struct{ name, keys string }
+
+func (e *unknownKeys) Error() string { return e.name + ": unknown key " + e.keys }
 
 // decode reads TOML strictly and reports errors with the file and line.
 func decode(name string, data []byte, v any) error {
@@ -169,7 +197,7 @@ func decode(name string, data []byte, v any) error {
 			line, _ := e.Position()
 			keys = append(keys, fmt.Sprintf("%s (line %d)", strings.Join(e.Key(), "."), line))
 		}
-		return fmt.Errorf("%s: unknown key %s", name, strings.Join(keys, ", "))
+		return &unknownKeys{name, strings.Join(keys, ", ")}
 	}
 	var de *toml.DecodeError
 	if errors.As(err, &de) {
@@ -387,7 +415,7 @@ func loadProfiles(r *Repo, errs *[]error) error {
 			return err
 		}
 		p := &Profile{}
-		if err := decode("profiles/"+base, data, p); err != nil {
+		if err := r.decodeTolerant("profiles/"+base, data, p, r.Tolerant); err != nil {
 			*errs = append(*errs, err)
 			continue
 		}

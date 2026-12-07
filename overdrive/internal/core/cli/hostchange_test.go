@@ -225,3 +225,24 @@ func TestModuleOnFromDisableOptIn(t *testing.T) {
 		t.Errorf("desktop/extra did not resolve on:\n%s", out)
 	}
 }
+
+// The installed build skips keys a newer checkout added: it reads and plans with a warning, and
+// refuses to write until the update brings the build that knows them.
+func TestSkippedKeysBlockWrites(t *testing.T) {
+	sb, _ := hostSandbox(t)
+	withFake(t, &run.Fake{})
+	mod := filepath.Join(sb, "home/.dotfiles/desktop/base/module.toml")
+	os.WriteFile(mod, []byte("summary = \"b\"\ndefault = true\nfuture_key = 1\n"), 0o644)
+	if code, _, errOut := runCLI(t, "--root", sb, "apply", "--plan"); code == ExitOK || !strings.Contains(errOut, "unknown key future_key") {
+		t.Fatalf("strict build: exit %d: %s", code, errOut)
+	}
+	prev := packagedBinary
+	packagedBinary = func(*Env) bool { return true }
+	t.Cleanup(func() { packagedBinary = prev })
+	if code, _, errOut := runCLI(t, "--root", sb, "apply", "--plan"); code == ExitFailed || code == ExitRefused || !strings.Contains(errOut, "future_key (line 3) skipped") {
+		t.Errorf("installed build, plan: exit %d: %s", code, errOut)
+	}
+	if code, _, errOut := runCLI(t, "--root", sb, "--yes", "apply"); code != ExitRefused || !strings.Contains(errOut, "run overdrive update first") {
+		t.Errorf("installed build, apply: exit %d: %s", code, errOut)
+	}
+}

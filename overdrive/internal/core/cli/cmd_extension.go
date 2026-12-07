@@ -152,7 +152,10 @@ func (env *Env) publicModules() (*manifest.Repo, string, error) {
 		}
 		dir = checkout
 	}
-	repo, err := manifest.LoadRepo(dir)
+	repo, err := env.readModules(dir)
+	if err == nil {
+		env.noteSkippedKeys(repo)
+	}
 	return repo, checkout, err
 }
 

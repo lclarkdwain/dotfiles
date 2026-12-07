@@ -74,14 +74,18 @@ type Env struct {
 	// previews are temporary clones of extensions a preview shows before they are cloned for real.
 	previews map[string]string
 	answers  *bufio.Reader // stdin, once a command has asked something
-	Ctx      context.Context
-	Global   *Global
-	Roots    root.Roots
-	Run      run.Runner
-	Stdin    io.Reader
-	Stdout   io.Writer
-	Stderr   io.Writer
-	Out      *Output
+	// skippedKeys are the unknown manifest keys already warned about, so a run that loads the
+	// modules twice says so once.
+	skippedKeys map[string]bool
+	updating    bool // overdrive update: may write while keys are skipped, to get past them
+	Ctx         context.Context
+	Global      *Global
+	Roots       root.Roots
+	Run         run.Runner
+	Stdin       io.Reader
+	Stdout      io.Writer
+	Stderr      io.Writer
+	Out         *Output
 }
 
 // Command is a top-level command. Core commands and built-in desktop components register theirs

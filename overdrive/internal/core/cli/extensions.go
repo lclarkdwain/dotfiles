@@ -31,10 +31,11 @@ func (env *Env) extensionPath(name string, e manifest.HostExtension) string {
 // extensions beside them. With lenient, an extension that cannot be loaded is skipped with a
 // warning instead of failing the command (ADR 0014).
 func (env *Env) loadModules(h *manifest.Host, dir, checkout string, lenient bool) (*manifest.Repo, error) {
-	repo, err := manifest.LoadRepo(dir)
+	repo, err := env.readModules(dir)
 	if err != nil {
 		return nil, err
 	}
+	defer env.noteSkippedKeys(repo)
 	names := make([]string, 0, len(h.Extensions))
 	for n := range h.Extensions {
 		names = append(names, n)
@@ -227,4 +228,39 @@ func (env *Env) cloneExtensions(preview bool) error {
 		}
 	}
 	return nil
+}
+
+// readModules reads Overdrive's own modules. The installed build skips keys it does not know, so a
+// dev checkout a newer build added keys to still loads until the next update; any other build,
+// tests and dev check refuse them, so a typo is caught before it is committed.
+func (env *Env) readModules(dir string) (*manifest.Repo, error) {
+	if packagedBinary(env) {
+		return manifest.LoadRepoTolerant(dir)
+	}
+	return manifest.LoadRepo(dir)
+}
+
+func (env *Env) noteSkippedKeys(repo *manifest.Repo) {
+	for _, w := range repo.Warnings {
+		if env.skippedKeys[w] {
+			continue
+		}
+		if env.skippedKeys == nil {
+			env.skippedKeys = map[string]bool{}
+		}
+		env.skippedKeys[w] = true
+		env.Out.Note("warn", "%s: this overdrive is older than the checkout; overdrive update brings the newer one", w)
+	}
+}
+
+// packagedBinary reports whether this run is the installed /usr/bin/overdrive; swapped in tests.
+var packagedBinary = func(env *Env) bool {
+	if env.Roots.Sandbox {
+		return false
+	}
+	self, err := os.Executable()
+	if err == nil {
+		self, err = filepath.EvalSymlinks(self)
+	}
+	return err == nil && self == env.Roots.SysPath("usr/bin/overdrive")
 }

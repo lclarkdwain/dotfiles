@@ -59,7 +59,7 @@ func (r *Repo) AddExtension(name, dir string) ([]string, error) {
 	var added []*Module
 	for _, d := range dirs {
 		id := name + "/" + d
-		m, err := loadModule(filepath.Join(dir, d), id, User)
+		m, err := r.loadModule(filepath.Join(dir, d), id, User, false)
 		if err != nil {
 			errs = append(errs, err)
 			continue

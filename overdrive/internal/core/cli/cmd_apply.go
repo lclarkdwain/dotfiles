@@ -41,6 +41,12 @@ func (env *Env) load(lock, lenient bool) (*setup, int) {
 		env.Out.Note("error", "%v", err)
 		return nil, ExitFailed
 	}
+	// A skipped key may declare a link or unit: writing without it could leave it out or prune
+	// it. update is the way forward: in dev mode it hands over to a build that knows the keys.
+	if lock && len(s.repo.Warnings) > 0 && !env.updating {
+		env.Out.Note("error", "this overdrive is older than the checkout and skips keys it does not know; run overdrive update first, nothing changed")
+		return nil, ExitRefused
+	}
 	if lock {
 		unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "lock"))
 		if errors.Is(err, fsops.ErrLocked) {

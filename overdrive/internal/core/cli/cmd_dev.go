@@ -4,10 +4,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"overdrive/internal/core/devcheck"
+	"overdrive/internal/core/manifest"
 )
 
 func init() {
@@ -64,6 +67,17 @@ func devCheck(env *Env, args []string) int {
 		opts.QMLLint = qt6
 	}
 	res := devcheck.Check(env.Ctx, env.Run, opts)
+	// The installed build skips unknown keys in Overdrive's manifests (readModules), so this is
+	// where a typo in one is caught. Like the linters, it reads the working tree.
+	if slices.ContainsFunc(files, func(f string) bool {
+		return path.Base(f) == "module.toml" || f == "extension.toml" || (path.Dir(f) == "profiles" && strings.HasSuffix(f, ".toml"))
+	}) {
+		if err := env.checkManifests(repo); err != nil {
+			for _, l := range strings.Split(err.Error(), "\n") {
+				res.Problems = append(res.Problems, devcheck.Problem{Tool: "manifest", Severity: devcheck.SevError, Message: l})
+			}
+		}
+	}
 	if *staged || *rng != "" {
 		diff, err := devcheck.Diff(env.Ctx, env.Run, repo, *rng)
 		if err != nil {
@@ -148,4 +162,23 @@ func devCommitMsg(env *Env, args []string) int {
 		OK      bool     `json:"ok"`
 		Reasons []string `json:"reasons"`
 	}{len(reasons) == 0, reasons})
+}
+
+// checkManifests loads repo's manifests strictly: Overdrive's own tree, or, in an extension's
+// repo, the extension against Overdrive's modules.
+func (env *Env) checkManifests(repo string) error {
+	if !fileExists(filepath.Join(repo, "extension.toml")) {
+		_, err := manifest.LoadRepo(repo)
+		return err
+	}
+	ef, err := manifest.ReadExtensionFile(filepath.Base(repo), repo)
+	if err != nil {
+		return err
+	}
+	public, _, err := env.publicModules()
+	if err != nil {
+		return fmt.Errorf("loading Overdrive's modules to check the extension against: %w", err)
+	}
+	_, err = public.AddExtension(ef.Name, repo)
+	return err
 }

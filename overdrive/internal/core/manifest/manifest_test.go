@@ -429,3 +429,38 @@ func TestNegatedWhen(t *testing.T) {
 		t.Errorf("a hybrid matched !nvidia (%q)", why)
 	}
 }
+
+// The installed build reads a checkout a newer build may have added keys to: it skips and notes
+// them, where the strict load refuses. Bad TOML is refused either way.
+func TestLoadRepoTolerant(t *testing.T) {
+	dir := tree(t, map[string]string{
+		"desktop/a/m/module.toml": "summary = \"x\"\nrequires = [\"desktop/a/n\"]\nnew_key = [\"y\"]\n",
+		"desktop/a/n/module.toml": "summary = \"n\"\n",
+		"profiles/d.toml":         "summary = \"d\"\nmodules = [\"desktop/**\"]\nlater = true\n",
+	})
+	if _, err := LoadRepo(dir); err == nil || !strings.Contains(err.Error(), "unknown key new_key") {
+		t.Fatalf("strict: %v", err)
+	}
+	r, err := LoadRepoTolerant(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := r.Modules["desktop/a/m"]
+	if m == nil || m.Summary != "x" || strings.Join(m.Requires, " ") != "desktop/a/n" || r.Profiles["d"] == nil {
+		t.Fatalf("loaded %+v", r)
+	}
+	if got := strings.Join(r.Warnings, "\n"); !strings.Contains(got, "desktop/a/m/module.toml: unknown key new_key (line 3) skipped") || !strings.Contains(got, "profiles/d.toml: unknown key later") {
+		t.Errorf("warnings:\n%s", got)
+	}
+
+	// extensions stay strict on a tolerant repo: their API version covers new keys
+	ext := tree(t, map[string]string{"extension.toml": "api = 1\nname = \"w\"\n", "tool/module.toml": "summary = \"t\"\nlnik = 1\n"})
+	if _, err := r.AddExtension("w", ext); err == nil || !strings.Contains(err.Error(), "unknown key lnik") {
+		t.Errorf("extension typo on a tolerant repo: %v", err)
+	}
+
+	bad := tree(t, map[string]string{"desktop/a/m/module.toml": "summary = \n"})
+	if _, err := LoadRepoTolerant(bad); err == nil {
+		t.Error("tolerant load accepted bad TOML")
+	}
+}

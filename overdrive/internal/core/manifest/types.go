@@ -138,6 +138,11 @@ type Repo struct {
 	Root     string
 	Modules  map[string]*Module
 	Profiles map[string]*Profile
+	// Tolerant skips unknown keys in Overdrive's own module.toml and profiles, noting each in
+	// Warnings: the installed build reading a dev checkout that a newer build added keys to.
+	// Extensions stay strict: their API version covers keys they may use (ADR 0016).
+	Tolerant bool
+	Warnings []string
 }
 
 // Resolution is the module set a host gets, in dependency order (requirements first).
