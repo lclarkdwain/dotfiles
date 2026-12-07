@@ -16,6 +16,7 @@ import (
 // pull is one repo update would fast-forward: the checkout or an extension.
 type pull struct {
 	Name      string   `json:"name"`
+	Ext       string   `json:"-"` // the extension's name; "" for Overdrive's checkout
 	Dir       string   `json:"-"`
 	Incoming  string   `json:"incoming"`
 	Stat      string   `json:"stat"`
@@ -95,7 +96,7 @@ func (env *Env) fetchExtensions(h *manifest.Host) []pull {
 			env.Out.Note("warn", "extension %s: its remote cannot be reached, skipped: %v", n, err)
 			continue
 		}
-		p := pull{Name: "extension " + n, Dir: dir}
+		p := pull{Name: "extension " + n, Ext: n, Dir: dir}
 		env.incoming(&p)
 		if p.Incoming != "" {
 			out = append(out, p)

@@ -148,6 +148,8 @@ type Repo struct {
 	// Extensions stay strict: their API version covers keys they may use (ADR 0016).
 	Tolerant bool
 	Warnings []string
+	// extensions are the extensions AddExtension loaded, modules or not.
+	extensions map[string]bool
 }
 
 // Resolution is the module set a host gets, in dependency order (requirements first).

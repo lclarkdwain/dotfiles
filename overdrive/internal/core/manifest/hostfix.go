@@ -16,8 +16,10 @@ type HostFix struct {
 }
 
 // FixHost computes h's HostFix against r. A profile that is gone with nothing replacing it is an
-// error: there is no right one to pick. IDs of extensions r did not load are left alone.
-func (r *Repo) FixHost(h *Host) (*HostFix, error) {
+// error: there is no right one to pick; so is a rename that would put one module in both lists.
+// IDs of extensions r did not load are left alone, and so are those keep returns true for
+// (modules that exist only uncommitted in the working tree).
+func (r *Repo) FixHost(h *Host, keep func(id string) bool) (*HostFix, error) {
 	modNew := map[string]string{}
 	for _, id := range sortedIDs(r.Modules) {
 		for _, old := range r.Modules[id].Replaces {
@@ -29,6 +31,7 @@ func (r *Repo) FixHost(h *Host) (*HostFix, error) {
 		var out []string
 		for _, id := range list {
 			_, known := r.Modules[id]
+			known = known || (keep != nil && keep(id))
 			switch to, renamed := modNew[id]; {
 			case known || !r.namespaceLoaded(id):
 				out = append(out, id)
@@ -45,7 +48,13 @@ func (r *Repo) FixHost(h *Host) (*HostFix, error) {
 	}
 	f.Enable = fix("enable", h.Enable, h.Disable)
 	f.Disable = fix("disable", h.Disable, h.Enable)
-	if _, ok := r.Profiles[h.Profile]; !ok {
+	for _, id := range f.Enable {
+		both := slices.Contains(h.Enable, id) && slices.Contains(h.Disable, id) // not ours: Resolve says so
+		if !both && slices.Contains(f.Disable, id) {
+			return nil, fmt.Errorf("%s replaces names in both enable and disable; keep one with overdrive module set %s=on or %s=off", id, id, id)
+		}
+	}
+	if _, ok := r.Profiles[h.Profile]; !ok && h.Profile != "" {
 		to := r.profileReplacing(h.Profile)
 		if to == "" {
 			return nil, fmt.Errorf("profile %s no longer exists and nothing replaces it; pick one with overdrive host profile NAME", h.Profile)
@@ -60,15 +69,7 @@ func (r *Repo) FixHost(h *Host) (*HostFix, error) {
 // An extension that is not cloned yet says nothing about its IDs.
 func (r *Repo) namespaceLoaded(id string) bool {
 	ns, _, _ := strings.Cut(id, "/")
-	if ns == "desktop" || ns == "system" {
-		return true
-	}
-	for _, m := range r.Modules {
-		if m.Origin == ns {
-			return true
-		}
-	}
-	return false
+	return ns == "desktop" || ns == "system" || r.extensions[ns]
 }
 
 func (r *Repo) profileReplacing(name string) string {

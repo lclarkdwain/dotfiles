@@ -267,6 +267,7 @@ type updateRun struct {
 	snapper bool
 	// removable is what offerCleanup left installed, for the page's REMOVE.
 	removable []string
+	writeHost func() error // the agreed host rewrite, written once the new modules are in place
 }
 
 func (env *Env) startRun(lane update.Lane, steps int) (*updateRun, error) {
@@ -629,8 +630,18 @@ func updateOverdrive(env *Env, s *setup, all, review bool) int {
 	u.prog.Set(update.PhaseOverdrive, "Pulling")
 	for _, p := range pulls {
 		if _, err := stepExec(env, []string{"git", "-C", p.Dir, "merge", "--ff-only", "--quiet", "@{u}"}, false); err != nil {
+			if u.writeHost != nil {
+				env.Out.Note("warn", "the host file was not rewritten; once the pull goes through, overdrive host fix rewrites it")
+			}
 			return u.finish(ExitFailed, p.Name+": git merge --ff-only: "+err.Error())
 		}
+	}
+	// the checkout is live: the host file follows it now, whatever fails later
+	if u.writeHost != nil {
+		if err := u.writeHost(); err != nil {
+			return u.finish(ExitFailed, "writing the host file: "+err.Error())
+		}
+		u.writeHost = nil
 	}
 	return env.buildInstallApply(s, u, all)
 }
@@ -673,7 +684,8 @@ func updateRelease(env *Env, s *setup, all bool) int {
 		}
 	}
 	s.checkout = src
-	if code, stop := env.fixHostAgainst(s, u, src, "Rewrite the host file and install?", "nothing installed"); stop {
+	// first: the terminal check resolves the new modules against the rewritten host
+	if code, stop := env.fixHostAgainst(s, u, src, nil, "Rewrite the host file and install?", "nothing installed"); stop {
 		return code
 	}
 	if why := env.headlessRefusal(s); why != "" {
@@ -774,6 +786,11 @@ func (env *Env) buildInstallApply(s *setup, u *updateRun, all bool) int {
 			if _, err := stepExec(env, pacman, false); err != nil {
 				return u.finish(ExitFailed, "pacman -U: "+err.Error())
 			}
+		}
+	}
+	if u.writeHost != nil {
+		if err := u.writeHost(); err != nil {
+			return u.finish(ExitFailed, "writing the host file: "+err.Error())
 		}
 	}
 	u.prog.Set(update.PhaseApply, "Applying")

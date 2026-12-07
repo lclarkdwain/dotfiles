@@ -26,13 +26,13 @@ func hostFix(env *Env, args []string) int {
 		return ExitUsage
 	}
 	return env.changeHost(func(s *setup, data []byte) ([]byte, []string, error) {
-		return fixedHost(s.repo, s.host, data)
+		return fixedHost(s.repo, s.host, data, nil)
 	}, *planOnly, *noApply)
 }
 
 // fixedHost is data with repo's HostFix applied, one key's line at a time.
-func fixedHost(repo *manifest.Repo, h *manifest.Host, data []byte) ([]byte, []string, error) {
-	f, err := repo.FixHost(h)
+func fixedHost(repo *manifest.Repo, h *manifest.Host, data []byte, keep func(string) bool) ([]byte, []string, error) {
+	f, err := repo.FixHost(h, keep)
 	if err != nil || len(f.Changes) == 0 {
 		return data, nil, err
 	}
@@ -62,9 +62,12 @@ var incomingTree = func(env *Env, dir, rev, name string) (string, error) {
 		return "", err
 	}
 	tree, tar := filepath.Join(tmp, name), filepath.Join(tmp, "src.tar")
+	if err := os.MkdirAll(tree, 0o755); err != nil {
+		os.RemoveAll(tmp)
+		return "", err
+	}
 	for _, step := range [][]string{
 		{"git", "-C", dir, "archive", "--format=tar", "-o", tar, rev},
-		{"mkdir", "-p", tree},
 		{"tar", "-xf", tar, "-C", tree},
 	} {
 		if out, err := env.Run.Output(env.Ctx, step[0], step[1:]...); err != nil {
@@ -76,9 +79,8 @@ var incomingTree = func(env *Env, dir, rev, name string) (string, error) {
 	return tree, nil
 }
 
-// fixHostBeforePull checks the host file against the incoming commits, before anything is
-// snapshotted or pulled: names they rename or remove are listed and, on yes, rewritten (with a
-// backup); on no, nothing is pulled. stop says the run ends here with code.
+// fixHostBeforePull checks the host file against the incoming commits before anything is
+// snapshotted or pulled; stop says the run ends here with code.
 func (env *Env) fixHostBeforePull(s *setup, u *updateRun, pulls []pull) (code int, stop bool) {
 	dir := s.checkout
 	saved := env.previews
@@ -94,22 +96,53 @@ func (env *Env) fixHostBeforePull(s *setup, u *updateRun, pulls []pull) (code in
 		}
 	}()
 	for _, p := range pulls {
-		tree, err := incomingTree(env, p.Dir, "@{u}", p.Name)
+		name := p.Ext
+		if name == "" {
+			name = "overdrive"
+		}
+		tree, err := incomingTree(env, p.Dir, "@{u}", name)
 		if err != nil {
 			return u.finish(ExitFailed, "reading the incoming "+p.Name+": "+err.Error()), true
 		}
 		tmps = append(tmps, tree)
-		if p.Dir == s.checkout {
+		if p.Ext == "" {
 			dir = tree
 		} else {
-			env.previews[p.Name] = tree
+			env.previews[p.Ext] = tree
 		}
 	}
-	return env.fixHostAgainst(s, u, dir, "Rewrite the host file and pull?", "nothing pulled")
+	return env.fixHostAgainst(s, u, dir, env.uncommittedModule(s), "Rewrite the host file and pull?", "nothing pulled")
 }
 
-// fixHostAgainst checks the host file against the modules in dir and rewrites it on yes.
-func (env *Env) fixHostAgainst(s *setup, u *updateRun, dir, question, declined string) (code int, stop bool) {
+// uncommittedModule reports modules that exist in the working tree but not in its HEAD: an
+// incoming tree, which has commits only, lacks them, and that does not make them removed.
+func (env *Env) uncommittedModule(s *setup) func(string) bool {
+	return func(id string) bool {
+		m := s.repo.Modules[id]
+		if m == nil {
+			return false
+		}
+		top := s.checkout
+		if m.Origin != "" {
+			top = env.extensionPath(m.Origin, s.host.Extensions[m.Origin])
+		}
+		top, err1 := filepath.EvalSymlinks(top)
+		dir, err2 := filepath.EvalSymlinks(m.Dir)
+		if err1 != nil || err2 != nil {
+			return false
+		}
+		rel, err := filepath.Rel(top, filepath.Join(dir, "module.toml"))
+		if err != nil || !filepath.IsLocal(rel) {
+			return false
+		}
+		// empty output with no error is the one answer that means "not in HEAD"
+		out, err := env.gitIn(top, "ls-tree", "--name-only", "HEAD", "--", filepath.ToSlash(rel))
+		return err == nil && out == ""
+	}
+}
+
+// fixHostAgainst asks to rewrite the host file for the modules in dir; on yes u.writeHost holds the write.
+func (env *Env) fixHostAgainst(s *setup, u *updateRun, dir string, keep func(string) bool, question, declined string) (code int, stop bool) {
 	repo, err := env.loadModules(s.host, dir, s.checkout, true)
 	if err != nil {
 		return u.finish(ExitFailed, "loading the incoming modules: "+err.Error()), true
@@ -119,7 +152,7 @@ func (env *Env) fixHostAgainst(s *setup, u *updateRun, dir, question, declined s
 	if err != nil {
 		return u.finish(ExitFailed, err.Error()), true
 	}
-	text, changes, err := fixedHost(repo, s.host, old)
+	text, changes, err := fixedHost(repo, s.host, old, keep)
 	if err != nil {
 		return u.finish(ExitRefused, err.Error()+"; "+declined), true
 	}
@@ -139,17 +172,20 @@ func (env *Env) fixHostAgainst(s *setup, u *updateRun, dir, question, declined s
 	if err != nil {
 		return u.finish(ExitFailed, "the rewrite would break the host file: "+err.Error()), true
 	}
-	backup, err := env.backupHost(old)
-	if err == nil {
-		var st os.FileInfo
-		if st, err = os.Stat(path); err == nil {
+	s.host = nh
+	u.writeHost = func() error {
+		backup, err := env.backupHost(old)
+		if err != nil {
+			return err
+		}
+		st, err := os.Stat(path)
+		if err == nil {
 			err = fsops.WriteFile(path, text, st.Mode().Perm())
 		}
+		if err == nil {
+			o.Printf("wrote %s (old copy: %s)\n", env.Roots.ContractVars(path), env.Roots.ContractVars(backup))
+		}
+		return err
 	}
-	if err != nil {
-		return u.finish(ExitFailed, err.Error()), true
-	}
-	o.Printf("wrote %s (old copy: %s)\n", env.Roots.ContractVars(path), env.Roots.ContractVars(backup))
-	s.host = nh
 	return 0, false
 }

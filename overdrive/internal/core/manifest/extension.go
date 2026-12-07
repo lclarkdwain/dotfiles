@@ -88,6 +88,10 @@ func (r *Repo) AddExtension(name, dir string) ([]string, error) {
 		}
 		return nil, err
 	}
+	if r.extensions == nil {
+		r.extensions = map[string]bool{}
+	}
+	r.extensions[name] = true
 	return notes, nil
 }
 
