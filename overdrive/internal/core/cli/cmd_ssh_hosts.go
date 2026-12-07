@@ -114,7 +114,7 @@ func hostFlags(env *Env, name string, args []string) (host string, port int, cod
 		return "", 0, code, false
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintf(env.Stderr, "overdrive %s: give one HOST\n", name)
+		fmt.Fprintf(env.Errw(), "overdrive %s: give one HOST\n", name)
 		return "", 0, ExitUsage, false
 	}
 	return fs.Arg(0), *p, 0, true

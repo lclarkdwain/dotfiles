@@ -61,7 +61,7 @@ func sshPassphrase(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive ssh passphrase: give one ALIAS")
+		fmt.Fprintln(env.Errw(), "overdrive ssh passphrase: give one ALIAS")
 		return ExitUsage
 	}
 	if err := env.sshWritable(); err != nil {
@@ -119,7 +119,7 @@ func sshRotate(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive ssh rotate: give one ALIAS")
+		fmt.Fprintln(env.Errw(), "overdrive ssh rotate: give one ALIAS")
 		return ExitUsage
 	}
 	o, alias, dir := env.Out, fs.Arg(0), env.sshDir()

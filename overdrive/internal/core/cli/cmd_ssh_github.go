@@ -196,7 +196,7 @@ func sshGitHubRemove(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive ssh github remove: give one key ID or fingerprint")
+		fmt.Fprintln(env.Errw(), "overdrive ssh github remove: give one key ID or fingerprint")
 		return ExitUsage
 	}
 	if err := env.sshWritable(); err != nil {

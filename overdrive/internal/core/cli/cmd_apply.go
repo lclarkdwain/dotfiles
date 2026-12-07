@@ -96,7 +96,7 @@ func cmdApply(env *Env, args []string) int {
 	}
 	env.noEnable = *noEnable
 	if fs.NArg() > 0 {
-		fmt.Fprintf(env.Stderr, "overdrive apply: unexpected argument %q\n", fs.Arg(0))
+		fmt.Fprintf(env.Errw(), "overdrive apply: unexpected argument %q\n", fs.Arg(0))
 		return ExitUsage
 	}
 	preview := *planOnly || env.Global.DryRun
@@ -152,7 +152,7 @@ func cmdUninstall(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() == 0 {
-		fmt.Fprintln(env.Stderr, "overdrive uninstall: name at least one module")
+		fmt.Fprintln(env.Errw(), "overdrive uninstall: name at least one module")
 		return ExitUsage
 	}
 	preview := *planOnly || env.Global.DryRun

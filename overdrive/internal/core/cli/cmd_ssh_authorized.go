@@ -128,7 +128,7 @@ func sshRevoke(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive ssh revoke: give one DEVICE")
+		fmt.Fprintln(env.Errw(), "overdrive ssh revoke: give one DEVICE")
 		return ExitUsage
 	}
 	if err := env.sshWritable(); err != nil {

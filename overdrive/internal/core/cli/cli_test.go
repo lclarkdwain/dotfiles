@@ -86,3 +86,41 @@ func TestVerboseIsAFlagNotAnOption(t *testing.T) {
 		t.Fatalf("Verbose = %d, args %v", g.Verbose, fs.Args())
 	}
 }
+
+func TestJSONEnvelopeAlways(t *testing.T) {
+	withFake(t, &run.Fake{})
+	for _, c := range []struct {
+		args []string
+		code int
+		msg  string
+	}{
+		{[]string{"--json", "nope"}, ExitUsage, `unknown command "nope"`},
+		{[]string{"--json", "--root", t.TempDir(), "apply", "--plan"}, ExitFailed, "host"},
+		{[]string{"--json", "host", "bogus"}, ExitUsage, `unknown subcommand "bogus"`},
+		{[]string{"--json", "doctor", "--no-such-flag"}, ExitUsage, "flag provided but not defined"},
+		{[]string{"doctor", "--json", "extra"}, ExitUsage, `unexpected argument "extra"`},
+		{[]string{"--json", "--bogus"}, ExitUsage, "flag provided but not defined"},
+		{[]string{"--json"}, ExitUsage, "no command given"},
+	} {
+		code, out, _ := runCLI(t, c.args...)
+		var env struct {
+			Exit     int
+			Messages []Message
+		}
+		if err := json.Unmarshal([]byte(out), &env); err != nil {
+			t.Errorf("%v: no envelope: %v\n%s", c.args, err, out)
+			continue
+		}
+		if code != c.code || env.Exit != c.code || len(env.Messages) == 0 || env.Messages[0].Level != "error" || !strings.Contains(env.Messages[0].Text, c.msg) {
+			t.Errorf("%v: exit %d, envelope %+v", c.args, code, env)
+		}
+	}
+}
+
+func TestJSONHelpIsAnEnvelope(t *testing.T) {
+	code, out, errOut := runCLI(t, "--json", "help")
+	var env struct{ Exit int }
+	if err := json.Unmarshal([]byte(out), &env); err != nil || code != ExitOK || !strings.Contains(errOut, "usage:") {
+		t.Errorf("exit %d, %v\nstdout %s", code, err, out)
+	}
+}

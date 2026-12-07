@@ -296,7 +296,7 @@ func privHomeNetworks(env *Env, args []string) int {
 		uuid = *remove
 	}
 	if (*add == "") == (*remove == "") {
-		fmt.Fprintln(env.Stderr, "overdrive priv home-networks: --add UUID or --remove UUID")
+		fmt.Fprintln(env.Errw(), "overdrive priv home-networks: --add UUID or --remove UUID")
 		return ExitUsage
 	}
 	file := env.Roots.SysPath(homeNetworksFile)

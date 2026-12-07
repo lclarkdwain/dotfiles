@@ -71,7 +71,7 @@ func extensionCheck(env *Env, args []string) int {
 		return code
 	}
 	if fset.NArg() > 1 {
-		fmt.Fprintln(env.Stderr, "overdrive extension check: give at most one NAME or PATH")
+		fmt.Fprintln(env.Errw(), "overdrive extension check: give at most one NAME or PATH")
 		return ExitUsage
 	}
 	dir := "."
@@ -80,7 +80,7 @@ func extensionCheck(env *Env, args []string) int {
 	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
-		fmt.Fprintf(env.Stderr, "overdrive extension check: %v\n", err)
+		fmt.Fprintf(env.Errw(), "overdrive extension check: %v\n", err)
 		return ExitUsage
 	}
 	o := env.Out

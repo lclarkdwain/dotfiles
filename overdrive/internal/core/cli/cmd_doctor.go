@@ -43,7 +43,7 @@ func cmdDoctor(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(env.Stderr, "overdrive doctor: unexpected argument %q\n", fs.Arg(0))
+		fmt.Fprintf(env.Errw(), "overdrive doctor: unexpected argument %q\n", fs.Arg(0))
 		return ExitUsage
 	}
 	o := env.Out
@@ -237,7 +237,7 @@ func doctorDismissal(env *Env, sub string, args []string) int {
 		want = 0
 	}
 	if fs.NArg() != want {
-		fmt.Fprintf(env.Stderr, "overdrive doctor %s: takes %d argument(s)\n", sub, want)
+		fmt.Fprintf(env.Errw(), "overdrive doctor %s: takes %d argument(s)\n", sub, want)
 		return ExitUsage
 	}
 	o := env.Out
@@ -308,7 +308,7 @@ func doctorHistory(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(env.Stderr, "overdrive doctor history: unexpected argument %q\n", fs.Arg(0))
+		fmt.Fprintf(env.Errw(), "overdrive doctor history: unexpected argument %q\n", fs.Arg(0))
 		return ExitUsage
 	}
 	o := env.Out

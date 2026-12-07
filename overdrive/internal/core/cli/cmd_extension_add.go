@@ -41,7 +41,7 @@ func extensionAdd(env *Env, args []string) int {
 	}
 	o := env.Out
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive extension add: give one URL")
+		fmt.Fprintln(env.Errw(), "overdrive extension add: give one URL")
 		return ExitUsage
 	}
 	fail := func(err error) int { o.Note("error", "%v", err); return o.Finish(ExitFailed, nil) }

@@ -94,7 +94,7 @@ func cmdUpdate(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(env.Stderr, "overdrive update: unexpected argument %q\n", fs.Arg(0))
+		fmt.Fprintf(env.Errw(), "overdrive update: unexpected argument %q\n", fs.Arg(0))
 		return ExitUsage
 	}
 	if *check {

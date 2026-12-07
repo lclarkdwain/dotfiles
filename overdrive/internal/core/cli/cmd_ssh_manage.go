@@ -103,11 +103,11 @@ func sshRemove(env *Env, args []string) int {
 	o := env.Out
 	fail := func(err error) int { return env.RefuseOrFail(err) }
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive ssh remove: give one ALIAS")
+		fmt.Fprintln(env.Errw(), "overdrive ssh remove: give one ALIAS")
 		return ExitUsage
 	}
 	if *destroy && !*withKey {
-		fmt.Fprintln(env.Stderr, "overdrive ssh remove: --destroy goes with --key")
+		fmt.Fprintln(env.Errw(), "overdrive ssh remove: --destroy goes with --key")
 		return ExitUsage
 	}
 	if err := env.sshWritable(); err != nil {
@@ -296,7 +296,7 @@ func sshAdopt(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive ssh adopt: give one ALIAS")
+		fmt.Fprintln(env.Errw(), "overdrive ssh adopt: give one ALIAS")
 		return ExitUsage
 	}
 	o := env.Out

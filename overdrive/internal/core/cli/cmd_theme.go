@@ -146,7 +146,7 @@ func themeSet(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive theme set: name exactly one scheme (see theme list)")
+		fmt.Fprintln(env.Errw(), "overdrive theme set: name exactly one scheme (see theme list)")
 		return ExitUsage
 	}
 	if err := env.themeWritable(); err != nil {
@@ -214,19 +214,19 @@ func themeNew(env *Env, args []string) int {
 	}
 	a := fs.Args()
 	if len(a) != 2 && len(a) != 3 || !schemeName.MatchString(a[0]) {
-		fmt.Fprintln(env.Stderr, "usage: overdrive theme new NAME HUE|mono [BASE_HUE]  (NAME: a-z, 0-9, -)")
+		fmt.Fprintln(env.Errw(), "usage: overdrive theme new NAME HUE|mono [BASE_HUE]  (NAME: a-z, 0-9, -)")
 		return ExitUsage
 	}
 	// dynamic.toml would never be read, and signal is the base every scheme derives from
 	if a[0] == "dynamic" || a[0] == "signal" {
-		fmt.Fprintf(env.Stderr, "overdrive theme new: %s is reserved; pick another name\n", a[0])
+		fmt.Fprintf(env.Errw(), "overdrive theme new: %s is reserved; pick another name\n", a[0])
 		return ExitUsage
 	}
 	var accent, baseHue *float64
 	if a[1] != "mono" {
 		v, err := parseHue(a[1])
 		if err != nil {
-			fmt.Fprintf(env.Stderr, "overdrive theme new: HUE: %v\n", err)
+			fmt.Fprintf(env.Errw(), "overdrive theme new: HUE: %v\n", err)
 			return ExitUsage
 		}
 		accent = &v
@@ -234,7 +234,7 @@ func themeNew(env *Env, args []string) int {
 	if len(a) == 3 {
 		v, err := parseHue(a[2])
 		if err != nil {
-			fmt.Fprintf(env.Stderr, "overdrive theme new: BASE_HUE: %v\n", err)
+			fmt.Fprintf(env.Errw(), "overdrive theme new: BASE_HUE: %v\n", err)
 			return ExitUsage
 		}
 		baseHue = &v
@@ -285,7 +285,7 @@ func themeRenderCmd(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(env.Stderr, "overdrive theme render: unexpected argument %q (theme set NAME picks a scheme)\n", fs.Arg(0))
+		fmt.Fprintf(env.Errw(), "overdrive theme render: unexpected argument %q (theme set NAME picks a scheme)\n", fs.Arg(0))
 		return ExitUsage
 	}
 	if err := env.themeWritable(); err != nil {

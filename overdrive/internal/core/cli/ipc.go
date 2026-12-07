@@ -61,12 +61,13 @@ func (env *Env) launch(name string, args ...string) error {
 func (env *Env) Passthrough(name string, args ...string) int {
 	c := exec.CommandContext(env.Ctx, name, args...)
 	c.Stdin, c.Stdout, c.Stderr = env.Stdin, env.Stdout, env.Stderr
+	env.Out.raw = true
 	if err := c.Run(); err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
 			return ee.ExitCode()
 		}
-		fmt.Fprintf(env.Stderr, "overdrive: %v\n", err)
+		fmt.Fprintf(env.Errw(), "overdrive: %v\n", err)
 		return ExitFailed
 	}
 	return ExitOK

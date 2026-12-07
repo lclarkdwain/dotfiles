@@ -24,7 +24,7 @@ func moduleSet(env *Env, args []string, verb string) int {
 		return code
 	}
 	if fs.NArg() == 0 {
-		fmt.Fprintf(env.Stderr, "overdrive module %s: name one or more modules\n", verb)
+		fmt.Fprintf(env.Errw(), "overdrive module %s: name one or more modules\n", verb)
 		return ExitUsage
 	}
 	var wants []moduleWant
@@ -33,7 +33,7 @@ func moduleSet(env *Env, args []string, verb string) int {
 		if verb == "set" {
 			id, state, ok := strings.Cut(a, "=")
 			if !ok || (state != "on" && state != "off") {
-				fmt.Fprintf(env.Stderr, "overdrive module set: %q is not ID=on or ID=off\n", a)
+				fmt.Fprintf(env.Errw(), "overdrive module set: %q is not ID=on or ID=off\n", a)
 				return ExitUsage
 			}
 			w = moduleWant{id: id, on: state == "on"}

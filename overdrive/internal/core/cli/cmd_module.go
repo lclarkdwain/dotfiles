@@ -132,7 +132,7 @@ func moduleInfoCmd(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive module info: name exactly one module")
+		fmt.Fprintln(env.Errw(), "overdrive module info: name exactly one module")
 		return ExitUsage
 	}
 	s, code := env.load(false, true)

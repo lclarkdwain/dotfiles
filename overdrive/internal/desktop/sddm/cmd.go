@@ -36,7 +36,7 @@ func privSddmSync(env *cli.Env, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive priv sddm-sync: name the user")
+		fmt.Fprintln(env.Errw(), "overdrive priv sddm-sync: name the user")
 		return cli.ExitUsage
 	}
 	o := env.Out

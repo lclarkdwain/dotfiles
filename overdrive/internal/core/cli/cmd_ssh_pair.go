@@ -52,13 +52,13 @@ func sshPair(env *Env, args []string) int {
 	}
 	if *allow {
 		if fs.NArg() != 0 {
-			fmt.Fprintln(env.Stderr, "overdrive ssh pair --allow takes no HOST")
+			fmt.Fprintln(env.Errw(), "overdrive ssh pair --allow takes no HOST")
 			return ExitUsage
 		}
 		return env.pairAllow()
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive ssh pair: give HOST (the other machine, e.g. desk.local), or --allow on it")
+		fmt.Fprintln(env.Errw(), "overdrive ssh pair: give HOST (the other machine, e.g. desk.local), or --allow on it")
 		return ExitUsage
 	}
 	return env.pairWith(fs.Arg(0))

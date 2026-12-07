@@ -40,7 +40,7 @@ func devCheck(env *Env, args []string) int {
 	}
 	repo, err := devcheck.TopLevel(env.Ctx, env.Run)
 	if err != nil || repo == "" {
-		fmt.Fprintf(env.Stderr, "overdrive dev check: not inside a git repository: %v\n", err)
+		fmt.Fprintf(env.Errw(), "overdrive dev check: not inside a git repository: %v\n", err)
 		return ExitFailed
 	}
 
@@ -49,7 +49,7 @@ func devCheck(env *Env, args []string) int {
 	case fset.NArg() > 0:
 		files, err = expand(repo, fset.Args())
 		if err != nil {
-			fmt.Fprintf(env.Stderr, "overdrive dev check: %v\n", err)
+			fmt.Fprintf(env.Errw(), "overdrive dev check: %v\n", err)
 			return ExitUsage
 		}
 	case *staged:
@@ -58,7 +58,7 @@ func devCheck(env *Env, args []string) int {
 		files, err = devcheck.TrackedFiles(env.Ctx, env.Run, repo)
 	}
 	if err != nil {
-		fmt.Fprintf(env.Stderr, "overdrive dev check: listing files: %v\n", err)
+		fmt.Fprintf(env.Errw(), "overdrive dev check: listing files: %v\n", err)
 		return ExitFailed
 	}
 
@@ -81,7 +81,7 @@ func devCheck(env *Env, args []string) int {
 	if *staged || *rng != "" {
 		diff, err := devcheck.Diff(env.Ctx, env.Run, repo, *rng)
 		if err != nil {
-			fmt.Fprintf(env.Stderr, "overdrive dev check: reading the diff: %v\n", err)
+			fmt.Fprintf(env.Errw(), "overdrive dev check: reading the diff: %v\n", err)
 			return ExitFailed
 		}
 		res.Problems = append(res.Problems, devcheck.ScanDiff(diff, devcheck.Denylist(env.Ctx, env.Run, repo))...)
@@ -139,12 +139,12 @@ func devCommitMsg(env *Env, args []string) int {
 		return code
 	}
 	if fset.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "usage: overdrive dev commit-msg FILE")
+		fmt.Fprintln(env.Errw(), "usage: overdrive dev commit-msg FILE")
 		return ExitUsage
 	}
 	b, err := os.ReadFile(fset.Arg(0))
 	if err != nil {
-		fmt.Fprintf(env.Stderr, "overdrive dev commit-msg: %v\n", err)
+		fmt.Fprintf(env.Errw(), "overdrive dev commit-msg: %v\n", err)
 		return ExitFailed
 	}
 	reasons := devcheck.CommitMsg(string(b))

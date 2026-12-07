@@ -43,7 +43,7 @@ func cmdBuild(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(env.Stderr, "overdrive build: unexpected argument %q\n", fs.Arg(0))
+		fmt.Fprintf(env.Errw(), "overdrive build: unexpected argument %q\n", fs.Arg(0))
 		return ExitUsage
 	}
 	o := env.Out

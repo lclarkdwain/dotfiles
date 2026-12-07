@@ -70,7 +70,8 @@ func (c counter) IsBoolFlag() bool { return true }
 
 // Env is what a command runs with.
 type Env struct {
-	noEnable bool // apply --no-enable
+	noEnable bool        // apply --no-enable
+	said     *headWriter // overdrive's own stderr messages, for the --json envelope
 	// previews are temporary clones of extensions a preview shows before they are cloned for real.
 	previews map[string]string
 	answers  *bufio.Reader // stdin, once a command has asked something
@@ -109,45 +110,72 @@ func Register(c Command) {
 // Main runs the CLI and returns the process exit code.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	g := &Global{}
+	said := &headWriter{max: 4096}
 	fs := flag.NewFlagSet("overdrive", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs.SetOutput(io.MultiWriter(stderr, said))
 	g.register(fs)
 	fs.Usage = func() { usage(stderr) }
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return ExitOK
+	err := fs.Parse(args)
+	// before a command runs, with --json set, every return is an envelope too
+	early := func(name string, code int) int {
+		if !g.JSON {
+			return code
 		}
-		return ExitUsage
+		o := newOutput(name, g, stdout, stderr)
+		if line := said.firstLine(); code != ExitOK && line != "" {
+			o.Note("error", "%s", line)
+		}
+		return o.Finish(code, nil)
+	}
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return early("help", ExitOK)
+		}
+		return early("", ExitUsage)
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
+		fmt.Fprintln(said, "no command given")
 		usage(stderr)
-		return ExitUsage
+		return early("", ExitUsage)
 	}
 	name := rest[0]
 	if name == "help" {
+		if g.JSON {
+			usage(stderr)
+			return early("help", ExitOK)
+		}
 		usage(stdout)
 		return ExitOK
+	}
+	out := newOutput(name, g, stdout, stderr)
+	// with --json the reason goes in the envelope, where a client reads it
+	fail := func(code int, msg string) int {
+		if g.JSON {
+			out.Note("error", "%s", msg)
+			return out.Finish(code, nil)
+		}
+		fmt.Fprintln(stderr, "overdrive: "+msg)
+		return code
 	}
 	cmd, ok := commands[name]
 	if i, isIface := interfaces.Lookup(name); !ok && isIface {
 		cmd, ok = interfaceCommand(i), true
 	}
 	if !ok {
-		fmt.Fprintf(stderr, "overdrive: unknown command %q\n", name)
-		usage(stderr)
-		return ExitUsage
+		if !g.JSON {
+			defer usage(stderr)
+		}
+		return fail(ExitUsage, fmt.Sprintf("unknown command %q", name))
 	}
 	// priv and priv-install are the root side; dev only reads the checkout, and CI runs it in a
 	// root container.
 	if geteuid() == 0 && name != "priv" && name != "priv-install" && name != "dev" {
-		fmt.Fprintln(stderr, "overdrive: refusing to run as root; it runs as your user and uses sudo per step")
-		return ExitRefused
+		return fail(ExitRefused, "refusing to run as root; it runs as your user and uses sudo per step")
 	}
 	roots, err := root.Resolve(g.Root)
 	if err != nil {
-		fmt.Fprintf(stderr, "overdrive: %v\n", err)
-		return ExitUsage
+		return fail(ExitUsage, err.Error())
 	}
 	env := &Env{
 		Ctx:    context.Background(),
@@ -157,15 +185,55 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		Stdin:  stdin,
 		Stdout: stdout,
 		Stderr: stderr,
+		said:   said,
 	}
-	env.Out = newOutput(name, g, stdout, stderr)
-	return cmd.Run(env, rest[1:])
+	env.Out = out
+	code := cmd.Run(env, rest[1:])
+	if g.JSON && !out.finished && !out.raw {
+		// a usage error is printed, not noted: its first line is the reason
+		if line := said.firstLine(); code != ExitOK && line != "" && !out.hasErrors() {
+			out.Note("error", "%s", line)
+		}
+		return out.Finish(code, nil)
+	}
+	return code
+}
+
+// Errw is where overdrive writes its own messages (usage errors and the like): stderr, and kept
+// for the --json envelope. Children get env.Stderr itself, never this.
+func (env *Env) Errw() io.Writer {
+	if env.said == nil {
+		return env.Stderr
+	}
+	return io.MultiWriter(env.Stderr, env.said)
+}
+
+// headWriter keeps the first max bytes written to it.
+type headWriter struct {
+	buf []byte
+	max int
+}
+
+func (w *headWriter) Write(p []byte) (int, error) {
+	if room := w.max - len(w.buf); room > 0 {
+		w.buf = append(w.buf, p[:min(room, len(p))]...)
+	}
+	return len(p), nil
+}
+
+func (w *headWriter) firstLine() string {
+	for _, l := range strings.Split(string(w.buf), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			return l
+		}
+	}
+	return ""
 }
 
 // Flags returns a FlagSet for a command that also accepts the global flags.
 func (env *Env) Flags(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet("overdrive "+name, flag.ContinueOnError)
-	fs.SetOutput(env.Stderr)
+	fs.SetOutput(env.Errw())
 	env.Global.register(fs)
 	return fs
 }
@@ -202,9 +270,9 @@ func usage(w io.Writer) {
 // UnknownSub reports an unknown or missing subcommand.
 func UnknownSub(env *Env, cmd string, args []string, subs ...string) int {
 	if len(args) == 0 {
-		fmt.Fprintf(env.Stderr, "overdrive %s: missing subcommand (%s)\n", cmd, strings.Join(subs, ", "))
+		fmt.Fprintf(env.Errw(), "overdrive %s: missing subcommand (%s)\n", cmd, strings.Join(subs, ", "))
 	} else {
-		fmt.Fprintf(env.Stderr, "overdrive %s: unknown subcommand %q (%s)\n", cmd, args[0], strings.Join(subs, ", "))
+		fmt.Fprintf(env.Errw(), "overdrive %s: unknown subcommand %q (%s)\n", cmd, args[0], strings.Join(subs, ", "))
 	}
 	return ExitUsage
 }

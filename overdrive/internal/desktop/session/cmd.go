@@ -124,17 +124,17 @@ func shellRun(env *cli.Env) int {
 	}
 	h, err := Adopt(env.Roots, os.Getenv("HYPRLAND_INSTANCE_SIGNATURE"))
 	if err != nil {
-		fmt.Fprintf(env.Stderr, "overdrive shell run: %v\n", err)
+		fmt.Fprintf(env.Errw(), "overdrive shell run: %v\n", err)
 		return cli.ExitFailed
 	}
 	qs, err := exec.LookPath("qs")
 	if err != nil {
-		fmt.Fprintln(env.Stderr, "overdrive shell run: qs (quickshell) is not installed")
+		fmt.Fprintln(env.Errw(), "overdrive shell run: qs (quickshell) is not installed")
 		return cli.ExitFailed
 	}
 	// -n: a second copy exits at once instead of doubling the shell. No -d: systemd supervises it.
 	err = syscall.Exec(qs, []string{"qs", "-c", "overdrive", "-n"}, Env(os.Environ(), h))
-	fmt.Fprintf(env.Stderr, "overdrive shell run: exec qs: %v\n", err)
+	fmt.Fprintf(env.Errw(), "overdrive shell run: exec qs: %v\n", err)
 	return cli.ExitFailed
 }
 
@@ -150,7 +150,7 @@ func lockScreen(env *cli.Env) int {
 	if _, err := env.Run.Output(env.Ctx, "pidof", "hyprlock"); err == nil {
 		return cli.ExitOK
 	}
-	fmt.Fprintln(env.Stderr, "overdrive lock: the shell did not lock; starting hyprlock")
+	fmt.Fprintln(env.Errw(), "overdrive lock: the shell did not lock; starting hyprlock")
 	return env.Passthrough("hyprlock")
 }
 

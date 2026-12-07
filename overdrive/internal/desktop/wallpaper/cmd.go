@@ -47,7 +47,7 @@ func cmdWallpaper(env *cli.Env, args []string) int {
 	switch args[0] {
 	case "set":
 		if fs.NArg() != 1 {
-			fmt.Fprintln(env.Stderr, "overdrive wallpaper set: name one image")
+			fmt.Fprintln(env.Errw(), "overdrive wallpaper set: name one image")
 			return cli.ExitUsage
 		}
 		img, err := Set(env.Roots, fs.Arg(0))

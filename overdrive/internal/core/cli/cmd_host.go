@@ -88,7 +88,7 @@ func hostProfile(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive host profile: name one profile")
+		fmt.Fprintln(env.Errw(), "overdrive host profile: name one profile")
 		return ExitUsage
 	}
 	name := fs.Arg(0)

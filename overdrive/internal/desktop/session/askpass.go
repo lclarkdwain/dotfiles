@@ -31,7 +31,7 @@ func askpass(env *cli.Env, args []string) int {
 	}
 	secret, err := askShell(env, prompt)
 	if err != nil {
-		fmt.Fprintf(env.Stderr, "overdrive-askpass: %v\n", err)
+		fmt.Fprintf(env.Errw(), "overdrive-askpass: %v\n", err)
 		return cli.ExitFailed
 	}
 	fmt.Fprintln(env.Stdout, secret)

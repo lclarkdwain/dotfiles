@@ -41,7 +41,7 @@ func cmdPrivInstall(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() == 0 {
-		fmt.Fprintln(env.Stderr, "overdrive priv-install: name the package files")
+		fmt.Fprintln(env.Errw(), "overdrive priv-install: name the package files")
 		return ExitUsage
 	}
 	o := env.Out
@@ -124,7 +124,7 @@ func privSnapshotCreate(env *Env, args []string) int {
 		return code
 	}
 	bad := func(msg string) int {
-		fmt.Fprintf(env.Stderr, "overdrive priv snapshot-create: %s\n", msg)
+		fmt.Fprintf(env.Errw(), "overdrive priv snapshot-create: %s\n", msg)
 		return ExitUsage
 	}
 	switch {

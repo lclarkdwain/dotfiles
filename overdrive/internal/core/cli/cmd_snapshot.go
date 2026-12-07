@@ -32,14 +32,14 @@ func cmdSnapshot(env *Env, args []string) int {
 		return snapshotList(env)
 	case "create":
 		if fs.NArg() != 1 {
-			fmt.Fprintln(env.Stderr, "overdrive snapshot create: give one description")
+			fmt.Fprintln(env.Errw(), "overdrive snapshot create: give one description")
 			return ExitUsage
 		}
 		return snapshotCreate(env, fs.Arg(0))
 	case "restore":
 		n, err := strconv.Atoi(fs.Arg(0))
 		if fs.NArg() != 1 || err != nil || n <= 0 {
-			fmt.Fprintln(env.Stderr, "overdrive snapshot restore: give a snapshot number; see: overdrive snapshot list")
+			fmt.Fprintln(env.Errw(), "overdrive snapshot restore: give a snapshot number; see: overdrive snapshot list")
 			return ExitUsage
 		}
 		return env.privStep("snapshot-restore", strconv.Itoa(n))
@@ -137,7 +137,7 @@ func (env *Env) rootStep(cmd string, inSandbox func(*Env, []string) int, a []str
 			}
 			return ee.ExitCode()
 		}
-		fmt.Fprintf(env.Stderr, "overdrive: %v\n", err)
+		fmt.Fprintf(env.Errw(), "overdrive: %v\n", err)
 		return ExitFailed
 	}
 	return ExitOK
@@ -212,7 +212,7 @@ func privSnapshotRestore(env *Env, args []string) int {
 	}
 	n, err := strconv.Atoi(fs.Arg(0))
 	if fs.NArg() != 1 || err != nil || n <= 0 {
-		fmt.Fprintln(env.Stderr, "overdrive priv snapshot-restore: give a snapshot number")
+		fmt.Fprintln(env.Errw(), "overdrive priv snapshot-restore: give a snapshot number")
 		return ExitUsage
 	}
 	r, done, err := env.restorer()

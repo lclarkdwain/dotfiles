@@ -408,7 +408,7 @@ func sshTestCmd(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive ssh test: give one ALIAS")
+		fmt.Fprintln(env.Errw(), "overdrive ssh test: give one ALIAS")
 		return ExitUsage
 	}
 	ok, who, detail := env.sshTest(fs.Arg(0))
@@ -429,7 +429,7 @@ func sshCopy(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive ssh copy: give one ALIAS")
+		fmt.Fprintln(env.Errw(), "overdrive ssh copy: give one ALIAS")
 		return ExitUsage
 	}
 	s, err := ssh.Resolve(env.Ctx, env.Run, filepath.Join(env.sshDir(), "config"), env.Roots.Home, fs.Arg(0))

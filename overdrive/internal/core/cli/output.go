@@ -26,6 +26,10 @@ type Output struct {
 	// stream is set once a command has printed JSON lines (questions, events); its result is then
 	// one line as well.
 	stream bool
+	// finished is set once the envelope is out; Main prints one for a command that returns
+	// without it, so --json always ends in one.
+	finished bool
+	raw      bool // a child wrote to stdout: no envelope after it
 }
 
 func newOutput(command string, g *Global, stdout, stderr io.Writer) *Output {
@@ -50,6 +54,15 @@ func (o *Output) Note(level, format string, args ...any) {
 	if !o.g.JSON {
 		fmt.Fprintf(o.stderr, "%s: %s\n", level, m.Text)
 	}
+}
+
+func (o *Output) hasErrors() bool {
+	for _, m := range o.messages {
+		if m.Level == "error" {
+			return true
+		}
+	}
+	return false
 }
 
 // Printf writes human output; it is silent in JSON mode.
@@ -79,6 +92,7 @@ func (o *Output) Finish(code int, data any) int {
 	if !o.stream {
 		enc.SetIndent("", "  ")
 	}
+	o.finished = true
 	if err := enc.Encode(env); err != nil {
 		fmt.Fprintf(o.stderr, "overdrive: writing JSON: %v\n", err)
 		return ExitFailed

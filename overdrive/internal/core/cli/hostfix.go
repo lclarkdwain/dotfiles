@@ -22,7 +22,7 @@ func hostFix(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(env.Stderr, "overdrive host fix: unexpected argument %q\n", fs.Arg(0))
+		fmt.Fprintf(env.Errw(), "overdrive host fix: unexpected argument %q\n", fs.Arg(0))
 		return ExitUsage
 	}
 	return env.changeHost(func(s *setup, data []byte) ([]byte, []string, error) {

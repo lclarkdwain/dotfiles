@@ -37,7 +37,7 @@ func cmdLogs(env *Env, args []string) int {
 	o := env.Out
 	mods, err := env.logModules(fs.Args())
 	if err != nil {
-		fmt.Fprintf(env.Stderr, "overdrive logs: %v\n", err)
+		fmt.Fprintf(env.Errw(), "overdrive logs: %v\n", err)
 		return ExitUsage
 	}
 	data := &logsData{Modules: []string{}, System: []string{}, User: []string{}}

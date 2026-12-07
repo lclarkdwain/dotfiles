@@ -76,7 +76,7 @@ func extensionRemove(env *Env, args []string) int {
 		return code
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "overdrive extension remove: name one extension")
+		fmt.Fprintln(env.Errw(), "overdrive extension remove: name one extension")
 		return ExitUsage
 	}
 	name := fs.Arg(0)
@@ -119,7 +119,7 @@ func extensionRemove(env *Env, args []string) int {
 		return code
 	}
 	if err := os.RemoveAll(clone); err != nil {
-		fmt.Fprintf(env.Stderr, "deleting the clone: %v\n", err)
+		fmt.Fprintf(env.Errw(), "deleting the clone: %v\n", err)
 		return ExitFailed
 	}
 	if !env.Out.JSON() {
