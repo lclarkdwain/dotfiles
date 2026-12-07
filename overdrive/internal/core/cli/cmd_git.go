@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,24 +38,52 @@ func gitIdentity(env *Env, args []string) int {
 	fs := env.Flags("git identity")
 	name := fs.String("name", "", "set the name in config.local")
 	email := fs.String("email", "", "set the email in config.local")
+	reset := fs.Bool("reset", false, "drop the name and email from config.local, so the earlier files apply again")
 	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
 	o, gitDir := env.Out, filepath.Join(env.Roots.Config, "git")
+	if *reset && (*name != "" || *email != "") {
+		o.Note("error", "--reset goes alone, without --name or --email")
+		return o.Finish(ExitUsage, nil)
+	}
+	if *reset {
+		if err := env.sshWritable(); err != nil {
+			return env.RefuseOrFail(err)
+		}
+		local := filepath.Join(gitDir, "config.local")
+		// a missing file has nothing to remove
+		if fileExists(local) {
+			for _, key := range []string{"user.name", "user.email"} {
+				// exit 5: the key was not set there, which is what --reset wants
+				if _, err := env.git("config", "--file", local, "--unset-all", key); err != nil {
+					var ee *run.ExitError
+					if !errors.As(err, &ee) || ee.Code != 5 {
+						o.Note("error", "%v", err)
+						return o.Finish(ExitFailed, nil)
+					}
+				}
+			}
+		}
+	}
 	if *name != "" || *email != "" {
 		if err := env.sshWritable(); err != nil {
 			return env.RefuseOrFail(err)
 		}
 		local := filepath.Join(gitDir, "config.local")
-		for key, v := range map[string]string{"user.name": *name, "user.email": *email} {
-			if v == "" {
-				continue
-			}
-			if strings.ContainsAny(v, "\n\"\\") {
-				o.Note("error", "%s: no newlines, quotes or backslashes", key)
+		set := [][2]string{{"user.name", *name}, {"user.email", *email}}
+		// both checked before either is written, so a bad one leaves config.local as it was
+		for _, kv := range set {
+			if strings.ContainsAny(kv[1], "\n\"\\") {
+				o.Note("error", "%s: no newlines, quotes or backslashes", kv[0])
 				return o.Finish(ExitUsage, nil)
 			}
-			if _, err := env.git("config", "--file", local, key, v); err != nil {
+		}
+		for _, kv := range set {
+			if kv[1] == "" {
+				continue
+			}
+			if _, err := env.git("config", "--file", local, kv[0], kv[1]); err != nil {
 				o.Note("error", "%v", err)
 				return o.Finish(ExitFailed, nil)
 			}
