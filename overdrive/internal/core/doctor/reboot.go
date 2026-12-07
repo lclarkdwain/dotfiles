@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -52,9 +53,45 @@ func waitingUnits(env *Env) []string {
 		return nil
 	}
 	sort.Strings(units)
-	out, _ := env.Run.Output(env.Ctx, "systemctl", append([]string{"show",
-		"-p", "Id,UnitFileState,ActiveState,ConditionTimestampMonotonic,InactiveExitTimestampMonotonic"}, units...)...)
+	var never []map[string]string
+	var targets []string
+	for _, p := range showUnits(env, "Id,UnitFileState,ActiveState,ConditionTimestampMonotonic,InactiveExitTimestampMonotonic,WantedBy,RequiredBy", units) {
+		if p["UnitFileState"] == "enabled" && p["ActiveState"] == "inactive" &&
+			p["ConditionTimestampMonotonic"] == "0" && p["InactiveExitTimestampMonotonic"] == "0" {
+			never = append(never, p)
+			targets = append(targets, wantedBy(p)...)
+		}
+	}
+	if len(never) == 0 {
+		return nil
+	}
+	active := map[string]bool{}
+	sort.Strings(targets)
+	for _, p := range showUnits(env, "Id,ActiveState", slices.Compact(targets)) {
+		active[p["Id"]] = p["ActiveState"] == "active"
+	}
+	// Only a unit something active wants was missed at boot; one under an inactive target
+	// (bluetooth.target with no adapter) waits for hardware, not for a reboot.
 	var waiting []string
+	for _, p := range never {
+		if slices.ContainsFunc(wantedBy(p), func(t string) bool { return active[t] }) {
+			waiting = append(waiting, p["Id"])
+		}
+	}
+	return waiting
+}
+
+func wantedBy(p map[string]string) []string {
+	return append(strings.Fields(p["WantedBy"]), strings.Fields(p["RequiredBy"])...)
+}
+
+// showUnits is `systemctl show -p PROPS UNITS…`, one property map per unit.
+func showUnits(env *Env, props string, units []string) []map[string]string {
+	if len(units) == 0 {
+		return nil
+	}
+	out, _ := env.Run.Output(env.Ctx, "systemctl", append([]string{"show", "-p", props}, units...)...)
+	var all []map[string]string
 	for _, block := range strings.Split(out, "\n\n") {
 		p := map[string]string{}
 		for _, l := range strings.Split(block, "\n") {
@@ -62,12 +99,11 @@ func waitingUnits(env *Env) []string {
 				p[k] = v
 			}
 		}
-		if p["UnitFileState"] == "enabled" && p["ActiveState"] == "inactive" &&
-			p["ConditionTimestampMonotonic"] == "0" && p["InactiveExitTimestampMonotonic"] == "0" {
-			waiting = append(waiting, p["Id"])
+		if p["Id"] != "" {
+			all = append(all, p)
 		}
 	}
-	return waiting
+	return all
 }
 
 // checkRebootPending leaves the kernel to kernel.reboot-required, which says more about it.

@@ -14,20 +14,24 @@ Scope {
     property string prompt: ""
     property string socketPath: ""
     property bool open: false
-    property string reply: ""
 
-    // "ok <secret>" or "cancel"; the field is cleared before the socket even connects
+    // only overdrive-askpass's own sockets: an answer never goes anywhere else
+    readonly property var socketPattern: new RegExp("^" + (Quickshell.env("XDG_RUNTIME_DIR") || "/nonexistent").replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/overdrive/askpass-[0-9a-f]+\\.sock$")
+
+    // "ok <secret>" or "cancel", on the request's own socket, so a later ask cannot redirect it;
+    // the field is cleared before the socket even connects
     function finish(line) {
-        reply = line;
         open = false;
         input.text = "";
-        sock.connected = true;
+        replySocket.createObject(root, { path: socketPath, line: line }).connected = true;
     }
 
     IpcHandler {
         target: "askpass"
 
         function ask(prompt: string, socket: string): void {
+            if (!root.socketPattern.test(socket))
+                return;
             if (root.open)
                 root.finish("cancel");
             root.prompt = prompt;
@@ -37,19 +41,27 @@ Scope {
         }
     }
 
-    Socket {
-        id: sock
-        path: root.socketPath
-        onConnectedChanged: {
-            if (!connected)
-                return;
-            write(root.reply + "\n");
-            flush();
-            root.reply = "";
-            connected = false;
+    Component {
+        id: replySocket
+
+        Socket {
+            property string line
+
+            onConnectedChanged: {
+                if (!connected)
+                    return;
+                write(line + "\n");
+                flush();
+                line = "";
+                connected = false;
+                destroy();
+            }
+            // the helper gave up (timeout): drop the answer rather than keep it
+            onError: {
+                line = "";
+                destroy();
+            }
         }
-        // the helper gave up (timeout): drop the answer rather than keep it
-        onError: root.reply = ""
     }
 
     PanelWindow {
