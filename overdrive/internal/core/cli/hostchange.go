@@ -27,6 +27,8 @@ type hostChangeData struct {
 	Leaving []string     `json:"packages_no_longer_needed"`
 	Kept    []string     `json:"packages_left_installed"`
 	Plan    *engine.Plan `json:"plan"`
+	Also    []string     `json:"also"` // Also and AUR mirror apply --plan's extras
+	AUR     []string     `json:"aur"`
 	// Installs is whether the apply builds and installs packages (dev mode), which asks for the
 	// password; Terminal says why that needs a terminal, empty when polkit can ask.
 	Installs bool   `json:"installs_packages"`
@@ -64,7 +66,7 @@ func (env *Env) changeHost(edit hostEdit, planOnly, noApply bool) int {
 	}
 	if len(changes) == 0 {
 		o.Printf("nothing to change\n")
-		return o.Finish(ExitOK, hostChangeData{Changes: []string{}})
+		return o.Finish(ExitOK, hostChangeData{Changes: []string{}, Also: []string{}, AUR: []string{}})
 	}
 	nh, err := manifest.LoadHostBytes(text)
 	if err != nil {
@@ -130,7 +132,16 @@ func (env *Env) changeHost(edit hostEdit, planOnly, noApply bool) int {
 		}
 		o.Printf("%s %s %s\n", o.paint(opColor(a.Op), fmt.Sprintf("%-7s", a.Op)), a.Path, o.paint(dim, a.Module))
 	}
-	o.Printf("%d to change, %d blocked, %d unchanged\n", d.Plan.Changes(), len(d.Plan.Blocked()), keep)
+	// --no-apply writes the host file only: the extras wait for the next apply, which lists them
+	d.Also, d.AUR = []string{}, []string{}
+	if desk, err := manifest.MergeDesktop(res.Enabled); err != nil {
+		o.Note("warn", "%v", err)
+	} else if !noApply {
+		extras := applyData{}
+		env.previewExtras(&extras, desk, repo, res)
+		d.Also, d.AUR = append(d.Also, extras.Also...), append(d.AUR, extras.AUR...)
+	}
+	o.Printf("%d to change, %d blocked, %d unchanged\n", d.Plan.Changes()+len(d.Also), len(d.Plan.Blocked()), keep)
 	if d.Terminal != "" {
 		o.Note("info", "%s", d.Terminal)
 	}

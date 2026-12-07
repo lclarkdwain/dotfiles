@@ -798,6 +798,7 @@ func (env *Env) buildInstallApply(s *setup, u *updateRun, all bool) int {
 		return u.finish(code, "apply failed")
 	}
 	env.writeDesktop(data.desktop)
+	env.renderNewTemplates(data.res)
 	u.removable = env.offerCleanup(b.Packages, oldDeps)
 	env.offerAUR(s.repo, data.res)
 	u.prog.Set(update.PhasePostChecks, "Checking the result")

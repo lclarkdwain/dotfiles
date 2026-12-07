@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -244,5 +246,36 @@ func TestSkippedKeysBlockWrites(t *testing.T) {
 	}
 	if code, _, errOut := runCLI(t, "--root", sb, "--yes", "apply"); code != ExitRefused || !strings.Contains(errOut, "run overdrive update first") {
 		t.Errorf("installed build, apply: exit %d: %s", code, errOut)
+	}
+}
+
+func TestHostChangePlanListsExtras(t *testing.T) {
+	sb, _ := hostSandbox(t)
+	withFake(t, &run.Fake{})
+	mod := filepath.Join(sb, "home/.dotfiles/desktop/extra")
+	os.MkdirAll(filepath.Join(mod, "theme"), 0o755)
+	os.WriteFile(filepath.Join(mod, "theme/colors.conf"), []byte("bg = {{bg}}\n"), 0o644)
+	m, _ := os.ReadFile(filepath.Join(mod, "module.toml"))
+	os.WriteFile(filepath.Join(mod, "module.toml"), append(m, []byte("\n[[theme]]\ntemplate = \"colors.conf\"\ndest = \"$XDG_CONFIG_HOME/extra/colors.conf\"\n")...), 0o644)
+
+	code, out, errOut := runCLI(t, "--root", sb, "--json", "module", "enable", "desktop/extra", "--plan")
+	var env struct {
+		Data struct {
+			Also []string
+			AUR  []string
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil || code != ExitPending {
+		t.Fatalf("exit %d %v\n%s%s", code, err, out, errOut)
+	}
+	if !slices.Contains(env.Data.Also, "$XDG_CONFIG_HOME/extra/colors.conf") || env.Data.AUR == nil {
+		t.Errorf("also %v, aur %v", env.Data.Also, env.Data.AUR)
+	}
+	if _, out, _ := runCLI(t, "--root", sb, "module", "enable", "desktop/extra", "--plan"); !strings.Contains(out, "render  $XDG_CONFIG_HOME/extra/colors.conf") {
+		t.Errorf("human plan:\n%s", out)
+	}
+	// --no-apply writes only the host file: no extras promised
+	if _, out, _ := runCLI(t, "--root", sb, "module", "enable", "desktop/extra", "--plan", "--no-apply"); strings.Contains(out, "render ") {
+		t.Errorf("no-apply plan:\n%s", out)
 	}
 }

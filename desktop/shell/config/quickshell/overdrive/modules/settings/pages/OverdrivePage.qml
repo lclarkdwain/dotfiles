@@ -169,7 +169,7 @@ Page {
                 root.busy = false;
                 if (env && env.data && env.data.changes) {
                     const d = env.data;
-                    for (const k of ["changes", "turns_on", "turns_off", "packages_to_install", "packages_no_longer_needed", "packages_left_installed"])
+                    for (const k of ["changes", "turns_on", "turns_off", "packages_to_install", "packages_no_longer_needed", "packages_left_installed", "also", "aur"])
                         d[k] = d[k] || [];
                     d.plan = d.plan || { actions: [] };
                     root.review = d;
@@ -229,7 +229,7 @@ Page {
     SettingRow {
         visible: root.pendingArgs.length > 0
         label: root.pendingArgs.length + (root.pendingArgs.length === 1 ? " CHANGE" : " CHANGES")
-        description: root.review === null ? root.pendingArgs.join("   ") : root.review.changes.join("\n") + (root.review.turns_on.length ? "\nTurns on: " + root.review.turns_on.join(", ") : "") + (root.review.turns_off.length ? "\nTurns off: " + root.review.turns_off.join(", ") : "") + (root.review.packages_to_install.length ? "\nInstalls: " + root.review.packages_to_install.join(" ") : "") + (root.review.packages_no_longer_needed.length ? "\nNo longer needed (removing them is a separate step after the apply): " + root.review.packages_no_longer_needed.join(" ") : "") + (root.review.packages_left_installed.length ? "\nStays installed (you installed it; remove with pacman if you like): " + root.review.packages_left_installed.join(" ") : "") + "\n" + (root.review.plan.actions || []).filter(a => a.op !== "keep").length + " files change" + (root.needsRoot ? "\n" + (root.review.needs_terminal || "Packages need your password") + ": APPLY opens a terminal." : root.review.installs_packages ? "\nInstalling the packages asks for your password; the snapshots around it may ask too." : "")
+        description: root.review === null ? root.pendingArgs.join("   ") : root.review.changes.join("\n") + (root.review.turns_on.length ? "\nTurns on: " + root.review.turns_on.join(", ") : "") + (root.review.turns_off.length ? "\nTurns off: " + root.review.turns_off.join(", ") : "") + (root.review.packages_to_install.length ? "\nInstalls: " + root.review.packages_to_install.join(" ") : "") + (root.review.packages_no_longer_needed.length ? "\nNo longer needed (removing them is a separate step after the apply): " + root.review.packages_no_longer_needed.join(" ") : "") + (root.review.packages_left_installed.length ? "\nStays installed (you installed it; remove with pacman if you like): " + root.review.packages_left_installed.join(" ") : "") + (root.review.also.length ? "\nAlso writes: " + root.review.also.join("  ") : "") + (root.review.aur.length ? "\nNot installed from here (AUR): run paru -S " + root.review.aur.join(" ") + " in a terminal" : "") + "\n" + ((root.review.plan.actions || []).filter(a => a.op !== "keep").length + root.review.also.length) + " files change" + (root.needsRoot ? "\n" + (root.review.needs_terminal || "Packages need your password") + ": APPLY opens a terminal." : root.review.installs_packages ? "\nInstalling the packages asks for your password; the snapshots around it may ask too." : "")
 
         Row {
             spacing: 8
