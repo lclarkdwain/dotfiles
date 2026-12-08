@@ -18,9 +18,16 @@ return {
     cursorTheme = "sweet-cursors",
     cursorSize = 24,
 
-    -- touchpad and gestures
+    -- keyboard, mouse and touchpad; Settings > Displays & Input overrides them (see lib/shell.lua)
+    repeatDelay = 250,
+    repeatRate = 35,
+    mouseSensitivity = 0,
+    mouseAccel = "adaptive",
+    touchpadNatural = true,
+    touchpadTap = true,
     touchpadDisableTyping = true,
     touchpadScrollFactor = 0.3,
+    -- gestures
     gestureFingers = 3,
     gestureFingersMore = 4,
     workspaceSwipeFingers = 4,

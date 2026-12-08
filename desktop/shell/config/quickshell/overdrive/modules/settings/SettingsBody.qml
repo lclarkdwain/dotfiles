@@ -153,9 +153,9 @@ Item {
         holoScan: false
         shown: root.shown
 
-        cutTop: Tokens.px(44)
-        corner: Item {
-            anchors.fill: parent
+        headerRight: Item {
+            width: Tokens.px(20)
+            height: Tokens.px(20)
             Txt {
                 anchors.centerIn: parent
                 font.family: Theme.icon

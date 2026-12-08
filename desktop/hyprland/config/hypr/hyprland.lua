@@ -35,6 +35,7 @@ end
 require("lib.shell").apply(d)
 
 -- every output at its preferred mode; monitors.lua or user.lua place them
+require("lib.shell").recordMonitors()
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
 
 require("settings.env")
@@ -79,3 +80,6 @@ for _, name in ipairs(files) do
         hl.exec_cmd("notify-send -a hyprland -u critical 'hypr.d/" .. name:gsub("'", "") .. " failed' '" .. msg .. "'")
     end
 end
+
+-- Settings > Displays & Input, on top of the extensions' layout
+require("lib.shell").monitors()

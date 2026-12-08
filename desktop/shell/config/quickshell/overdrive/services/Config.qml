@@ -15,6 +15,8 @@ Singleton {
     property alias monitor: adapter.monitor
     property alias notifications: adapter.notifications
     property alias idle: adapter.idle
+    property alias input: adapter.input
+    property alias displays: adapter.displays
     property alias clock: adapter.clock
     property alias weather: adapter.weather
     property alias terminal: adapter.terminal
@@ -124,6 +126,24 @@ Singleton {
 
             property JsonObject monitor: JsonObject {
                 property bool hover: true
+            }
+
+            // keyboard, mouse and touchpad; Hyprland reads them at load (lib/shell.lua), Settings applies them live
+            property JsonObject input: JsonObject {
+                property int repeatDelay: 250
+                property int repeatRate: 35
+                // -1 to 1, 0 is the device's own speed
+                property real sensitivity: 0
+                property string accel: "adaptive"
+                property bool naturalScroll: true
+                property bool tapToClick: true
+                property bool disableWhileTyping: true
+                property real scrollFactor: 0.3
+            }
+
+            // per-screen overrides by description: { mode, position, scale } or { disabled: true }
+            property JsonObject displays: JsonObject {
+                property var overrides: ({})
             }
 
             // minutes idle before each step, 0 for never; Settings writes them to hypr/user/idle.local.conf

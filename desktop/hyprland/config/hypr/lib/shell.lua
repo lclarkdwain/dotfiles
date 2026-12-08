@@ -1,8 +1,32 @@
--- The shell's Settings > Windows page saves its values in overdrive/shell.json; they replace the
--- defaults here. A missing file, or a missing or malformed value, keeps the default.
+-- The shell's Settings > Windows and Displays & Input pages save their values in overdrive/shell.json;
+-- they replace the defaults here. A missing file, or a missing or malformed value, keeps the default.
 local json = require("lib.json")
 
 local M = {}
+
+-- Settings > Displays & Input: keyboard repeat, mouse and touchpad
+local function input(d, i)
+    for from, to in pairs({
+        repeatDelay = "repeatDelay",
+        repeatRate = "repeatRate",
+        sensitivity = "mouseSensitivity",
+        scrollFactor = "touchpadScrollFactor",
+    }) do
+        d[to] = tonumber(i[from]) or d[to]
+    end
+    for from, to in pairs({
+        naturalScroll = "touchpadNatural",
+        tapToClick = "touchpadTap",
+        disableWhileTyping = "touchpadDisableTyping",
+    }) do
+        if type(i[from]) == "boolean" then
+            d[to] = i[from]
+        end
+    end
+    if i.accel == "flat" or i.accel == "adaptive" then
+        d.mouseAccel = i.accel
+    end
+end
 
 function M.apply(d)
     local dir = os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")
@@ -12,6 +36,9 @@ function M.apply(d)
     end
     local ok, shell = pcall(json.decode, f:read("*a"))
     f:close()
+    if ok and type(shell) == "table" and type(shell.input) == "table" then
+        input(d, shell.input)
+    end
     local w = ok and type(shell) == "table" and shell.windows
     if type(w) ~= "table" then
         return
@@ -41,6 +68,71 @@ function M.apply(d)
     end
     if type(w.apps) == "table" then
         d.appOverrides = w.apps
+    end
+end
+
+-- every hl.monitor rule the config sets, in order, so an override can start from the one it replaces
+local rules = {}
+local monitor = hl.monitor
+
+-- Call before the first hl.monitor; a failure here only loses the merge, not the rules.
+function M.recordMonitors()
+    rules = {}
+    pcall(function()
+        hl.monitor = function(spec)
+            if type(spec) == "table" then
+                rules[#rules + 1] = spec
+            end
+            return monitor(spec)
+        end
+    end)
+end
+
+-- the last rule for this screen, by description or connector, else the catch-all
+local function ruleFor(desc, name)
+    local fallback = {}
+    for _, r in ipairs(rules) do
+        if r.output == "desc:" .. desc or (name and r.output == name) then
+            fallback = r
+        elseif r.output == "" and not fallback.output then
+            fallback = r
+        end
+    end
+    return fallback
+end
+
+-- Settings > Displays & Input: per-screen overrides keyed by description, holding only what was changed
+-- (mode, position, scale, disabled) and the connector it was on. Each lands on a copy of the rule the
+-- config and hypr.d set for that screen, so whatever was not changed stays theirs. Run after hypr.d.
+function M.monitors()
+    local dir = os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")
+    local f = io.open(dir .. "/overdrive/shell.json")
+    if not f then
+        return
+    end
+    local ok, shell = pcall(json.decode, f:read("*a"))
+    f:close()
+    local o = ok and type(shell) == "table" and type(shell.displays) == "table" and shell.displays.overrides
+    if type(o) ~= "table" then
+        return
+    end
+    for desc, m in pairs(o) do
+        if type(desc) == "string" and type(m) == "table" then
+            local spec = {}
+            for k, v in pairs(ruleFor(desc, type(m.name) == "string" and m.name or nil)) do
+                spec[k] = v
+            end
+            spec.output = "desc:" .. desc
+            if m.disabled == true then
+                spec = { output = spec.output, disabled = true }
+            else
+                spec.disabled = nil
+                spec.mode = type(m.mode) == "string" and m.mode or spec.mode or "preferred"
+                spec.position = type(m.position) == "string" and m.position or spec.position or "auto"
+                spec.scale = tonumber(m.scale) or spec.scale or 1
+            end
+            monitor(spec)
+        end
     end
 end
 

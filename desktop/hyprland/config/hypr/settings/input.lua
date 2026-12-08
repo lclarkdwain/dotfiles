@@ -6,11 +6,14 @@ hl.config({
     input = {
         kb_layout = "us",
         numlock_by_default = false,
-        repeat_delay = 250,
-        repeat_rate = 35,
+        repeat_delay = d.repeatDelay,
+        repeat_rate = d.repeatRate,
+        sensitivity = d.mouseSensitivity,
+        accel_profile = d.mouseAccel,
         focus_on_close = 1,
         touchpad = {
-            natural_scroll = true,
+            natural_scroll = d.touchpadNatural,
+            tap_to_click = d.touchpadTap,
             disable_while_typing = d.touchpadDisableTyping,
             scroll_factor = d.touchpadScrollFactor,
         },

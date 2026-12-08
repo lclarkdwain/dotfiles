@@ -20,16 +20,12 @@ Item {
     // how much of the background shows through: the panel's fill opacity
     property real fillAlpha: Tokens.panelAlpha
     property bool holoScan: true
-    // something that sits in the top-right corner, outside a larger cut made for it
-    property alias corner: cornerSlot.data
-    property real cutTop: Tokens.cutLarge
 
     HudFrame {
         id: frame
         anchors.fill: parent
         sign: root.sign
         cut: Tokens.cutLarge
-        cutTop: root.cutTop
         fill: Qt.alpha(Theme.bg, root.fillAlpha)
     }
 
@@ -74,15 +70,6 @@ Item {
         anchors.rightMargin: root.padding + Tokens.s3
         y: Tokens.s5
         spacing: Tokens.s4
-    }
-
-    Item {
-        id: cornerSlot
-        // centred in the cut-off triangle
-        width: root.cutTop * 0.4
-        height: width
-        x: root.width - root.cutTop * 0.3 - width / 2
-        y: root.cutTop * 0.3 - height / 2
     }
 
     Item {
