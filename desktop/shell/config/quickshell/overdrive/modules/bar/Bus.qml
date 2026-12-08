@@ -1,5 +1,4 @@
-// A run of islands wired together: between neighbours one wire with a 45° jog and pads where it meets each
-// frame, and a dashed lane underneath, so the group reads as one circuit
+// A run of islands; the Spine connects them, and a faint dashed lane runs under each gap
 import QtQuick
 import QtQuick.Shapes
 import qs.theme
@@ -38,32 +37,11 @@ Item {
 
         ShapePath {
             fillColor: "transparent"
-            strokeColor: Qt.alpha(bus.sign, 0.55)
-            strokeWidth: 1
-            PathMultiline {
-                paths: bus.gaps.map(g => {
-                    const m = 16;
-                    return [Qt.point(g.x0, m + 4.5), Qt.point(g.x0 + 4, m + 4.5), Qt.point(g.x0 + 9, m - 0.5), Qt.point(g.x1, m - 0.5)];
-                })
-            }
-        }
-
-        ShapePath {
-            fillColor: "transparent"
             strokeColor: Qt.alpha(bus.sign, 0.22)
             strokeWidth: 1
             strokeStyle: ShapePath.DashLine
             dashPattern: [3, 3]
             PathMultiline { paths: bus.gaps.map(g => [Qt.point(g.x0 - 4, bus.laneY + 0.5), Qt.point(g.x1 + 4, bus.laneY + 0.5)]) }
-        }
-    }
-
-    Repeater {
-        model: bus.gaps
-        Item {
-            required property var modelData
-            Rectangle { x: modelData.x0 - 1; y: 16 + 3; width: 3; height: 3; color: bus.sign }
-            Rectangle { x: modelData.x1 - 2; y: 16 - 2; width: 3; height: 3; color: Theme.glitch }
         }
     }
 
