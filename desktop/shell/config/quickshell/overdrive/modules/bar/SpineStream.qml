@@ -11,6 +11,7 @@ Item {
     property real pathLength: 1
     property bool reverse: false
     property real lvl: 0
+    property color tint: spine.sign
     property real strokeWidth: 1.5
     property real speed: 1.6
     property real lengthPx: 30
@@ -50,7 +51,7 @@ Item {
         SpineLight {
             path: stream.path
             reverse: stream.reverse
-            color: stream.spine.sign
+            color: stream.tint
             strokeWidth: stream.strokeWidth
         }
     }

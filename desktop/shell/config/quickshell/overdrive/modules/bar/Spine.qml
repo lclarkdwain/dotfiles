@@ -1,7 +1,6 @@
-// The signal path across the whole bar, edge to edge, with the logo on the left as this machine: download
-// runs under the islands toward it, upload over them away from it, disk along a dashed lane beneath. Each
-// path carries a stream of lights: more traffic sends them more often, faster, longer and brighter. Bursty
-// traffic such as video is held and fades over a few seconds, so it reads as steady; idle paths stay still.
+// The signal path edge to edge, the logo standing for this machine: download runs under the islands toward
+// it (accent), upload over them away from it (orange), disk along a lane beneath (grey). The wires stay one
+// colour. More traffic sends more, faster, brighter lights; a burst is held and fades, so video reads steady.
 import QtQuick
 import QtQuick.Shapes
 import qs.theme
@@ -105,7 +104,7 @@ Item {
         return 5000 * Math.pow(0.05, l);
     }
 
-    SpineStream { spine: root; path: root.downPath; pathLength: root.downLen; reverse: true; lvl: root.l0 }
-    SpineStream { spine: root; path: root.upPath; pathLength: root.upLen; reverse: true; lvl: root.l1 }
-    SpineStream { spine: root; path: root.diskPath; pathLength: Math.max(1, root.width); lvl: root.l2; strokeWidth: 1; speed: 1.2; lengthPx: 20 }
+    SpineStream { spine: root; path: root.downPath; pathLength: root.downLen; reverse: true; lvl: root.l0; tint: Theme.accentHi }
+    SpineStream { spine: root; path: root.upPath; pathLength: root.upLen; reverse: true; lvl: root.l1; tint: Theme.warn }
+    SpineStream { spine: root; path: root.diskPath; pathLength: Math.max(1, root.width); lvl: root.l2; tint: Theme.muted; strokeWidth: 1; speed: 1.2; lengthPx: 20 }
 }
