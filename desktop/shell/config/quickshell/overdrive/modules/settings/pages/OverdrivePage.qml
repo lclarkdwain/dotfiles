@@ -10,6 +10,7 @@ import ".."
 
 Page {
     id: root
+    loading: hostP.running || modP.running || extP.running
 
     property var host: null
     property var modules: []
@@ -247,6 +248,7 @@ Page {
                 Button {
                     visible: root.review === null
                     text: root.busy ? "PLANNING…" : "REVIEW"
+                    busy: planP.running
                     primary: true
                     enabled: !root.busy
                     onClicked: root.startReview()
@@ -255,6 +257,7 @@ Page {
                 Button {
                     visible: root.review !== null
                     text: root.busy ? "APPLYING…" : "APPLY"
+                    busy: applyP.running
                     primary: true
                     enabled: !root.busy
                     onClicked: root.apply()

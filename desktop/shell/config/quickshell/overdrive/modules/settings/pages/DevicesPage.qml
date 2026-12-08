@@ -105,6 +105,7 @@ Page {
 
                     Button {
                         text: row.modelData.connected ? "DISCONNECT" : row.modelData.paired ? "CONNECT" : "PAIR"
+                        busy: row.modelData.pairing || row.modelData.state === BluetoothDeviceState.Connecting || row.modelData.state === BluetoothDeviceState.Disconnecting
                         onClicked: Bt.activate(row.modelData)
                     }
 

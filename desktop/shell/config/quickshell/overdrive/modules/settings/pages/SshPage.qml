@@ -11,6 +11,7 @@ import ".."
 
 Page {
     id: root
+    loading: listP.running || hostsP.running || serverP.running || authP.running
 
     property var list: null
     property var hosts: []
@@ -310,6 +311,7 @@ Page {
 
                 Button {
                     text: root.busy ? "LOADING…" : "LOAD"
+                    busy: root.busy
                     enabled: !root.busy
                     onClicked: {
                         root.busy = true;

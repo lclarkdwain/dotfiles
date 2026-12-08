@@ -9,6 +9,7 @@ import ".."
 
 Page {
     id: root
+    loading: query.running
 
     readonly property var units: [
         { unit: "overdrive-update-check.timer", label: "UPDATE CHECK", description: "Counts pending updates after login and every 6 hours." },
@@ -81,6 +82,7 @@ Page {
 
     Button {
         text: "REFRESH"
+        busy: query.running
         onClicked: root.refresh()
     }
 }

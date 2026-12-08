@@ -9,6 +9,7 @@ import ".."
 
 Page {
     id: root
+    loading: probe.running
 
     property var info: ({})
 

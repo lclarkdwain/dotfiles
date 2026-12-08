@@ -13,6 +13,7 @@ import ".."
 
 Page {
     id: root
+    loading: list.running
 
     // hyprctl monitors all: every connected screen, disabled ones included
     property var screens: []

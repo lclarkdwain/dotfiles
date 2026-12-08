@@ -12,12 +12,12 @@ Page {
     id: root
 
     readonly property var packages: Updates.packages
-    property bool loading: false
+    property bool checking: false
 
     Process {
         id: recount
         command: ["overdrive", "update", "--check"]
-        onExited: root.loading = false
+        onExited: root.checking = false
     }
 
     SettingRow {
@@ -25,10 +25,11 @@ Page {
         description: (Updates.checked ? "Checked " + new Date(Updates.checked).toLocaleString(Qt.locale(), Locale.ShortFormat) : "Not checked yet") + ", and every 6 hours." + (Updates.stale ? "\nThe last check could not reach every source; the counts may be old." : "")
 
         Button {
-            text: root.loading ? "CHECKING..." : "CHECK NOW"
-            enabled: !root.loading
+            text: root.checking ? "CHECKING..." : "CHECK NOW"
+            busy: root.checking
+            enabled: !root.checking
             onClicked: {
-                root.loading = true;
+                root.checking = true;
                 recount.running = true;
             }
         }

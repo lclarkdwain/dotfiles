@@ -1,4 +1,5 @@
-// Outlined text button with a cut corner; hover lights its label, primary stays lit, danger is red
+// Outlined text button with a cut corner; hover lights its label, primary stays lit, danger is red. busy: its
+// action is running, so it takes no clicks and a bar sweeps through it
 import QtQuick
 import qs.theme
 
@@ -9,13 +10,14 @@ Item {
     property bool danger: false
     property bool primary: false
     property bool enabled: true
+    property bool busy: false
     signal clicked
 
     readonly property color edge: danger ? Theme.alert : Theme.accent
 
     implicitWidth: label.implicitWidth + 24
     implicitHeight: 28
-    opacity: enabled ? 1 : 0.4
+    opacity: enabled || busy ? 1 : 0.4
 
     Chamfer {
         anchors.fill: parent
@@ -42,12 +44,38 @@ Item {
         }
     }
 
+    Item {
+        anchors.fill: parent
+        anchors.margins: 1
+        visible: root.busy
+        clip: true
+
+        Rectangle {
+            id: sweep
+            width: parent.width * 0.35
+            height: parent.height
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: "transparent" }
+                GradientStop { position: 0.7; color: Qt.alpha(root.edge, 0.3) }
+                GradientStop { position: 1; color: Qt.alpha(root.edge, 0.6) }
+            }
+            NumberAnimation on x {
+                running: root.busy && root.visible
+                from: -sweep.width
+                to: sweep.parent.width
+                duration: 900
+                loops: Animation.Infinite
+            }
+        }
+    }
+
     MouseArea {
         id: area
         anchors.fill: parent
         hoverEnabled: true
-        enabled: root.enabled
-        cursorShape: Qt.PointingHandCursor
+        enabled: root.enabled && !root.busy
+        cursorShape: root.busy ? Qt.BusyCursor : Qt.PointingHandCursor
         onClicked: root.clicked()
     }
 }

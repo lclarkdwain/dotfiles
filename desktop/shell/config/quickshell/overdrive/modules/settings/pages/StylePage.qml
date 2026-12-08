@@ -10,6 +10,7 @@ import ".."
 
 Page {
     id: root
+    loading: readCurrent.running
 
     readonly property string home: Quickshell.env("HOME")
     readonly property string schemes: (Quickshell.env("XDG_CONFIG_HOME") || home + "/.config") + "/overdrive/schemes"
@@ -375,6 +376,7 @@ Page {
 
                 Button {
                     text: "RE-RENDER THEME"
+                    busy: render.running
                     primary: true
                     onClicked: root.apply(Config.style.scheme)
                 }

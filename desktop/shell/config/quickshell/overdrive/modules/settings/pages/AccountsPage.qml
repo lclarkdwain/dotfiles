@@ -10,6 +10,7 @@ import ".."
 
 Page {
     id: root
+    loading: idP.running || sshP.running
 
     property var identity: null
     property var ssh: null
@@ -194,6 +195,7 @@ Page {
                 Button {
                     visible: root.edited
                     text: root.busy ? "SAVING…" : "SAVE"
+                    busy: root.busy
                     primary: true
                     enabled: !root.busy
                     onClicked: root.save()

@@ -9,6 +9,7 @@ import ".."
 
 Page {
     id: root
+    loading: readLayout.running || layouts.running
 
     readonly property string userLua: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/hypr/user/user.lua"
     property string layout: ""
@@ -84,6 +85,7 @@ Page {
 
                 Button {
                     text: "APPLY"
+                    busy: writeLayout.running
                     primary: true
                     onClicked: root.applyLayout(layoutField.text)
                 }

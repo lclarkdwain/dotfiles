@@ -11,6 +11,8 @@ Flickable {
     // the outcome of the page's last action, pinned to the bottom so it shows wherever you scrolled
     property string toast: ""
     property bool toastBad: false
+    // the page is reading what it shows: a line scans along the top
+    property bool loading: false
 
     clip: true
     contentWidth: width
@@ -43,6 +45,29 @@ Flickable {
         color: Theme.accent
         opacity: root.moving ? 0.9 : 0.35
         Behavior on opacity { NumberAnimation { duration: 250 } }
+    }
+
+    Item {
+        parent: root
+        z: 2
+        visible: root.loading
+        width: root.width - 6
+        height: 2
+        clip: true
+
+        Rectangle {
+            id: scanLine
+            width: parent.width * 0.25
+            height: parent.height
+            color: Theme.accent
+            NumberAnimation on x {
+                running: root.loading && root.visible
+                from: -scanLine.width
+                to: scanLine.parent.width
+                duration: 1100
+                loops: Animation.Infinite
+            }
+        }
     }
 
     Rectangle {

@@ -272,6 +272,7 @@ Page {
 
                         Button {
                             text: row.modelData.connected ? "DISCONNECT" : "CONNECT"
+                            busy: !row.modelData.connected && root.status.startsWith("CONNECTING") && root.statusName === row.modelData.name.toUpperCase()
                             onClicked: {
                                 root.askFor = null;
                                 if (row.modelData.connected) {

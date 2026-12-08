@@ -9,6 +9,7 @@ import ".."
 
 Page {
     id: root
+    loading: query_.running
 
     readonly property var kinds: [
         { label: "WEB BROWSER", mimes: ["x-scheme-handler/http", "x-scheme-handler/https", "text/html"] },
