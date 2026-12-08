@@ -13,6 +13,9 @@ Item {
     property color sign: Theme.accent
     property real cut: 7
     property bool live: true
+    // the faint paths and the moving lights can be drawn apart, so the lights live in a window of their own
+    property bool paths: true
+    property bool lights: true
     // bytes per second
     property real down: 0
     property real up: 0
@@ -74,6 +77,7 @@ Item {
     readonly property real upLen: lengthOf(upPath)
 
     Shape {
+        visible: root.paths
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
             fillColor: "transparent"
@@ -97,11 +101,12 @@ Item {
         }
     }
 
-    readonly property bool running: live && visible && width > 0
+    readonly property bool running: live && lights && visible && width > 0
 
-    // ms between lights: about 4 s for a trickle down to a quarter second at full traffic
+    // ms between lights: about 12 s for background chatter, easing to a quarter second at full traffic.
+    // Each frame a light moves costs CPU, and chatter is almost always present, so it sends few
     function gap(l: real): real {
-        return 5000 * Math.pow(0.05, l);
+        return 5000 * Math.pow(0.05, l) * (1 + 1.8 * Math.max(0, (0.25 - l) / 0.2));
     }
 
     SpineStream { spine: root; path: root.downPath; pathLength: root.downLen; reverse: true; lvl: root.l0; tint: Theme.accentHi }

@@ -68,13 +68,11 @@ Item {
         return out.sort((a, b) => a.x - b.x);
     }
 
-    // network and disk activity travelling the whole bar, round the islands
+    // the signal paths; their lights run in Bar's own lights window
     Spine {
         anchors.fill: parent
         islands: root.islands
-        down: Sensors.rxRate
-        up: Sensors.txRate
-        disk: Sensors.readRate + Sensors.writeRate
+        lights: false
     }
 
     GlitchVisualiser {
