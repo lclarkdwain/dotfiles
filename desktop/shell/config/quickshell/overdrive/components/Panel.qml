@@ -17,13 +17,16 @@ Item {
     // drives the hologram lines' draw-on; the panel host sets it with the open state
     property bool shown: true
     property real padding: Tokens.s6
+    // how much of the background shows through: the panel's fill opacity
+    property real fillAlpha: Tokens.panelAlpha
+    property bool holoScan: true
 
     HudFrame {
         id: frame
         anchors.fill: parent
         sign: root.sign
         cut: Tokens.cutLarge
-        fill: Qt.alpha(Theme.bg, Tokens.panelAlpha)
+        fill: Qt.alpha(Theme.bg, root.fillAlpha)
     }
 
     // above the fill so its inner lines show, below the content
@@ -32,6 +35,7 @@ Item {
         visible: root.holo
         shown: root.holo && root.shown
         style: root.holoStyle
+        scan: root.holoScan
         tag: root.holoTag
         sign: root.sign
     }

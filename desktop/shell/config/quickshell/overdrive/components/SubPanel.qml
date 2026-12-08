@@ -19,7 +19,8 @@ Item {
         anchors.fill: parent
         topRight: Tokens.px(14)
         bottomLeft: Tokens.px(8)
-        fill: Qt.alpha(root.sign, 0.035)
+        // a dark backing under the tint, so text reads over a see-through panel
+        fill: Qt.tint(Qt.alpha(Theme.bg, 0.45), Qt.alpha(root.sign, 0.05))
         stroke: Qt.alpha(root.sign, 0.35)
     }
 

@@ -16,6 +16,8 @@ Item {
     // the island's centre in this card's x; negative hides the tether
     property real tetherX: 40
     property real tetherLength: 12
+    property real fillAlpha: Tokens.panelAlpha
+    property bool scan: true
 
     implicitWidth: 380
     implicitHeight: Tokens.px(50) + holder.childrenRect.height + Tokens.s6
@@ -32,6 +34,8 @@ Item {
         holoStyle: root.style
         holoTag: root.tag
         shown: root.shown
+        fillAlpha: root.fillAlpha
+        holoScan: root.scan
 
         Item {
             id: holder

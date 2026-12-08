@@ -21,6 +21,8 @@ Scope {
             subtitle: "MONITOR"
             sign: Theme.sign.system
             style: "lattice"
+            // the numbers move enough; a sweeping line over them distracts
+            scan: false
             tag: "SYS-02"
             body: Component { MonitorBody {} }
         }

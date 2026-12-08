@@ -25,6 +25,9 @@ PanelWindow {
     property string style: "trace"
     property string tag: ""
     property Component body
+    // see-through: the sub-panels inside carry their own backing for the text
+    property real fillAlpha: 0.5
+    property bool scan: true
 
     readonly property bool shown: Panels.open === name && (screenName === "" || screenName === modelData.name)
     // where the card sits: under the island, kept on screen
@@ -79,6 +82,8 @@ PanelWindow {
             style: root.style
             tag: root.tag
             shown: root.shown
+            fillAlpha: root.fillAlpha
+            scan: root.scan
             tetherX: root.anchorX >= 0 ? root.anchorX - x : -1
             tetherLength: y - root.anchorBottom
 

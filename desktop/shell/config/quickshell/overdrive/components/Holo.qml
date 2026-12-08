@@ -11,6 +11,8 @@ Item {
 
     property bool shown: true
     property string style: "trace" // trace, lattice, orbit
+    // lattice's sweeping scan line; off where it would distract from live data
+    property bool scan: true
     property color sign: Theme.accent
     property real cut: Tokens.cutLarge
     property real echo: Tokens.px(6)
@@ -215,7 +217,7 @@ Item {
         anchors.fill: parent
         anchors.topMargin: Tokens.px(48)
         clip: true
-        visible: root.style === "lattice" && root.progress >= 1
+        visible: root.scan && root.style === "lattice" && root.progress >= 1
 
         Item {
             id: scan
@@ -225,7 +227,7 @@ Item {
             Rectangle { width: parent.width; height: Tokens.hair; color: Qt.alpha(root.sign, Tokens.holoAlpha * 0.5) }
 
             SequentialAnimation on y {
-                running: root.idle && root.style === "lattice"
+                running: root.scan && root.idle && root.style === "lattice"
                 loops: Animation.Infinite
                 NumberAnimation { from: -scan.height; to: scan.parent.height; duration: Tokens.dur(2600); easing.type: Easing.InOutSine }
                 PauseAnimation { duration: Tokens.dur(1800) }
