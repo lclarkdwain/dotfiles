@@ -136,7 +136,6 @@ Item {
 
         Island {
             visible: Updates.reboot.length > 0
-            attention: true
             interactive: true
             sign: Theme.alert
             onClicked: Panels.toggle("power")
@@ -154,7 +153,6 @@ Item {
             visible: Recorder.recording || Privacy.mic || Privacy.screen
             sign: Recorder.recording ? Theme.alert : Theme.warn
             marker: Theme.alert
-            attention: true
 
             AlertSegment {
                 visible: Recorder.recording
@@ -208,7 +206,6 @@ Item {
         Island {
             visible: Config.bar.cpu || Config.bar.mem
             sign: Theme.sign.system
-            attention: SysStats.cpu > 85 || SysStats.mem > 85
             gauges: [{ value: SysStats.cpu, color: Theme.sign.system, hot: SysStats.cpu > 85 }, { value: SysStats.mem, color: Theme.sign.memory, hot: SysStats.mem > 85 }]
             Key { text: "CPU" } Value { text: String(SysStats.cpu).padStart(2, " "); color: Theme.sign.system }
             Key { text: "MEM" } Value { text: String(SysStats.mem).padStart(2, " "); color: Theme.sign.memory }
@@ -241,7 +238,6 @@ Item {
             visible: Config.bar.vol
             interactive: true
             sign: Theme.sign.audio
-            attention: Audio.muted
             gauges: [{ value: Audio.muted ? 0 : Audio.volume, color: Theme.sign.audio }]
             onClicked: m => m.button === Qt.RightButton ? Audio.toggleMute() : Panels.toggle("sound")
             onWheeled: w => Audio.setVolume(Audio.volume + (w.angleDelta.y > 0 ? 5 : -5))
@@ -251,7 +247,6 @@ Item {
         Island {
             visible: Config.bar.bat && Battery.present
             sign: Battery.low ? Theme.alert : Theme.sign.power
-            attention: Battery.low && !Battery.charging
             gauges: [{ value: Battery.percent, color: Battery.low ? Theme.alert : Theme.sign.power }]
             Key { text: "BAT"; color: Battery.low ? Theme.alert : Theme.muted } Value { text: Battery.percent + (Battery.charging ? "+" : ""); color: Battery.low ? Theme.alert : Theme.sign.power }
         }

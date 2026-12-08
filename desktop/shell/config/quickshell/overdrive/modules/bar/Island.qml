@@ -14,7 +14,7 @@ Item {
     default property alias content: row.data
     property color sign: Theme.accent
     property color marker: Theme.glitch
-    // lights the marker in the top-right corner, so a red square always means look here
+    // a red square in the top-right corner, only for news the island would not otherwise show
     property bool attention: false
     // [{ value: 0..100, color, hot }]; the first rides the bottom, a second sits thinner above it
     property var gauges: []
