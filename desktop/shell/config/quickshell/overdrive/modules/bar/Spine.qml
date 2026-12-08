@@ -129,8 +129,10 @@ Item {
 
     readonly property bool running: live && visible && width > 0
 
+    // a light that has set off finishes its trip; traffic only decides whether the next one starts
+
     SequentialAnimation {
-        running: root.running && root.l0 > 0
+        running: root.running && (root.l0 > 0 || root.t0 >= 0)
         loops: Animation.Infinite
         onRunningChanged: if (!running) root.t0 = -1
         NumberAnimation { target: root; property: "t0"; from: 0; to: 1; duration: Math.max(900, root.downLen * (1.6 - 1.1 * root.l0)); easing.type: Easing.InOutSine }
@@ -138,7 +140,7 @@ Item {
         PauseAnimation { duration: 150 + 2400 * (1 - root.l0) }
     }
     SequentialAnimation {
-        running: root.running && root.l1 > 0
+        running: root.running && (root.l1 > 0 || root.t1 >= 0)
         loops: Animation.Infinite
         onRunningChanged: if (!running) root.t1 = -1
         NumberAnimation { target: root; property: "t1"; from: 0; to: 1; duration: Math.max(900, root.upLen * (1.8 - 1.2 * root.l1)); easing.type: Easing.InOutSine }
@@ -146,7 +148,7 @@ Item {
         PauseAnimation { duration: 150 + 2400 * (1 - root.l1) }
     }
     SequentialAnimation {
-        running: root.running && root.l2 > 0
+        running: root.running && (root.l2 > 0 || root.t2 >= 0)
         loops: Animation.Infinite
         onRunningChanged: if (!running) root.t2 = -1
         NumberAnimation { target: root; property: "t2"; from: 0; to: 1; duration: Math.max(700, root.width * (1.2 - 0.8 * root.l2)); easing.type: Easing.Linear }
