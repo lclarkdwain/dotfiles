@@ -4,6 +4,7 @@ import Quickshell
 import qs.modules.askpass
 import qs.modules.bar
 import qs.modules.dashboard
+import qs.modules.gallery
 import qs.modules.hud
 import qs.modules.keys
 import qs.modules.kill
@@ -28,6 +29,7 @@ ShellRoot {
     Askpass {}
     Launcher {}
     Dashboard {}
+    Gallery {}
     Notifications {}
     Osd {}
     PowerMenu {}
