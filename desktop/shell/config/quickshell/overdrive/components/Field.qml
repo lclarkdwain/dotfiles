@@ -9,7 +9,14 @@ Rectangle {
     property string hint: ""
     // covered while redacting, except while being edited
     property bool secret: false
+    // dots instead of the characters typed
+    property bool password: false
     signal accepted(string text)
+    signal cancelled
+
+    function focusInput() {
+        input.forceActiveFocus();
+    }
 
     implicitWidth: 240
     implicitHeight: 28
@@ -27,6 +34,12 @@ Rectangle {
         selectionColor: Theme.selection
         font.family: Theme.mono
         font.pixelSize: 12
+        echoMode: root.password ? TextInput.Password : TextInput.Normal
+        // reported, then passed on, so a panel around the field still closes on Escape
+        Keys.onEscapePressed: event => {
+            root.cancelled();
+            event.accepted = false;
+        }
         onAccepted: root.accepted(text)
 
         Text {

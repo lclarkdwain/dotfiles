@@ -6,8 +6,9 @@ import Quickshell.Io
 import qs.components
 import qs.services
 import qs.theme
-// pages load by path, so the bar module joins the import graph here
+// pages load by path, so the modules they show join the import graph here
 import qs.modules.bar
+import qs.modules.cards
 
 Scope {
     id: root
@@ -38,6 +39,7 @@ Scope {
         { name: "ACTIONS", file: "ActionsPage" },
         { name: "PANEL HOST", file: "HostPage" },
         { name: "BAR", file: "IslandsPage" },
+        { name: "CARDS", file: "CardsPage" },
         { name: "COMPOSITIONS", file: "CompositionsPage" }
     ]
 
