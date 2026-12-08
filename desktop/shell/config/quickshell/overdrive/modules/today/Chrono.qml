@@ -104,23 +104,24 @@ Item {
     }
 
     // ---- middle: broken arcs, radial dividers and outlined wedge panels, turning slowly both ways
+    // each turning shape glows in its own layer: turning then only rotates the texture, it never redraws
     Item {
         anchors.fill: parent
         opacity: 0.6
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            shadowEnabled: true
-            shadowColor: root.sign
-            shadowOpacity: 0.6
-            shadowBlur: 0.4
-            shadowHorizontalOffset: 0
-            shadowVerticalOffset: 0
-            blurMax: 12
-        }
 
         Shape {
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                shadowEnabled: true
+                shadowColor: root.sign
+                shadowOpacity: 0.6
+                shadowBlur: 0.4
+                shadowHorizontalOffset: 0
+                shadowVerticalOffset: 0
+                blurMax: 12
+            }
             ShapePath {
                 fillColor: "transparent"
                 strokeColor: root.sign
@@ -159,6 +160,16 @@ Item {
         Shape {
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                shadowEnabled: true
+                shadowColor: root.sign
+                shadowOpacity: 0.6
+                shadowBlur: 0.4
+                shadowHorizontalOffset: 0
+                shadowVerticalOffset: 0
+                blurMax: 12
+            }
             ShapePath {
                 fillColor: "transparent"
                 strokeColor: root.sign
@@ -353,23 +364,35 @@ Item {
                 PathMultiline { paths: [root.arc(0.44, 0, 360)] }
             }
         }
-        // the ring holding the hour: four quarters of the hour, each lighting as it starts
-        Repeater {
-            model: 4
-            Shape {
-                id: quarter
-                required property int index
-                readonly property int now: Math.floor(root.now.getMinutes() / 15)
-                anchors.fill: parent
-                preferredRendererType: Shape.CurveRenderer
-                opacity: index === now ? pulse.value : 1
-                ShapePath {
-                    fillColor: "transparent"
-                    strokeColor: quarter.index <= quarter.now ? root.sign : Qt.alpha(root.sign, 0.3)
-                    strokeWidth: quarter.index <= quarter.now ? 3 : 2
-                    capStyle: ShapePath.FlatCap
-                    PathPolyline { path: root.arc(0.32, quarter.index * 90 + 8, quarter.index * 90 + 82) }
-                }
+    }
+
+    // the ring holding the hour: four quarters of the hour, each lighting as it starts
+    Repeater {
+        model: 4
+        Shape {
+            id: quarter
+            required property int index
+            readonly property int now: Math.floor(root.now.getMinutes() / 15)
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            // its own layer, so the breath only fades a finished texture
+            opacity: index === now ? pulse.value : 1
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                shadowEnabled: true
+                shadowColor: root.sign
+                shadowOpacity: 0.9
+                shadowBlur: 0.55
+                shadowHorizontalOffset: 0
+                shadowVerticalOffset: 0
+                blurMax: 18
+            }
+            ShapePath {
+                fillColor: "transparent"
+                strokeColor: quarter.index <= quarter.now ? root.sign : Qt.alpha(root.sign, 0.3)
+                strokeWidth: quarter.index <= quarter.now ? 3 : 2
+                capStyle: ShapePath.FlatCap
+                PathPolyline { path: root.arc(0.32, quarter.index * 90 + 8, quarter.index * 90 + 82) }
             }
         }
     }

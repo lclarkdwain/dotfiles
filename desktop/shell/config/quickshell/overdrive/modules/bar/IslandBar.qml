@@ -126,8 +126,11 @@ Item {
         ClockIsland {
             id: clockIsland
             interactive: true
-            onClicked: Panels.toggleDash(0)
-            onHoveredChanged: Panels.hoverClock(root.screenName, hovered)
+            onClicked: {
+                Panels.dashAnchorX = mapToItem(null, width / 2, 0).x;
+                Panels.toggleDash();
+            }
+            onHoveredChanged: Panels.hoverClock(root.screenName, hovered, clockIsland)
             Text { text: Qt.formatDateTime(clock.date, Config.timeFormat); color: Theme.bright; style: Text.Outline; styleColor: Theme.bg; font.family: Theme.ui; font.pixelSize: 20; font.bold: true; font.letterSpacing: 2; anchors.verticalCenter: parent.verticalCenter }
             Text { text: Qt.formatDateTime(clock.date, "ddd dd.MM").toUpperCase(); color: Theme.fg; style: Text.Outline; styleColor: Theme.bg; font.family: Theme.ui; font.pixelSize: 13; font.bold: true; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
         }
@@ -177,7 +180,7 @@ Item {
             visible: Config.bar.media && Media.player !== null && root.width - 8 - root.rightRest - implicitWidth > centre.x + centre.width + 60
             interactive: true
             sign: Theme.sign.audio
-            onClicked: Panels.toggleDash(1)
+            onClicked: Panels.toggleDash()
             Key { text: Media.playing ? "PLAY" : "PAUSE" }
             Text {
                 width: Math.min(implicitWidth, 180)

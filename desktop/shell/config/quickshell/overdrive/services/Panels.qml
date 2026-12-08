@@ -22,6 +22,8 @@ Singleton {
     // dashboard: which screen and which tab
     property string dashScreen: ""
     property int dashTab: 0
+    // the clock's centre x on its screen, for Today's tether; -1 before any clock reported it
+    property real dashAnchorX: -1
     readonly property var dashTabs: ["OVERVIEW", "MEDIA", "PERFORMANCE", "WEATHER", "PROCESSES"]
 
     // the bar's clock opens the dashboard on hover; the screen's bottom-right corner opens Controls
@@ -83,9 +85,12 @@ Singleton {
     }
 
     // hovering a clock opens the dashboard on that clock's screen
-    function hoverClock(screen, hovered) {
-        if (hovered && open !== "dashboard")
+    function hoverClock(screen, hovered, island) {
+        if (hovered && open !== "dashboard") {
             dashScreen = screen;
+            if (island)
+                dashAnchorX = island.mapToItem(null, island.width / 2, 0).x;
+        }
         dashHover.hoverTrigger(hovered);
     }
 }

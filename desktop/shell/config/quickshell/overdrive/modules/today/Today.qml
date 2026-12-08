@@ -1,0 +1,62 @@
+// Today: one per screen, plus its shortcuts and IPC. Hovering the bar's clock opens it.
+import QtQuick
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Io
+import qs.components
+import qs.services
+
+Scope {
+    // fetch weather at launch, so the first open already has it
+    Component.onCompleted: Weather.refresh()
+
+    Variants {
+        model: Quickshell.screens
+
+        TodayWindow {}
+    }
+
+    // named "dashboard" still: Super+K and scripts call these
+    IpcHandler {
+        target: "dashboard"
+        function toggle(): void { Panels.toggleDash(); }
+    }
+
+    IpcHandler {
+        target: "weather"
+        function setCity(name: string): void { Config.weather.city = name; }
+        function refresh(): void { Weather.refresh(); }
+    }
+
+    GlobalShortcut {
+        appid: "overdrive"
+        name: "dashboard"
+        description: "Toggle Today"
+        onPressed: Panels.toggleDash()
+    }
+
+    // compatibility with the old media panel's IPC target
+    ShellAction {
+        name: "media"
+        description: "Open Today, which holds the media player"
+        onTriggered: Panels.toggleDash()
+    }
+
+    // media keys; Hyprland binds overdrive:mediaToggle and friends
+    Variants {
+        model: [
+            { name: "mediaToggle", description: "Play or pause media", run: () => Media.player && Media.player.togglePlaying() },
+            { name: "mediaNext", description: "Next track", run: () => Media.player && Media.player.next() },
+            { name: "mediaPrev", description: "Previous track", run: () => Media.player && Media.player.previous() },
+            { name: "mediaStop", description: "Stop media", run: () => Media.player && Media.player.stop() }
+        ]
+
+        GlobalShortcut {
+            required property var modelData
+            appid: "overdrive"
+            name: modelData.name
+            description: modelData.description
+            onPressed: modelData.run()
+        }
+    }
+}

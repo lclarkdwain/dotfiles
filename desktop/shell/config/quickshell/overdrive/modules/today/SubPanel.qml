@@ -1,4 +1,4 @@
-// A sub-panel inside Today: a chamfered plate with a solid block and its title on a hairline.
+// A sub-panel inside Today: a chamfered plate with its title on a hairline.
 // Sized by its content unless given a height.
 import QtQuick
 import qs.components
@@ -23,19 +23,10 @@ Item {
         stroke: Qt.alpha(root.sign, 0.35)
     }
 
-    Rectangle {
-        id: tab
-        x: 0
-        y: 0
-        width: Tokens.px(6)
-        height: Tokens.px(18)
-        color: root.sign
-    }
     Txt {
         id: titleText
-        anchors.left: tab.right
-        anchors.leftMargin: Tokens.s3
-        anchors.verticalCenter: tab.verticalCenter
+        x: Tokens.s4
+        y: (Tokens.px(18) - height) / 2
         role: "label"
         text: root.title
         color: root.sign
@@ -45,7 +36,7 @@ Item {
         anchors.leftMargin: Tokens.s4
         anchors.right: right.left
         anchors.rightMargin: Tokens.s4
-        anchors.verticalCenter: tab.verticalCenter
+        anchors.verticalCenter: titleText.verticalCenter
         height: 1
         color: Qt.alpha(root.sign, 0.25)
     }
@@ -53,7 +44,7 @@ Item {
         id: right
         anchors.right: parent.right
         anchors.rightMargin: Tokens.px(18)
-        anchors.verticalCenter: tab.verticalCenter
+        anchors.verticalCenter: titleText.verticalCenter
         spacing: Tokens.s3
     }
 

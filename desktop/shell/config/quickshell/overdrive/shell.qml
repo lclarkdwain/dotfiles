@@ -4,7 +4,6 @@ import Quickshell
 import qs.modules.askpass
 import qs.modules.bar
 import qs.modules.cards
-import qs.modules.dashboard
 import qs.modules.gallery
 import qs.modules.hud
 import qs.modules.keys
@@ -18,6 +17,7 @@ import qs.modules.packages
 import qs.modules.session
 import qs.modules.settings
 import qs.modules.switcher
+import qs.modules.today
 import qs.modules.wallpaper
 import qs.services
 import qs.theme
@@ -28,7 +28,7 @@ ShellRoot {
 
     Askpass {}
     Launcher {}
-    Dashboard {}
+    Today {}
     Gallery {}
     Notifications {}
     Osd {}

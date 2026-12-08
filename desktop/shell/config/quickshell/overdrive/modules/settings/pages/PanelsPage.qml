@@ -19,7 +19,7 @@ Page {
 
     SettingRow { label: "WORKSPACES"; description: "Workspace cells on the left; the ones that do not fit fold into a range cell that opens on hover."; Switch { section: "bar"; key: "workspaces" } }
     SettingRow { label: "OPEN WINDOWS"; description: "Each workspace cell shows its windows' icons; click one to focus it, middle-click to close it."; Switch { section: "bar"; key: "windows" } }
-    SettingRow { label: "MEDIA"; description: "Track title while something plays; opens the dashboard's media tab."; Switch { section: "bar"; key: "media" } }
+    SettingRow { label: "MEDIA"; description: "Track title while something plays; opens Today, which holds the player."; Switch { section: "bar"; key: "media" } }
     SettingRow { label: "TRAY"; description: "System tray icons, after the workspaces."; Switch { section: "bar"; key: "tray" } }
     SettingRow { label: "UPDATES"; description: "Pending update count beside the clock, only when there are some."; Switch { section: "bar"; key: "updates" } }
     SettingRow { label: "AUDIO VISUALISER"; description: "A solid coral audio waveform behind the clock while something plays."; Switch { section: "bar"; key: "visualiser" } }
@@ -50,7 +50,7 @@ Page {
 
     Heading { text: "DASHBOARD" }
 
-    SettingRow { label: "OPEN ON HOVER"; description: "Drop the dashboard down when the pointer reaches the bar's clock. Off: click the clock or press Super+K."; Switch { section: "dashboard"; key: "hover" } }
+    SettingRow { label: "OPEN ON HOVER"; description: "Drop Today down when the pointer reaches the bar's clock. Off: click the clock or press Super+K."; Switch { section: "dashboard"; key: "hover" } }
 
     Heading { text: "SIDEBAR" }
 
