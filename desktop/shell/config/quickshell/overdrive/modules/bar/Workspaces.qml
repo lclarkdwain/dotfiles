@@ -1,7 +1,7 @@
 // Workspace cells with their windows' icons. Cells that do not fit maxWidth fold into a range cell, whose
 // hover drops the rest below it (WorkspacesRest); the focused workspace always keeps its cell. While a
-// special workspace is open on this screen the cells slide out and a strip naming it slides in; clicking
-// the strip closes it.
+// special workspace is open on this screen the cells slide out and a strip naming it slides in, framed as
+// the selected cell; clicking the strip closes it.
 import QtQuick
 import Quickshell.Hyprland
 import qs.components
@@ -22,10 +22,25 @@ Plate {
     }
     // mapToItem is not a binding; reading the positions it depends on re-runs this when they move
     readonly property real selX: {
-        const deps = [stage.x, cells.x, root.width, focusedCell ? focusedCell.x : 0];
-        return focusedCell && !inSpecial && deps ? focusedCell.mapToItem(root, 0, 0).x : 0;
+        const deps = [stage.x, cells.x, root.width, stage.width, focusedCell ? focusedCell.x : 0];
+        if (!deps)
+            return 0;
+        if (inSpecial)
+            return specialMain.mapToItem(root, 0, 0).x;
+        return focusedCell ? focusedCell.mapToItem(root, 0, 0).x : 0;
     }
-    readonly property real selW: focusedCell && !inSpecial ? focusedCell.width : 0
+    readonly property real selW: inSpecial ? specialMain.width : focusedCell ? focusedCell.width : 0
+    // what the island's crosshair centres on while a special workspace is open: its active window, else its glyph
+    readonly property Item specialMark: {
+        if (!inSpecial)
+            return null;
+        for (let i = 0; i < specialTasks.count; i++) {
+            const t = specialTasks.itemAt(i);
+            if (t && t.active)
+                return t;
+        }
+        return specialGlyph;
+    }
     readonly property string special: barScreen ? (Hypr.special[barScreen.name] || "") : ""
     readonly property bool inSpecial: special !== ""
     // kept after it closes, so the strip still has its name while it slides out
@@ -159,42 +174,81 @@ Plate {
             Behavior on y { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
             Behavior on opacity { NumberAnimation { duration: 180 } }
 
-            // hatched block marking the overlay, with the workspace's icon on it
+            // the overlay as the selected cell: the island frames it and crosses its glyph
             Item {
-                width: 30
+                id: specialMain
+                width: specialRow.implicitWidth + 16
                 height: parent.height
 
-                Rectangle {
-                    anchors.fill: parent
-                    color: Qt.alpha(Theme.accent, 0.16)
-                    border.color: Theme.accent
+                Row {
+                    id: specialRow
+                    x: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+
+                    Text {
+                        id: specialGlyph
+                        text: root.glyphs[root.shownSpecial] || "◆"
+                        color: Theme.bright
+                        style: Text.Outline
+                        styleColor: Theme.bg
+                        font.family: Theme.icon
+                        font.pixelSize: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    Key {
+                        text: root.shownSpecial.toUpperCase()
+                        color: Theme.accentHi
+                        style: Text.Outline
+                        styleColor: Theme.bg
+                    }
+
+                    // the count only when the window icons are off
+                    Value {
+                        visible: !Config.bar.windows
+                        text: root.specialWs ? root.specialWs.toplevels.values.length : 0
+                        color: Theme.fg
+                        style: Text.Outline
+                        styleColor: Theme.bg
+                        font.pixelSize: 12
+                    }
+
+                    Repeater {
+                        id: specialTasks
+                        model: Config.bar.windows && root.specialWs ? root.specialWs.toplevels.values : []
+
+                        Item {
+                            id: stask
+                            required property var modelData
+                            readonly property bool active: (modelData.wayland?.activated ?? modelData.activated) === true
+                            width: 18
+                            height: 22
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            AppIcon {
+                                anchors.centerIn: parent
+                                size: 16
+                                appId: stask.modelData.wayland ? stask.modelData.wayland.appId : (stask.modelData.lastIpcObject?.class ?? "")
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: m => {
+                                    const w = stask.modelData.wayland;
+                                    if (!w)
+                                        return;
+                                    if (m.button === Qt.MiddleButton)
+                                        w.close();
+                                    else
+                                        w.activate();
+                                }
+                            }
+                        }
+                    }
                 }
-
-                Hatch {
-                    anchors.fill: parent
-                    anchors.margins: 1
-                    stripe: Qt.alpha(Theme.accent, 0.35)
-                    gap: 5
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: root.glyphs[root.shownSpecial] || "◆"
-                    color: Theme.bright
-                    font.family: Theme.icon
-                    font.pixelSize: 14
-                }
-            }
-
-            Key {
-                text: root.shownSpecial.toUpperCase()
-                color: Theme.accentHi
-            }
-
-            Value {
-                text: root.specialWs ? root.specialWs.toplevels.values.length : 0
-                color: Theme.fg
-                font.pixelSize: 12
             }
 
             // the workspace underneath, which comes back when this closes

@@ -1,8 +1,7 @@
-// One workspace cell: its number, then every window's icon. The active window's icon has a faint halo. Clicking the
+// One workspace cell: its number, then every window's icon; the island marks the active one. Clicking the
 // number focuses the workspace; clicking an icon focuses that window, middle-click closes it. Red corner
 // when urgent.
 import QtQuick
-import QtQuick.Effects
 import Quickshell.Hyprland
 import qs.components
 import qs.services
@@ -17,6 +16,15 @@ Item {
     readonly property var ws: Hyprland.workspaces.values.find(w => w.id === wsId) ?? null
     readonly property bool focused: ws !== null && ws.focused
     readonly property var wins: Hyprland.toplevels.values.filter(t => t.workspace && t.workspace.id === wsId)
+    // the active window's icon slot, for the island's crosshair
+    readonly property Item activeIcon: {
+        for (let i = 0; i < tasks.count; i++) {
+            const t = tasks.itemAt(i);
+            if (t && t.active)
+                return t;
+        }
+        return null;
+    }
 
     implicitWidth: content.implicitWidth + 16
     implicitHeight: 26
@@ -67,10 +75,14 @@ Item {
             font.pixelSize: 13
             text: String(root.wsId).padStart(2, "0")
             color: root.focused ? Theme.bright : root.wins.length > 0 ? Theme.muted : Theme.dim
+            // cut out of the island's grid lines
+            style: root.framed ? Text.Normal : Text.Outline
+            styleColor: Theme.bg
             anchors.verticalCenter: parent.verticalCenter
         }
 
         Repeater {
+            id: tasks
             model: Config.bar.windows ? root.wins : []
 
             Item {
@@ -86,17 +98,6 @@ Item {
                     size: 16
                     appId: task.modelData.wayland ? task.modelData.wayland.appId : (task.modelData.lastIpcObject?.class ?? "")
                     opacity: task.active || root.focused ? 1 : 0.65
-                    layer.enabled: task.active
-                    layer.effect: MultiEffect {
-                        shadowEnabled: true
-                        shadowColor: Theme.accentHi
-                        shadowOpacity: 0.55
-                        shadowBlur: 0.45
-                        shadowScale: 1.06
-                        shadowHorizontalOffset: 0
-                        shadowVerticalOffset: 0
-                        blurMax: 8
-                    }
                 }
 
                 MouseArea {
