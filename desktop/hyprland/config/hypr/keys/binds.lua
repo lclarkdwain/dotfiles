@@ -181,10 +181,10 @@ local groups = {
     },
     {
         name = "Clipboard and emoji",
-        { "clipboard", "Clipboard history", "SUPER + V", run("pkill fuzzel || overdrive-clipboard") },
-        { "clipboardDelete", "Delete from history", "SUPER + ALT + V", run("pkill fuzzel || overdrive-clipboard --delete") },
+        -- the launcher's # mode; Ctrl+Delete there forgets an entry
+        { "clipboard", "Clipboard history", "SUPER + V", shell("clipboard") },
         { "pasteLatest", "Type the latest copy", "CTRL + SHIFT + ALT + V", run('sleep 0.5s && ydotool type -d 1 "$(cliphist list | head -1 | cliphist decode)"'), flags = locked },
-        { "emoji", "Emoji", "SUPER + Period", run("pkill fuzzel || overdrive-emoji") },
+        { "emoji", "Emoji", "SUPER + Period", shell("emoji") },
     },
 }
 -- stylua: ignore end

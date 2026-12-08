@@ -45,6 +45,8 @@ Singleton {
     // settings is a normal window, so it sits outside the one-panel-at-a-time rule
     property bool settingsOpen: false
     property int settingsPage: 0
+    // a setting to scroll to and flash once its page shows: its label, a newline, its description
+    property string settingsFocus: ""
 
     function toggleSettings() {
         settingsOpen = !settingsOpen;
