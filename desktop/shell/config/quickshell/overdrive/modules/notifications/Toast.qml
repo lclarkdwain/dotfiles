@@ -60,8 +60,8 @@ Item {
     }
 
     Timer {
-        interval: root.critical ? 12000 : root.notif.expireTimeout > 0 ? root.notif.expireTimeout : 6500
-        running: !hovering.hovered
+        interval: root.critical ? 12000 : root.notif.expireTimeout > 0 ? root.notif.expireTimeout : Config.notifications.duration * 1000
+        running: !hovering.hovered && !(root.critical && Config.notifications.criticalStays)
         onTriggered: root.close()
     }
 

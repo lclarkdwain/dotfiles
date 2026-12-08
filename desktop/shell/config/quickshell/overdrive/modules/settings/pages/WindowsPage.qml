@@ -31,24 +31,6 @@ Page {
         w.apps = apps;
     }
 
-    // a slider over [0, max]: whole numbers for pixels, two decimals otherwise; never below min
-    component Level: Slider {
-        property real current: 0
-        property real min: 0
-        property real max: 1
-        property bool whole: false
-        signal picked(real value)
-
-        width: 260
-        height: 14
-        count: 30
-        value: current / max * 100
-        onMoved: v => {
-            const raw = Math.max(min, v / 100 * max);
-            picked(whole ? Math.round(raw) : Math.round(raw * 100) / 100);
-        }
-    }
-
     SettingsSection {
         title: "OPACITY"
 

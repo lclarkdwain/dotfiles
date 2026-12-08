@@ -13,6 +13,8 @@ Singleton {
     property alias dashboard: adapter.dashboard
     property alias sidebar: adapter.sidebar
     property alias monitor: adapter.monitor
+    property alias notifications: adapter.notifications
+    property alias idle: adapter.idle
     property alias clock: adapter.clock
     property alias weather: adapter.weather
     property alias terminal: adapter.terminal
@@ -122,6 +124,20 @@ Singleton {
 
             property JsonObject monitor: JsonObject {
                 property bool hover: true
+            }
+
+            // minutes idle before each step, 0 for never; Settings writes them to hypr/user/idle.local.conf
+            property JsonObject idle: JsonObject {
+                property int lock: 15
+                property int screenOff: 20
+                property int suspend: 45
+            }
+
+            property JsonObject notifications: JsonObject {
+                // seconds a pop-up stays when the app does not say
+                property int duration: 6
+                // critical pop-ups wait to be dismissed instead of timing out
+                property bool criticalStays: false
             }
 
             property JsonObject clock: JsonObject {

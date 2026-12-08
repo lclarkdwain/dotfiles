@@ -1,0 +1,20 @@
+// A settings slider over [0, max]: whole numbers for pixels, two decimals otherwise; never below min
+import QtQuick
+import qs.components
+
+Slider {
+    property real current: 0
+    property real min: 0
+    property real max: 1
+    property bool whole: false
+    signal picked(real value)
+
+    width: 260
+    height: 14
+    count: 30
+    value: current / max * 100
+    onMoved: v => {
+        const raw = Math.max(min, v / 100 * max);
+        picked(whole ? Math.round(raw) : Math.round(raw * 100) / 100);
+    }
+}
