@@ -3,6 +3,7 @@
 // and corner marks and a tint close round the cell, so the selection is part of the frame. Overflow and
 // the special-workspace strip come from Workspaces.
 import QtQuick
+import Quickshell.Hyprland
 import qs.theme
 
 Island {
@@ -15,6 +16,7 @@ Island {
     readonly property real selW: ws.selW
 
     pad: 4
+    attention: Hyprland.workspaces.values.some(w => w.urgent)
     headX: selX
     headW: selX >= 0 ? selW : -1
 

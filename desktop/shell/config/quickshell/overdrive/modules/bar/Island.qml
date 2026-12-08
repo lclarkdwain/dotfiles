@@ -1,5 +1,5 @@
 // A bar island: one group in its own HUD frame. A dark body with a tinted panel inset for depth, a bold
-// header bar and dot markers on the top edge, a hatched cut corner, a status marker, glowing frame lines,
+// header bar and dot markers on the top edge, a hatched cut corner, glowing frame lines,
 // and the group's gauges as bold segments inside along the bottom. Hover flickers the frame and lights it
 // in the island's own colour.
 import QtQuick
@@ -14,6 +14,8 @@ Item {
     default property alias content: row.data
     property color sign: Theme.accent
     property color marker: Theme.glitch
+    // lights the marker in the top-right corner, so a red square always means look here
+    property bool attention: false
     // [{ value: 0..100, color, hot }]; the first rides the bottom, a second sits thinner above it
     property var gauges: []
     property bool interactive: false
@@ -152,13 +154,13 @@ Item {
         }
     }
 
-    // the status marker, top right
     Rectangle {
+        visible: root.attention
         x: root.w - 8
         y: 4
         width: 4
         height: 4
-        color: root.lit ? root.marker : Qt.alpha(root.marker, 0.75)
+        color: root.marker
     }
 
     Repeater {
