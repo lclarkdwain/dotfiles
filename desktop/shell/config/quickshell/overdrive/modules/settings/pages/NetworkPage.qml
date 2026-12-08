@@ -122,7 +122,7 @@ Page {
 
         SettingRow {
             label: "NAME"
-            description: "Shown in this list and on the sidebar's VPN toggle. Empty: the provider's name."
+            description: "Shown in this list and on the VPN toggle in Controls. Empty: the provider's name."
             Field { id: formName; secret: true; hint: Vpn.presets[root.formPreset].label.toLowerCase() }
         }
 

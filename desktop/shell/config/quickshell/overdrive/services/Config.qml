@@ -68,7 +68,7 @@ Singleton {
                 property bool sounds: false
             }
 
-            // VPN providers added in settings, and the one the sidebar toggle uses
+            // VPN providers added in settings, and the one the Controls toggle uses
             property JsonObject vpn: JsonObject {
                 property var providers: []
                 property string selected: ""

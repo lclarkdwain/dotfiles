@@ -55,7 +55,7 @@ Singleton {
         }
     }
 
-    // poll fast while recording or the sidebar is open, slowly otherwise to catch a crashed recorder
+    // poll fast while recording or Controls is open, slowly otherwise to catch a crashed recorder
     Timer {
         interval: root.viewers > 0 || root.recording ? 2000 : 15000
         repeat: true

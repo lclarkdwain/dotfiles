@@ -24,7 +24,7 @@ Singleton {
     property int dashTab: 0
     readonly property var dashTabs: ["OVERVIEW", "MEDIA", "PERFORMANCE", "WEATHER", "PROCESSES"]
 
-    // the bar's clock opens the dashboard on hover; the screen's bottom-right corner opens the sidebar
+    // the bar's clock opens the dashboard on hover; the screen's bottom-right corner opens Controls
     readonly property HoverOpen dashHover: HoverOpen {
         name: "dashboard"
         enabled: Config.dashboard.hover

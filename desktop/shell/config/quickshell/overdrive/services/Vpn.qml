@@ -35,7 +35,7 @@ Singleton {
     readonly property var defaultProvider: providers.find(p => p.id === Config.vpn.selected) ?? providers[0] ?? null
     readonly property var upProvider: providers.find(p => connected(p)) ?? null
     readonly property var nmActive: connections.find(c => c.active) ?? null
-    // what the sidebar shows: the provider or NetworkManager VPN that is up
+    // what Controls shows: the provider or NetworkManager VPN that is up
     readonly property var active: upProvider ? { name: displayName(upProvider) } : nmActive
 
     function ifaceOf(p) {
@@ -80,7 +80,7 @@ Singleton {
     property bool toggleQueued: false
     property int listsPending: 0
 
-    // the sidebar's quick toggle and IPC: decide on fresh state, since the lists only refresh quickly while viewed
+    // the Controls quick toggle and IPC: decide on fresh state, since the lists only refresh quickly while viewed
     function toggle() {
         toggleQueued = true;
         listsPending = 2;
