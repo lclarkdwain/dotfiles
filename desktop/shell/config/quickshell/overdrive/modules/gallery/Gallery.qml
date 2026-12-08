@@ -40,7 +40,7 @@ Scope {
         { name: "PANEL HOST", file: "HostPage" },
         { name: "BAR", file: "IslandsPage" },
         { name: "CARDS", file: "CardsPage" },
-        { name: "CONTROLS", file: "ControlsPage" },
+        { name: "CONTROLS PANEL", file: "ControlsPanelPage" },
         { name: "COMPOSITIONS", file: "CompositionsPage" }
     ]
 
