@@ -11,6 +11,7 @@ import qs.modules.kill
 import qs.modules.launcher
 import qs.modules.lock
 import qs.modules.media
+import qs.modules.monitor
 import qs.modules.notifications
 import qs.modules.osd
 import qs.modules.packages
@@ -29,6 +30,7 @@ ShellRoot {
     Askpass {}
     Launcher {}
     Today {}
+    SystemMonitor {}
     Gallery {}
     Notifications {}
     Osd {}

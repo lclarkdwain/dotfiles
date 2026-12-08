@@ -48,9 +48,13 @@ Page {
         }
     }
 
-    Heading { text: "DASHBOARD" }
+    Heading { text: "TODAY" }
 
     SettingRow { label: "OPEN ON HOVER"; description: "Drop Today down when the pointer reaches the bar's clock. Off: click the clock or press Super+K."; Switch { section: "dashboard"; key: "hover" } }
+
+    Heading { text: "SYSTEM MONITOR" }
+
+    SettingRow { label: "OPEN ON HOVER"; description: "Drop the system monitor down when the pointer reaches the bar's CPU/MEM island. Off: click the island."; Switch { section: "monitor"; key: "hover" } }
 
     Heading { text: "SIDEBAR" }
 

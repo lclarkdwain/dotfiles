@@ -12,7 +12,7 @@ Singleton {
     property real anchorX: -1
     property real anchorBottom: 38
     // every panel open can name; a typo otherwise just closes everything with no error
-    readonly property var names: ["launcher", "power", "switcher", "wallpaper", "sidebar", "net", "bt", "sound", "dashboard", "keys", "kill"]
+    readonly property var names: ["launcher", "power", "switcher", "wallpaper", "sidebar", "net", "bt", "sound", "dashboard", "monitor", "keys", "kill"]
 
     onOpenChanged: {
         if (open !== "" && !names.includes(open))
@@ -22,8 +22,9 @@ Singleton {
     // dashboard: which screen and which tab
     property string dashScreen: ""
     property int dashTab: 0
-    // the clock's centre x on its screen, for Today's tether; -1 before any clock reported it
+    // the clock's centre x and bottom on its screen, for Today's tether; x -1 before any clock reported it
     property real dashAnchorX: -1
+    property real dashAnchorBottom: 38
     readonly property var dashTabs: ["OVERVIEW", "MEDIA", "PERFORMANCE", "WEATHER", "PROCESSES"]
 
     // the bar's clock opens the dashboard on hover; the screen's bottom-right corner opens Controls
@@ -31,6 +32,13 @@ Singleton {
         name: "dashboard"
         enabled: Config.dashboard.hover
     }
+    readonly property HoverOpen monitorHover: HoverOpen {
+        name: "monitor"
+        enabled: Config.monitor.hover
+    }
+    property string monitorScreen: ""
+    property real monitorAnchorX: -1
+    property real monitorAnchorBottom: 38
     readonly property HoverOpen sidebarHover: HoverOpen {
         name: "sidebar"
         enabled: Config.sidebar.hover
@@ -67,7 +75,40 @@ Singleton {
     function close() {
         open = "";
         dashHover.pinned = false;
+        monitorHover.pinned = false;
         sidebarHover.pinned = false;
+    }
+
+    // where an island hangs its drop: its centre x and its bottom, on screen
+    function clockAt(island) {
+        const p = island.mapToItem(null, island.width / 2, island.height);
+        dashAnchorX = p.x;
+        dashAnchorBottom = p.y;
+    }
+    function monitorAt(island) {
+        const p = island.mapToItem(null, island.width / 2, island.height);
+        monitorAnchorX = p.x;
+        monitorAnchorBottom = p.y;
+    }
+
+    // key or click: pin the monitor open on the focused screen, or close it when pinned
+    function toggleMonitor() {
+        if (open === "monitor" && monitorHover.pinned) {
+            close();
+            return;
+        }
+        monitorScreen = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
+        monitorHover.pinned = true;
+        open = "monitor";
+    }
+
+    // hovering the CPU/MEM island opens the monitor on that island's screen
+    function hoverMonitor(screen, hovered, island) {
+        if (hovered && open !== "monitor") {
+            monitorScreen = screen;
+            monitorAt(island);
+        }
+        monitorHover.hoverTrigger(hovered);
     }
 
     // key or click: pin it open on the focused screen, or close it when already showing that tab
@@ -89,7 +130,7 @@ Singleton {
         if (hovered && open !== "dashboard") {
             dashScreen = screen;
             if (island)
-                dashAnchorX = island.mapToItem(null, island.width / 2, 0).x;
+                clockAt(island);
         }
         dashHover.hoverTrigger(hovered);
     }

@@ -9,6 +9,7 @@ import qs.theme
 // pages load by path, so the modules they show join the import graph here
 import qs.modules.bar
 import qs.modules.cards
+import qs.modules.monitor
 import qs.modules.today
 
 Scope {
@@ -43,6 +44,7 @@ Scope {
         { name: "CARDS", file: "CardsPage" },
         { name: "CONTROLS PANEL", file: "ControlsPanelPage" },
         { name: "TODAY", file: "TodayPage" },
+        { name: "SYSTEM MONITOR", file: "MonitorPage" },
         { name: "COMPOSITIONS", file: "CompositionsPage" }
     ]
 

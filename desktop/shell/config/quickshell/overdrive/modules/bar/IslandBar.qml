@@ -127,7 +127,7 @@ Item {
             id: clockIsland
             interactive: true
             onClicked: {
-                Panels.dashAnchorX = mapToItem(null, width / 2, 0).x;
+                Panels.clockAt(clockIsland);
                 Panels.toggleDash();
             }
             onHoveredChanged: Panels.hoverClock(root.screenName, hovered, clockIsland)
@@ -204,8 +204,15 @@ Item {
         }
 
         Island {
+            id: sysIsland
             visible: Config.bar.cpu || Config.bar.mem
+            interactive: true
             sign: Theme.sign.system
+            onClicked: {
+                Panels.monitorAt(sysIsland);
+                Panels.toggleMonitor();
+            }
+            onHoveredChanged: Panels.hoverMonitor(root.screenName, hovered, sysIsland)
             // CPU jumps about, so a quick gauge; memory moves slowly, so a fill that creeps across
             gauges: Config.bar.cpu ? [{ value: SysStats.cpu, color: Theme.sign.system, hot: SysStats.cpu > 85 }] : []
             fill: Config.bar.mem ? { value: SysStats.mem, color: Theme.sign.memory, hot: SysStats.mem > 85 } : null

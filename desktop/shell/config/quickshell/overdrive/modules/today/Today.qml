@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import qs.components
+import qs.modules.cards
 import qs.services
 
 Scope {
@@ -13,7 +14,24 @@ Scope {
     Variants {
         model: Quickshell.screens
 
-        TodayWindow {}
+        DropWindow {
+            name: "dashboard"
+            hover: Panels.dashHover
+            screenName: Panels.dashScreen
+            anchorX: Panels.dashAnchorX
+            anchorBottom: Panels.dashAnchorBottom
+            title: "TODAY"
+            subtitle: Qt.formatDate(clock.date, "ddd dd.MM").toUpperCase()
+            // the dial brings its own rings; an orbit behind it would clash
+            style: "trace"
+            tag: "DAY-01"
+            body: Component { TodayBody {} }
+        }
+    }
+
+    SystemClock {
+        id: clock
+        precision: SystemClock.Minutes
     }
 
     // named "dashboard" still: Super+K and scripts call these
