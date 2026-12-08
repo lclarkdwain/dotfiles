@@ -6,6 +6,8 @@ import Quickshell.Io
 import qs.components
 import qs.services
 import qs.theme
+// pages load by path, so the bar module joins the import graph here
+import qs.modules.bar
 
 Scope {
     id: root
@@ -35,6 +37,7 @@ Scope {
         { name: "MEDIA", file: "MediaPage" },
         { name: "ACTIONS", file: "ActionsPage" },
         { name: "PANEL HOST", file: "HostPage" },
+        { name: "BAR", file: "IslandsPage" },
         { name: "COMPOSITIONS", file: "CompositionsPage" }
     ]
 

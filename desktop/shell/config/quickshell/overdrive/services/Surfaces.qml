@@ -13,7 +13,7 @@ Singleton {
 
     // id -> { kind: "drop" | "edge" | "overlay", anchor, keys: "none" | "ondemand" | "exclusive" }
     property var registry: ({})
-    // "screen/anchor" -> { id, token, pinned, x }
+    // "screen/anchor" -> { id, token, pinned, x, data }
     property var active: ({})
     property int lastToken: 0
     // id -> { trigger: bool, panel: bool }
@@ -45,7 +45,7 @@ Singleton {
         return entry(id, screen) !== null;
     }
 
-    // opts: { pinned (default true), x: the trigger's centre for a drop under it }
+    // opts: { pinned (default true), x: the trigger's centre for a drop under it, data: handed to the body }
     function show(id: string, screen: string, opts: var): int {
         const spec = registry[id];
         if (!spec) {
@@ -68,7 +68,7 @@ Singleton {
             next[key] = rec;
         }
         lastToken += 1;
-        next[screen + "/" + spec.anchor] = { id: id, token: lastToken, pinned: opts.pinned ?? true, x: opts.x ?? -1 };
+        next[screen + "/" + spec.anchor] = { id: id, token: lastToken, pinned: opts.pinned ?? true, x: opts.x ?? -1, data: opts.data ?? null };
         active = next;
         return lastToken;
     }

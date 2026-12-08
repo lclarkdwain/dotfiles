@@ -47,7 +47,7 @@ Plate {
         onDone: item = null
     }
 
-    Key { text: "SYS" }
+    Key { text: "TRAY" }
 
     Repeater {
         model: SystemTray.items

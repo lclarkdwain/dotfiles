@@ -17,29 +17,18 @@ Page {
 
     Heading { text: "BAR"; topPadding: 0 }
 
-    SettingRow { label: "WORKSPACES"; description: "Numbered workspace cells on the left."; Switch { section: "bar"; key: "workspaces" } }
-    SettingRow { label: "OPEN WINDOWS"; description: "Icons of the windows on the current workspace; click to focus, middle-click to close."; Switch { section: "bar"; key: "windows" } }
-    SettingRow { label: "ALL WORKSPACES"; description: "List windows from every workspace instead of only the current one."; Switch { section: "bar"; key: "allWindows" } }
+    SettingRow { label: "WORKSPACES"; description: "Workspace cells on the left; the ones that do not fit fold into a range cell that opens on hover."; Switch { section: "bar"; key: "workspaces" } }
+    SettingRow { label: "OPEN WINDOWS"; description: "Each workspace cell shows its windows' icons; click one to focus it, middle-click to close it."; Switch { section: "bar"; key: "windows" } }
     SettingRow { label: "MEDIA"; description: "Track title while something plays; opens the dashboard's media tab."; Switch { section: "bar"; key: "media" } }
-    SettingRow { label: "TRAY"; description: "System tray icons, after the open windows."; Switch { section: "bar"; key: "tray" } }
+    SettingRow { label: "TRAY"; description: "System tray icons, after the workspaces."; Switch { section: "bar"; key: "tray" } }
     SettingRow { label: "UPDATES"; description: "Pending update count beside the clock, only when there are some."; Switch { section: "bar"; key: "updates" } }
     SettingRow { label: "AUDIO VISUALISER"; description: "A solid coral audio waveform behind the clock while something plays."; Switch { section: "bar"; key: "visualiser" } }
-    SettingRow { label: "CPU"; description: "Processor load meter."; Switch { section: "bar"; key: "cpu" } }
-    SettingRow { label: "MEMORY"; description: "Memory use meter."; Switch { section: "bar"; key: "mem" } }
+    SettingRow { label: "CPU"; description: "Processor load, the first meter of the SYS plate."; Switch { section: "bar"; key: "cpu" } }
+    SettingRow { label: "MEMORY"; description: "Memory use, the second meter of the SYS plate."; Switch { section: "bar"; key: "mem" } }
     SettingRow { label: "VOLUME"; description: "Volume meter; scroll to change, click for the audio panel."; Switch { section: "bar"; key: "vol" } }
-    SettingRow { label: "NETWORK"; description: "Wi-Fi name and signal; click for the network panel."; Switch { section: "bar"; key: "net" } }
-    SettingRow { label: "BLUETOOTH"; description: "Bluetooth state; click for the device panel."; Switch { section: "bar"; key: "bt" } }
+    SettingRow { label: "NETWORK"; description: "Connection and signal icon; click for the network panel."; Switch { section: "bar"; key: "net" } }
+    SettingRow { label: "BLUETOOTH"; description: "Bluetooth icon; click for the device panel."; Switch { section: "bar"; key: "bt" } }
     SettingRow { label: "BATTERY"; description: "Charge meter, on laptops."; Switch { section: "bar"; key: "bat" } }
-
-    Heading { text: "BAR OVERFLOW" }
-
-    Note { text: "When the bar runs out of room, plates fold into the +N plate beside the clock; hovering it deals them back in. Pinned plates stay in the bar unless nothing else is left to fold. Alerts and the volume, battery and power group at the right edge always stay." }
-
-    SettingRow { label: "PIN MEDIA"; description: "Keep the track title in the bar."; Switch { section: "pin"; key: "media" } }
-    SettingRow { label: "PIN CPU"; description: "Keep the processor meter in the bar."; Switch { section: "pin"; key: "cpu" } }
-    SettingRow { label: "PIN MEMORY"; description: "Keep the memory meter in the bar."; Switch { section: "pin"; key: "mem" } }
-    SettingRow { label: "PIN NETWORK"; description: "Keep the network plate in the bar."; Switch { section: "pin"; key: "net" } }
-    SettingRow { label: "PIN BLUETOOTH"; description: "Keep the Bluetooth plate in the bar."; Switch { section: "pin"; key: "bt" } }
 
     Heading { text: "DESKTOP" }
 

@@ -18,7 +18,8 @@ Scope {
     property string keys: kind === "overlay" ? "exclusive" : "ondemand"
     // screen dim behind an overlay
     property color backdrop: kind === "overlay" ? Qt.alpha(Theme.crust, 0.55) : "transparent"
-    // the body; its implicit size sets the panel's, unless width or height is given here
+    // the body; its implicit size sets the panel's, unless width or height is given here. A body with a
+    // `record` property gets the open request (its `data` comes from the opener), one with `screenName` the screen
     property Component body
     property real bodyWidth: 0
     property real bodyHeight: 0
@@ -118,6 +119,12 @@ Scope {
                         anchors.fill: parent
                         active: win.visible
                         sourceComponent: root.body
+                        onLoaded: {
+                            if ("record" in item)
+                                item.record = Qt.binding(() => win.record);
+                            if ("screenName" in item)
+                                item.screenName = win.modelData.name;
+                        }
                     }
                 }
             }

@@ -44,6 +44,7 @@ ShellRoot {
     NetPanel {}
     BtPanel {}
     SoundPanel {}
+    WorkspacesRest {}
 
     Variants {
         model: Quickshell.screens

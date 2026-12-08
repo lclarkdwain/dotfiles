@@ -16,7 +16,6 @@ Singleton {
     property alias weather: adapter.weather
     property alias terminal: adapter.terminal
     property alias promptTerminal: adapter.promptTerminal
-    property alias pin: adapter.pin
     property alias style: adapter.style
     property alias vpn: adapter.vpn
     property alias privacy: adapter.privacy
@@ -47,8 +46,6 @@ Singleton {
             property JsonObject bar: JsonObject {
                 property bool workspaces: true
                 property bool windows: true
-                // windows from every workspace instead of only the monitor's active one
-                property bool allWindows: false
                 property bool media: true
                 property bool tray: true
                 property bool updates: true
@@ -60,15 +57,6 @@ Singleton {
                 property bool bat: true
                 // audio waveform behind the clock while something plays
                 property bool visualiser: true
-            }
-
-            // bar plates that stay in the bar when it overflows; the rest move under +N
-            property JsonObject pin: JsonObject {
-                property bool media: false
-                property bool cpu: false
-                property bool mem: false
-                property bool net: false
-                property bool bt: false
             }
 
             // colour scheme: a file in ~/.config/overdrive/schemes, or "dynamic" for the wallpaper's colours
