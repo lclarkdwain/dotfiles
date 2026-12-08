@@ -150,7 +150,6 @@ Item {
         Island {
             visible: Recorder.recording || Privacy.mic || Privacy.screen
             sign: Recorder.recording ? Theme.alert : Theme.warn
-            marker: Theme.alert
 
             AlertSegment {
                 visible: Recorder.recording

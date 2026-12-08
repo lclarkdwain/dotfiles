@@ -7,7 +7,6 @@ Island {
     id: root
 
     sign: Theme.alert
-    marker: Theme.alert
     pad: 11
 
     Shape {
