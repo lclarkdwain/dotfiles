@@ -86,7 +86,7 @@ PanelWindow {
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
-                onClicked: Panels.toggleDash(1)
+                onClicked: Panels.toggleDash()
             }
 
             Cover {

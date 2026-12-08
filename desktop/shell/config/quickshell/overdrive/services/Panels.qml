@@ -19,13 +19,11 @@ Singleton {
             console.warn(`Panels: no panel named "${open}"`);
     }
 
-    // dashboard: which screen and which tab
+    // Today (still named "dashboard" for its IPC and shortcut): which screen
     property string dashScreen: ""
-    property int dashTab: 0
     // the clock's centre x and bottom on its screen, for Today's tether; x -1 before any clock reported it
     property real dashAnchorX: -1
     property real dashAnchorBottom: 38
-    readonly property var dashTabs: ["OVERVIEW", "MEDIA", "PERFORMANCE", "WEATHER", "PROCESSES"]
 
     // the bar's clock opens the dashboard on hover; the screen's bottom-right corner opens Controls
     readonly property HoverOpen dashHover: HoverOpen {
@@ -111,15 +109,12 @@ Singleton {
         monitorHover.hoverTrigger(hovered);
     }
 
-    // key or click: pin it open on the focused screen, or close it when already showing that tab
-    function toggleDash(tab) {
-        if (open === "dashboard" && dashHover.pinned && (tab === undefined || tab === dashTab)) {
+    // key or click: pin Today open on the focused screen, or close it when pinned
+    function toggleDash() {
+        if (open === "dashboard" && dashHover.pinned) {
             close();
             return;
         }
-        // an index past the last tab would open it blank
-        if (tab !== undefined && tab >= 0 && tab < dashTabs.length)
-            dashTab = tab;
         dashScreen = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
         dashHover.pinned = true;
         open = "dashboard";
