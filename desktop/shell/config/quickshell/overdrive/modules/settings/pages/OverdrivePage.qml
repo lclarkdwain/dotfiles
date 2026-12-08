@@ -212,164 +212,170 @@ Page {
     }
 
     // ---- this machine
-    Heading { text: "THIS MACHINE" }
+    SettingsSection {
+        title: "THIS MACHINE"
 
-    SettingRow {
-        label: root.host ? "PROFILE  " + root.host.profile.toUpperCase() : "PROFILE"
-        description: root.host ? root.host.mode.toUpperCase() + " MODE  //  " + root.host.hardware.gpu.join(" + ").toUpperCase() + " · " + (root.host.hardware.chassis || "?").toUpperCase() + " · " + Redact.mask((root.host.hardware.vendor || "?").toUpperCase()) + (root.host.hardware_detected ? "  (DETECTED)" : "  (FROM THE HOST FILE)") + "\nHardware is edited by hand in " + root.host.file : "Reading the host file…"
-
-        Button {
-            text: "REFRESH"
-            enabled: !root.busy
-            onClicked: root.load()
-        }
-    }
-
-    // ---- pending changes and their review
-    SettingRow {
-        visible: root.pendingArgs.length > 0
-        label: root.pendingArgs.length + (root.pendingArgs.length === 1 ? " CHANGE" : " CHANGES")
-        description: root.review === null ? root.pendingArgs.join("   ") : root.review.changes.join("\n") + (root.review.turns_on.length ? "\nTurns on: " + root.review.turns_on.join(", ") : "") + (root.review.turns_off.length ? "\nTurns off: " + root.review.turns_off.join(", ") : "") + (root.review.packages_to_install.length ? "\nInstalls: " + root.review.packages_to_install.join(" ") : "") + (root.review.packages_no_longer_needed.length ? "\nNo longer needed (removing them is a separate step after the apply): " + root.review.packages_no_longer_needed.join(" ") : "") + (root.review.packages_left_installed.length ? "\nStays installed (you installed it; remove with pacman if you like): " + root.review.packages_left_installed.join(" ") : "") + (root.review.also.length ? "\nAlso writes: " + root.review.also.join("  ") : "") + (root.review.aur.length ? "\nNot installed from here (AUR): run paru -S " + root.review.aur.join(" ") + " in a terminal" : "") + "\n" + ((root.review.plan.actions || []).filter(a => a.op !== "keep").length + root.review.also.length) + " files change" + (root.needsRoot ? "\n" + (root.review.needs_terminal || "Packages need your password") + ": APPLY opens a terminal." : root.review.installs_packages ? "\nInstalling the packages asks for your password; the snapshots around it may ask too." : "")
-
-        Row {
-            spacing: 8
+        SettingRow {
+            label: root.host ? "PROFILE  " + root.host.profile.toUpperCase() : "PROFILE"
+            description: root.host ? root.host.mode.toUpperCase() + " MODE  //  " + root.host.hardware.gpu.join(" + ").toUpperCase() + " · " + (root.host.hardware.chassis || "?").toUpperCase() + " · " + Redact.mask((root.host.hardware.vendor || "?").toUpperCase()) + (root.host.hardware_detected ? "  (DETECTED)" : "  (FROM THE HOST FILE)") + "\nHardware is edited by hand in " + root.host.file : "Reading the host file…"
 
             Button {
-                text: "DISCARD"
+                text: "REFRESH"
                 enabled: !root.busy
-                onClicked: {
-                    root.pending = {};
-                    root.review = null;
+                onClicked: root.load()
+            }
+        }
+
+        // ---- pending changes and their review
+        SettingRow {
+            visible: root.pendingArgs.length > 0
+            label: root.pendingArgs.length + (root.pendingArgs.length === 1 ? " CHANGE" : " CHANGES")
+            description: root.review === null ? root.pendingArgs.join("   ") : root.review.changes.join("\n") + (root.review.turns_on.length ? "\nTurns on: " + root.review.turns_on.join(", ") : "") + (root.review.turns_off.length ? "\nTurns off: " + root.review.turns_off.join(", ") : "") + (root.review.packages_to_install.length ? "\nInstalls: " + root.review.packages_to_install.join(" ") : "") + (root.review.packages_no_longer_needed.length ? "\nNo longer needed (removing them is a separate step after the apply): " + root.review.packages_no_longer_needed.join(" ") : "") + (root.review.packages_left_installed.length ? "\nStays installed (you installed it; remove with pacman if you like): " + root.review.packages_left_installed.join(" ") : "") + (root.review.also.length ? "\nAlso writes: " + root.review.also.join("  ") : "") + (root.review.aur.length ? "\nNot installed from here (AUR): run paru -S " + root.review.aur.join(" ") + " in a terminal" : "") + "\n" + ((root.review.plan.actions || []).filter(a => a.op !== "keep").length + root.review.also.length) + " files change" + (root.needsRoot ? "\n" + (root.review.needs_terminal || "Packages need your password") + ": APPLY opens a terminal." : root.review.installs_packages ? "\nInstalling the packages asks for your password; the snapshots around it may ask too." : "")
+
+            Row {
+                spacing: 8
+
+                Button {
+                    text: "DISCARD"
+                    enabled: !root.busy
+                    onClicked: {
+                        root.pending = {};
+                        root.review = null;
+                    }
+                }
+
+                Button {
+                    visible: root.review === null
+                    text: root.busy ? "PLANNING…" : "REVIEW"
+                    primary: true
+                    enabled: !root.busy
+                    onClicked: root.startReview()
+                }
+
+                Button {
+                    visible: root.review !== null
+                    text: root.busy ? "APPLYING…" : "APPLY"
+                    primary: true
+                    enabled: !root.busy
+                    onClicked: root.apply()
                 }
             }
+        }
 
-            Button {
-                visible: root.review === null
-                text: root.busy ? "PLANNING…" : "REVIEW"
-                primary: true
-                enabled: !root.busy
-                onClicked: root.startReview()
-            }
+        SettingRow {
+            visible: root.leftover.length > 0
+            label: "NO LONGER NEEDED"
+            description: root.leftover.join(" ") + "\nREMOVE opens a terminal: pacman lists what goes with them and asks."
 
-            Button {
-                visible: root.review !== null
-                text: root.busy ? "APPLYING…" : "APPLY"
-                primary: true
-                enabled: !root.busy
-                onClicked: root.apply()
+            Row {
+                spacing: 8
+
+                Button {
+                    text: "KEEP"
+                    onClicked: root.leftover = []
+                }
+
+                Button {
+                    text: "REMOVE"
+                    danger: true
+                    enabled: !root.busy
+                    onClicked: root.inTerminal(["sudo", "pacman", "-Rns", ...root.leftover], "removed")
+                }
             }
         }
+
+        // ---- modules
     }
+    SettingsSection {
+        title: "MODULES : " + root.modules.filter(m => m.state === "enabled").length + " ON"
 
-    SettingRow {
-        visible: root.leftover.length > 0
-        label: "NO LONGER NEEDED"
-        description: root.leftover.join(" ") + "\nREMOVE opens a terminal: pacman lists what goes with them and asks."
-
-        Row {
-            spacing: 8
-
-            Button {
-                text: "KEEP"
-                onClicked: root.leftover = []
-            }
-
-            Button {
-                text: "REMOVE"
-                danger: true
-                enabled: !root.busy
-                onClicked: root.inTerminal(["sudo", "pacman", "-Rns", ...root.leftover], "removed")
-            }
-        }
-    }
-
-    // ---- modules
-    Heading { text: "MODULES : " + root.modules.filter(m => m.state === "enabled").length + " ON" }
-
-    Field {
-        width: parent.width
-        hint: "FILTER MODULES"
-        onTextChanged: root.filter = text
-    }
-
-    Repeater {
-        model: root.groups
-
-        Column {
-            id: group
-
-            required property var modelData
-
+        Field {
             width: parent.width
-            spacing: 0
+            hint: "FILTER MODULES"
+            onTextChanged: root.filter = text
+        }
 
-            Note { text: group.modelData.name }
+        Repeater {
+            model: root.groups
 
-            Repeater {
-                model: group.modelData.rows
+            Column {
+                id: group
 
-                SettingRow {
-                    id: row
+                required property var modelData
 
-                    required property var modelData
-                    readonly property bool filtered: modelData.state === "filtered"
-                    readonly property bool changed: modelData.id in root.pending
+                width: parent.width
+                spacing: 0
 
-                    label: modelData.id.split("/").pop().toUpperCase() + (changed ? (root.pending[modelData.id] ? "  // TURNS ON" : "  // TURNS OFF") : "")
-                    description: modelData.summary + "\n" + modelData.id + (filtered ? "  //  NOT FOR THIS MACHINE: " + modelData.reason : "") + (modelData.state === "disabled" ? "  //  OFF IN THE HOST FILE" : "") + (modelData.required_by.length ? "  //  NEEDED BY " + modelData.required_by.join(", ") : "")
+                Note { text: group.modelData.name }
 
-                    Toggle {
-                        on: root.wanted(row.modelData)
-                        opacity: row.filtered ? 0.35 : 1
-                        onToggled: if (!row.filtered && !root.busy) root.flip(row.modelData)
+                Repeater {
+                    model: group.modelData.rows
+
+                    SettingRow {
+                        id: row
+
+                        required property var modelData
+                        readonly property bool filtered: modelData.state === "filtered"
+                        readonly property bool changed: modelData.id in root.pending
+
+                        label: modelData.id.split("/").pop().toUpperCase() + (changed ? (root.pending[modelData.id] ? "  // TURNS ON" : "  // TURNS OFF") : "")
+                        description: modelData.summary + "\n" + modelData.id + (filtered ? "  //  NOT FOR THIS MACHINE: " + modelData.reason : "") + (modelData.state === "disabled" ? "  //  OFF IN THE HOST FILE" : "") + (modelData.required_by.length ? "  //  NEEDED BY " + modelData.required_by.join(", ") : "")
+
+                        Toggle {
+                            on: root.wanted(row.modelData)
+                            opacity: row.filtered ? 0.35 : 1
+                            onToggled: if (!row.filtered && !root.busy) root.flip(row.modelData)
+                        }
                     }
                 }
             }
         }
+
+        // ---- extensions
     }
+    SettingsSection {
+        title: "EXTENSIONS : " + root.extensions.length
 
-    // ---- extensions
-    Heading { text: "EXTENSIONS : " + root.extensions.length }
+        Repeater {
+            model: root.extensions
 
-    Repeater {
-        model: root.extensions
+            SettingRow {
+                id: ext
 
-        SettingRow {
-            id: ext
+                required property var modelData
 
-            required property var modelData
+                label: modelData.name.toUpperCase()
+                description: Redact.mask(modelData.path) + "\n" + (modelData.cloned ? modelData.modules.length + " modules" + (modelData.incoming > 0 ? "  //  " + modelData.incoming + " incoming (update to pull)" : "") : "not cloned yet")
 
-            label: modelData.name.toUpperCase()
-            description: Redact.mask(modelData.path) + "\n" + (modelData.cloned ? modelData.modules.length + " modules" + (modelData.incoming > 0 ? "  //  " + modelData.incoming + " incoming (update to pull)" : "") : "not cloned yet")
-
-            Button {
-                text: "REMOVE"
-                danger: true
-                enabled: !root.busy
-                onClicked: root.inTerminal(["overdrive", "extension", "remove", ext.modelData.name])
+                Button {
+                    text: "REMOVE"
+                    danger: true
+                    enabled: !root.busy
+                    onClicked: root.inTerminal(["overdrive", "extension", "remove", ext.modelData.name])
+                }
             }
         }
-    }
 
-    SettingRow {
-        label: "ADD AN EXTENSION"
-        description: "A git repository of your own modules. Opens a terminal: it may set up an SSH key first."
+        SettingRow {
+            label: "ADD AN EXTENSION"
+            description: "A git repository of your own modules. Opens a terminal: it may set up an SSH key first."
 
-        Row {
-            spacing: 8
+            Row {
+                spacing: 8
 
-            Field {
-                id: url
-                width: 260
-                hint: "GIT URL"
-            }
+                Field {
+                    id: url
+                    width: 260
+                    hint: "GIT URL"
+                }
 
-            Button {
-                text: "ADD"
-                enabled: url.text.trim() !== "" && !root.busy
-                onClicked: {
-                    root.inTerminal(["overdrive", "extension", "add", url.text.trim()]);
-                    url.text = "";
+                Button {
+                    text: "ADD"
+                    enabled: url.text.trim() !== "" && !root.busy
+                    onClicked: {
+                        root.inTerminal(["overdrive", "extension", "add", url.text.trim()]);
+                        url.text = "";
+                    }
                 }
             }
         }

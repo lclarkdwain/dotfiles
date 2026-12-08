@@ -185,218 +185,228 @@ Page {
         width: parent.width
         spacing: 10
 
-        Heading { text: "WI-FI"; topPadding: 0 }
+        SettingsSection {
+            title: "WI-FI"
 
-        SettingRow {
-            label: "WI-FI"
-            description: Net.wifi ? "Connected to " + Redact.mask(Net.wifi.name) + (Net.wired ? ", and wired" : "") : Net.wired ? "Wired connection" : "Not connected"
 
-            Toggle {
-                on: Networking.wifiEnabled
-                onToggled: Networking.wifiEnabled = !Networking.wifiEnabled
-            }
-        }
+            SettingRow {
+                label: "WI-FI"
+                description: Net.wifi ? "Connected to " + Redact.mask(Net.wifi.name) + (Net.wired ? ", and wired" : "") : Net.wired ? "Wired connection" : "Not connected"
 
-        Note {
-            visible: root.status !== ""
-            text: root.status + Redact.mask(root.statusName)
-            color: root.status.startsWith("FAILED") ? Theme.warn : Theme.accentHi
-        }
-
-        Repeater {
-            model: root.networks
-
-            ListRow {
-                id: row
-
-                required property var modelData
-
-                width: parent.width
-                height: 36
-                active: modelData.connected
-
-                Connections {
-                    target: row.modelData
-                    function onConnectionFailed(reason) {
-                        root.say("FAILED  //  " + ConnectionFailReason.toString(reason).toUpperCase());
-                        if (root.secured(row.modelData))
-                            root.askFor = row.modelData;
-                    }
+                Toggle {
+                    on: Networking.wifiEnabled
+                    onToggled: Networking.wifiEnabled = !Networking.wifiEnabled
                 }
+            }
 
-                Row {
-                    x: 12
-                    height: 14
-                    spacing: 2
-                    anchors.verticalCenter: parent.verticalCenter
+            Note {
+                visible: root.status !== ""
+                text: root.status + Redact.mask(root.statusName)
+                color: root.status.startsWith("FAILED") ? Theme.warn : Theme.accentHi
+            }
 
-                    Repeater {
-                        model: 4
+            Repeater {
+                model: root.networks
 
-                        Rectangle {
-                            required property int index
-                            width: 4
-                            height: 5 + index * 3
-                            anchors.bottom: parent.bottom
-                            color: root.pct(row.modelData) > index * 25 ? Theme.accent : Theme.line
+                ListRow {
+                    id: row
+
+                    required property var modelData
+
+                    width: parent.width
+                    height: 36
+                    active: modelData.connected
+
+                    Connections {
+                        target: row.modelData
+                        function onConnectionFailed(reason) {
+                            root.say("FAILED  //  " + ConnectionFailReason.toString(reason).toUpperCase());
+                            if (root.secured(row.modelData))
+                                root.askFor = row.modelData;
                         }
                     }
-                }
 
-                Text {
-                    x: 42
-                    width: parent.width - 330
-                    anchors.verticalCenter: parent.verticalCenter
-                    elide: Text.ElideRight
-                    text: row.modelData.name + (root.secured(row.modelData) ? "  " : "")
-                    color: row.modelData.connected ? Theme.bright : Theme.fg
-                    font.family: Theme.text
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
-
-                    Redacted {}
-                }
-
-                Row {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 6
-
-                    Note {
+                    Row {
+                        x: 12
+                        height: 14
+                        spacing: 2
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.pct(row.modelData) + "%"
-                    }
 
-                    Button {
-                        text: row.modelData.connected ? "DISCONNECT" : "CONNECT"
-                        onClicked: {
-                            root.askFor = null;
-                            if (row.modelData.connected) {
-                                row.modelData.disconnect();
-                            } else if (row.modelData.known || !root.secured(row.modelData)) {
-                                root.say("CONNECTING  //  ", row.modelData.name.toUpperCase());
-                                row.modelData.connect();
-                            } else {
-                                root.say("PASSWORD NEEDED FOR ", row.modelData.name.toUpperCase());
-                                root.askFor = row.modelData;
+                        Repeater {
+                            model: 4
+
+                            Rectangle {
+                                required property int index
+                                width: 4
+                                height: 5 + index * 3
+                                anchors.bottom: parent.bottom
+                                color: root.pct(row.modelData) > index * 25 ? Theme.accent : Theme.line
                             }
                         }
                     }
 
-                    Button {
-                        visible: row.modelData.known
-                        text: "FORGET"
-                        danger: true
-                        onClicked: row.modelData.forget()
+                    Text {
+                        x: 42
+                        width: parent.width - 330
+                        anchors.verticalCenter: parent.verticalCenter
+                        elide: Text.ElideRight
+                        text: row.modelData.name + (root.secured(row.modelData) ? "  " : "")
+                        color: row.modelData.connected ? Theme.bright : Theme.fg
+                        font.family: Theme.text
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+
+                        Redacted {}
+                    }
+
+                    Row {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+
+                        Note {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.pct(row.modelData) + "%"
+                        }
+
+                        Button {
+                            text: row.modelData.connected ? "DISCONNECT" : "CONNECT"
+                            onClicked: {
+                                root.askFor = null;
+                                if (row.modelData.connected) {
+                                    row.modelData.disconnect();
+                                } else if (row.modelData.known || !root.secured(row.modelData)) {
+                                    root.say("CONNECTING  //  ", row.modelData.name.toUpperCase());
+                                    row.modelData.connect();
+                                } else {
+                                    root.say("PASSWORD NEEDED FOR ", row.modelData.name.toUpperCase());
+                                    root.askFor = row.modelData;
+                                }
+                            }
+                        }
+
+                        Button {
+                            visible: row.modelData.known
+                            text: "FORGET"
+                            danger: true
+                            onClicked: row.modelData.forget()
+                        }
+                    }
+                }
+            }
+
+            Row {
+                visible: root.askFor !== null
+                spacing: 8
+
+                Field {
+                    id: password
+                    width: 320
+                    hint: "PASSWORD"
+                    onVisibleChanged: if (visible) { text = ""; forceActiveFocus(); }
+                    onAccepted: connectButton.clicked()
+                }
+
+                Button {
+                    id: connectButton
+                    text: "CONNECT"
+                    primary: true
+                    onClicked: {
+                        root.say("CONNECTING  //  ", root.askFor.name.toUpperCase());
+                        root.askFor.connectWithPsk(password.text);
+                        root.askFor = null;
                     }
                 }
             }
         }
 
-        Row {
-            visible: root.askFor !== null
-            spacing: 8
+        SettingsSection {
+            title: "VPN"
 
-            Field {
-                id: password
-                width: 320
-                hint: "PASSWORD"
-                onVisibleChanged: if (visible) { text = ""; forceActiveFocus(); }
-                onAccepted: connectButton.clicked()
+
+            Repeater {
+                model: Vpn.providers
+
+                SettingRow {
+                    id: provider
+
+                    required property var modelData
+                    required property int index
+                    readonly property bool up: Vpn.connected(modelData)
+                    readonly property string missing: Vpn.missingTool(modelData)
+                    readonly property string error: Vpn.errors[modelData.id] || ""
+
+                    label: Redact.mask(Vpn.displayName(modelData).toUpperCase()) + (Config.vpn.selected === modelData.id || (!Config.vpn.selected && index === 0) ? "  ·  DEFAULT" : "")
+                    description: missing !== "" ? missing + " is not installed"
+                        : error !== "" ? error
+                        : (Vpn.presets[modelData.preset] ? Vpn.presets[modelData.preset].label.toLowerCase() : "custom") + (Vpn.ifaceOf(modelData) ? "  ·  " + Vpn.ifaceOf(modelData) : "") + (Vpn.busy === modelData.id ? "  ·  working..." : up ? "  ·  connected" : "")
+
+                    Row {
+                        spacing: 8
+
+                        Button {
+                            text: "DEFAULT"
+                            visible: Config.vpn.selected !== provider.modelData.id
+                            onClicked: Config.vpn.selected = provider.modelData.id
+                        }
+
+                        Button {
+                            text: "EDIT"
+                            onClicked: root.editProvider(provider.modelData)
+                        }
+
+                        Toggle {
+                            on: provider.up
+                            onToggled: Vpn.toggleProvider(provider.modelData)
+                        }
+                    }
+                }
             }
 
-            Button {
-                id: connectButton
-                text: "CONNECT"
-                primary: true
-                onClicked: {
-                    root.say("CONNECTING  //  ", root.askFor.name.toUpperCase());
-                    root.askFor.connectWithPsk(password.text);
-                    root.askFor = null;
+            Note {
+                visible: Vpn.providers.length === 0
+                text: "NO VPN PROVIDERS YET. ADD WIREGUARD, CLOUDFLARE WARP, TAILSCALE, NETBIRD OR YOUR OWN COMMANDS."
+            }
+
+            Row {
+                spacing: 8
+
+                Button {
+                    text: "+  ADD PROVIDER"
+                    primary: true
+                    onClicked: root.editProvider(null)
+                }
+
+                Button {
+                    text: "IMPORT OR EDIT IN NETWORKMANAGER"
+                    onClicked: Quickshell.execDetached(["nm-connection-editor"])
                 }
             }
         }
 
-        Heading { text: "VPN" }
+        SettingsSection {
+            visible: Vpn.connections.length > 0
+            title: "NETWORKMANAGER VPN"
 
-        Repeater {
-            model: Vpn.providers
+            Repeater {
+                model: Vpn.connections
 
-            SettingRow {
-                id: provider
-
-                required property var modelData
-                required property int index
-                readonly property bool up: Vpn.connected(modelData)
-                readonly property string missing: Vpn.missingTool(modelData)
-                readonly property string error: Vpn.errors[modelData.id] || ""
-
-                label: Redact.mask(Vpn.displayName(modelData).toUpperCase()) + (Config.vpn.selected === modelData.id || (!Config.vpn.selected && index === 0) ? "  ·  DEFAULT" : "")
-                description: missing !== "" ? missing + " is not installed"
-                    : error !== "" ? error
-                    : (Vpn.presets[modelData.preset] ? Vpn.presets[modelData.preset].label.toLowerCase() : "custom") + (Vpn.ifaceOf(modelData) ? "  ·  " + Vpn.ifaceOf(modelData) : "") + (Vpn.busy === modelData.id ? "  ·  working..." : up ? "  ·  connected" : "")
-
-                Row {
-                    spacing: 8
-
-                    Button {
-                        text: "DEFAULT"
-                        visible: Config.vpn.selected !== provider.modelData.id
-                        onClicked: Config.vpn.selected = provider.modelData.id
-                    }
-
-                    Button {
-                        text: "EDIT"
-                        onClicked: root.editProvider(provider.modelData)
-                    }
+                SettingRow {
+                    id: vpn
+                    required property var modelData
+                    label: Redact.mask(modelData.name.toUpperCase())
+                    description: modelData.type === "wireguard" ? "WireGuard" : "VPN"
 
                     Toggle {
-                        on: provider.up
-                        onToggled: Vpn.toggleProvider(provider.modelData)
+                        on: vpn.modelData.active
+                        onToggled: {
+                            const c = vpn.modelData;
+                            Quickshell.execDetached(["nmcli", "connection", c.active ? "down" : "up", "id", c.name]);
+                        }
                     }
                 }
             }
-        }
-
-        Note {
-            visible: Vpn.providers.length === 0
-            text: "NO VPN PROVIDERS YET. ADD WIREGUARD, CLOUDFLARE WARP, TAILSCALE, NETBIRD OR YOUR OWN COMMANDS."
-        }
-
-        Button {
-            text: "+  ADD PROVIDER"
-            primary: true
-            onClicked: root.editProvider(null)
-        }
-
-        Heading {
-            visible: Vpn.connections.length > 0
-            text: "NETWORKMANAGER VPN"
-        }
-
-        Repeater {
-            model: Vpn.connections
-
-            SettingRow {
-                id: vpn
-                required property var modelData
-                label: Redact.mask(modelData.name.toUpperCase())
-                description: modelData.type === "wireguard" ? "WireGuard" : "VPN"
-
-                Toggle {
-                    on: vpn.modelData.active
-                    onToggled: {
-                        const c = vpn.modelData;
-                        Quickshell.execDetached(["nmcli", "connection", c.active ? "down" : "up", "id", c.name]);
-                    }
-                }
-            }
-        }
-
-        Button {
-            text: "IMPORT OR EDIT IN NETWORKMANAGER"
-            onClicked: Quickshell.execDetached(["nm-connection-editor"])
         }
     }
 }

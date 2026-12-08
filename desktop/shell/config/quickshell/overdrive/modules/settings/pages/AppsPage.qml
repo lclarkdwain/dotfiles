@@ -59,79 +59,83 @@ Page {
         onTriggered: query_.running = true
     }
 
-    Heading { text: "DEFAULT APPS"; topPadding: 0 }
+    SettingsSection {
+        title: "DEFAULT APPS"
 
-    Repeater {
-        model: root.kinds
+        Repeater {
+            model: root.kinds
 
-        SettingRow {
-            id: kind
+            SettingRow {
+                id: kind
 
-            required property var modelData
-            required property int index
+                required property var modelData
+                required property int index
 
-            label: modelData.label
-            description: root.nameOf(root.defaults[modelData.label])
+                label: modelData.label
+                description: root.nameOf(root.defaults[modelData.label])
 
-            Button {
-                text: root.choosing === kind.index ? "PICK BELOW..." : "CHANGE"
-                primary: root.choosing === kind.index
-                onClicked: root.choosing = root.choosing === kind.index ? -1 : kind.index
+                Button {
+                    text: root.choosing === kind.index ? "PICK BELOW..." : "CHANGE"
+                    primary: root.choosing === kind.index
+                    onClicked: root.choosing = root.choosing === kind.index ? -1 : kind.index
+                }
             }
         }
     }
 
-    Heading { text: root.choosing >= 0 ? "CHOOSE THE " + root.kinds[root.choosing].label : "INSTALLED APPS : " + root.apps.length }
+    SettingsSection {
+        title: root.choosing >= 0 ? "CHOOSE THE " + root.kinds[root.choosing].label : "INSTALLED APPS : " + root.apps.length
 
-    Field {
-        width: 320
-        hint: "SEARCH APPS"
-        onTextChanged: root.query = text
-    }
+        Field {
+            width: 320
+            hint: "SEARCH APPS"
+            onTextChanged: root.query = text
+        }
 
-    Repeater {
-        model: root.apps
+        Repeater {
+            model: root.apps
 
-        ListRow {
-            id: app
+            ListRow {
+                id: app
 
-            required property var modelData
+                required property var modelData
 
-            width: parent.width
-            height: 36
+                width: parent.width
+                height: 36
 
-            AppIcon {
-                x: 10
-                anchors.verticalCenter: parent.verticalCenter
-                size: 22
-                appId: app.modelData.id
-            }
-
-            Column {
-                x: 42
-                width: parent.width - 220
-                anchors.verticalCenter: parent.verticalCenter
-
-                Text {
-                    width: parent.width
-                    elide: Text.ElideRight
-                    text: app.modelData.name
-                    color: Theme.fg
-                    font.family: Theme.text
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
+                AppIcon {
+                    x: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 22
+                    appId: app.modelData.id
                 }
 
-                Note { text: app.modelData.id + ".desktop" }
-            }
+                Column {
+                    x: 42
+                    width: parent.width - 220
+                    anchors.verticalCenter: parent.verticalCenter
 
-            Button {
-                anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.choosing >= 0 ? "SET AS " + root.kinds[root.choosing].label : "LAUNCH"
-                primary: root.choosing >= 0
-                onClicked: root.choosing >= 0 ? root.setDefault(root.kinds[root.choosing], app.modelData) : Apps.run(app.modelData)
+                    Text {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        text: app.modelData.name
+                        color: Theme.fg
+                        font.family: Theme.text
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                    }
+
+                    Note { text: app.modelData.id + ".desktop" }
+                }
+
+                Button {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.choosing >= 0 ? "SET AS " + root.kinds[root.choosing].label : "LAUNCH"
+                    primary: root.choosing >= 0
+                    onClicked: root.choosing >= 0 ? root.setDefault(root.kinds[root.choosing], app.modelData) : Apps.run(app.modelData)
+                }
             }
         }
     }

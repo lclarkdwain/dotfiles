@@ -62,22 +62,8 @@ Scope {
         readonly property string term: (mode === "all" ? query : query.slice(1)).toLowerCase().trim()
         readonly property var allApps: DesktopEntries.applications.values.filter(e => !e.noDisplay)
 
-        // 0 name starts with the term, 1 a word in the name does, 2 the name holds it, 3 only the other words do
-        function score(name, words, q) {
-            const n = name.toLowerCase();
-            if (n.startsWith(q))
-                return 0;
-            if (n.split(/[\s:·&/-]+/).some(w => w.startsWith(q)))
-                return 1;
-            if (n.includes(q))
-                return 2;
-            return words.toLowerCase().includes(q) ? 3 : -1;
-        }
         function ranked(list, q) {
-            if (q === "")
-                return list;
-            return list.map(x => ({ x: x, s: score(x.name, x.words || "", q) })).filter(r => r.s >= 0)
-                .sort((a, b) => a.s - b.s || (a.x.kind === "app" ? 0 : 1) - (b.x.kind === "app" ? 0 : 1) || a.x.name.localeCompare(b.x.name)).map(r => r.x);
+            return Commands.rank(list, q);
         }
 
         readonly property var appItems: allApps.map(e => ({ kind: "app", entry: e, name: e.name, words: [e.genericName, e.comment, ...(e.keywords || [])].join(" ") }))

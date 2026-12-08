@@ -19,7 +19,9 @@ Flickable {
 
     Column {
         id: column
-        width: root.width - 12
+        // inset so section lines that run past the edges are not clipped
+        x: Tokens.s4
+        width: root.width - 12 - 2 * Tokens.s4
         spacing: root.spacing
     }
 

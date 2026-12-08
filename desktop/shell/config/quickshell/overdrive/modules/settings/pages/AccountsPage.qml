@@ -133,106 +133,110 @@ Page {
     }
 
     // ---- git identity
-    Heading { text: "GIT IDENTITY" }
+    SettingsSection {
+        title: "GIT IDENTITY"
 
-    Note {
-        width: parent.width
-        wrapMode: Text.Wrap
-        text: "THE NAME AND EMAIL YOUR COMMITS CARRY. SAVING WRITES THIS MACHINE'S CONFIG.LOCAL, WHICH OVERRIDES AN EXTENSION'S."
-    }
-
-    SettingRow {
-        label: "NAME"
-        description: root.identity ? root.source(root.identity.name) : "Reading git's settings…"
-
-        Field {
-            id: name
-            width: 280
-            secret: true
-            hint: "YOUR NAME"
-            onAccepted: if (root.edited && !root.busy) root.save()
+        Note {
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: "THE NAME AND EMAIL YOUR COMMITS CARRY. SAVING WRITES THIS MACHINE'S CONFIG.LOCAL, WHICH OVERRIDES AN EXTENSION'S."
         }
-    }
-
-    SettingRow {
-        label: "EMAIL"
-        description: root.identity ? root.source(root.identity.email) : ""
-
-        Field {
-            id: email
-            width: 280
-            secret: true
-            hint: "YOU@EXAMPLE.COM"
-            onAccepted: if (root.edited && !root.busy) root.save()
-        }
-    }
-
-    SettingRow {
-        visible: root.edited || root.hasLocal
-        label: root.edited ? "UNSAVED CHANGES" : "THIS MACHINE'S OVERRIDE"
-        description: root.edited ? "An emptied field keeps its current value." : "RESET removes them from config.local, so the extension's or git's own values apply again."
-
-        Row {
-            spacing: 8
-
-            Button {
-                visible: root.edited
-                text: "DISCARD"
-                enabled: !root.busy
-                onClicked: root.show(root.identity)
-            }
-
-            Button {
-                visible: !root.edited
-                text: "RESET"
-                danger: true
-                enabled: !root.busy
-                onClicked: root.run(["overdrive", "--json", "git", "identity", "--reset"], "Removed from " + root.localFile)
-            }
-
-            Button {
-                visible: root.edited
-                text: root.busy ? "SAVING…" : "SAVE"
-                primary: true
-                enabled: !root.busy
-                onClicked: root.save()
-            }
-        }
-    }
-
-    Repeater {
-        model: root.aliases
 
         SettingRow {
-            required property string modelData
+            label: "NAME"
+            description: root.identity ? root.source(root.identity.name) : "Reading git's settings…"
 
-            label: "THROUGH " + Redact.mask(modelData.toUpperCase())
-            description: Redact.mask(root.identity.identities[modelData]) + "  //  the email for remotes reached through this SSH alias"
+            Field {
+                id: name
+                width: 280
+                secret: true
+                hint: "YOUR NAME"
+                onAccepted: if (root.edited && !root.busy) root.save()
+            }
         }
-    }
 
-    // ---- ssh keys
-    Heading { text: "SSH KEYS" }
+        SettingRow {
+            label: "EMAIL"
+            description: root.identity ? root.source(root.identity.email) : ""
 
-    SettingRow {
-        label: root.ssh === null ? "SSH" : root.ssh.keys.length === 0 ? "NO SSH KEYS" : root.ssh.keys.length + (root.ssh.keys.length === 1 ? " KEY" : " KEYS") + "  ·  " + root.ssh.aliases.length + (root.ssh.aliases.length === 1 ? " IDENTITY" : " IDENTITIES")
-        description: root.ssh === null ? "Reading your SSH setup…" : root.ssh.keys.length === 0 ? "Most people never need one: a private repository asks for it when it does." : "Identities, keys, known hosts and this machine's server mode are on the SSH page."
-
-        Button {
-            text: root.ssh !== null && root.ssh.keys.length === 0 ? "CREATE ONE" : "OPEN SSH"
-            primary: root.ssh !== null && root.ssh.keys.length === 0
-            onClicked: Quickshell.execDetached(["qs", "-c", "overdrive", "ipc", "call", "settings", "page", "SSH"])
+            Field {
+                id: email
+                width: 280
+                secret: true
+                hint: "YOU@EXAMPLE.COM"
+                onAccepted: if (root.edited && !root.busy) root.save()
+            }
         }
+
+        SettingRow {
+            visible: root.edited || root.hasLocal
+            label: root.edited ? "UNSAVED CHANGES" : "THIS MACHINE'S OVERRIDE"
+            description: root.edited ? "An emptied field keeps its current value." : "RESET removes them from config.local, so the extension's or git's own values apply again."
+
+            Row {
+                spacing: 8
+
+                Button {
+                    visible: root.edited
+                    text: "DISCARD"
+                    enabled: !root.busy
+                    onClicked: root.show(root.identity)
+                }
+
+                Button {
+                    visible: !root.edited
+                    text: "RESET"
+                    danger: true
+                    enabled: !root.busy
+                    onClicked: root.run(["overdrive", "--json", "git", "identity", "--reset"], "Removed from " + root.localFile)
+                }
+
+                Button {
+                    visible: root.edited
+                    text: root.busy ? "SAVING…" : "SAVE"
+                    primary: true
+                    enabled: !root.busy
+                    onClicked: root.save()
+                }
+            }
+        }
+
+        Repeater {
+            model: root.aliases
+
+            SettingRow {
+                required property string modelData
+
+                label: "THROUGH " + Redact.mask(modelData.toUpperCase())
+                description: Redact.mask(root.identity.identities[modelData]) + "  //  the email for remotes reached through this SSH alias"
+            }
+        }
+
+        // ---- ssh keys
     }
+    SettingsSection {
+        title: "SSH KEYS"
 
-    SettingRow {
-        label: "REFRESH"
-        description: root.edited ? "Save or discard the changes above first." : "Read the identity and keys again, after changing them in a terminal."
+        SettingRow {
+            label: root.ssh === null ? "SSH" : root.ssh.keys.length === 0 ? "NO SSH KEYS" : root.ssh.keys.length + (root.ssh.keys.length === 1 ? " KEY" : " KEYS") + "  ·  " + root.ssh.aliases.length + (root.ssh.aliases.length === 1 ? " IDENTITY" : " IDENTITIES")
+            description: root.ssh === null ? "Reading your SSH setup…" : root.ssh.keys.length === 0 ? "Most people never need one: a private repository asks for it when it does." : "Identities, keys, known hosts and this machine's server mode are on the SSH page."
 
-        Button {
-            text: "REFRESH"
-            enabled: !root.busy && !root.edited
-            onClicked: root.load()
+            Button {
+                text: root.ssh !== null && root.ssh.keys.length === 0 ? "CREATE ONE" : "OPEN SSH"
+                primary: root.ssh !== null && root.ssh.keys.length === 0
+                onClicked: Quickshell.execDetached(["qs", "-c", "overdrive", "ipc", "call", "settings", "page", "SSH"])
+            }
+        }
+
+        SettingRow {
+            label: "REFRESH"
+            description: root.edited ? "Save or discard the changes above first." : "Read the identity and keys again, after changing them in a terminal."
+
+            Button {
+                text: "REFRESH"
+                enabled: !root.busy && !root.edited
+                onClicked: root.load()
+            }
         }
     }
 }

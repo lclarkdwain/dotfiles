@@ -160,239 +160,247 @@ Page {
         width: parent.width
         spacing: 10
 
-        Heading { text: "WALLPAPER"; topPadding: 0 }
+        SettingsSection {
+            title: "WALLPAPER"
 
-        Row {
-            spacing: 16
-
-            Item {
-                width: 320
-                height: 180
-
-                Image {
-                    anchors.fill: parent
-                    anchors.margins: 2
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    sourceSize: Qt.size(640, 360)
-                    source: root.current !== "" ? "file://" + root.current : ""
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    color: "transparent"
-                    border.color: Theme.accent
-                }
-            }
-
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
-
-                Text {
-                    width: 360
-                    elide: Text.ElideMiddle
-                    text: root.current !== "" ? root.current.split("/").pop() : "NO WALLPAPER SET"
-                    color: Theme.fg
-                    font.family: Theme.ui
-                    font.pixelSize: 16
-                    font.bold: true
-                    font.letterSpacing: 1
-                }
-
-                Note { text: images.count + " IN " + root.folder.replace(root.home, "~").toUpperCase() }
-
-                Row {
-                    spacing: 8
-
-                    Button {
-                        text: "BROWSE  ›"
-                        primary: true
-                        onClicked: root.browse(true)
-                    }
-
-                    Button {
-                        text: "RANDOM"
-                        onClicked: root.randomWallpaper()
-                    }
-                }
-            }
-        }
-
-        Heading { text: "COLOUR SCHEME" }
-
-        Note {
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: "ONE SCHEME COLOURS THE SHELL, HYPRLAND, LOCK SCREEN, TERMINALS, EDITORS, GTK, QT AND ZEN. DYNAMIC TAKES ITS COLOURS FROM THE WALLPAPER AND FOLLOWS EVERY CHANGE. GTK, QT, BTOP AND ZEN PICK IT UP ON THEIR NEXT LAUNCH."
-        }
-
-        FolderListModel {
-            id: schemeFiles
-            folder: "file://" + root.schemes
-            nameFilters: ["*.toml"]
-            showDirs: false
-            sortField: FolderListModel.Name
-        }
-
-        Flow {
-            width: parent.width
-            spacing: 8
-
-            Repeater {
-                // the default first, then the rest by name, then dynamic
-                model: {
-                    const names = [];
-                    for (let i = 0; i < schemeFiles.count; i++)
-                        names.push(schemeFiles.get(i, "fileBaseName"));
-                    names.sort((a, b) => (b === "signal") - (a === "signal") || a.localeCompare(b));
-                    return names.concat(["dynamic"]);
-                }
+            Row {
+                spacing: 16
 
                 Item {
-                    id: card
+                    width: 320
+                    height: 180
 
-                    required property string modelData
-                    readonly property bool active: Config.style.scheme === modelData
-                    readonly property bool isDynamic: modelData === "dynamic"
-                    property string src: ""
-
-                    // a colour from the scheme file; dynamic shows the live colours while it is active
-                    function pick(key, live) {
-                        if (isDynamic)
-                            return active ? live : Theme.line;
-                        const m = src.match(new RegExp("^" + key + "\\s*=\\s*\"(#[0-9a-fA-F]{6})\"", "m"));
-                        return m ? m[1] : Theme.line;
-                    }
-
-                    width: 156
-                    height: 92
-
-                    FileView {
-                        path: card.isDynamic ? "" : root.schemes + "/" + card.modelData + ".toml"
-                        watchChanges: true
-                        onFileChanged: reload()
-                        onLoaded: card.src = text()
+                    Image {
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        sourceSize: Qt.size(640, 360)
+                        source: root.current !== "" ? "file://" + root.current : ""
                     }
 
                     Rectangle {
                         anchors.fill: parent
-                        color: card.active ? Qt.alpha(Theme.accent, 0.12) : pickArea.containsMouse ? Theme.surface : "transparent"
-                        border.color: card.active ? Theme.accent : Theme.line
+                        color: "transparent"
+                        border.color: Theme.accent
+                    }
+                }
+
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+
+                    Text {
+                        width: 360
+                        elide: Text.ElideMiddle
+                        text: root.current !== "" ? root.current.split("/").pop() : "NO WALLPAPER SET"
+                        color: Theme.fg
+                        font.family: Theme.ui
+                        font.pixelSize: 16
+                        font.bold: true
+                        font.letterSpacing: 1
                     }
 
-                    Column {
-                        anchors.fill: parent
-                        anchors.margins: 10
+                    Note { text: images.count + " IN " + root.folder.replace(root.home, "~").toUpperCase() }
+
+                    Row {
                         spacing: 8
 
-                        Text {
-                            text: card.modelData.toUpperCase()
-                            color: card.active ? Theme.accentHi : Theme.fg
-                            font.family: Theme.ui
-                            font.pixelSize: 15
-                            font.bold: true
-                            font.letterSpacing: 2
+                        Button {
+                            text: "BROWSE  ›"
+                            primary: true
+                            onClicked: root.browse(true)
                         }
 
-                        Row {
-                            spacing: 0
+                        Button {
+                            text: "RANDOM"
+                            onClicked: root.randomWallpaper()
+                        }
+                    }
+                }
+            }
+        }
 
-                            Repeater {
-                                model: [
-                                    card.pick("bg", Theme.bg), card.pick("surface", Theme.surface), card.pick("muted", Theme.muted),
-                                    card.pick("accent", Theme.accent), card.pick("accent_hi", Theme.accentHi)
-                                ]
+        SettingsSection {
+            title: "COLOUR SCHEME"
 
-                                Rectangle {
-                                    required property var modelData
-                                    width: 27
-                                    height: 22
-                                    color: modelData
+            Note {
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: "ONE SCHEME COLOURS THE SHELL, HYPRLAND, LOCK SCREEN, TERMINALS, EDITORS, GTK, QT AND ZEN. DYNAMIC TAKES ITS COLOURS FROM THE WALLPAPER AND FOLLOWS EVERY CHANGE. GTK, QT, BTOP AND ZEN PICK IT UP ON THEIR NEXT LAUNCH."
+            }
+
+            FolderListModel {
+                id: schemeFiles
+                folder: "file://" + root.schemes
+                nameFilters: ["*.toml"]
+                showDirs: false
+                sortField: FolderListModel.Name
+            }
+
+            Flow {
+                width: parent.width
+                spacing: 8
+
+                Repeater {
+                    // the default first, then the rest by name, then dynamic
+                    model: {
+                        const names = [];
+                        for (let i = 0; i < schemeFiles.count; i++)
+                            names.push(schemeFiles.get(i, "fileBaseName"));
+                        names.sort((a, b) => (b === "signal") - (a === "signal") || a.localeCompare(b));
+                        return names.concat(["dynamic"]);
+                    }
+
+                    Item {
+                        id: card
+
+                        required property string modelData
+                        readonly property bool active: Config.style.scheme === modelData
+                        readonly property bool isDynamic: modelData === "dynamic"
+                        property string src: ""
+
+                        // a colour from the scheme file; dynamic shows the live colours while it is active
+                        function pick(key, live) {
+                            if (isDynamic)
+                                return active ? live : Theme.line;
+                            const m = src.match(new RegExp("^" + key + "\\s*=\\s*\"(#[0-9a-fA-F]{6})\"", "m"));
+                            return m ? m[1] : Theme.line;
+                        }
+
+                        width: 156
+                        height: 92
+
+                        FileView {
+                            path: card.isDynamic ? "" : root.schemes + "/" + card.modelData + ".toml"
+                            watchChanges: true
+                            onFileChanged: reload()
+                            onLoaded: card.src = text()
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: card.active ? Qt.alpha(Theme.accent, 0.12) : pickArea.containsMouse ? Theme.surface : "transparent"
+                            border.color: card.active ? Theme.accent : Theme.line
+                        }
+
+                        Column {
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 8
+
+                            Text {
+                                text: card.modelData.toUpperCase()
+                                color: card.active ? Theme.accentHi : Theme.fg
+                                font.family: Theme.ui
+                                font.pixelSize: 15
+                                font.bold: true
+                                font.letterSpacing: 2
+                            }
+
+                            Row {
+                                spacing: 0
+
+                                Repeater {
+                                    model: [
+                                        card.pick("bg", Theme.bg), card.pick("surface", Theme.surface), card.pick("muted", Theme.muted),
+                                        card.pick("accent", Theme.accent), card.pick("accent_hi", Theme.accentHi)
+                                    ]
+
+                                    Rectangle {
+                                        required property var modelData
+                                        width: 27
+                                        height: 22
+                                        color: modelData
+                                    }
                                 }
+                            }
+
+                            Note {
+                                text: card.isDynamic ? "FROM WALLPAPER" : card.active ? "ACTIVE" : ""
                             }
                         }
 
-                        Note {
-                            text: card.isDynamic ? "FROM WALLPAPER" : card.active ? "ACTIVE" : ""
+                        MouseArea {
+                            id: pickArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.apply(card.modelData)
                         }
                     }
-
-                    MouseArea {
-                        id: pickArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.apply(card.modelData)
-                    }
                 }
             }
         }
 
-        Heading { text: "ACTIVE COLOURS" }
+        SettingsSection {
+            title: "ACTIVE COLOURS"
 
-        Flow {
-            width: parent.width
-            spacing: 6
+            Flow {
+                width: parent.width
+                spacing: 6
 
-            Repeater {
-                model: [
-                    { name: "BG", color: Theme.bg }, { name: "SURFACE", color: Theme.surface }, { name: "LINE", color: Theme.line },
-                    { name: "SELECTION", color: Theme.selection }, { name: "DIM", color: Theme.dim }, { name: "MUTED", color: Theme.muted },
-                    { name: "FG", color: Theme.fg }, { name: "ACCENT", color: Theme.accent }, { name: "ACCENT HI", color: Theme.accentHi },
-                    { name: "WARN", color: Theme.warn }, { name: "ALERT", color: Theme.alert }
-                ]
+                Repeater {
+                    model: [
+                        { name: "BG", color: Theme.bg }, { name: "SURFACE", color: Theme.surface }, { name: "LINE", color: Theme.line },
+                        { name: "SELECTION", color: Theme.selection }, { name: "DIM", color: Theme.dim }, { name: "MUTED", color: Theme.muted },
+                        { name: "FG", color: Theme.fg }, { name: "ACCENT", color: Theme.accent }, { name: "ACCENT HI", color: Theme.accentHi },
+                        { name: "WARN", color: Theme.warn }, { name: "ALERT", color: Theme.alert }
+                    ]
 
-                Column {
-                    required property var modelData
-                    spacing: 3
+                    Column {
+                        required property var modelData
+                        spacing: 3
 
-                    Rectangle {
-                        width: 70
-                        height: 36
-                        color: parent.modelData.color
-                        border.color: Theme.line
+                        Rectangle {
+                            width: 70
+                            height: 36
+                            color: parent.modelData.color
+                            border.color: Theme.line
+                        }
+
+                        Note { text: parent.modelData.name }
                     }
-
-                    Note { text: parent.modelData.name }
                 }
             }
-        }
 
-        Row {
-            spacing: 8
+            Row {
+                spacing: 8
 
-            Button {
-                visible: Config.style.scheme !== "dynamic"
-                text: "EDIT SCHEME"
-                onClicked: Quickshell.execDetached([...Config.promptTerminal, "nvim", root.schemes + "/" + Config.style.scheme + ".toml"])
+                Button {
+                    visible: Config.style.scheme !== "dynamic"
+                    text: "EDIT SCHEME"
+                    onClicked: Quickshell.execDetached([...Config.promptTerminal, "nvim", root.schemes + "/" + Config.style.scheme + ".toml"])
+                }
+
+                Button {
+                    text: "RE-RENDER THEME"
+                    primary: true
+                    onClicked: root.apply(Config.style.scheme)
+                }
             }
 
-            Button {
-                text: "RE-RENDER THEME"
-                primary: true
-                onClicked: root.apply(Config.style.scheme)
+            Note {
+                visible: root.status !== ""
+                text: root.status
+                color: root.status.includes("FAILED") ? Theme.alert : Theme.accentHi
             }
         }
 
-        Note {
-            visible: root.status !== ""
-            text: root.status
-            color: root.status.includes("FAILED") ? Theme.alert : Theme.accentHi
-        }
+        SettingsSection {
+            title: "MOTION"
 
-        Heading { text: "MOTION" }
+            SettingRow {
+                label: "GLITCH TRANSITIONS"
+                description: "Tear panels in and out with a colour split. Off opens and closes them instantly."
+                Toggle { on: Config.style.glitch; onToggled: Config.style.glitch = !Config.style.glitch }
+            }
 
-        SettingRow {
-            label: "GLITCH TRANSITIONS"
-            description: "Tear panels in and out with a colour split. Off opens and closes them instantly."
-            Toggle { on: Config.style.glitch; onToggled: Config.style.glitch = !Config.style.glitch }
-        }
-
-        SettingRow {
-            label: "UI SOUNDS"
-            description: "Short sounds for a screenshot, recording start and stop, critical notifications, and arming a kill."
-            Toggle { on: Config.style.sounds; onToggled: Config.style.sounds = !Config.style.sounds }
+            SettingRow {
+                label: "UI SOUNDS"
+                description: "Short sounds for a screenshot, recording start and stop, critical notifications, and arming a kill."
+                Toggle { on: Config.style.sounds; onToggled: Config.style.sounds = !Config.style.sounds }
+            }
         }
     }
 }

@@ -86,7 +86,7 @@ Singleton {
     // one command per Settings page and per setting on it
     readonly property var settings: {
         const out = SettingsPages.pages.map((p, i) => ({
-            id: "page:" + p.file, name: titled(p.name), sub: "Settings page", words: "settings " + p.name.toLowerCase(), group: "SETTINGS", glyph: "\u{f0493}",
+            id: "page:" + p.file, name: titled(p.name), sub: "Settings page", words: "settings " + p.name.toLowerCase() + " " + (p.words || ""), group: "SETTINGS", glyph: "\u{f0493}",
             state: () => "", run: () => Panels.openSettings(i)
         }));
         for (const r of settingRows) {
@@ -103,6 +103,29 @@ Singleton {
     }
 
     readonly property var all: fixed.concat(settings)
+
+    // 0 the name starts with q, 1 a word in it does, 2 the name holds it, 3 only the other words do; -1 no match
+    // punctuation is ignored, so "wifi" finds "Wi-Fi"
+    function score(name, words, q) {
+        const bare = t => t.toLowerCase().replace(/[-_.,:;'"·&/()+!?]/g, "");
+        const n = bare(name), b = bare(q);
+        if (b === "")
+            return -1;
+        if (n.startsWith(b) || n.replace(/\s/g, "").startsWith(b))
+            return 0;
+        if (n.split(/\s+/).some(w => w.startsWith(b)))
+            return 1;
+        if (n.includes(b) || n.replace(/\s/g, "").includes(b))
+            return 2;
+        return bare(words || "").includes(b) ? 3 : -1;
+    }
+    // items with a name and words, matching q, best first; apps before commands on a tie
+    function rank(list, q) {
+        if (q === "")
+            return list;
+        return list.map(x => ({ x: x, s: score(x.name, (x.words || "") + " " + (x.sub || ""), q) })).filter(r => r.s >= 0)
+            .sort((a, b) => a.s - b.s || (a.x.kind === "app" ? 0 : 1) - (b.x.kind === "app" ? 0 : 1) || a.x.name.localeCompare(b.x.name)).map(r => r.x);
+    }
 
     // "WALLPAPER & STYLE" reads better as "Wallpaper & Style" in a list of names
     function titled(s) {

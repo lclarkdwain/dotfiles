@@ -162,270 +162,280 @@ Page {
 
 
     // ---- identities: one Host alias each
-    Heading { text: "IDENTITIES : " + (root.list ? root.list.aliases.length : 0) }
+    SettingsSection {
+        title: "IDENTITIES : " + (root.list ? root.list.aliases.length : 0)
 
-    Repeater {
-        model: root.list ? root.list.aliases : []
+        Repeater {
+            model: root.list ? root.list.aliases : []
+
+            SettingRow {
+                id: alias
+
+                required property var modelData
+                readonly property var t: modelData.last_test
+
+                label: Redact.mask(modelData.name.toUpperCase()) + (modelData.owned ? "" : "  // NOT MANAGED")
+                description: Redact.mask(modelData.settings.user + "@" + modelData.settings.hostname + (modelData.settings.port !== 22 ? ":" + modelData.settings.port : "")) + "  //  " + (modelData.no_key_file ? "NO KEY FILE" : Redact.mask(modelData.settings.identity_files.join(", "))) + "\n" + (alias.t ? (alias.t.ok ? "Works" : "Failed") + " at the last test, " + root.ago(alias.t.time) + (alias.t.account ? " as " + Redact.mask(alias.t.account) : "") : "Not tested yet") + (modelData.repos.length ? "  //  used by " + modelData.repos.length + (modelData.repos.length === 1 ? " repository" : " repositories") : "") + (modelData.owned ? "" : "\nWritten by hand in " + modelData.file + ": ADOPT moves it into Overdrive's file.")
+
+                Row {
+                    spacing: 8
+
+                    Button {
+                        text: "TEST"
+                        enabled: !root.busy
+                        onClicked: root.background("TEST " + alias.modelData.name, ["ssh", "test", alias.modelData.name])
+                    }
+
+                    Button {
+                        text: "COPY KEY"
+                        enabled: !root.busy && !alias.modelData.no_key_file
+                        onClicked: root.background("COPY " + alias.modelData.name, ["ssh", "copy", alias.modelData.name])
+                    }
+
+                    Button {
+                        visible: !alias.modelData.owned
+                        text: "ADOPT"
+                        onClicked: root.inTerminal(["overdrive", "ssh", "adopt", alias.modelData.name])
+                    }
+
+                    Button {
+                        visible: alias.modelData.owned
+                        text: "REMOVE"
+                        danger: true
+                        onClicked: root.inTerminal(["overdrive", "ssh", "remove", alias.modelData.name])
+                    }
+                }
+            }
+        }
 
         SettingRow {
-            id: alias
+            label: "NEW IDENTITY"
+            description: "A key and an alias for one account on a git host, tested before it is kept. Opens a terminal for the passphrase."
 
-            required property var modelData
-            readonly property var t: modelData.last_test
+            Button {
+                text: "SET UP"
+                primary: root.list !== null && root.list.aliases.length === 0
+                onClicked: root.inTerminal(["overdrive", "ssh", "setup"])
+            }
+        }
 
-            label: Redact.mask(modelData.name.toUpperCase()) + (modelData.owned ? "" : "  // NOT MANAGED")
-            description: Redact.mask(modelData.settings.user + "@" + modelData.settings.hostname + (modelData.settings.port !== 22 ? ":" + modelData.settings.port : "")) + "  //  " + (modelData.no_key_file ? "NO KEY FILE" : Redact.mask(modelData.settings.identity_files.join(", "))) + "\n" + (alias.t ? (alias.t.ok ? "Works" : "Failed") + " at the last test, " + root.ago(alias.t.time) + (alias.t.account ? " as " + Redact.mask(alias.t.account) : "") : "Not tested yet") + (modelData.repos.length ? "  //  used by " + modelData.repos.length + (modelData.repos.length === 1 ? " repository" : " repositories") : "") + (modelData.owned ? "" : "\nWritten by hand in " + modelData.file + ": ADOPT moves it into Overdrive's file.")
+        // ---- key files
+    }
+    SettingsSection {
+        title: "KEYS : " + (root.list ? root.list.keys.length : 0)
+
+        Repeater {
+            model: root.list ? root.list.keys : []
+
+            SettingRow {
+                id: key
+
+                required property var modelData
+                readonly property string alias: modelData.aliases.length ? modelData.aliases[0] : ""
+
+                label: modelData.path.split("/").pop().toUpperCase()
+                description: modelData.type + " " + modelData.bits + "  //  " + modelData.fingerprint + "\n" + ({ yes: "Passphrase set", no: "No passphrase" }[modelData.passphrase] || "Passphrase unknown") + (modelData.in_agent ? "  //  in the agent" : "") + (modelData.aliases.length ? "  //  " + Redact.mask(modelData.aliases.join(", ")) : "  //  no alias uses it") + (modelData.weakness ? "\nReplace it: " + modelData.weakness : "")
+
+                Row {
+                    spacing: 8
+
+                    Button {
+                        visible: key.alias !== ""
+                        text: "PASSPHRASE"
+                        onClicked: root.inTerminal(["overdrive", "ssh", "passphrase", key.alias])
+                    }
+
+                    Button {
+                        visible: key.alias !== ""
+                        text: "ROTATE"
+                        onClicked: root.inTerminal(["overdrive", "ssh", "rotate", key.alias])
+                    }
+                }
+            }
+        }
+
+        // ---- known hosts
+    }
+    SettingsSection {
+        title: "KNOWN HOSTS : " + root.hosts.length
+
+        Repeater {
+            model: root.hosts
+
+            SettingRow {
+                id: host
+
+                required property var modelData
+
+                label: modelData.hashed ? "HASHED ENTRY (LINE " + modelData.line + ")" : Redact.mask(modelData.names.join(", "))
+                description: modelData.type + "  //  " + modelData.fingerprint + "\n" + ({ published: "Matches the host's published key", pinned: "Pinned when you paired or confirmed it" }[modelData.trust] || "Not checked against a published or pinned key")
+
+                Row {
+                    spacing: 8
+
+                    Button {
+                        visible: !host.modelData.hashed
+                        text: "VERIFY"
+                        enabled: !root.busy
+                        onClicked: root.background("VERIFY " + host.modelData.name, ["ssh", "hosts", "verify", host.modelData.name])
+                    }
+
+                    Button {
+                        visible: !host.modelData.hashed
+                        text: "FORGET"
+                        danger: true
+                        onClicked: root.inTerminal(["overdrive", "ssh", "hosts", "forget", host.modelData.name])
+                    }
+                }
+            }
+        }
+
+        // ---- keys on GitHub
+    }
+    SettingsSection {
+        title: "KEYS ON GITHUB" + (root.github ? " : " + root.github.keys.length : "")
+
+        SettingRow {
+            label: root.github ? Redact.mask(root.github.account.toUpperCase()) : "GITHUB ACCOUNT"
+            description: "The keys an account holds, which ones live on this machine, and when each was last used. Asks gh; leave the field empty for its active account."
 
             Row {
                 spacing: 8
 
+                Field {
+                    id: account
+                    width: 180
+                    hint: "ACCOUNT (OPTIONAL)"
+                }
+
                 Button {
-                    text: "TEST"
+                    text: root.busy ? "LOADING…" : "LOAD"
                     enabled: !root.busy
-                    onClicked: root.background("TEST " + alias.modelData.name, ["ssh", "test", alias.modelData.name])
+                    onClicked: {
+                        root.busy = true;
+                        githubP.command = ["overdrive", "--json", "ssh", "github", ...(account.text.trim() ? ["--account", account.text.trim()] : [])];
+                        githubP.running = true;
+                    }
                 }
+            }
+        }
+
+        Repeater {
+            model: root.github ? root.github.keys : []
+
+            SettingRow {
+                id: gh
+
+                required property var modelData
+
+                label: Redact.mask(modelData.title.toUpperCase()) + "  // " + modelData.kind.toUpperCase()
+                description: modelData.fingerprint + "\n" + (modelData.local ? "On this machine: " + Redact.mask(modelData.local.split("/").pop()) : "Not on this machine") + "  //  added " + root.ago(modelData.created_at) + (modelData.last_used ? ", last used " + root.ago(modelData.last_used) : ", never used")
 
                 Button {
-                    text: "COPY KEY"
-                    enabled: !root.busy && !alias.modelData.no_key_file
-                    onClicked: root.background("COPY " + alias.modelData.name, ["ssh", "copy", alias.modelData.name])
-                }
-
-                Button {
-                    visible: !alias.modelData.owned
-                    text: "ADOPT"
-                    onClicked: root.inTerminal(["overdrive", "ssh", "adopt", alias.modelData.name])
-                }
-
-                Button {
-                    visible: alias.modelData.owned
                     text: "REMOVE"
                     danger: true
-                    onClicked: root.inTerminal(["overdrive", "ssh", "remove", alias.modelData.name])
+                    onClicked: root.inTerminal(["overdrive", "ssh", "github", "remove", String(gh.modelData.id), "--account", root.github.account])
                 }
             }
         }
+
+        // ---- this machine
     }
-
-    SettingRow {
-        label: "NEW IDENTITY"
-        description: "A key and an alias for one account on a git host, tested before it is kept. Opens a terminal for the passphrase."
-
-        Button {
-            text: "SET UP"
-            primary: root.list !== null && root.list.aliases.length === 0
-            onClicked: root.inTerminal(["overdrive", "ssh", "setup"])
-        }
-    }
-
-    // ---- key files
-    Heading { text: "KEYS : " + (root.list ? root.list.keys.length : 0) }
-
-    Repeater {
-        model: root.list ? root.list.keys : []
+    SettingsSection {
+        title: "THIS MACHINE"
 
         SettingRow {
-            id: key
-
-            required property var modelData
-            readonly property string alias: modelData.aliases.length ? modelData.aliases[0] : ""
-
-            label: modelData.path.split("/").pop().toUpperCase()
-            description: modelData.type + " " + modelData.bits + "  //  " + modelData.fingerprint + "\n" + ({ yes: "Passphrase set", no: "No passphrase" }[modelData.passphrase] || "Passphrase unknown") + (modelData.in_agent ? "  //  in the agent" : "") + (modelData.aliases.length ? "  //  " + Redact.mask(modelData.aliases.join(", ")) : "  //  no alias uses it") + (modelData.weakness ? "\nReplace it: " + modelData.weakness : "")
+            label: !root.server ? "SERVER MODE" : root.server.installed ? "SERVER MODE : SSHD " + root.server.sshd.toUpperCase() : "SERVER MODE : OFF"
+            description: !root.server ? "Reading…" : (root.server.installed ? (root.server.reachable ? "Reachable now, on a home network." : "Not reachable now: no home network is up.") : root.server.names_module ? "Names only: this machine finds others by name.local, nobody can log in." : "Turn on system/optional/mdns (names) or system/optional/sshd (server mode) on the OVERDRIVE page.") + (root.server.names_module ? "\nNames (.local): " + (root.server.mdns_names ? "on" : "off") : "") + (root.server.laptop && root.server.installed ? "\nThis is a laptop: server mode is meant for a machine that stays home." : "")
 
             Row {
                 spacing: 8
 
                 Button {
-                    visible: key.alias !== ""
-                    text: "PASSPHRASE"
-                    onClicked: root.inTerminal(["overdrive", "ssh", "passphrase", key.alias])
+                    visible: root.server !== null && root.server.names_module && !root.server.mdns_names
+                    text: "NAMES ON"
+                    onClicked: root.background("NAMES ON", ["--yes", "ssh", "server", "names"])
                 }
 
                 Button {
-                    visible: key.alias !== ""
-                    text: "ROTATE"
-                    onClicked: root.inTerminal(["overdrive", "ssh", "rotate", key.alias])
+                    visible: root.server !== null && root.server.installed
+                    text: "CHECK SSHD"
+                    onClicked: root.background("CHECK SSHD", ["ssh", "server", "check"])
+                }
+
+                Button {
+                    visible: root.server !== null && root.server.installed
+                    text: "ALLOW PAIRING"
+                    primary: true
+                    onClicked: root.inTerminal(["overdrive", "ssh", "pair", "--allow"])
                 }
             }
         }
-    }
 
-    // ---- known hosts
-    Heading { text: "KNOWN HOSTS : " + root.hosts.length }
+        Repeater {
+            model: root.server && root.server.names_module ? root.server.networks : []
 
-    Repeater {
-        model: root.hosts
+            SettingRow {
+                id: net
+
+                required property var modelData
+
+                label: Redact.mask(modelData.name.toUpperCase()) + (modelData.home ? "  // HOME" : "")
+                description: modelData.type + (modelData.device ? "  //  up on " + modelData.device : "")
+
+                Button {
+                    text: net.modelData.home ? "NOT HOME" : "MARK HOME"
+                    onClicked: root.background(net.modelData.home ? "NOT HOME" : "MARK HOME", ["--yes", "ssh", "server", "home", net.modelData.home ? "remove" : "add", net.modelData.uuid])
+                }
+            }
+        }
 
         SettingRow {
-            id: host
-
-            required property var modelData
-
-            label: modelData.hashed ? "HASHED ENTRY (LINE " + modelData.line + ")" : Redact.mask(modelData.names.join(", "))
-            description: modelData.type + "  //  " + modelData.fingerprint + "\n" + ({ published: "Matches the host's published key", pinned: "Pinned when you paired or confirmed it" }[modelData.trust] || "Not checked against a published or pinned key")
+            label: "PAIR WITH A MACHINE"
+            description: "Run ALLOW PAIRING on the other machine first, then give its name here (e.g. desk.local). Opens a terminal: you type the code and the number it shows."
 
             Row {
                 spacing: 8
 
-                Button {
-                    visible: !host.modelData.hashed
-                    text: "VERIFY"
-                    enabled: !root.busy
-                    onClicked: root.background("VERIFY " + host.modelData.name, ["ssh", "hosts", "verify", host.modelData.name])
+                Field {
+                    id: peer
+                    width: 180
+                    hint: "HOST.LOCAL"
                 }
 
                 Button {
-                    visible: !host.modelData.hashed
-                    text: "FORGET"
-                    danger: true
-                    onClicked: root.inTerminal(["overdrive", "ssh", "hosts", "forget", host.modelData.name])
+                    text: "PAIR"
+                    enabled: peer.text.trim() !== ""
+                    onClicked: {
+                        root.inTerminal(["overdrive", "ssh", "pair", peer.text.trim()]);
+                        peer.text = "";
+                    }
                 }
             }
         }
     }
 
-    // ---- keys on GitHub
-    Heading { text: "KEYS ON GITHUB" + (root.github ? " : " + root.github.keys.length : "") }
-
-    SettingRow {
-        label: root.github ? Redact.mask(root.github.account.toUpperCase()) : "GITHUB ACCOUNT"
-        description: "The keys an account holds, which ones live on this machine, and when each was last used. Asks gh; leave the field empty for its active account."
-
-        Row {
-            spacing: 8
-
-            Field {
-                id: account
-                width: 180
-                hint: "ACCOUNT (OPTIONAL)"
-            }
-
-            Button {
-                text: root.busy ? "LOADING…" : "LOAD"
-                enabled: !root.busy
-                onClicked: {
-                    root.busy = true;
-                    githubP.command = ["overdrive", "--json", "ssh", "github", ...(account.text.trim() ? ["--account", account.text.trim()] : [])];
-                    githubP.running = true;
-                }
-            }
-        }
-    }
-
-    Repeater {
-        model: root.github ? root.github.keys : []
-
-        SettingRow {
-            id: gh
-
-            required property var modelData
-
-            label: Redact.mask(modelData.title.toUpperCase()) + "  // " + modelData.kind.toUpperCase()
-            description: modelData.fingerprint + "\n" + (modelData.local ? "On this machine: " + Redact.mask(modelData.local.split("/").pop()) : "Not on this machine") + "  //  added " + root.ago(modelData.created_at) + (modelData.last_used ? ", last used " + root.ago(modelData.last_used) : ", never used")
-
-            Button {
-                text: "REMOVE"
-                danger: true
-                onClicked: root.inTerminal(["overdrive", "ssh", "github", "remove", String(gh.modelData.id), "--account", root.github.account])
-            }
-        }
-    }
-
-    // ---- this machine
-    Heading { text: "THIS MACHINE" }
-
-    SettingRow {
-        label: !root.server ? "SERVER MODE" : root.server.installed ? "SERVER MODE : SSHD " + root.server.sshd.toUpperCase() : "SERVER MODE : OFF"
-        description: !root.server ? "Reading…" : (root.server.installed ? (root.server.reachable ? "Reachable now, on a home network." : "Not reachable now: no home network is up.") : root.server.names_module ? "Names only: this machine finds others by name.local, nobody can log in." : "Turn on system/optional/mdns (names) or system/optional/sshd (server mode) on the OVERDRIVE page.") + (root.server.names_module ? "\nNames (.local): " + (root.server.mdns_names ? "on" : "off") : "") + (root.server.laptop && root.server.installed ? "\nThis is a laptop: server mode is meant for a machine that stays home." : "")
-
-        Row {
-            spacing: 8
-
-            Button {
-                visible: root.server !== null && root.server.names_module && !root.server.mdns_names
-                text: "NAMES ON"
-                onClicked: root.background("NAMES ON", ["--yes", "ssh", "server", "names"])
-            }
-
-            Button {
-                visible: root.server !== null && root.server.installed
-                text: "CHECK SSHD"
-                onClicked: root.background("CHECK SSHD", ["ssh", "server", "check"])
-            }
-
-            Button {
-                visible: root.server !== null && root.server.installed
-                text: "ALLOW PAIRING"
-                primary: true
-                onClicked: root.inTerminal(["overdrive", "ssh", "pair", "--allow"])
-            }
-        }
-    }
-
-    Repeater {
-        model: root.server && root.server.names_module ? root.server.networks : []
-
-        SettingRow {
-            id: net
-
-            required property var modelData
-
-            label: Redact.mask(modelData.name.toUpperCase()) + (modelData.home ? "  // HOME" : "")
-            description: modelData.type + (modelData.device ? "  //  up on " + modelData.device : "")
-
-            Button {
-                text: net.modelData.home ? "NOT HOME" : "MARK HOME"
-                onClicked: root.background(net.modelData.home ? "NOT HOME" : "MARK HOME", ["--yes", "ssh", "server", "home", net.modelData.home ? "remove" : "add", net.modelData.uuid])
-            }
-        }
-    }
-
-    SettingRow {
-        label: "PAIR WITH A MACHINE"
-        description: "Run ALLOW PAIRING on the other machine first, then give its name here (e.g. desk.local). Opens a terminal: you type the code and the number it shows."
-
-        Row {
-            spacing: 8
-
-            Field {
-                id: peer
-                width: 180
-                hint: "HOST.LOCAL"
-            }
-
-            Button {
-                text: "PAIR"
-                enabled: peer.text.trim() !== ""
-                onClicked: {
-                    root.inTerminal(["overdrive", "ssh", "pair", peer.text.trim()]);
-                    peer.text = "";
-                }
-            }
-        }
-    }
-
-    Heading {
+    SettingsSection {
+        title: "WHO MAY LOG IN HERE : " + root.authorized.length
         visible: root.authorized.length > 0
-        text: "WHO MAY LOG IN HERE : " + root.authorized.length
-    }
 
-    Repeater {
-        model: root.authorized
+        Repeater {
+            model: root.authorized
 
-        SettingRow {
-            id: auth
+            SettingRow {
+                id: auth
 
-            required property var modelData
+                required property var modelData
 
-            label: modelData.device ? modelData.device.toUpperCase() : "YOUR OWN LINE " + modelData.line
-            description: modelData.type + "  //  " + modelData.fingerprint + (modelData.device ? "  //  added " + modelData.added : "\nWritten by hand: edit authorized_keys yourself")
+                label: modelData.device ? modelData.device.toUpperCase() : "YOUR OWN LINE " + modelData.line
+                description: modelData.type + "  //  " + modelData.fingerprint + (modelData.device ? "  //  added " + modelData.added : "\nWritten by hand: edit authorized_keys yourself")
 
-            Button {
-                visible: auth.modelData.device !== undefined && auth.modelData.device !== ""
-                text: "REVOKE"
-                danger: true
-                onClicked: root.inTerminal(["overdrive", "ssh", "revoke", auth.modelData.device])
+                Button {
+                    visible: auth.modelData.device !== undefined && auth.modelData.device !== ""
+                    text: "REVOKE"
+                    danger: true
+                    onClicked: root.inTerminal(["overdrive", "ssh", "revoke", auth.modelData.device])
+                }
             }
         }
     }

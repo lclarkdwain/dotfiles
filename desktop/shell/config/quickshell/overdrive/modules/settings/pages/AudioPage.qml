@@ -58,89 +58,21 @@ Page {
         }
     }
 
-    Heading { text: "OUTPUT"; topPadding: 0 }
+    SettingsSection {
+        title: "OUTPUT"
 
-    Repeater {
-        model: root.sinks
+        Repeater {
+            model: root.sinks
 
-        DeviceRow {
-            current: Audio.sink !== null && modelData.id === Audio.sink.id
-            onPick: Pipewire.preferredDefaultAudioSink = modelData
-        }
-    }
-
-    SettingRow {
-        label: "OUTPUT VOLUME"
-        description: Audio.muted ? "Muted" : Audio.volume + "%"
-
-        Row {
-            spacing: 10
-
-            Slider {
-                width: 260
-                height: 14
-                count: 30
-                value: Audio.volume
-                dim: Audio.muted
-                onMoved: v => Audio.setVolume(v)
-            }
-
-            Toggle { label: "MUTE"; on: Audio.muted; onToggled: Audio.toggleMute() }
-        }
-    }
-
-    Heading { text: "INPUT" }
-
-    Repeater {
-        model: root.sources
-
-        DeviceRow {
-            current: Audio.source !== null && modelData.id === Audio.source.id
-            onPick: Pipewire.preferredDefaultAudioSource = modelData
-        }
-    }
-
-    SettingRow {
-        id: mic
-        readonly property bool muted: Audio.source !== null && Audio.source.audio !== null && Audio.source.audio.muted
-        label: "MICROPHONE"
-        description: muted ? "Muted" : Audio.source && Audio.source.audio ? Math.round(Audio.source.audio.volume * 100) + "%" : "No input"
-
-        Row {
-            spacing: 10
-
-            Slider {
-                width: 260
-                height: 14
-                count: 30
-                value: Audio.source && Audio.source.audio ? Audio.source.audio.volume * 100 : 0
-                dim: mic.muted
-                onMoved: v => Audio.setSourceVolume(v)
-            }
-
-            Toggle {
-                label: "MUTE"
-                on: mic.muted
-                onToggled: if (Audio.source && Audio.source.audio) Audio.source.audio.muted = !Audio.source.audio.muted
+            DeviceRow {
+                current: Audio.sink !== null && modelData.id === Audio.sink.id
+                onPick: Pipewire.preferredDefaultAudioSink = modelData
             }
         }
-    }
-
-    Heading { text: "APPLICATIONS" }
-
-    Note {
-        visible: root.streams.length === 0
-        text: "NOTHING IS PLAYING SOUND"
-    }
-
-    Repeater {
-        model: root.streams
 
         SettingRow {
-            id: stream
-            required property var modelData
-            label: root.label(modelData).toUpperCase()
-            description: Math.round(modelData.audio.volume * 100) + "%"
+            label: "OUTPUT VOLUME"
+            description: Audio.muted ? "Muted" : Audio.volume + "%"
 
             Row {
                 spacing: 10
@@ -149,15 +81,89 @@ Page {
                     width: 260
                     height: 14
                     count: 30
-                    value: stream.modelData.audio.volume * 100
-                    dim: stream.modelData.audio.muted
-                    onMoved: v => stream.modelData.audio.volume = v / 100
+                    value: Audio.volume
+                    dim: Audio.muted
+                    onMoved: v => Audio.setVolume(v)
+                }
+
+                Toggle { label: "MUTE"; on: Audio.muted; onToggled: Audio.toggleMute() }
+            }
+        }
+    }
+
+    SettingsSection {
+        title: "INPUT"
+
+        Repeater {
+            model: root.sources
+
+            DeviceRow {
+                current: Audio.source !== null && modelData.id === Audio.source.id
+                onPick: Pipewire.preferredDefaultAudioSource = modelData
+            }
+        }
+
+        SettingRow {
+            id: mic
+            readonly property bool muted: Audio.source !== null && Audio.source.audio !== null && Audio.source.audio.muted
+            label: "MICROPHONE"
+            description: muted ? "Muted" : Audio.source && Audio.source.audio ? Math.round(Audio.source.audio.volume * 100) + "%" : "No input"
+
+            Row {
+                spacing: 10
+
+                Slider {
+                    width: 260
+                    height: 14
+                    count: 30
+                    value: Audio.source && Audio.source.audio ? Audio.source.audio.volume * 100 : 0
+                    dim: mic.muted
+                    onMoved: v => Audio.setSourceVolume(v)
                 }
 
                 Toggle {
                     label: "MUTE"
-                    on: stream.modelData.audio.muted
-                    onToggled: stream.modelData.audio.muted = !stream.modelData.audio.muted
+                    on: mic.muted
+                    onToggled: if (Audio.source && Audio.source.audio) Audio.source.audio.muted = !Audio.source.audio.muted
+                }
+            }
+        }
+    }
+
+    SettingsSection {
+        title: "APPLICATIONS"
+
+        Note {
+            visible: root.streams.length === 0
+            text: "NOTHING IS PLAYING SOUND"
+        }
+
+        Repeater {
+            model: root.streams
+
+            SettingRow {
+                id: stream
+                required property var modelData
+                label: root.label(modelData).toUpperCase()
+                description: Math.round(modelData.audio.volume * 100) + "%"
+
+                Row {
+                    spacing: 10
+
+                    Slider {
+                        width: 260
+                        height: 14
+                        count: 30
+                        value: stream.modelData.audio.volume * 100
+                        dim: stream.modelData.audio.muted
+                        onMoved: v => stream.modelData.audio.volume = v / 100
+                    }
+
+                    Toggle {
+                        label: "MUTE"
+                        on: stream.modelData.audio.muted
+                        onToggled: stream.modelData.audio.muted = !stream.modelData.audio.muted
+                    }
                 }
             }
         }

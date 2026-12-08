@@ -6,10 +6,10 @@ import Quickshell
 
 Singleton {
     readonly property var groups: [
-        { name: "STYLE", pages: [{ name: "WALLPAPER & STYLE", file: "StylePage" }, { name: "WINDOWS", file: "WindowsPage" }, { name: "PANELS", file: "PanelsPage" }] },
-        { name: "CONNECTIONS", pages: [{ name: "NETWORK", file: "NetworkPage" }, { name: "DEVICES", file: "DevicesPage" }, { name: "AUDIO", file: "AudioPage" }] },
-        { name: "SYSTEM", pages: [{ name: "OVERDRIVE", file: "OverdrivePage" }, { name: "UPDATES", file: "UpdatesPage" }, { name: "SSH", file: "SshPage" }, { name: "SERVICES", file: "ServicesPage" }, { name: "APPS", file: "AppsPage" }] },
-        { name: "GENERAL", pages: [{ name: "ACCOUNTS", file: "AccountsPage" }, { name: "LANGUAGE & REGION", file: "RegionPage" }, { name: "ABOUT", file: "AboutPage" }] }
+        { name: "STYLE", pages: [{ name: "WALLPAPER & STYLE", file: "StylePage", words: "background theme colours colors scheme font glitch" }, { name: "WINDOWS", file: "WindowsPage", words: "gaps borders rounding opacity transparency blur animations" }, { name: "PANELS", file: "PanelsPage", words: "bar today monitor hover notifications lock" }] },
+        { name: "CONNECTIONS", pages: [{ name: "NETWORK", file: "NetworkPage", words: "wifi wireless internet ethernet vpn wireguard" }, { name: "DEVICES", file: "DevicesPage", words: "bluetooth pair headphones" }, { name: "AUDIO", file: "AudioPage", words: "sound volume speakers microphone output input" }] },
+        { name: "SYSTEM", pages: [{ name: "OVERDRIVE", file: "OverdrivePage" }, { name: "UPDATES", file: "UpdatesPage", words: "upgrade packages pacman aur" }, { name: "SSH", file: "SshPage", words: "keys agent" }, { name: "SERVICES", file: "ServicesPage", words: "systemd units daemons" }, { name: "APPS", file: "AppsPage", words: "default applications browser terminal" }] },
+        { name: "GENERAL", pages: [{ name: "ACCOUNTS", file: "AccountsPage", words: "git identity email" }, { name: "LANGUAGE & REGION", file: "RegionPage", words: "keyboard layout clock time zone world weather location" }, { name: "ABOUT", file: "AboutPage", words: "system version hardware files" }] }
     ]
     readonly property var pages: groups.reduce((all, g) => all.concat(g.pages), [])
 }

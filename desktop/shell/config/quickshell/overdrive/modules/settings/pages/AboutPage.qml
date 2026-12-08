@@ -76,21 +76,25 @@ Page {
         }
     }
 
-    Heading { text: "SYSTEM" }
+    SettingsSection {
+        title: "SYSTEM"
 
-    Repeater {
-        model: ["OS", "KERNEL", "CPU", "GPU", "MEMORY", "PACKAGES", "HYPRLAND", "QUICKSHELL"]
+        Repeater {
+            model: ["OS", "KERNEL", "CPU", "GPU", "MEMORY", "PACKAGES", "HYPRLAND", "QUICKSHELL"]
 
-        SettingRow {
-            required property string modelData
-            label: modelData
-            description: root.info[modelData] || "..."
+            SettingRow {
+                required property string modelData
+                label: modelData
+                description: root.info[modelData] || "..."
+            }
         }
     }
 
-    Heading { text: "FILES" }
+    SettingsSection {
+        title: "FILES"
 
-    SettingRow { label: "SHELL SETTINGS"; description: "~/.config/overdrive/shell.json  (this window writes it)" }
-    SettingRow { label: "SCHEMES"; description: "~/.config/overdrive/schemes  (run overdrive theme render after editing one)" }
-    SettingRow { label: "HYPRLAND"; description: "~/.config/hypr/  (your overrides: hypr/user/)" }
+        SettingRow { label: "SHELL SETTINGS"; description: "~/.config/overdrive/shell.json  (this window writes it)" }
+        SettingRow { label: "SCHEMES"; description: "~/.config/overdrive/schemes  (run overdrive theme render after editing one)" }
+        SettingRow { label: "HYPRLAND"; description: "~/.config/hypr/  (your overrides: hypr/user/)" }
+    }
 }

@@ -152,7 +152,7 @@ hl.window_rule({
 })
 
 -- the shell's settings window
-hl.window_rule({ match = { title = "^(Overdrive Settings)$" }, float = true, center = true, size = "1120 740" })
+hl.window_rule({ match = { title = "^(Overdrive Settings)$" }, float = true, center = true, size = "1240 800" })
 
 -- yazi's image previews (ueberzugpp) overlay the terminal without taking focus
 hl.window_rule({ match = { class = "ueberzugpp_.*" }, float = true, no_initial_focus = true })

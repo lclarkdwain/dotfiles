@@ -69,53 +69,55 @@ Page {
         }
     }
 
-    Heading { text: "PACKAGES : " + root.packages.length }
+    SettingsSection {
+        title: "PACKAGES : " + root.packages.length
 
-    Repeater {
-        model: root.packages
+        Repeater {
+            model: root.packages
 
-        Rectangle {
-            required property var modelData
+            Rectangle {
+                required property var modelData
 
-            width: parent.width
-            height: 26
-            color: Qt.alpha(Theme.surface, 0.6)
-            border.color: Theme.line
+                width: parent.width
+                height: 26
+                color: Qt.alpha(Theme.surface, 0.6)
+                border.color: Theme.line
 
-            Text {
-                x: 10
-                width: 260
-                anchors.verticalCenter: parent.verticalCenter
-                elide: Text.ElideRight
-                text: parent.modelData.name
-                color: Theme.fg
-                font.family: Theme.mono
-                font.pixelSize: 11
-            }
+                Text {
+                    x: 10
+                    width: 260
+                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideRight
+                    text: parent.modelData.name
+                    color: Theme.fg
+                    font.family: Theme.mono
+                    font.pixelSize: 11
+                }
 
-            Text {
-                x: 280
-                width: parent.width - 360
-                anchors.verticalCenter: parent.verticalCenter
-                elide: Text.ElideMiddle
-                text: parent.modelData.from + "  →  " + parent.modelData.to
-                color: Theme.muted
-                font.family: Theme.mono
-                font.pixelSize: 11
-            }
+                Text {
+                    x: 280
+                    width: parent.width - 360
+                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideMiddle
+                    text: parent.modelData.from + "  →  " + parent.modelData.to
+                    color: Theme.muted
+                    font.family: Theme.mono
+                    font.pixelSize: 11
+                }
 
-            Badge {
-                anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                text: parent.modelData.aur ? "AUR" : "REPO"
-                on: parent.modelData.aur
+                Badge {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: parent.modelData.aur ? "AUR" : "REPO"
+                    on: parent.modelData.aur
+                }
             }
         }
-    }
 
-    Note {
-        visible: root.packages.length === 0
-        text: "NO PACKAGES TO UPDATE"
+        Note {
+            visible: root.packages.length === 0
+            text: "NO PACKAGES TO UPDATE"
+        }
     }
 }

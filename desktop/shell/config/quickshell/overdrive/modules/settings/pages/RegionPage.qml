@@ -65,98 +65,104 @@ Page {
         writeLayout.running = true;
     }
 
-    Heading { text: "KEYBOARD"; topPadding: 0 }
+    SettingsSection {
+        title: "KEYBOARD"
 
-    SettingRow {
-        label: "LAYOUT"
-        description: "XKB layout name, comma-separated for several (us,de). Written to hypr/user/user.lua and applied at once. Checked against the system list, since a wrong name would crash Hyprland."
+        SettingRow {
+            label: "LAYOUT"
+            description: "XKB layout name, comma-separated for several (us,de). Written to hypr/user/user.lua and applied at once. Checked against the system list, since a wrong name would crash Hyprland."
 
-        Row {
-            spacing: 8
+            Row {
+                spacing: 8
 
-            Field {
-                id: layoutField
-                width: 160
-                hint: "us"
-                onAccepted: t => root.applyLayout(t)
+                Field {
+                    id: layoutField
+                    width: 160
+                    hint: "us"
+                    onAccepted: t => root.applyLayout(t)
+                }
+
+                Button {
+                    text: "APPLY"
+                    primary: true
+                    onClicked: root.applyLayout(layoutField.text)
+                }
             }
+        }
 
-            Button {
-                text: "APPLY"
-                primary: true
-                onClicked: root.applyLayout(layoutField.text)
+        Note {
+            visible: root.status !== ""
+            text: root.status
+            color: root.status.startsWith("LAYOUT SET") ? Theme.accentHi : Theme.warn
+        }
+    }
+
+    SettingsSection {
+        title: "CLOCK"
+
+        SettingRow {
+            label: "12-HOUR CLOCK"
+            description: "AM/PM time in the bar, dashboard and lock screen. Off: 24-hour."
+
+            Toggle { on: Config.clock.twelveHour; onToggled: Config.clock.twelveHour = !Config.clock.twelveHour }
+        }
+
+        SettingRow {
+            label: "WORLD TIME"
+            description: "Zones Today shows beside yours, comma separated, as in Europe/London or Asia/Tokyo."
+
+            Row {
+                spacing: 8
+
+                Field {
+                    id: zonesField
+                    width: 320
+                    hint: "UTC, EUROPE/LONDON"
+                    text: Config.clock.zones.join(", ")
+                    onAccepted: t => root.setZones(t)
+                }
+
+                Button {
+                    text: "SET"
+                    primary: true
+                    onClicked: root.setZones(zonesField.text)
+                }
             }
         }
     }
 
-    Note {
-        visible: root.status !== ""
-        text: root.status
-        color: root.status.startsWith("LAYOUT SET") ? Theme.accentHi : Theme.warn
-    }
+    SettingsSection {
+        title: "WEATHER"
 
-    Heading { text: "CLOCK" }
+        SettingRow {
+            label: "CITY"
+            description: Weather.ready ? "Showing " + Redact.mask(Weather.place) + ". Only this city is sent to Open-Meteo." : Weather.error !== "" ? Weather.error : "Used for the dashboard's weather. Only this city is sent to Open-Meteo."
 
-    SettingRow {
-        label: "12-HOUR CLOCK"
-        description: "AM/PM time in the bar, dashboard and lock screen. Off: 24-hour."
+            Row {
+                spacing: 8
 
-        Toggle { on: Config.clock.twelveHour; onToggled: Config.clock.twelveHour = !Config.clock.twelveHour }
-    }
+                Field {
+                    id: cityField
+                    width: 220
+                    hint: "CITY NAME"
+                    secret: true
+                    text: Config.weather.city
+                    onAccepted: t => Config.weather.city = t.trim()
+                }
 
-    SettingRow {
-        label: "WORLD TIME"
-        description: "Zones Today shows beside yours, comma separated, as in Europe/London or Asia/Tokyo."
-
-        Row {
-            spacing: 8
-
-            Field {
-                id: zonesField
-                width: 320
-                hint: "UTC, EUROPE/LONDON"
-                text: Config.clock.zones.join(", ")
-                onAccepted: t => root.setZones(t)
-            }
-
-            Button {
-                text: "SET"
-                primary: true
-                onClicked: root.setZones(zonesField.text)
+                Button {
+                    text: "SET"
+                    primary: true
+                    onClicked: Config.weather.city = cityField.text.trim()
+                }
             }
         }
-    }
 
-    Heading { text: "WEATHER" }
+        SettingRow {
+            label: "FAHRENHEIT"
+            description: "Temperatures in °F and wind in mph. Off: °C and km/h."
 
-    SettingRow {
-        label: "CITY"
-        description: Weather.ready ? "Showing " + Redact.mask(Weather.place) + ". Only this city is sent to Open-Meteo." : Weather.error !== "" ? Weather.error : "Used for the dashboard's weather. Only this city is sent to Open-Meteo."
-
-        Row {
-            spacing: 8
-
-            Field {
-                id: cityField
-                width: 220
-                hint: "CITY NAME"
-                secret: true
-                text: Config.weather.city
-                onAccepted: t => Config.weather.city = t.trim()
-            }
-
-            Button {
-                text: "SET"
-                primary: true
-                onClicked: Config.weather.city = cityField.text.trim()
-            }
+            Toggle { on: Config.weather.fahrenheit; onToggled: Config.weather.fahrenheit = !Config.weather.fahrenheit }
         }
-    }
-
-    SettingRow {
-        label: "FAHRENHEIT"
-        description: "Temperatures in °F and wind in mph. Off: °C and km/h."
-
-        Toggle { on: Config.weather.fahrenheit; onToggled: Config.weather.fahrenheit = !Config.weather.fahrenheit }
     }
 }
