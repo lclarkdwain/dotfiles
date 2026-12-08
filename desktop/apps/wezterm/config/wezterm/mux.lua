@@ -3,7 +3,7 @@ local act = wezterm.action
 local M = {}
 
 -- Persistent sessions live in a wezterm-mux-server, opened with SUPER+SHIFT+Return
--- (`wezterm connect unix`); plain `wezterm` stays local. Closing the persistent
+-- (`wezterm start --class wezterm-persistent --domain unix --attach`); plain `wezterm` stays local. Closing the persistent
 -- window detaches it, and the server dies on logout, not on window close.
 M.domain = "unix"
 

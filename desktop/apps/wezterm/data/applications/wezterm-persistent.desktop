@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=WezTerm Sessions
+Comment=Persistent terminal sessions on the WezTerm mux server
+Icon=org.wezfurlong.wezterm
+Exec=wezterm start --class wezterm-persistent --domain unix --attach
+StartupWMClass=wezterm-persistent
+Terminal=false
+NoDisplay=true

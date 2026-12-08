@@ -42,7 +42,8 @@ end)
 
 -- Keybinds
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("wezterm"))
-hl.bind("SUPER + SHIFT + Return", hl.dsp.exec_cmd("wezterm connect unix")) -- persistent sessions
+-- persistent sessions, in their own process and class, so only they go to workspace 1
+hl.bind("SUPER + SHIFT + Return", hl.dsp.exec_cmd("wezterm start --class wezterm-persistent --domain unix --attach"))
 hl.bind("SUPER + CTRL + ALT + L", hl.dsp.exec_cmd("pidof hyprlock || hyprlock"), { locked = true }) -- recover a dead lock screen
 hl.bind(
     "SUPER + SHIFT + Y",
@@ -58,7 +59,7 @@ local function to_workspace(ws, matches)
     end
 end
 
-to_workspace("1", { { class = "^(org.wezfurlong.wezterm|kitty|Alacritty|ghostty)$" } })
+to_workspace("1", { { class = "^(wezterm-persistent|kitty|Alacritty|ghostty)$" } })
 to_workspace("2", {
     { class = "^(code|code-url-handler|VSCode|codium|VSCodium)$" },
     { class = "^(jetbrains-.+|dev.zed.Zed|[Cc]ursor)$" },
