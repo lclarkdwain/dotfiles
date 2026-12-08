@@ -229,7 +229,7 @@ func TestCloneExtensionsSandboxHome(t *testing.T) {
 func TestLoadModulesBinNamesByDestination(t *testing.T) {
 	for name, file := range map[string]string{
 		"own name":     "a/bin/overdrive",
-		"own script":   "a/bin/overdrive-clipboard",
+		"own script":   "a/bin/overdrive-emoji",
 		"through home": "a/home/.local/bin/ls",
 	} {
 		t.Run(name, func(t *testing.T) {

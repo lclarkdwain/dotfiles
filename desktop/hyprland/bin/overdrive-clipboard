@@ -1,9 +1,0 @@
-#!/bin/bash
-# Pick from clipboard history with fuzzel; --delete removes the picked entry instead.
-set -euo pipefail
-
-if [[ ${1:-} == --delete ]]; then
-  cliphist list | fuzzel --dmenu --prompt="del > " --placeholder="Delete from clipboard" | cliphist delete
-else
-  cliphist list | fuzzel --dmenu --placeholder="Type to search clipboard" | cliphist decode | wl-copy
-fi
