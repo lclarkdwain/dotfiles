@@ -24,13 +24,18 @@ Item {
     function level(rate: real): real {
         return rate < 512 ? 0 : Math.max(0.05, Math.min(1, (Math.log(rate) / Math.LN10 - 2.7) / 5));
     }
+    // disk writes under 1 MB/s are routine (logs, caches), so they count as chatter; copies and installs stream
+    function diskLevel(rate: real): real {
+        return rate < 512 ? 0 : rate < 1e6 ? 0.05 : Math.min(1, 0.3 + (Math.log(rate) / Math.LN10 - 6) / 2.5);
+    }
+
     // levels held after a burst and fading, so traffic that comes in bursts reads as a steady stream
     property real l0: 0
     property real l1: 0
     property real l2: 0
     onDownChanged: l0 = Math.max(l0, level(down))
     onUpChanged: l1 = Math.max(l1, level(up))
-    onDiskChanged: l2 = Math.max(l2, level(disk))
+    onDiskChanged: l2 = Math.max(l2, diskLevel(disk))
     Timer {
         interval: 1000
         repeat: true
@@ -38,7 +43,7 @@ Item {
         onTriggered: {
             root.l0 = Math.max(root.level(root.down), root.l0 - 0.08);
             root.l1 = Math.max(root.level(root.up), root.l1 - 0.08);
-            root.l2 = Math.max(root.level(root.disk), root.l2 - 0.08);
+            root.l2 = Math.max(root.diskLevel(root.disk), root.l2 - 0.08);
         }
     }
 
