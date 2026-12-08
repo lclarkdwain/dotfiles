@@ -22,7 +22,7 @@ Scope {
     property string wallpaper: ""
     // old component name -> uses left in the shell, counted when the gallery opens
     property var uses: ({})
-    readonly property var old: ["Key", "Value", "Note", "Heading", "Frame", "Hatch", "Rule", "Toggle", "QuickToggle", "Badge", "AlertChip", "BarAlert", "Seg", "Gauge", "SettingRow", "ListRow", "PanelOverlay", "DropWindow"]
+    readonly property var old: ["Key", "Value", "Note", "Heading", "Frame", "Hatch", "Rule", "Toggle", "QuickToggle", "Badge", "AlertChip", "BarAlert", "Seg", "Gauge", "SettingRow", "ListRow", "PanelOverlay"]
     readonly property int usesLeft: old.reduce((sum, k) => sum + (uses[k] || 0), 0)
 
     readonly property var pages: [

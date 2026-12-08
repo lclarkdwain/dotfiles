@@ -17,7 +17,6 @@ import qs.modules.osd
 import qs.modules.packages
 import qs.modules.session
 import qs.modules.settings
-import qs.modules.sidebar
 import qs.modules.switcher
 import qs.modules.wallpaper
 import qs.services

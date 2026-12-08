@@ -54,5 +54,5 @@ Page {
 
     Heading { text: "SIDEBAR" }
 
-    SettingRow { label: "OPEN ON HOVER"; description: "Open the sidebar when the pointer reaches the screen's bottom-right corner. Off: press Super+N."; Switch { section: "sidebar"; key: "hover" } }
+    SettingRow { label: "OPEN ON HOVER"; description: "Open Controls when the pointer reaches the screen's bottom-right corner. Off: press Super+N."; Switch { section: "sidebar"; key: "hover" } }
 }

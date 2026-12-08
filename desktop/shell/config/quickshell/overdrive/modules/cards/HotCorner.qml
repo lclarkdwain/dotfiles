@@ -1,4 +1,4 @@
-// Invisible square in the screen's bottom-right corner; hovering it opens the sidebar
+// Invisible square in the screen's bottom-right corner; hovering it opens Controls
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
