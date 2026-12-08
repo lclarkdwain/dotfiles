@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import qs.modules.askpass
 import qs.modules.bar
+import qs.modules.cards
 import qs.modules.dashboard
 import qs.modules.gallery
 import qs.modules.hud
@@ -14,13 +15,13 @@ import qs.modules.media
 import qs.modules.notifications
 import qs.modules.osd
 import qs.modules.packages
-import qs.modules.panels
 import qs.modules.session
 import qs.modules.settings
 import qs.modules.sidebar
 import qs.modules.switcher
 import qs.modules.wallpaper
 import qs.services
+import qs.theme
 
 ShellRoot {
     // started here so scripts can reach `qs ipc call sounds` before any event has played
@@ -34,16 +35,37 @@ ShellRoot {
     Osd {}
     PowerMenu {}
     Settings {}
-    Sidebar {}
+    Controls {}
     Switcher {}
     WallpaperPicker {}
     CheatSheet {}
     KillMode {}
     Lock {}
     PackageWatch {}
-    NetPanel {}
-    BtPanel {}
-    SoundPanel {}
+    CardWindow {
+        name: "net"
+        title: "NETWORK"
+        sign: Theme.sign.network
+        tag: "NET-01"
+        body: Component { NetSection {} }
+    }
+    CardWindow {
+        name: "bt"
+        title: "BLUETOOTH"
+        sign: Theme.sign.network
+        tag: "BT-01"
+        cardWidth: 380
+        body: Component { BtSection {} }
+    }
+    CardWindow {
+        name: "sound"
+        title: "SOUND"
+        sign: Theme.sign.audio
+        style: "orbit"
+        tag: "AUD-01"
+        cardWidth: 420
+        body: Component { SoundSection {} }
+    }
     WorkspacesRest {}
 
     Variants {

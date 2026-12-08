@@ -8,6 +8,9 @@ Singleton {
     id: root
 
     property string open: ""
+    // centre x and bottom y, on screen, of the island that last opened a card
+    property real anchorX: -1
+    property real anchorBottom: 38
     // every panel open can name; a typo otherwise just closes everything with no error
     readonly property var names: ["launcher", "power", "switcher", "wallpaper", "sidebar", "net", "bt", "sound", "dashboard", "keys", "kill"]
 
@@ -49,6 +52,14 @@ Singleton {
     function toggle(name) {
         open = open === name ? "" : name;
         sidebarHover.pinned = open === "sidebar";
+    }
+
+    // a card that drops from an island: remember where the island is, for the tether
+    function toggleFrom(name, island) {
+        const p = island.mapToItem(null, island.width / 2, island.height);
+        anchorX = p.x;
+        anchorBottom = p.y;
+        toggle(name);
     }
 
     function close() {

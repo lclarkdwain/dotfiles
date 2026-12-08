@@ -211,12 +211,13 @@ Item {
         }
 
         Island {
+            id: netIsland
             visible: Config.bar.net
             interactive: true
             sign: Theme.sign.network
             attention: !Net.online
             gauges: [{ value: Net.strength, color: Theme.sign.network }]
-            onClicked: Panels.toggle("net")
+            onClicked: Panels.toggleFrom("net", netIsland)
             Key { text: "NET" }
             Value {
                 text: Net.name.toUpperCase().slice(0, 12)
@@ -226,19 +227,21 @@ Item {
         }
 
         Island {
+            id: btIsland
             visible: Config.bar.bt
             interactive: true
             sign: Theme.sign.network
-            onClicked: Panels.toggle("bt")
+            onClicked: Panels.toggleFrom("bt", btIsland)
             Key { text: "BT" } Value { text: !Bt.enabled ? "OFF" : Bt.connected > 0 ? Bt.connected + " DEV" : "ON"; color: Bt.enabled ? Theme.sign.network : Theme.dim }
         }
 
         Island {
+            id: volIsland
             visible: Config.bar.vol
             interactive: true
             sign: Theme.sign.audio
             gauges: [{ value: Audio.muted ? 0 : Audio.volume, color: Theme.sign.audio }]
-            onClicked: m => m.button === Qt.RightButton ? Audio.toggleMute() : Panels.toggle("sound")
+            onClicked: m => m.button === Qt.RightButton ? Audio.toggleMute() : Panels.toggleFrom("sound", volIsland)
             onWheeled: w => Audio.setVolume(Audio.volume + (w.angleDelta.y > 0 ? 5 : -5))
             Key { text: "VOL" } Value { text: (Audio.muted ? "--" : String(Audio.volume)).padStart(3, " "); color: Audio.muted ? Theme.dim : Theme.sign.audio }
         }
