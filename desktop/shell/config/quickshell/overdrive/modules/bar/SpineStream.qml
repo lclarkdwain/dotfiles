@@ -15,7 +15,9 @@ Item {
     property real strokeWidth: 1.5
     property real speed: 1.6
     property real lengthPx: 30
-    readonly property bool on: spine.running && lvl > 0
+    // chatter (level 0.05) streams nothing itself; the Spine sends one shared light for all lanes
+    readonly property bool chatter: lvl > 0 && lvl <= 0.05
+    readonly property bool on: spine.running && lvl > 0.05
 
     function send() {
         for (let i = 0; i < pool.count; i++) {

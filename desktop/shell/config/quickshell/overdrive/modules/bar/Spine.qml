@@ -21,8 +21,9 @@ Item {
     property real up: 0
     property real disk: 0
 
+    // network under 5 KB/s is background requests (this machine's apps keeping in touch), so it counts as chatter
     function level(rate: real): real {
-        return rate < 512 ? 0 : Math.max(0.05, Math.min(1, (Math.log(rate) / Math.LN10 - 2.7) / 5));
+        return rate < 512 ? 0 : rate < 5000 ? 0.05 : Math.min(1, (Math.log(rate) / Math.LN10 - 2.7) / 5);
     }
     // disk writes under 1 MB/s are routine (logs, caches), so they count as chatter; copies and installs stream
     function diskLevel(rate: real): real {
@@ -108,13 +109,32 @@ Item {
 
     readonly property bool running: live && lights && visible && width > 0
 
-    // ms between lights: about 12 s for background chatter, easing to a quarter second at full traffic.
-    // Each frame a light moves costs CPU, and chatter is almost always present, so it sends few
+    // ms between lights: easing from about 9 s for light traffic to a quarter second at full traffic.
+    // Each frame a light moves costs CPU, so the quiet end sends few
     function gap(l: real): real {
         return 5000 * Math.pow(0.05, l) * (1 + 1.8 * Math.max(0, (0.25 - l) / 0.2));
     }
 
-    SpineStream { spine: root; path: root.downPath; pathLength: root.downLen; reverse: true; lvl: root.l0; tint: Theme.accentHi }
-    SpineStream { spine: root; path: root.upPath; pathLength: root.upLen; reverse: true; lvl: root.l1; tint: Theme.warn }
-    SpineStream { spine: root; path: root.diskPath; pathLength: Math.max(1, root.width); lvl: root.l2; tint: Theme.muted; strokeWidth: 1; speed: 1.2; lengthPx: 20 }
+    SpineStream { id: downLane; spine: root; path: root.downPath; pathLength: root.downLen; reverse: true; lvl: root.l0; tint: Theme.accentHi }
+    SpineStream { id: upLane; spine: root; path: root.upPath; pathLength: root.upLen; reverse: true; lvl: root.l1; tint: Theme.warn }
+    SpineStream { id: diskLane; spine: root; path: root.diskPath; pathLength: Math.max(1, root.width); lvl: root.l2; tint: Theme.muted; strokeWidth: 1; speed: 1.2; lengthPx: 20 }
+
+    // chatter on any lane: one light about every 12 s for all of them together, taking turns
+    property int chatterTurn: 0
+    Timer {
+        interval: 12000
+        repeat: true
+        running: root.running && (downLane.chatter || upLane.chatter || diskLane.chatter)
+        onTriggered: {
+            const lanes = [downLane, upLane, diskLane];
+            for (let i = 0; i < 3; i++) {
+                const lane = lanes[(root.chatterTurn + i) % 3];
+                if (lane.chatter) {
+                    lane.send();
+                    root.chatterTurn = (root.chatterTurn + i + 1) % 3;
+                    return;
+                }
+            }
+        }
+    }
 }
