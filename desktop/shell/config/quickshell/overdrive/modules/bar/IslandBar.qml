@@ -206,9 +206,11 @@ Item {
         Island {
             visible: Config.bar.cpu || Config.bar.mem
             sign: Theme.sign.system
-            gauges: [{ value: SysStats.cpu, color: Theme.sign.system, hot: SysStats.cpu > 85 }, { value: SysStats.mem, color: Theme.sign.memory, hot: SysStats.mem > 85 }]
-            Key { text: "CPU" } Value { text: String(SysStats.cpu).padStart(2, " "); color: Theme.sign.system }
-            Key { text: "MEM" } Value { text: String(SysStats.mem).padStart(2, " "); color: Theme.sign.memory }
+            // CPU jumps about, so a quick gauge; memory moves slowly, so a fill that creeps across
+            gauges: Config.bar.cpu ? [{ value: SysStats.cpu, color: Theme.sign.system, hot: SysStats.cpu > 85 }] : []
+            fill: Config.bar.mem ? { value: SysStats.mem, color: Theme.sign.memory, hot: SysStats.mem > 85 } : null
+            Key { visible: Config.bar.cpu; text: "CPU" } Value { visible: Config.bar.cpu; text: String(SysStats.cpu).padStart(2, " "); color: Theme.sign.system }
+            Key { visible: Config.bar.mem; text: "MEM" } Value { visible: Config.bar.mem; text: String(SysStats.mem).padStart(2, " "); color: Theme.sign.memory }
         }
 
         Island {

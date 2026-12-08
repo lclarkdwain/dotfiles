@@ -1,7 +1,7 @@
 // A bar island: one group in its own HUD frame. A dark body with a tinted panel inset for depth, a bold
-// header bar and dot markers on the top edge, a hatched cut corner, glowing frame lines,
-// and the group's gauges as bold segments inside along the bottom. Hover flickers the frame and lights it
-// in the island's own colour.
+// header bar and dot markers on the top edge, a hatched cut corner, glowing frame lines, the group's gauges
+// as bold segments inside along the bottom, and an optional faint fill for slow readings. Hover flickers the
+// frame and lights it in the island's own colour.
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
@@ -18,6 +18,8 @@ Item {
     property bool attention: false
     // [{ value: 0..100, color, hot }]; the first rides the bottom, a second sits thinner above it
     property var gauges: []
+    // { value: 0..100, color, hot }: a faint fill across the inner panel from the left, for slow readings
+    property var fill: null
     property bool interactive: false
     property real pad: 12
     property real spacing: 8
@@ -96,10 +98,55 @@ Item {
             PathPolyline { path: root.outline(0) }
         }
         ShapePath {
-            fillColor: Qt.alpha(root.sign, root.lit ? 0.16 : 0.08)
+            fillColor: "transparent"
             strokeColor: Qt.alpha(root.sign, 0.12)
             strokeWidth: 1
             PathPolyline { path: root.outline(3) }
+        }
+    }
+
+    // the panel's tint, only where the fill has not reached, so the two colours never mix
+    Item {
+        x: fillClip.visible ? fillClip.width : 0
+        width: root.w - x
+        height: root.h
+        clip: true
+
+        Shape {
+            x: -parent.x
+            width: root.w
+            height: root.h
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                fillColor: Qt.alpha(root.sign, root.lit ? 0.16 : 0.08)
+                strokeColor: "transparent"
+                PathPolyline { path: root.outline(3) }
+            }
+        }
+    }
+
+    // the fill, clipped to its share of the inner panel
+    Item {
+        id: fillClip
+        visible: root.fill !== null
+        readonly property real value: root.fill ? Math.max(0, Math.min(100, root.fill.value)) : 0
+        readonly property color tint: root.fill ? (root.fill.hot ? Theme.warn : root.fill.color) : "transparent"
+        x: 0
+        width: 3 + (root.w - 6) * value / 100
+        height: root.h
+        clip: true
+
+        Behavior on width { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
+
+        Shape {
+            width: root.w
+            height: root.h
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                fillColor: Qt.alpha(fillClip.tint, root.fill && root.fill.hot ? 0.24 : 0.13)
+                strokeColor: "transparent"
+                PathPolyline { path: root.outline(3) }
+            }
         }
     }
 
