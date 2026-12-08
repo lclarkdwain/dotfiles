@@ -29,4 +29,13 @@ Column {
             Sample { label: "ALERTCHIP"; AlertChip { text: "BAT 8%"; icon: "󰂃" } }
         ]
     }
+
+    Specimen {
+        title: "TAG · WHAT A LEADER LINE POINTS AT"
+        note: "SQUARE, SEE-THROUGH, A HAIRLINE IN ITS SIGN · LIT WHEN HOVERED OR PICKED"
+        mode: page.mode
+        Sample { label: "ZONE"; Tag { sign: Theme.warn; Txt { role: "caption"; font.bold: true; color: Theme.warn; text: "TOK" } Txt { role: "caption"; text: "00:52" } Txt { role: "caption"; font.bold: true; color: Theme.warn; text: "+1D" } } }
+        Sample { label: "LIT"; Tag { sign: Theme.warn; lit: true; Txt { role: "caption"; font.bold: true; color: Theme.warn; text: "NY" } } }
+        Sample { label: "TRACK"; Tag { sign: Theme.sign.audio; Txt { role: "caption"; font.bold: true; color: Theme.sign.audio; text: "♪  SAMPLE TRACK // ARTIST" } } }
+    }
 }

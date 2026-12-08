@@ -12,6 +12,10 @@ Page {
 
     readonly property string userLua: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/hypr/user/user.lua"
     property string layout: ""
+
+    function setZones(text) {
+        Config.clock.zones = text.split(",").map(s => s.trim()).filter(s => s !== "");
+    }
     property var known: []
     property string status: ""
 
@@ -98,6 +102,29 @@ Page {
         description: "AM/PM time in the bar, dashboard and lock screen. Off: 24-hour."
 
         Toggle { on: Config.clock.twelveHour; onToggled: Config.clock.twelveHour = !Config.clock.twelveHour }
+    }
+
+    SettingRow {
+        label: "WORLD TIME"
+        description: "Zones Today shows beside yours, comma separated, as in Europe/London or Asia/Tokyo."
+
+        Row {
+            spacing: 8
+
+            Field {
+                id: zonesField
+                width: 320
+                hint: "UTC, EUROPE/LONDON"
+                text: Config.clock.zones.join(", ")
+                onAccepted: t => root.setZones(t)
+            }
+
+            Button {
+                text: "SET"
+                primary: true
+                onClicked: root.setZones(zonesField.text)
+            }
+        }
     }
 
     Heading { text: "WEATHER" }

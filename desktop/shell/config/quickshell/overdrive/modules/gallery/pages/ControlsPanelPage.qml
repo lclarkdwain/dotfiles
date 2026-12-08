@@ -8,6 +8,10 @@ import qs.theme
 import "../"
 
 Column {
+    // set by the gallery for every page
+    property string mode: "new"
+    property var uses: ({})
+
     spacing: Tokens.s6
 
     Specimen {

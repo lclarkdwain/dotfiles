@@ -121,6 +121,8 @@ Singleton {
 
             property JsonObject clock: JsonObject {
                 property bool twelveHour: false
+                // IANA zone names Today shows beside the local time
+                property list<string> zones: ["UTC", "Europe/London", "America/New_York", "Asia/Tokyo"]
             }
 
             // command prefix that runs a program in a terminal

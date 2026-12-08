@@ -117,7 +117,7 @@ Singleton {
         command: ["curl", "-fsS", "--max-time", "10", "https://api.open-meteo.com/v1/forecast?timezone=auto&forecast_days=7&forecast_hours=12"
             + "&latitude=" + root.lat + "&longitude=" + root.lon
             + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day"
-            + "&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min"
+            + "&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset"
             + (root.fahrenheit ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "")]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -131,7 +131,7 @@ Singleton {
                     root.code = c.weather_code;
                     root.day = c.is_day === 1;
                     root.hourly = d.hourly.time.map((t, i) => ({ time: t.slice(11, 16), code: d.hourly.weather_code[i], temp: d.hourly.temperature_2m[i], day: d.hourly.is_day[i] === 1 }));
-                    root.daily = d.daily.time.map((t, i) => ({ date: t, code: d.daily.weather_code[i], max: d.daily.temperature_2m_max[i], min: d.daily.temperature_2m_min[i] }));
+                    root.daily = d.daily.time.map((t, i) => ({ date: t, code: d.daily.weather_code[i], max: d.daily.temperature_2m_max[i], min: d.daily.temperature_2m_min[i], sunrise: (d.daily.sunrise[i] || "").slice(11, 16), sunset: (d.daily.sunset[i] || "").slice(11, 16) }));
                     root.error = "";
                     root.ready = true;
                 } catch (e) {
