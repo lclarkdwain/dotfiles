@@ -1,5 +1,5 @@
-// The Settings window's contents: the page list (or search results) in a sidebar, and the page in the drop
-// panels' hologram frame. Typing in the search finds pages and the settings on them; picking a setting opens its
+// A settings-style window's contents (Settings, Overdrive): the page list (or search results) in a sidebar,
+// and the page in the drop panels' hologram frame. Typing in the search finds pages and the settings on them; picking a setting opens its
 // page, scrolls to it and flashes it.
 import QtQuick
 import qs.components
@@ -10,16 +10,23 @@ Item {
     id: root
 
     property bool shown: true
+    // the window's page groups, the current page's index, and how it is labelled
+    property var groups: SettingsPages.groups
+    property int current: Panels.settingsPage
+    property string heading: "// SETTINGS"
+    property string tag: "CFG-01"
+    // what the search looks through: the launcher's commands for these pages
+    property var searchable: Commands.settings
     signal closeRequested
+    signal picked(int index)
 
-    readonly property var groups: SettingsPages.groups
-    readonly property var pages: SettingsPages.pages
-    readonly property var page: pages[Panels.settingsPage] ?? null
+    readonly property var pages: groups.reduce((all, g) => all.concat(g.pages), [])
+    readonly property var page: pages[current] ?? null
     readonly property string groupName: (groups.find(g => g.pages.some(p => page && p.file === page.file)) || { name: "" }).name
 
     // search: pages and settings, best match first
     readonly property string query: search.text.toLowerCase().trim()
-    readonly property var results: query === "" ? [] : Commands.rank(Commands.settings, query).slice(0, 40)
+    readonly property var results: query === "" ? [] : Commands.rank(root.searchable, query).slice(0, 40)
     property int sel: 0
     onQueryChanged: sel = 0
 
@@ -56,12 +63,12 @@ Item {
                 text: "OVERDRIVE"
                 color: Theme.head
             }
-            Note { text: "// SETTINGS"; color: Theme.glitch; bottomPadding: Tokens.s4 }
+            Note { text: root.heading; color: Theme.glitch; bottomPadding: Tokens.s4 }
 
             Field {
                 id: search
                 width: parent.width
-                hint: "SEARCH SETTINGS"
+                hint: "SEARCH " + root.heading.replace("// ", "")
                 Keys.onDownPressed: root.sel = Math.min(root.sel + 1, root.results.length - 1)
                 Keys.onUpPressed: root.sel = Math.max(root.sel - 1, 0)
                 onAccepted: root.pick(root.results[root.sel])
@@ -98,8 +105,8 @@ Item {
                                 required property var modelData
                                 readonly property int pageIndex: root.pages.findIndex(p => p.file === modelData.file)
                                 text: modelData.name
-                                active: Panels.settingsPage === pageIndex
-                                onClicked: Panels.settingsPage = pageIndex
+                                active: root.current === pageIndex
+                                onClicked: root.picked(pageIndex)
                             }
                         }
                     }
@@ -149,7 +156,7 @@ Item {
         subtitle: root.page && !root.page.name.includes(root.groupName) ? root.groupName : ""
         holo: true
         holoStyle: "trace"
-        holoTag: "CFG-01"
+        holoTag: root.tag
         holoScan: false
         shown: root.shown
 

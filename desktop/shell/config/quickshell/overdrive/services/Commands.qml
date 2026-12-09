@@ -80,29 +80,35 @@ Singleton {
             state: () => root.profile === "power-saver" ? "ACTIVE" : "", run: () => root.setProfile("power-saver") },
 
         { id: "settings", name: "Settings", sub: "Open the Settings window", words: "preferences config", group: "SETTINGS", glyph: "\u{f0493}",
-            state: () => "", run: () => Panels.openSettings() }
+            state: () => "", run: () => Panels.openSettings() },
+        { id: "system", name: "Overdrive", sub: "Open the Overdrive window: modules, updates, services", words: "system modules updates", group: "SETTINGS", glyph: "\u{f0493}",
+            state: () => "", run: () => Panels.openSystem() }
     ]
 
-    // one command per Settings page and per setting on it
-    readonly property var settings: {
-        const out = SettingsPages.pages.map((p, i) => ({
-            id: "page:" + p.file, name: titled(p.name), sub: "Settings page", words: "settings " + p.name.toLowerCase() + " " + (p.words || ""), group: "SETTINGS", glyph: "\u{f0493}",
-            state: () => "", run: () => Panels.openSettings(i)
+    // one command per page of either window and per setting on it; system says which window
+    function pageCommands(pages, system) {
+        const open = i => system ? Panels.openSystem(i) : Panels.openSettings(i);
+        const where = system ? "Overdrive" : "Settings";
+        const out = pages.map((p, i) => ({
+            id: "page:" + p.file, name: titled(p.name), sub: where + " page", words: where.toLowerCase() + " " + p.name.toLowerCase() + " " + (p.words || ""), group: "SETTINGS", glyph: "\u{f0493}",
+            state: () => "", run: () => open(i)
         }));
         for (const r of settingRows) {
-            const i = SettingsPages.pages.findIndex(p => p.file === r.page);
+            const i = pages.findIndex(p => p.file === r.page);
             if (i < 0)
                 continue;
             out.push({
-                id: "row:" + r.page + ":" + r.label + ":" + r.description, name: titled(r.label), sub: titled(SettingsPages.pages[i].name) + (r.description ? " · " + r.description : ""),
-                words: "settings " + SettingsPages.pages[i].name.toLowerCase(), group: "SETTING", glyph: "\u{f0493}",
-                state: () => "", run: () => { Panels.settingsFocus = r.label + "\n" + r.description; Panels.openSettings(i); }
+                id: "row:" + r.page + ":" + r.label + ":" + r.description, name: titled(r.label), sub: titled(pages[i].name) + (r.description ? " · " + r.description : ""),
+                words: where.toLowerCase() + " " + pages[i].name.toLowerCase(), group: "SETTING", glyph: "\u{f0493}",
+                state: () => "", run: () => { Panels.settingsFocus = r.label + "\n" + r.description; open(i); }
             });
         }
         return out;
     }
+    readonly property var settings: pageCommands(SettingsPages.pages, false)
+    readonly property var system: pageCommands(SettingsPages.systemPages, true)
 
-    readonly property var all: fixed.concat(settings)
+    readonly property var all: fixed.concat(settings, system)
 
     // 0 the name starts with q, 1 a word in it does, 2 the name holds it, 3 only the other words do; -1 no match
     // punctuation is ignored, so "wifi" finds "Wi-Fi"

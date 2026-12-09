@@ -226,7 +226,7 @@ Page {
             Button {
                 text: root.ssh !== null && root.ssh.keys.length === 0 ? "CREATE ONE" : "OPEN SSH"
                 primary: root.ssh !== null && root.ssh.keys.length === 0
-                onClicked: Quickshell.execDetached(["qs", "-c", "overdrive", "ipc", "call", "settings", "page", "SSH"])
+                onClicked: Quickshell.execDetached(["qs", "-c", "overdrive", "ipc", "call", "system", "page", "SSH"])
             }
         }
 

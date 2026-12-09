@@ -56,6 +56,7 @@ Scope {
                 SettingsBody {
                     anchors.fill: parent
                     shown: tear.shown
+                    onPicked: i => Panels.settingsPage = i
                     onCloseRequested: Panels.settingsOpen = false
                 }
             }

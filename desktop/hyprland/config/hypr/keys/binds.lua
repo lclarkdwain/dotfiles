@@ -169,6 +169,7 @@ local groups = {
         { "media", "Media panel", "CTRL + SUPER + M", shell("media") },
         { "dashboard", "Dashboard", "SUPER + K", shell("dashboard") },
         { "settings", "Settings", "SUPER + Grave", shell("settings") },
+        { "system", "Overdrive: modules, updates, services", "SUPER + SHIFT + Grave", shell("system") },
         { "keys", "This cheat sheet", "SUPER + Slash", shell("keys") },
         { "kill", "Kill a window", "SUPER + SHIFT + K", shell("kill") },
         { "wallpaper", "Wallpapers", "SUPER + ALT + W", shell("wallpaper") },

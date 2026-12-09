@@ -45,6 +45,9 @@ Singleton {
     // settings is a normal window, so it sits outside the one-panel-at-a-time rule
     property bool settingsOpen: false
     property int settingsPage: 0
+    // the Overdrive window, a normal window too
+    property bool systemOpen: false
+    property int systemPage: 0
     // a setting to scroll to and flash once its page shows: its label, a newline, its description
     property string settingsFocus: ""
 
@@ -56,6 +59,17 @@ Singleton {
         if (page !== undefined && page >= 0)
             settingsPage = page;
         settingsOpen = true;
+        open = "";
+    }
+
+    function toggleSystem() {
+        systemOpen = !systemOpen;
+    }
+
+    function openSystem(page) {
+        if (page !== undefined && page >= 0)
+            systemPage = page;
+        systemOpen = true;
         open = "";
     }
 

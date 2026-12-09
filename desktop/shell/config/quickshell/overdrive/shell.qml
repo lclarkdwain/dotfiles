@@ -36,6 +36,7 @@ ShellRoot {
     Osd {}
     PowerMenu {}
     Settings {}
+    SystemWindow {}
     Controls {}
     Switcher {}
     WallpaperPicker {}
