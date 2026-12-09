@@ -60,9 +60,7 @@ Singleton {
                 property bool net: true
                 property bool bt: true
                 property bool bat: true
-                // audio waveform behind the clock while something plays
-                property bool visualiser: false
-                // island borders pulsing with the bass while something plays
+                // island borders pulsing with the bass and the disk lane lit with the volume, while something plays
                 property bool visualiserBorders: true
             }
 

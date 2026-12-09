@@ -1,5 +1,5 @@
-// The bar as one circuit of islands: logo, workspaces and tray left; updates, clock and reboot centred over
-// the audio visualiser; alerts, toggles that are on, media, CPU/MEM, NET, BT, VOL, BAT and power right. The
+// The bar as one circuit of islands: logo, workspaces and tray left; updates, clock and reboot centred;
+// alerts, toggles that are on, media, CPU/MEM, NET, BT, VOL, BAT and power right. The
 // groups are joined by layered wires, and network and disk activity travel the Spine edge to edge.
 import QtQuick
 import Quickshell
@@ -18,10 +18,10 @@ Item {
     SystemClock { id: clock; precision: SystemClock.Minutes }
     SystemClock { id: recClock; enabled: Recorder.recording; precision: SystemClock.Seconds }
 
-    // Sensors feeds the Spine; Media's viewer count runs cava while either visualiser is on
+    // Sensors feeds the Spine; Media's viewer count runs cava while the visualiser is on
     property bool counted: false
     function syncViewer() {
-        const want = Config.bar.visualiser || Config.bar.visualiserBorders;
+        const want = Config.bar.visualiserBorders;
         if (want === counted)
             return;
         Media.viewers += want ? 1 : -1;
@@ -38,7 +38,6 @@ Item {
     }
     Connections {
         target: Config.bar
-        function onVisualiserChanged() { root.syncViewer(); }
         function onVisualiserBordersChanged() { root.syncViewer(); }
     }
 
@@ -85,14 +84,6 @@ Item {
         centre: root.clockMid
         level: Media.loud
         active: Config.bar.visualiserBorders && Media.playing && Media.levels.length > 0
-    }
-
-    GlitchVisualiser {
-        visible: Config.bar.visualiser && Media.playing
-        x: centre.x + clockIsland.x + clockIsland.width / 2 - width / 2
-        y: 0
-        width: clockIsland.width + 160
-        height: 44
     }
 
     Bus {

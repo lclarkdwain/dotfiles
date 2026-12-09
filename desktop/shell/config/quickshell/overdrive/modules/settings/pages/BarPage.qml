@@ -16,8 +16,7 @@ Page {
         SettingRow { label: "MEDIA"; description: "Track title while something plays; opens Today, which holds the player."; ConfigToggle { section: "bar"; key: "media" } }
         SettingRow { label: "TRAY"; description: "System tray icons, after the workspaces."; ConfigToggle { section: "bar"; key: "tray" } }
         SettingRow { label: "UPDATES"; description: "Pending update count beside the clock, only when there are some."; ConfigToggle { section: "bar"; key: "updates" } }
-        SettingRow { label: "AUDIO VISUALISER"; description: "A solid coral audio waveform behind the clock while something plays."; ConfigToggle { section: "bar"; key: "visualiser" } }
-        SettingRow { label: "VISUALISER ON BORDERS"; description: "The island borders pulse with the bass while something plays: dim between hits, bright on each one. Works with or without the waveform."; ConfigToggle { section: "bar"; key: "visualiserBorders" } }
+        SettingRow { label: "AUDIO VISUALISER"; description: "While something plays, the island borders pulse with the bass and the bottom lane lights from the clock outward with the volume."; ConfigToggle { section: "bar"; key: "visualiserBorders" } }
         SettingRow { label: "CPU"; description: "Processor load, the first meter of the SYS plate."; ConfigToggle { section: "bar"; key: "cpu" } }
         SettingRow { label: "MEMORY"; description: "Memory use, the second meter of the SYS plate."; ConfigToggle { section: "bar"; key: "mem" } }
         SettingRow { label: "VOLUME"; description: "Volume meter; scroll to change, click for the audio panel."; ConfigToggle { section: "bar"; key: "vol" } }

@@ -1,4 +1,4 @@
-// The bar's glitch visualiser wrapped round a circle: coral shades round an amber core, radial scanlines,
+// An audio waveform round a circle: coral shades round an amber core, radial scanlines,
 // a cyan swell on beats. Mirrored both ways: the bass sits at the sides, the treble top and bottom, so it
 // stays balanced and a label low in the middle stays readable. Drawn by shaders/radial.frag: only the 28
 // levels cross over each frame.
