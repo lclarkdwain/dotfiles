@@ -65,7 +65,8 @@ Scope {
     }
 
     PanelWindow {
-        visible: root.open
+        // stays up while the frame switches off; the keyboard is let go at once
+        visible: root.open || frame.present
         anchors.top: true
         anchors.bottom: true
         anchors.left: true
@@ -78,61 +79,68 @@ Scope {
 
         onVisibleChanged: if (visible) input.forceActiveFocus()
 
-        Card {
+        Draft {
+            id: frame
+
             anchors.centerIn: parent
-            width: 460
-            height: body.implicitHeight + 40
+            width: Tokens.px(460)
+            height: head + pad * 0.6 + body.implicitHeight + pad
+            shown: root.open
+            tvOff: true
+            title: "SSH PASSPHRASE"
+            tag: "OVERDRIVE"
+            sign: Theme.sign.security
 
             Column {
                 id: body
-                anchors.fill: parent
-                anchors.margins: 20
-                spacing: 12
+                width: parent.width
+                spacing: Tokens.s4
 
-                Heading { text: "SSH PASSPHRASE" }
-
-                Text {
+                Txt {
                     width: parent.width
                     wrapMode: Text.Wrap
+                    role: "body"
                     text: Redact.mask(root.prompt)
-                    color: Theme.fg
-                    font.family: Theme.ui
-                    font.pixelSize: 13
+                    color: Theme.bright
                 }
 
-                Note {
+                Txt {
                     width: parent.width
                     wrapMode: Text.Wrap
-                    elide: Text.ElideNone
-                    text: "ASKED FOR OVERDRIVE'S OWN SSH. ESC CANCELS."
+                    role: "caption"
+                    text: "ASKED FOR OVERDRIVE'S OWN SSH. ENTER UNLOCKS, ESC CANCELS."
+                    color: Qt.alpha(Theme.sign.security, 0.8)
                 }
 
-                Rectangle {
+                // the field: a drafting underline that lights while typing
+                Item {
                     width: parent.width
-                    height: 30
-                    color: Theme.mantle
-                    border.color: input.activeFocus ? Theme.accent : Theme.line
+                    height: Tokens.px(30)
 
                     TextInput {
                         id: input
                         anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
                         verticalAlignment: TextInput.AlignVCenter
                         clip: true
                         echoMode: TextInput.Password
                         passwordCharacter: "•"
-                        color: Theme.fg
+                        color: Theme.bright
                         font.family: Theme.mono
-                        font.pixelSize: 13
+                        font.pixelSize: Tokens.px(14)
                         Keys.onReturnPressed: root.finish("ok " + text)
                         Keys.onEnterPressed: root.finish("ok " + text)
                         Keys.onEscapePressed: root.finish("cancel")
                     }
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        height: 1
+                        color: input.activeFocus ? Theme.sign.security : Qt.alpha(Theme.sign.security, 0.35)
+                    }
                 }
 
                 Row {
-                    spacing: 8
+                    spacing: Tokens.s3
                     anchors.right: parent.right
 
                     Button {

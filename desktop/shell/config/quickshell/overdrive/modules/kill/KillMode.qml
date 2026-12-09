@@ -1,4 +1,5 @@
-// Kill mode: every window on the focused screen outlined in red; click one twice to force-kill its process
+// Kill mode: every window on the focused screen in a red Draft frame, its class and PID in the header; click one
+// twice to force-kill its process
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -64,6 +65,7 @@ Scope {
         screen: Quickshell.screens.find(s => s.name === root.screenName) ?? null
         // under the blur rule's ignore_alpha of 0.3, so the windows stay sharp enough to see what you kill
         backdrop: Qt.alpha(Theme.crust, 0.25)
+        frame: banner
 
         onWantedChanged: {
             root.armed = "";
@@ -89,73 +91,50 @@ Scope {
                 Rectangle {
                     anchors.fill: parent
                     color: target.armed ? Qt.alpha(Theme.alert, 0.22) : target.hot ? Qt.alpha(Theme.alert, 0.1) : "transparent"
-                    border.width: 2
-                    border.color: Qt.alpha(Theme.alert, target.hot || target.armed ? 1 : 0.45)
+                }
+
+                Draft {
+                    anchors.fill: parent
+                    anchors.margins: Tokens.s3
+                    shown: win.wanted
+                    tvOff: true
+                    fill: 0
+                    title: target.modelData.cls
+                    tag: "PID " + target.modelData.pid
+                    sign: Theme.alert
                 }
 
                 Hatch {
                     visible: target.armed
-                    x: 12
-                    y: parent.height - 22
-                    width: parent.width - 24
+                    x: Tokens.s6
+                    y: parent.height - Tokens.px(30)
+                    width: parent.width - 2 * Tokens.s6
                     height: 10
                     gap: 7
                     lineWidth: 2
                     stripe: Theme.alert
                 }
 
-                Rectangle {
-                    x: 10
-                    y: 10
-                    width: tag.implicitWidth + 14
-                    height: 22
-                    color: target.hot || target.armed ? Theme.alert : Qt.alpha(Theme.crust, 0.85)
-                    border.color: Theme.alert
-
-                    Text {
-                        id: tag
-                        anchors.centerIn: parent
-                        text: target.modelData.cls + "  //  PID " + target.modelData.pid
-                        color: target.hot || target.armed ? Theme.crust : Theme.alert
-                        font.family: Theme.mono
-                        font.pixelSize: 12
-                        font.letterSpacing: 1
-                    }
-                }
-
-                Neon {
+                Column {
                     anchors.centerIn: parent
-                    width: prompt.implicitWidth
-                    height: prompt.implicitHeight
                     visible: target.hot || target.armed
-                    lit: target.hot && !target.armed
-                    buzz: target.armed
-                    color: Theme.alert
-                    dimmed: 1
+                    spacing: Tokens.s2
 
-                    Column {
-                        id: prompt
-                        spacing: 6
-
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: target.armed ? "CLICK AGAIN TO FORCE-KILL" : "CLICK TO ARM"
-                            color: Theme.alert
-                            font.family: Theme.text
-                            font.pixelSize: 26
-                            font.bold: true
-                            font.letterSpacing: 3
-                        }
-
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: Math.min(implicitWidth, target.width - 40)
-                            elide: Text.ElideRight
-                            text: target.armed ? "ENDS PROCESS " + target.modelData.pid + ", AND EVERY WINDOW IT OWNS" : target.modelData.title
-                            color: Theme.fg
-                            font.family: Theme.mono
-                            font.pixelSize: 12
-                        }
+                    Txt {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        role: "value"
+                        font.pixelSize: Tokens.px(24)
+                        font.letterSpacing: 3
+                        text: target.armed ? "CLICK AGAIN TO FORCE-KILL" : "CLICK TO ARM"
+                        color: Theme.alert
+                    }
+                    Txt {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(implicitWidth, target.width - 40)
+                        elide: Text.ElideRight
+                        role: "caption"
+                        text: target.armed ? "ENDS PROCESS " + target.modelData.pid + " AND EVERY WINDOW IT OWNS" : Redact.mask(target.modelData.title)
+                        color: Theme.bright
                     }
                 }
 
@@ -174,36 +153,23 @@ Scope {
             }
         }
 
-        Rectangle {
+        Draft {
+            id: banner
             anchors.horizontalCenter: parent.horizontalCenter
             y: 56
-            width: banner.implicitWidth + 32
-            height: 34
-            color: Qt.alpha(Theme.crust, 0.92)
-            border.color: Theme.alert
+            width: Tokens.px(440)
+            height: head + pad * 0.6 + hint.implicitHeight + pad
+            shown: win.wanted
+            tvOff: true
+            title: "KILL MODE"
+            tag: "ESC CANCELS"
+            sign: Theme.alert
 
-            Row {
-                id: banner
-                anchors.centerIn: parent
-                spacing: 12
-
-                Text {
-                    text: "KILL MODE"
-                    color: Theme.alert
-                    font.family: Theme.text
-                    font.pixelSize: 16
-                    font.bold: true
-                    font.letterSpacing: 3
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-
-                Text {
-                    text: "// CLICK A WINDOW TWICE TO FORCE-KILL IT  //  ESC CANCELS"
-                    color: Theme.fg
-                    font.family: Theme.mono
-                    font.pixelSize: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                }
+            Txt {
+                id: hint
+                role: "caption"
+                text: "CLICK A WINDOW TWICE TO FORCE-KILL IT"
+                color: Theme.bright
             }
         }
     }

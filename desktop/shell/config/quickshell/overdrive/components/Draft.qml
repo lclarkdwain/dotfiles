@@ -17,6 +17,8 @@ Item {
     // a light at the header's right that blinks each time this changes; undefined for none
     property var beat: undefined
     property color sign: Theme.accent
+    // how opaque the background is; 0 leaves what is under the frame in view
+    property real fill: 0.92
     property bool shown: true
     property real pad: Tokens.s5
     // close like an old TV switching off: squash to a bright line, the line to a dot, the dot out
@@ -162,7 +164,7 @@ Item {
     Rectangle {
         width: root.w
         height: root.h
-        color: Qt.alpha(Theme.bg, 0.92)
+        color: Qt.alpha(Theme.bg, root.fill)
     }
     Rectangle {
         visible: root.head > 0
