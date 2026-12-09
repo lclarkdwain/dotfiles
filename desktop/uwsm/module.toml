@@ -1,3 +1,4 @@
 summary  = "uwsm session environment, including the hybrid-GPU render device choice"
+essential = true
 default  = true
 requires = ["system/core/session"]

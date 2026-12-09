@@ -325,9 +325,17 @@ Page {
                         description: modelData.summary + "\n" + modelData.id + (filtered ? "  //  NOT FOR THIS MACHINE: " + modelData.reason : "") + (modelData.state === "disabled" ? "  //  OFF IN THE HOST FILE" : "") + (modelData.required_by.length ? "  //  NEEDED BY " + modelData.required_by.join(", ") : "")
 
                         Toggle {
+                            visible: !row.modelData.essential
                             on: root.wanted(row.modelData)
                             opacity: row.filtered ? 0.35 : 1
                             onToggled: if (!row.filtered && !root.busy) root.flip(row.modelData)
+                        }
+                        // the desktop needs it: no switch (an older overdrive leaves the flag out)
+                        Txt {
+                            visible: row.modelData.essential === true
+                            role: "label"
+                            color: Theme.accent
+                            text: "ESSENTIAL"
                         }
                     }
                 }

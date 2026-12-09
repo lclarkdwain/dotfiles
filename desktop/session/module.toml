@@ -1,4 +1,5 @@
 summary  = "The overdrive shell as a supervised user service"
+essential = true
 default  = true
 requires = ["system/core/session"]
 # hyprpaper, through `overdrive wallpaper`.

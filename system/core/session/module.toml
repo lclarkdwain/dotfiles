@@ -1,4 +1,5 @@
 summary = "uwsm, which runs Hyprland as a systemd-managed session"
+essential = true
 default = true
 
 [packages]

@@ -1,4 +1,5 @@
 summary = "SDDM login screen with the simple_sddm_2 theme, pinned and root-owned"
+essential = true
 default = true
 requires = ["system/core/session"]
 units   = ["sddm.service"]

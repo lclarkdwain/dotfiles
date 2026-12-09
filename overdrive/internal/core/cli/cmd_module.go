@@ -22,7 +22,9 @@ type moduleRow struct {
 	Scope   string `json:"scope"`
 	Summary string `json:"summary"`
 	// Origin is the extension the module comes from; empty for the repo's own.
-	Origin     string   `json:"origin,omitempty"`
+	Origin string `json:"origin,omitempty"`
+	// Essential modules cannot be turned off; the Overdrive window shows them without a switch.
+	Essential  bool     `json:"essential"`
 	Requires   []string `json:"requires"`
 	RequiredBy []string `json:"required_by"`
 }
@@ -87,6 +89,7 @@ func (env *Env) moduleRows(s *setup) ([]moduleRow, error) {
 			r.State = "opt-in"
 		}
 		r.ID, r.Scope, r.Summary, r.Origin = id, string(m.Scope), m.Summary, m.Origin
+		r.Essential = m.IsEssential()
 		r.Requires, r.RequiredBy = append([]string{}, m.Requires...), append([]string{}, by[id]...)
 		sort.Strings(r.RequiredBy)
 		rows = append(rows, r)
@@ -183,6 +186,9 @@ func moduleInfoCmd(env *Env, args []string) int {
 	o.Printf("  %-12s %s\n", "summary", m.Summary)
 	if mi.Reason != "" {
 		o.Printf("  %-12s %s\n", mi.State, mi.Reason)
+	}
+	if mi.Essential {
+		o.Printf("  %-12s %s\n", "essential", "yes: it cannot be turned off")
 	}
 	field("requires", m.Requires)
 	field("required by", mi.RequiredBy)

@@ -1,4 +1,5 @@
 summary = "Colour schemes; each module keeps its own templates in theme/"
+essential = true
 default = true
 
 # magick builds the dynamic scheme from the wallpaper.

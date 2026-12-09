@@ -1,4 +1,5 @@
 summary = "PipeWire for audio, with PulseAudio and ALSA compatibility"
+essential = true
 default = true
 
 [packages]

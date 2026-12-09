@@ -1,4 +1,5 @@
 summary   = "overdrive-shell: the Quickshell bar, launcher, panels and lock screen"
+essential = true
 default   = true
 requires  = ["desktop/session", "desktop/theme"]
 provides  = ["shell@1", "lock@1", "askpass@1"]

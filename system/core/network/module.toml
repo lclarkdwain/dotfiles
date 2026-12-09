@@ -1,4 +1,5 @@
 summary = "NetworkManager, which the shell's network panel talks to"
+essential = true
 default = true
 units   = ["NetworkManager.service"]
 

@@ -1,2 +1,3 @@
 summary = "PipeWire low-latency drop-ins"
+essential = true
 default = true

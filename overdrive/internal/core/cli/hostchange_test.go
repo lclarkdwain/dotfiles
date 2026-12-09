@@ -210,6 +210,42 @@ func TestExtensionRemoveDeleteCloneScope(t *testing.T) {
 }
 
 // Turning on an opt-in module that is also in disable drops it from disable and adds it to enable.
+func TestModuleEssential(t *testing.T) {
+	sb, host := hostSandbox(t)
+	withFake(t, &run.Fake{})
+	for p, c := range map[string]string{
+		"home/.dotfiles/desktop/base/module.toml": "summary = \"b\"\ndefault = true\nessential = true\n",
+		// an extension cannot lock its own module on
+		"home/code/w/tool/module.toml": "summary = \"t\"\nessential = true\n",
+	} {
+		os.WriteFile(filepath.Join(sb, p), []byte(c), 0o644)
+	}
+	before := readFile(t, host)
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "module", "disable", "desktop/base", "--no-apply"); code == ExitOK || !strings.Contains(out+errOut, "desktop/base is essential") || readFile(t, host) != before {
+		t.Fatalf("disable essential: %d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "module", "set", "desktop/base=off", "--no-apply"); code == ExitOK || !strings.Contains(out+errOut, "is essential") {
+		t.Fatalf("set essential off: %d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "module", "disable", "w/tool", "--no-apply"); code != ExitOK {
+		t.Fatalf("extension module: %d\n%s%s", code, out, errOut)
+	}
+	code, out, _ := runCLI(t, "--root", sb, "--json", "module", "list")
+	var env struct {
+		Data []moduleRow `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); code != ExitOK || err != nil {
+		t.Fatalf("list: %d %v\n%s", code, err, out)
+	}
+	essential := map[string]bool{}
+	for _, r := range env.Data {
+		essential[r.ID] = r.Essential
+	}
+	if !essential["desktop/base"] || essential["w/tool"] || essential["desktop/extra"] {
+		t.Fatalf("essential in list: %v", essential)
+	}
+}
+
 func TestModuleOnFromDisableOptIn(t *testing.T) {
 	sb, host := hostSandbox(t)
 	withFake(t, &run.Fake{})

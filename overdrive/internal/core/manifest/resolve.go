@@ -65,6 +65,11 @@ func matchPattern(pat, id string) bool {
 }
 
 // Matches reports whether the module's [when] conditions hold, and the first that fails.
+// IsEssential reports whether the module cannot be turned off: it says so and is Overdrive's own.
+func (m *Module) IsEssential() bool {
+	return m.Essential && m.Origin == ""
+}
+
 func (m *Module) Matches(info hw.Info) (bool, string) {
 	for _, k := range sortedKeys(m.When) {
 		v := m.When[k]

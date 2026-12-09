@@ -1,4 +1,5 @@
 summary = "Fonts for the shell, terminals and every script"
+essential = true
 default = true
 sources = ["chakra-petch", "rajdhani"]
 

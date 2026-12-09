@@ -1,2 +1,3 @@
 summary = "pacman options and the multilib repository, as include files"
+essential = true
 default = true

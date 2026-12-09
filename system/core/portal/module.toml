@@ -1,4 +1,5 @@
 summary = "XDG desktop portals for Hyprland (screen sharing) and GTK (file pickers)"
+essential = true
 default = true
 
 [packages]

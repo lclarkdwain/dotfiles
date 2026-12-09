@@ -1,4 +1,5 @@
 summary   = "Hyprland: binds, window rules, monitors, lock screen fallback and idle"
+essential = true
 default   = true
 requires  = ["desktop/session", "desktop/theme"]
 provides  = ["compositor@1"]

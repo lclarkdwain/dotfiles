@@ -1,4 +1,5 @@
 summary = "Packages every Overdrive machine builds on"
+essential = true
 default = true
 
 [packages]

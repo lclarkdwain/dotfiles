@@ -36,9 +36,12 @@ type Module struct {
 	// Origin is the extension the module comes from, or "" for Overdrive's own.
 	Origin string `toml:"-"`
 
-	Summary  string   `toml:"summary"`
-	Default  bool     `toml:"default"`
-	Requires []string `toml:"requires"`
+	Summary string `toml:"summary"`
+	Default bool   `toml:"default"`
+	// Essential modules cannot be turned off (ADR 0021): the desktop does not work without them.
+	// Honoured only for Overdrive's own modules, so an extension cannot lock itself on.
+	Essential bool     `toml:"essential"`
+	Requires  []string `toml:"requires"`
 	// Replaces are the IDs this module had before a rename: update rewrites a host file that
 	// still names them (host fix).
 	Replaces []string          `toml:"replaces"`

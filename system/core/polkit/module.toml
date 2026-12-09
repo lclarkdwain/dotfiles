@@ -1,4 +1,5 @@
 summary = "Polkit with hyprpolkitagent as the session's authentication agent"
+essential = true
 default = true
 
 [packages]
