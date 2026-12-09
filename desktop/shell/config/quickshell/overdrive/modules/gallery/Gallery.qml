@@ -45,7 +45,8 @@ Scope {
         { name: "CONTROLS PANEL", file: "ControlsPanelPage" },
         { name: "TODAY", file: "TodayPage" },
         { name: "SYSTEM MONITOR", file: "MonitorPage" },
-        { name: "COMPOSITIONS", file: "CompositionsPage" }
+        { name: "COMPOSITIONS", file: "CompositionsPage" },
+        { name: "DRAFT · PHASE 8", file: "DraftPage" }
     ]
 
     IpcHandler {

@@ -8,12 +8,21 @@ Item {
 
     default property alias content: holder.data
     property bool shown: false
+    // holds the tear at progress, for stills; nothing animates
+    property bool frozen: false
     // true from the moment shown turns on until the closing tear has finished
-    readonly property bool present: shown || anim.running
+    readonly property bool present: shown || anim.running || frozen
     // 0 settled on screen, 1 fully torn away
     property real progress: 1
 
-    Component.onCompleted: progress = shown ? 0 : 1
+    Component.onCompleted: if (!frozen)
+        progress = shown ? 0 : 1
+
+    // jumps to fully shown or gone without a tear, for a caller that replays its own opening
+    function snap(on: bool): void {
+        anim.stop();
+        progress = on ? 0 : 1;
+    }
 
     onShownChanged: {
         anim.stop();
@@ -57,7 +66,7 @@ Item {
         property color tintB: Theme.glitch
 
         anchors.fill: parent
-        visible: anim.running && anim.duration > 0
+        visible: (anim.running && anim.duration > 0) || (root.frozen && root.progress > 0)
         fragmentShader: Qt.resolvedUrl("shaders/glitch.frag.qsb")
     }
 }
