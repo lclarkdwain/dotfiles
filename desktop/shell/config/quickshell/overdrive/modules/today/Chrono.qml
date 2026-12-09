@@ -450,7 +450,7 @@ Item {
 
 
     // other zones: a mark on the hour ring at their hour, and a tag in the empty corner of the dial's square for its
-    // quadrant, joined by a slant then a level line. The tag holds its corner as the mark creeps; when the
+    // quadrant, joined by a drafting leader: straight up or down, one 45° run, then level into the tag. The tag holds its corner as the mark creeps; when the
     // zone moves to another corner the leader and tag draw on again there. Same tag as World Time.
     Repeater {
         // by count, so the minute's new hours do not rebuild the tags and replay their draw-on
@@ -464,27 +464,46 @@ Item {
             readonly property real my: root.r + Math.sin(a) * root.r * 0.86
             readonly property bool onRight: mx >= root.r
             readonly property bool onTop: my < root.r
-            // earlier tags in the same corner stack outward from it
-            readonly property int slot: root.tags.slice(0, index).filter(o => {
+            // tags sharing a corner stack outward from it in the order of their marks, the mark nearest the
+            // corner's edge first, so the leaders nest and never cross
+            readonly property int slot: root.tags.filter((o, i) => {
                 const oa = (o.hours % 12) / 12 * 2 * Math.PI - Math.PI / 2;
-                return (Math.cos(oa) >= 0) === onRight && (Math.sin(oa) < 0) === onTop;
+                if ((Math.cos(oa) >= 0) !== onRight || (Math.sin(oa) < 0) !== onTop || i === index)
+                    return false;
+                const edge = onTop ? Math.sin(a) - Math.sin(oa) : Math.sin(oa) - Math.sin(a);
+                return edge > 1e-6 || (Math.abs(edge) <= 1e-6 && i < index);
             }).length
             readonly property string place: (onTop ? "t" : "b") + (onRight ? "r" : "l") + slot
             readonly property bool lit: t.indexes.includes(root.hoverZone)
-            // coral on another day
-            readonly property color tone: t.other ? Theme.glitch : root.sign
+            // white ink stands out from the dial's cyan; coral on another day
+            readonly property color tone: t.other ? Theme.glitch : Theme.bright
 
             readonly property real tx: onRight ? root.width + Tokens.px(16) - plate.width : -Tokens.px(16)
             readonly property real ty: onTop ? Tokens.px(2) + slot * Tokens.px(40) : root.height - Tokens.px(2) - plate.height - slot * Tokens.px(40)
-            // the elbow, level with the tag
-            readonly property real ex: onRight ? tx - Tokens.px(14) : tx + plate.width + Tokens.px(14)
-            readonly property real ey: ty + plate.joinY
-            readonly property real edgeX: onRight ? tx : tx + plate.width
+            // the leader: vertical from the mark, a 45° run as long as the room allows, then level into the tag,
+            // with at least a short level run. A mark already over the tag takes a 45° run in towards the box,
+            // then drops onto its edge away from the caption.
+            readonly property real dir: onRight ? 1 : -1
+            readonly property real nearX: onRight ? tx : tx + plate.width
+            readonly property bool above: (nearX - mx) * dir < Tokens.px(10)
+            readonly property real ey: above ? ty + plate.plateTop + (onTop ? plate.plateHeight : 0) : ty + plate.joinY
+            readonly property real fall: Math.abs(ey - my)
+            readonly property real down: Math.sign(ey - my)
+            // where it lands on the box's edge when it drops: under the mark, kept a little in from the corners
+            readonly property real landX: Math.max(tx + Tokens.px(14), Math.min(tx + plate.width - Tokens.px(14), mx))
+            readonly property real diag: above ? Math.min(fall, Math.abs(landX - mx)) : Math.max(0, Math.min(fall, (nearX - mx) * dir - Tokens.px(10)))
+            // the corners: p1 ends the first run, p2 the second, p3 is where it meets the tag
+            readonly property real p1x: above ? mx + Math.sign(landX - mx) * diag : mx
+            readonly property real p1y: above ? my + down * diag : my + down * (fall - diag)
+            readonly property real p2x: above ? p1x : mx + dir * diag
+            readonly property real p2y: ey
+            readonly property real p3x: above ? p1x : nearX
 
-            // draw-on: the slant from the mark, then the level run, then the tag flickers in
+            // draw-on: the three runs in turn, then the tag flickers in
             property real k: 0
-            readonly property real k1: Math.min(1, k * 2)
-            readonly property real k2: Math.max(0, k * 2 - 1)
+            readonly property real k0: Math.min(1, k * 3)
+            readonly property real k1: Math.max(0, Math.min(1, k * 3 - 1))
+            readonly property real k2: Math.max(0, k * 3 - 2)
             anchors.fill: parent
             z: 3
             onPlaceChanged: redraw.restart()
@@ -516,8 +535,9 @@ Item {
                     strokeColor: Qt.alpha(zone.tone, 0.75)
                     strokeWidth: 1
                     PathMove { x: zone.mx; y: zone.my }
-                    PathLine { x: zone.mx + (zone.ex - zone.mx) * zone.k1; y: zone.my + (zone.ey - zone.my) * zone.k1 }
-                    PathLine { x: zone.ex + (zone.edgeX - zone.ex) * zone.k2; y: zone.ey }
+                    PathLine { x: zone.mx + (zone.p1x - zone.mx) * zone.k0; y: zone.my + (zone.p1y - zone.my) * zone.k0 }
+                    PathLine { x: zone.p1x + (zone.p2x - zone.p1x) * zone.k1; y: zone.p1y + (zone.p2y - zone.p1y) * zone.k1 }
+                    PathLine { x: zone.p2x + (zone.p3x - zone.p2x) * zone.k2; y: zone.p2y }
                 }
             }
 
