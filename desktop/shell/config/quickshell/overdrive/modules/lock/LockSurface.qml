@@ -1,9 +1,12 @@
-// One lock screen: blurred wallpaper, network, vault, corner panels; shows nothing private
+// One lock screen: blurred wallpaper on drafting paper, the orbit clock with a key ring, the passphrase frame, a top rail
+// with the power keys, and side panels in drafting frames; shows nothing private
 import QtQuick
 import QtQuick.Effects
 import Quickshell
+import qs.components
 import qs.services
 import qs.theme
+
 
 Item {
     id: root
@@ -12,7 +15,6 @@ Item {
     required property var stats
     property bool preview: false
     property date now: new Date()
-    property string armed: ""
 
     signal closePreview
 
@@ -31,29 +33,64 @@ Item {
     Connections {
         target: root.auth
         function onKeyed() {
-            plexus.shock(false);
-            plexus.pulse();
-            band.y = Math.random() * root.height * 0.8 + root.height * 0.1;
-            band.height = 2 + Math.random() * 16;
-            bandAnim.restart();
+            lockDial.kick(0.22);
         }
         function onFailed() {
-            plexus.shock(true);
             shake.restart();
+            lockDial.kick(0.5);
         }
         function onStateChanged() {
             if (root.auth.granted) {
-                plexus.flood();
                 opener.restart();
             } else {
                 opener.stop();
+                skipper.stop();
                 root.opening = 0;
             }
         }
     }
 
-    // the unlock, 0..1: the box turns green, branches flood to the edges, surge, then the screen fades off the wallpaper
+    // the unlock, 0..1 over the auth's openingMs, a vault opening: the frames collapse into their crosshairs, each
+    // layer of the orbit and the clock turns and clicks home in turn, outermost first; the whole clicks once and
+    // ACCESS GRANTED decodes; then layer by layer from the outside in each breaks into fragments and then atoms,
+    // and the lock fades off the wallpaper. Enter or Escape skips to the fade.
     property real opening: 0
+    // the same, in seconds
+    readonly property real t: opening * root.auth.openingMs / 1000
+    readonly property real fadeAt: 2.3
+
+    function clamp01(v) {
+        return Math.max(0, Math.min(1, v));
+    }
+    // layers outermost first: three halo layers, the key ring, seconds, minutes, hours, then the core
+    readonly property var swing: [90, -135, 180, -90, 360, -360, 360]
+    function turn(i) {
+        const u = clamp01((t - 0.05 - i * 0.12) / 0.3), c1 = 1.70158, c3 = c1 + 1;
+        // eases out past the mark and settles back: the click
+        return swing[i] * (u <= 0 ? 0 : 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2));
+    }
+    function dust(i) {
+        return clamp01((t - 1.4 - i * 0.09) / 0.42);
+    }
+    // the one click once every ring is home
+    readonly property real click: t > 1.07 && t < 1.2 ? Math.sin((t - 1.07) / 0.13 * Math.PI) : 0
+    readonly property real flare: clamp01((t - 1.07) / 0.18)
+
+    function skip() {
+        if (t >= fadeAt || !opener.running)
+            return;
+        root.auth.hurry();
+        opener.stop();
+        opening = fadeAt * 1000 / root.auth.openingMs;
+        skipper.start();
+    }
+    NumberAnimation {
+        id: skipper
+        target: root
+        property: "opening"
+        to: 1
+        duration: root.auth.skipMs
+    }
 
     NumberAnimation {
         id: opener
@@ -61,7 +98,7 @@ Item {
         property: "opening"
         from: 0
         to: 1
-        duration: 1500
+        duration: root.auth.openingMs
     }
 
     // keys feed the shared buffer, whichever screen has focus
@@ -75,7 +112,10 @@ Item {
             Qt.callLater(() => keyTarget.forceActiveFocus())
 
         Keys.onPressed: event => {
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+            if (root.auth.granted) {
+                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Escape)
+                    root.skip();
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                 root.auth.submit();
             else if (event.key === Qt.Key_Backspace)
                 (event.modifiers & Qt.ControlModifier) ? root.auth.clear() : root.auth.erase();
@@ -111,14 +151,14 @@ Item {
         fillMode: Image.PreserveAspectCrop
         sourceSize.width: root.width
         asynchronous: true
-        visible: root.opening > 0.8
+        visible: root.t > root.fadeAt - 0.1
     }
 
     // everything that fades on unlock: blurred wallpaper, tint and content
     Item {
         id: face
         anchors.fill: parent
-        opacity: 1 - Math.max(0, Math.min(1, (root.opening - 0.84) / 0.16))
+        opacity: 1 - root.clamp01((root.t - root.fadeAt) / 0.3)
 
         MultiEffect {
             anchors.fill: parent
@@ -135,6 +175,28 @@ Item {
             color: Qt.alpha(Theme.bg, 0.74)
         }
 
+        // faint drafting paper: a static grid, crosses where every fourth line meets
+        Canvas {
+            anchors.fill: parent
+            onPaint: {
+                const g = getContext("2d"), step = 48;
+                g.clearRect(0, 0, width, height);
+                g.fillStyle = Qt.alpha(Theme.accent, 0.035);
+                for (let x = (width / 2) % step; x < width; x += step)
+                    g.fillRect(Math.round(x), 0, 1, height);
+                for (let y = (height / 2) % step; y < height; y += step)
+                    g.fillRect(0, Math.round(y), width, 1);
+                g.fillStyle = Qt.alpha(Theme.accent, 0.16);
+                for (let x = (width / 2) % (4 * step); x < width; x += 4 * step)
+                    for (let y = (height / 2) % (4 * step); y < height; y += 4 * step) {
+                        g.fillRect(Math.round(x) - 4, Math.round(y), 9, 1);
+                        g.fillRect(Math.round(x), Math.round(y) - 4, 1, 9);
+                    }
+            }
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+        }
+
         Item {
             id: content
             anchors.fill: parent
@@ -149,282 +211,396 @@ Item {
                 NumberAnimation { target: shakeShift; property: "x"; to: 0; duration: 60 }
             }
 
-            Plexus {
-                id: plexus
-                anchors.fill: parent
-                auth: root.auth
-                stats: root.stats
-                origin: Qt.point(width / 2, height / 2)
-                // the input box's end caps, 166 vault units either side of centre
-                capL: Qt.point(width / 2 - 166 * vault.scale, height / 2)
-                capR: Qt.point(width / 2 + 166 * vault.scale, height / 2)
-                reach: 412 * vault.scale
-                opening: root.opening
-                live: root.auth.buffer.length > 0 || root.auth.busy || root.auth.granted
+            OrbitHalo {
+                id: halo
+                anchors.centerIn: lockDial
+                width: 820
+                height: 820
+                sign: lockDial.hot
+                turns: [root.turn(0), root.turn(1), root.turn(2)]
+                dust: [root.dust(0), root.dust(1), root.dust(2)]
+                scale: 1 + 0.02 * root.click
             }
-
-            Vault {
-                id: vault
-                anchors.centerIn: parent
-                scale: Math.min(root.height / 960, root.width / 1500)
-                auth: root.auth
-                stats: root.stats
+            OrbitClock {
+                id: lockDial
+                x: (parent.width - width) / 2
+                y: parent.height * 0.5 - height / 2 - 80
+                width: 680
+                height: 680
                 now: root.now
+                auth: root.auth
+                turns: [root.turn(4), root.turn(5), root.turn(6)]
+                dust: [root.dust(4), root.dust(5), root.dust(6)]
+                coreDust: root.dust(7)
+                flare: root.flare
+                scale: 1 + 0.02 * root.click
             }
-
-            // the torn slice that crosses the screen on each keystroke
-            Rectangle {
-                id: band
-                width: parent.width
-                opacity: 0
-                color: Qt.alpha(Theme.accent, 0.05)
-                border.color: Qt.alpha(Theme.glitch, 0.3)
-                border.width: 1
-                NumberAnimation on opacity {
-                    id: bandAnim
-                    running: false
-                    from: 1
-                    to: 0
-                    duration: 220
+            // the music round the clock's rim, gone once the breakdown starts
+            RimWave {
+                anchors.centerIn: lockDial
+                width: lockDial.width + 120
+                height: width
+                inner: lockDial.width / 640 * 300 + 3
+                reach: 30
+                tone: lockDial.hot
+                visible: Media.playing && Media.levels.length > 0
+                opacity: 1 - root.clamp01((root.t - 1.4) / 0.3)
+            }
+            Atomize {
+                anchors.centerIn: lockDial
+                width: lockDial.width + 44
+                height: width
+                progress: root.dust(3)
+                tint: lockDial.hot
+                rotation: root.turn(3)
+                scale: 1 + 0.02 * root.click
+                KeyRing {
+                    anchors.fill: parent
+                    auth: root.auth
                 }
             }
+            PassFrame {
+                id: pass
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: lockDial.y + lockDial.height / 2 + halo.height / 2 + 6
+                auth: root.auth
+                caps: root.stats.caps
+                away: root.t > 0.15
+            }
 
-            Column {
+            // the top rail: the name and the session's state left, the power keys right
+            Item {
                 x: 56
-                y: 46
-                spacing: 8
-
-                Text {
-                    text: "OVERDRIVE"
-                    color: Theme.glitch
-                    font.family: Theme.text
-                    font.weight: Font.DemiBold
-                    font.pixelSize: 16
-                    font.letterSpacing: 9
-                }
-                Text {
-                    text: (root.preview ? "PREVIEW · NOT LOCKED" : "VAULT SEALED") + " · " + (root.auth.busy ? "HANDSHAKE" : root.auth.denied ? "INTRUSION LOGGED" : "LINK STABLE")
-                    color: root.auth.denied ? Theme.alert : Theme.muted
-                    font.family: Theme.mono
-                    font.pixelSize: 12
-                    font.letterSpacing: 4
-                }
-            }
-
-            Column {
-                anchors.right: parent.right
-                anchors.rightMargin: 56
                 y: 40
-                spacing: 6
+                width: parent.width - 112
+                height: 46
+                opacity: 1 - root.clamp01((root.t - 0.15) / 0.3)
 
-                Repeater {
-                    model: [["standby", "STANDBY", ["systemctl", "suspend"]], ["restart", "RESTART", ["systemctl", "reboot"]], ["halt", "SHUTDOWN", ["systemctl", "poweroff"]]]
-
-                    MouseArea {
-                        id: power
-                        required property var modelData
-                        readonly property bool on: root.armed === modelData[0]
-
-                        anchors.right: parent.right
-                        width: powerRow.implicitWidth
-                        height: 44
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (on) {
-                                root.armed = "";
-                                if (!root.preview)
-                                    Quickshell.execDetached(modelData[2]);
-                            } else {
-                                root.armed = modelData[0];
-                                disarm.restart();
-                            }
-                        }
-
-                        Row {
-                            id: powerRow
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 12
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: power.on ? "CONFIRM " + power.modelData[1] : power.modelData[1]
-                                color: power.on ? Theme.alert : power.containsMouse ? Theme.accent : Theme.fgSoft
-                                font.family: Theme.mono
-                                font.pixelSize: 12
-                                font.letterSpacing: 5
-                            }
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: power.on ? 40 : 18
-                                height: 1
-                                color: power.on ? Theme.alert : Theme.dim
-                                Behavior on width { NumberAnimation { duration: 200 } }
-                            }
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 7
-                                height: 7
-                                rotation: 45
-                                color: power.on ? Theme.alert : "transparent"
-                                border.color: power.on ? Theme.alert : Theme.dim
-                            }
-                        }
-                    }
-                }
-            }
-
-            Timer {
-                id: disarm
-                interval: 3000
-                onTriggered: root.armed = ""
-            }
-
-            // weather and held messages; temperature and conditions only, never the place
-            Column {
-                x: 56
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 56
-                spacing: 24
-
-                Glass {
-                    width: 250
-                    height: 96
-                    visible: Weather.ready
-
-                    Column {
-                        x: 18
-                        y: 16
-                        spacing: 4
-                        Text {
-                            text: "ATMOS"
-                            color: Theme.muted
-                            font.family: Theme.mono
-                            font.pixelSize: 12
-                            font.letterSpacing: 4
-                        }
-                        Row {
-                            spacing: 12
-                            Text {
-                                text: Math.round(Weather.temp) + "°"
-                                color: Theme.accent
-                                font.family: Theme.text
-                                font.weight: Font.DemiBold
-                                font.pixelSize: 34
-                            }
-                            Text {
-                                anchors.baseline: parent.children[0].baseline
-                                text: Weather.description
-                                color: Theme.fgSoft
-                                font.family: Theme.ui
-                                font.weight: Font.DemiBold
-                                font.pixelSize: 17
-                            }
-                        }
-                    }
-                }
-
-                Row {
-                    x: 18
-                    spacing: 12
+                Column {
+                    spacing: 4
                     Text {
-                        text: root.pad(root.stats.held)
-                        color: root.stats.held > 0 ? Theme.accent : Theme.muted
+                        text: "OVERDRIVE"
+                        color: Theme.glitch
                         font.family: Theme.text
-                        font.weight: Font.DemiBold
-                        font.pixelSize: 28
+                        font.weight: Font.Bold
+                        font.pixelSize: 22
+                        font.letterSpacing: 10
                     }
                     Text {
-                        anchors.baseline: parent.children[0].baseline
-                        text: "MESSAGES HELD · SEALED"
-                        color: Theme.muted
+                        readonly property int secs: Math.floor((root.now.getTime() - root.stats.lockedAt) / 1000)
+                        text: (root.preview ? "PREVIEW · NOT LOCKED" : "SESSION SEALED") + "  //  " + (root.auth.busy ? "HANDSHAKE" : root.auth.denied ? "INTRUSION LOGGED" : "LINK STABLE") + "  //  T+" + root.pad(Math.floor(secs / 3600)) + ":" + root.pad(Math.floor(secs / 60) % 60) + ":" + root.pad(secs % 60)
+                        color: root.auth.denied ? Theme.alert : Theme.muted
                         font.family: Theme.mono
-                        font.pixelSize: 12
+                        font.pixelSize: 11
                         font.letterSpacing: 3
                     }
                 }
+                // a rail between them with a tick every 40px
+                Rectangle {
+                    id: rail
+                    x: 330
+                    y: 22
+                    // stops short of the orbit
+                    width: Math.max(0, parent.width / 2 - 430 - 330)
+                    height: 1
+                    color: Qt.alpha(Theme.accent, 0.18)
+                    Repeater {
+                        model: Math.floor(rail.width / 40)
+                        Rectangle { required property int index; x: index * 40; y: -2; width: 1; height: 5; color: Qt.alpha(Theme.accent, index % 5 === 0 ? 0.5 : 0.2) }
+                    }
+                }
+                LockPower {
+                    anchors.right: parent.right
+                    preview: root.preview
+                }
             }
 
-            // what the outer ring and the network mean, with the live numbers
-            Glass {
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.margins: 56
-                width: 270
-                height: legend.implicitHeight + 32
+            // left column: other places' time, then what's playing
+            Column {
+                x: 56
+                anchors.verticalCenter: lockDial.verticalCenter
+                spacing: 26
+                // fixed, so a frame collapsing doesn't pull the others sideways
+                width: 340
 
-                Column {
-                    id: legend
-                    x: 18
-                    y: 16
-                    width: parent.width - 36
-                    spacing: 10
+                LockZones {
+                    id: zones
+                    now: root.now
+                }
 
-                    Text {
-                        readonly property int secs: Math.floor((root.now.getTime() - root.stats.lockedAt) / 1000)
-                        text: "SINCE LOCK · " + root.pad(Math.floor(secs / 3600)) + ":" + root.pad(Math.floor(secs / 60) % 60) + ":" + root.pad(secs % 60)
-                        color: Theme.glitch
-                        font.family: Theme.mono
-                        font.pixelSize: 12
-                        font.letterSpacing: 4
+                Draft {
+                    shown: root.t < 0.20
+                    opacity: present ? 1 : 0
+                    width: 340
+                    visible: zones.zones.length > 0
+                    still: true
+                    fill: 0.6
+                    title: "WORLD TIME"
+                    tag: zones.zones.length + " ZONES"
+
+                    Column {
+                        width: parent.width
+                        spacing: 10
+                        Repeater {
+                            model: zones.zones
+
+                            Item {
+                                id: zone
+                                required property int index
+                                required property string modelData
+                                readonly property date at: zones.zoneDate(index)
+                                readonly property int shift: zones.dayShift(at)
+                                width: parent.width
+                                height: 30
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: zone.modelData
+                                    color: Theme.fgSoft
+                                    font.family: Theme.mono
+                                    font.pixelSize: 12
+                                    font.letterSpacing: 3
+                                }
+                                Row {
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 8
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        visible: zone.shift !== 0
+                                        text: zone.shift > 0 ? "+1D" : "-1D"
+                                        color: Theme.glitch
+                                        font.family: Theme.mono
+                                        font.pixelSize: 10
+                                        font.letterSpacing: 2
+                                    }
+                                    Text {
+                                        text: root.pad(zone.at.getHours()) + ":" + root.pad(zone.at.getMinutes())
+                                        color: zone.shift !== 0 ? Theme.glitch : Theme.bright
+                                        font.family: Theme.text
+                                        font.weight: Font.DemiBold
+                                        font.pixelSize: 22
+                                    }
+                                }
+                                Rectangle { anchors.bottom: parent.bottom; anchors.bottomMargin: -5; width: parent.width; height: 1; color: Qt.alpha(Theme.accent, 0.1); visible: zone.index < zones.zones.length - 1 }
+                            }
+                        }
                     }
-                    LegendRow {
-                        label: "CPU RING"
-                        value: SysStats.cpu + "%"
-                        swatch: Theme.accent
-                    }
-                    LegendRow {
-                        label: "NET RING"
-                        value: ((Telemetry.rxRate + Telemetry.txRate) / 1e6).toFixed(1) + " MB/s"
-                        swatch: Theme.glitch
-                        dotted: true
-                    }
-                    Text {
-                        text: "LINKS = CPU · PACKETS = NET"
-                        color: Theme.dim
-                        font.family: Theme.mono
-                        font.pixelSize: 11
-                        font.letterSpacing: 2
+                }
+
+                // what's playing: title and artist, masked in privacy mode, never the cover
+                Draft {
+                    shown: root.t < 0.30
+                    opacity: present ? 1 : 0
+                    width: 340
+                    visible: Media.player !== null
+                    still: true
+                    fill: 0.6
+                    title: "MEDIA"
+                    tag: Media.playing ? "PLAYING" : "PAUSED"
+                    sign: Media.playing ? Theme.accent : Theme.dim
+
+                    Column {
+                        width: parent.width
+                        spacing: 8
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: Redact.mask(Media.plain(Media.player ? (Media.player.trackTitle || "UNKNOWN TRACK") : ""))
+                            color: Theme.bright
+                            font.family: Theme.text
+                            font.weight: Font.DemiBold
+                            font.pixelSize: 18
+                        }
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: Redact.mask(Media.plain(Media.player ? (Media.player.trackArtist || "") : "")).toUpperCase()
+                            color: Theme.muted
+                            font.family: Theme.mono
+                            font.pixelSize: 11
+                            font.letterSpacing: 3
+                        }
+                        LockReadout {
+                            width: parent.width
+                            label: Media.player && Media.player.length > 0 ? Media.fmt(Media.player.position) : ""
+                            value: Media.player && Media.player.length > 0 ? Media.fmt(Media.player.length) : ""
+                            tone: Theme.fgSoft
+                            level: Media.player && Media.player.length > 0 ? Media.player.position / Media.player.length * 100 : 0
+                        }
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            spacing: 6
+                            Repeater {
+                                model: [["󰒮", "previous"], [Media.playing ? "󰏤" : "󰐊", "toggle"], ["󰒭", "next"]]
+
+                                MouseArea {
+                                    id: mediaBtn
+                                    required property var modelData
+                                    width: 46
+                                    height: 34
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        const p = Media.player;
+                                        if (!p)
+                                            return;
+                                        if (modelData[1] === "previous" && p.canGoPrevious)
+                                            p.previous();
+                                        else if (modelData[1] === "next" && p.canGoNext)
+                                            p.next();
+                                        else if (modelData[1] === "toggle" && p.canTogglePlaying)
+                                            p.togglePlaying();
+                                    }
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        color: mediaBtn.containsMouse ? Qt.alpha(Theme.accent, 0.1) : "transparent"
+                                        border.color: mediaBtn.containsMouse ? Theme.accent : Qt.alpha(Theme.accent, mediaBtn.modelData[1] === "toggle" ? 0.4 : 0.18)
+                                        border.width: 1
+                                    }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: mediaBtn.modelData[0]
+                                        color: mediaBtn.containsMouse ? Theme.accent : mediaBtn.modelData[1] === "toggle" ? Theme.fg : Theme.muted
+                                        font.family: Theme.icon
+                                        font.pixelSize: 16
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // media controls under the vault; no titles, only the transport
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 8
-                spacing: 4
-                visible: Media.player !== null
+            // right column: power, the system's state, held messages
+            Column {
+                anchors.right: parent.right
+                anchors.rightMargin: 56
+                anchors.verticalCenter: lockDial.verticalCenter
+                spacing: 26
+                // fixed, so a frame collapsing doesn't pull the others sideways
+                width: 340
 
-                Repeater {
-                    model: [["‹‹", "previous"], [Media.playing ? "PAUSE" : "PLAY", "toggle"], ["››", "next"]]
+                Draft {
+                    shown: root.t < 0.40
+                    opacity: present ? 1 : 0
+                    width: 340
+                    still: true
+                    fill: 0.6
+                    title: "POWER"
+                    tag: !Battery.present ? "MAINS" : Battery.full ? "FULL" : Battery.charging ? "CHARGING" : Battery.low ? "LOW" : "DISCHARGING"
+                    sign: Battery.low ? Theme.alert : Theme.accent
 
-                    MouseArea {
-                        id: mediaBtn
-                        required property var modelData
-                        width: Math.max(44, mediaLabel.implicitWidth + 16)
-                        height: 44
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            const p = Media.player;
-                            if (!p)
-                                return;
-                            if (modelData[1] === "previous" && p.canGoPrevious)
-                                p.previous();
-                            else if (modelData[1] === "next" && p.canGoNext)
-                                p.next();
-                            else if (modelData[1] === "toggle" && p.canTogglePlaying)
-                                p.togglePlaying();
+                    Column {
+                        width: parent.width
+                        spacing: 10
+                        Row {
+                            spacing: 12
+                            Text {
+                                id: pct
+                                text: Battery.present ? Battery.percent + "%" : "AC"
+                                color: Battery.low ? Theme.alert : Theme.bright
+                                font.family: Theme.text
+                                font.weight: Font.DemiBold
+                                font.pixelSize: 40
+                            }
+                            Text {
+                                anchors.baseline: pct.baseline
+                                readonly property int m: Math.round(Battery.timeLeft / 60)
+                                text: !Battery.present ? "NO BATTERY" : Battery.full ? "ON MAINS" : m > 0 ? Math.floor(m / 60) + "H " + root.pad(m % 60) + "M " + (Battery.charging ? "TO FULL" : "LEFT") : Battery.charging ? "ON MAINS" : ""
+                                color: Theme.muted
+                                font.family: Theme.mono
+                                font.pixelSize: 12
+                                font.letterSpacing: 3
+                            }
                         }
+                        Seg {
+                            visible: Battery.present
+                            width: parent.width
+                            height: 10
+                            count: 30
+                            stretch: true
+                            value: Battery.percent
+                            on: Battery.charging ? Theme.sign.power : Theme.accent
+                            off: Qt.alpha(Theme.accent, 0.12)
+                            hot: Battery.low
+                            hotColor: Theme.alert
+                        }
+                    }
+                }
 
+                Draft {
+                    shown: root.t < 0.50
+                    opacity: present ? 1 : 0
+                    width: 340
+                    still: true
+                    fill: 0.6
+                    title: "SYSTEM"
+                    tag: Net.online ? "ONLINE" : "OFFLINE"
+                    sign: Net.online ? Theme.accent : Theme.alert
+
+                    Column {
+                        width: parent.width
+                        spacing: 10
+                        LockReadout {
+                            width: parent.width
+                            label: "LINK"
+                            value: !Net.online ? "OFFLINE" : Net.wired ? "WIRED" : "WIRELESS " + Net.strength + "%"
+                            hot: !Net.online
+                        }
+                        LockReadout {
+                            width: parent.width
+                            label: "TUNNEL"
+                            value: Vpn.upProvider ? "VPN ACTIVE" : "DIRECT"
+                            tone: Vpn.upProvider ? Theme.sign.power : Theme.fgSoft
+                        }
+                        LockReadout {
+                            width: parent.width
+                            label: "CPU"
+                            value: SysStats.cpu + "%"
+                            level: SysStats.cpu
+                            hot: SysStats.cpu > 85
+                        }
+                        LockReadout {
+                            width: parent.width
+                            label: "MEMORY"
+                            value: SysStats.mem + "%"
+                            level: SysStats.mem
+                            hot: SysStats.mem > 85
+                        }
+                        LockReadout {
+                            width: parent.width
+                            label: "UPTIME"
+                            value: Telemetry.uptime.toUpperCase()
+                            tone: Theme.fgSoft
+                        }
+                    }
+                }
+
+                Draft {
+                    shown: root.t < 0.60
+                    opacity: present ? 1 : 0
+                    width: 340
+                    still: true
+                    fill: 0.6
+                    title: "INBOX"
+                    tag: "SEALED"
+                    sign: root.stats.held > 0 ? Theme.glitch : Theme.accent
+
+                    Row {
+                        spacing: 12
                         Text {
-                            id: mediaLabel
-                            anchors.centerIn: parent
-                            text: mediaBtn.modelData[0]
-                            color: mediaBtn.containsMouse ? Theme.accent : mediaBtn.modelData[1] === "toggle" ? Theme.fg : Theme.muted
+                            id: heldText
+                            text: root.pad(root.stats.held)
+                            color: root.stats.held > 0 ? Theme.glitch : Theme.muted
+                            font.family: Theme.text
+                            font.weight: Font.DemiBold
+                            font.pixelSize: 30
+                        }
+                        Text {
+                            anchors.baseline: heldText.baseline
+                            text: root.stats.held === 1 ? "MESSAGE HELD" : "MESSAGES HELD"
+                            color: Theme.muted
                             font.family: Theme.mono
                             font.pixelSize: 12
                             font.letterSpacing: 3
@@ -432,50 +608,6 @@ Item {
                     }
                 }
             }
-        }
-    }
-
-    component Glass: Rectangle {
-        color: Qt.alpha(Theme.surface, 0.42)
-        border.color: Theme.line
-        border.width: 1
-    }
-
-    component LegendRow: Item {
-        property string label
-        property string value
-        property color swatch
-        property bool dotted: false
-
-        width: parent.width
-        height: 16
-
-        Row {
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 8
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 14
-                height: 2
-                color: parent.parent.dotted ? "transparent" : parent.parent.swatch
-                border.color: parent.parent.swatch
-                border.width: parent.parent.dotted ? 1 : 0
-            }
-            Text {
-                text: parent.parent.label
-                color: Theme.muted
-                font.family: Theme.mono
-                font.pixelSize: 12
-                font.letterSpacing: 2
-            }
-        }
-        Text {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            text: parent.value
-            color: Theme.fg
-            font.family: Theme.mono
-            font.pixelSize: 12
         }
     }
 }

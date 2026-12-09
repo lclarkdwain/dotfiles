@@ -102,6 +102,7 @@ Scope {
             if (result === PamResult.Success) {
                 root.state = "granted";
                 root.grantedRealm = root.realm;
+                opening.interval = root.openingMs;
                 opening.restart();
             } else {
                 root.deny(result === PamResult.Error ? "PAM ERROR" : "");
@@ -119,9 +120,19 @@ Scope {
         }
     }
 
+    // how long the unlock animation plays before the session is handed back, and how long a skipped one takes
+    readonly property int openingMs: 2600
+    readonly property int skipMs: 300
+
+    // the animation is cut short: hand back once the skipped ending has played
+    function hurry() {
+        if (granted && opening.running && opening.interval > skipMs)
+            opening.interval = skipMs; // a running Timer restarts on a new interval
+    }
+
     Timer {
         id: opening
-        interval: 1500
+        interval: root.openingMs
         onTriggered: root.unlocked(root.grantedRealm)
     }
 }
