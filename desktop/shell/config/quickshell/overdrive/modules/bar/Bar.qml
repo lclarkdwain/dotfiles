@@ -3,6 +3,7 @@
 // otherwise be repainted every frame, costing about half a CPU core.
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.services
 
@@ -47,6 +48,8 @@ Scope {
         Spine {
             anchors.fill: parent
             paths: false
+            // nobody sees the lights under a fullscreen window or the lock
+            live: !Session.locked && !(Hyprland.monitorFor(root.modelData)?.activeWorkspace?.hasFullscreen ?? false)
             islands: islandBar.islands
             down: Sensors.rxRate
             up: Sensors.txRate

@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import qs.services
 
 Scope {
     id: root
@@ -18,6 +19,12 @@ Scope {
 
         // a reload while locked brings a fresh LockAuth: point it back at the lock
         onReloaded: if (locked) lockAuth.reset("lock")
+    }
+
+    Binding {
+        target: Session
+        property: "locked"
+        value: persist.locked
     }
 
     function engage() {
