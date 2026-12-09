@@ -15,13 +15,17 @@ Item {
     property color sign: Theme.accent
     property bool shown: true
     property real pad: Tokens.s5
+    // close like an old TV switching off: squash to a bright line, the line to a dot, the dot out
+    property bool tvOff: false
     // split the area under the header into this many cells, divided by drafting lines like the margin
     // line; the body is then that whole area, for a row of cells each cellWidth wide
     property int cells: 0
     property int selected: -1
     readonly property real cellWidth: cells > 0 ? (width - margin - 1) / cells : 0
     // from the moment shown turns on until the closing has finished: what a window stays mapped for
-    readonly property bool present: shown || opening.running || closing.running
+    readonly property bool present: shown || opening.running || closing.running || switchOff.running
+    // shown changes before loading has finished are its initial value, not an opening or a closing
+    property bool ready: false
 
     readonly property real head: title !== "" ? Tokens.px(30) : 0
     readonly property real over: Tokens.s3
@@ -38,27 +42,46 @@ Item {
     property real torn: -1
     readonly property real w: width * d
     readonly property real h: height * d
+    // the TV switch-off: the squash, and how bright the collapsing picture burns
+    property real sx: 1
+    property real sy: 1
+    property real glow: 0
+
+    transform: Scale {
+        origin.x: root.width / 2
+        origin.y: root.height / 2
+        xScale: root.sx
+        yScale: root.sy
+    }
 
     implicitHeight: body.y + body.childrenRect.height + pad
 
     function replay() {
         closing.stop();
+        switchOff.stop();
         opening.restart();
     }
 
     onShownChanged: {
+        if (!ready)
+            return;
         if (shown) {
             replay();
         } else {
             opening.stop();
-            closing.restart();
+            (tvOff ? switchOff : closing).restart();
         }
     }
     Component.onCompleted: {
-        if (torn >= 0)
+        ready = true;
+        if (torn >= 0) {
             tear.progress = Qt.binding(() => root.torn);
-        else if (shown)
+        } else if (shown) {
             replay();
+        } else {
+            d = 0;
+            p = 0;
+        }
     }
 
     SequentialAnimation {
@@ -67,6 +90,10 @@ Item {
             script: {
                 tear.shown = false;
                 tear.snap(false);
+                root.sx = 1;
+                root.sy = 1;
+                root.glow = 0;
+                root.opacity = 1;
                 root.d = 0.04;
                 root.p = 0;
             }
@@ -82,6 +109,25 @@ Item {
         PauseAnimation { duration: 150 }
         NumberAnimation { target: root; property: "p"; to: 0; duration: 90 }
         NumberAnimation { target: root; property: "d"; to: 0; duration: 140; easing.type: Easing.InCubic }
+    }
+
+    SequentialAnimation {
+        id: switchOff
+        ParallelAnimation {
+            NumberAnimation { target: root; property: "sy"; to: 0.02; duration: 110; easing.type: Easing.InCubic }
+            NumberAnimation { target: root; property: "glow"; to: 1; duration: 110; easing.type: Easing.InQuad }
+        }
+        NumberAnimation { target: root; property: "sx"; to: 0.012; duration: 120; easing.type: Easing.InCubic }
+        PauseAnimation { duration: 40 }
+        NumberAnimation { target: root; property: "opacity"; to: 0; duration: 70 }
+        ScriptAction {
+            script: {
+                tear.shown = false;
+                tear.snap(false);
+                root.d = 0;
+                root.p = 0;
+            }
+        }
     }
 
     component H: Rectangle {
@@ -222,5 +268,14 @@ Item {
             width: root.cells > 0 ? root.width - x : root.width - x - root.pad
             height: root.cells > 0 ? root.height - y - 1 : root.height - y - root.pad
         }
+    }
+
+    // the collapsing picture burns white as it squashes
+    Rectangle {
+        visible: root.glow > 0
+        width: root.w
+        height: root.h
+        color: Theme.bright
+        opacity: root.glow
     }
 }

@@ -77,98 +77,86 @@ Scope {
     }
 
     PanelWindow {
-        visible: root.shown || card.present
+        id: win
+        // room around the frame for its lines to run past the corners
+        readonly property real room: Tokens.px(16)
+
+        visible: root.shown || frame.present
         anchors.bottom: true
         margins.bottom: 90
-        implicitWidth: 440
-        implicitHeight: 76
+        implicitWidth: frame.width + 2 * room
+        implicitHeight: frame.height + 2 * room
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "overdrive-osd"
         mask: Region {}
 
-        // tears in when it appears, not on every step while it stays up
-        Glitch {
-            id: card
+        // opens with the frame's draw-on, not on every step while it stays up; a step bursts the
+        // segments it added or removed
+        Draft {
+            id: frame
 
-            readonly property color sign: root.kind === "VOLUME" ? Theme.sign.audio : Theme.sign.power
-            readonly property string device: root.kind === "VOLUME" && Audio.sink ? (Audio.sink.description || Audio.sink.nickname || "") : ""
+            readonly property int count: 24
+            readonly property int lit: Math.round(Math.max(0, Math.min(100, root.level)) / 100 * count)
+            property int from: lit
+            readonly property real gap: 3
+            readonly property real inner: width - margin - Tokens.s3 - pad
+            readonly property real seg: (inner - (count - 1) * gap) / count
+            readonly property real barH: Tokens.px(16)
+            readonly property real room: Tokens.px(14)
 
-            anchors.fill: parent
+            x: win.room
+            y: win.room
+            width: Tokens.px(420)
+            height: Tokens.px(74)
             shown: root.shown
+            tvOff: true
+            sign: root.kind === "VOLUME" ? Theme.sign.audio : Theme.sign.power
 
-            HudFrame {
-                anchors.fill: parent
-                cut: 12
-                sign: card.sign
+            onLitChanged: {
+                if (shown && !root.muted)
+                    zap.zap(Math.min(from, lit) / count, Math.max(from, lit) / count);
+                from = lit;
             }
 
-            Row {
-                x: 20
-                y: 12
-                spacing: 10
+            Item {
+                width: frame.inner
+                height: frame.height - 2 * frame.pad
 
-                Text {
-                    id: kindText
-                    text: root.kind
-                    color: Theme.head
-                    font.family: Theme.text
-                    font.pixelSize: 15
-                    font.bold: true
-                    font.letterSpacing: 2
-                }
+                Zap {
+                    id: zap
+                    y: Tokens.px(4) - frame.room
+                    width: parent.width
+                    height: frame.barH + 2 * frame.room
 
-                Text {
-                    visible: card.device !== ""
-                    width: Math.min(implicitWidth, 230)
-                    elide: Text.ElideRight
-                    anchors.baseline: kindText.baseline
-                    text: "// " + card.device.toUpperCase()
-                    color: Theme.muted
-                    font.family: Theme.mono
-                    font.pixelSize: 11
-                }
-            }
-
-            Text {
-                visible: !root.muted
-                anchors.right: parent.right
-                anchors.rightMargin: 22
-                y: 6
-                text: Math.round(root.level)
-                color: Theme.bright
-                font.family: Theme.mono
-                font.pixelSize: 26
-            }
-
-            AlertChip {
-                visible: root.muted
-                anchors.right: parent.right
-                anchors.rightMargin: 22
-                y: 12
-                icon: "\uf6a9"
-                text: "MUTED"
-            }
-
-            Row {
-                x: 24
-                y: 46
-                spacing: 3
-
-                Repeater {
-                    model: 30
-
-                    Rectangle {
-                        required property int index
-
-                        width: 10
-                        height: 14
-                        color: !root.muted && index < Math.round(root.level / 100 * 30) ? card.sign : Theme.line
-                        transform: Matrix4x4 { matrix: Qt.matrix4x4(1, -0.36, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) }
-
-                        Behavior on color { ColorAnimation { duration: 90 } }
+                    Repeater {
+                        model: frame.count
+                        Rectangle {
+                            required property int index
+                            x: index * (frame.seg + frame.gap)
+                            y: frame.room
+                            width: frame.seg
+                            height: frame.barH
+                            color: root.muted ? Qt.alpha(frame.sign, 0.25) : index < frame.lit ? frame.sign : Qt.alpha(frame.sign, 0.13)
+                        }
                     }
+                }
+
+                Txt {
+                    anchors.bottom: parent.bottom
+                    role: "caption"
+                    text: root.kind
+                    color: Qt.alpha(frame.sign, 0.75)
+                }
+                Txt {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: -Tokens.px(3)
+                    role: "value"
+                    font.pixelSize: Tokens.px(root.muted ? 12 : 18)
+                    text: root.muted ? "MUTED" : Math.round(root.level)
+                    color: root.muted ? Theme.glitch : Theme.bright
                 }
             }
         }
