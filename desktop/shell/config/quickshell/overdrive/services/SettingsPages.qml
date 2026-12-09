@@ -15,7 +15,7 @@ Singleton {
 
     // the Overdrive window's: the system itself rather than preferences
     readonly property var systemGroups: [
-        { name: "SYSTEM", pages: [{ name: "MODULES", file: "OverdrivePage", words: "overdrive modules extensions apply review host enable disable" }, { name: "UPDATES", file: "UpdatesPage", words: "upgrade packages pacman aur" }] },
+        { name: "SYSTEM", pages: [{ name: "MODULES", file: "OverdrivePage", words: "overdrive modules extensions apply review host enable disable" }, { name: "UPDATES", file: "UpdatesPage", words: "upgrade packages pacman aur" }, { name: "SNAPSHOTS", file: "SnapshotsPage", words: "snapper restore rollback btrfs backup" }, { name: "HEALTH", file: "HealthPage", words: "doctor checks problems status diagnose" }] },
         { name: "ACCESS", pages: [{ name: "SERVICES", file: "ServicesPage", words: "systemd units daemons" }, { name: "SSH", file: "SshPage", words: "keys agent" }] }
     ]
     readonly property var systemPages: systemGroups.reduce((all, g) => all.concat(g.pages), [])
