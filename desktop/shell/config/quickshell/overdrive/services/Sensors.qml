@@ -19,6 +19,9 @@ Singleton {
     property real rxRate: 0
     property real txRate: 0
     property var lastNet: null
+    // the last 60 readings of each, for the HUD's trace
+    property var rxHistory: []
+    property var txHistory: []
     // 1, 5 and 15 minute load averages
     property var load: [0, 0, 0]
     // "2d 4h 13m"
@@ -73,6 +76,8 @@ Singleton {
                 const dt = (now - root.lastNet.t) / 1000;
                 root.rxRate = Math.max(0, (rx - root.lastNet.rx) / dt);
                 root.txRate = Math.max(0, (tx - root.lastNet.tx) / dt);
+                root.rxHistory = root.rxHistory.concat([root.rxRate]).slice(-60);
+                root.txHistory = root.txHistory.concat([root.txRate]).slice(-60);
             }
             root.lastNet = { rx, tx, t: now };
         }

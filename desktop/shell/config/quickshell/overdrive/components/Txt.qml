@@ -8,6 +8,9 @@ Text {
 
     property string role: "body"
 
+    // much of what the shell shows comes from outside (window titles, logs, names); never render it as markup
+    textFormat: Text.PlainText
+
     readonly property var specs: ({
         label: { family: Theme.ui, size: Tokens.small, bold: true, track: Tokens.track, color: Theme.muted },
         value: { family: Theme.mono, size: Tokens.row, bold: true, track: 0, color: Theme.accentHi },

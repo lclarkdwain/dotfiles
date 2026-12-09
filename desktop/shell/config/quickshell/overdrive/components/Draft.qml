@@ -12,6 +12,10 @@ Item {
     default property alias content: body.data
     property string title: ""
     property string tag: ""
+    // dim text after the title
+    property string note: ""
+    // a light at the header's right that blinks each time this changes; undefined for none
+    property var beat: undefined
     property color sign: Theme.accent
     property bool shown: true
     property real pad: Tokens.s5
@@ -256,6 +260,7 @@ Item {
         frozen: root.torn >= 0
 
         Txt {
+            id: titleText
             visible: root.title !== ""
             x: root.margin + Tokens.s3
             y: (root.head - height) / 2
@@ -264,9 +269,41 @@ Item {
             color: Theme.glitch
         }
         Txt {
-            visible: root.tag !== ""
+            visible: root.title !== "" && root.note !== ""
+            x: titleText.x + titleText.width + Tokens.s4
+            anchors.baseline: titleText.baseline
+            role: "caption"
+            text: root.note
+            color: Qt.alpha(root.sign, 0.7)
+        }
+        Rectangle {
+            id: beatLight
+            visible: root.beat !== undefined
             anchors.right: parent.right
             anchors.rightMargin: Tokens.s3
+            y: (Math.max(root.head, Tokens.px(16)) - height) / 2
+            width: Tokens.px(6)
+            height: Tokens.px(6)
+            color: root.sign
+            opacity: 0.15
+            SequentialAnimation {
+                id: blink
+                PropertyAction { target: beatLight; property: "opacity"; value: 1 }
+                PauseAnimation { duration: 120 }
+                PropertyAction { target: beatLight; property: "opacity"; value: 0.15 }
+            }
+            Connections {
+                target: root
+                function onBeatChanged() {
+                    if (root.beat !== undefined)
+                        blink.restart();
+                }
+            }
+        }
+        Txt {
+            visible: root.tag !== ""
+            anchors.right: parent.right
+            anchors.rightMargin: Tokens.s3 + (beatLight.visible ? beatLight.width + Tokens.s2 : 0)
             y: root.head > 0 ? (root.head - height) / 2 : Tokens.s2
             role: "caption"
             text: root.tag

@@ -1,6 +1,6 @@
 pragma Singleton
-// Git repositories under Config.dev.roots that have uncommitted changes or unpushed commits, most recently
-// touched first. Ahead/behind is against the last fetch; nothing here touches the network.
+// Git repositories and worktrees under Config.dev.roots that have uncommitted changes, unpushed commits or are
+// behind, most recently used first. Ahead/behind is against the last fetch; nothing here touches the network.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -12,7 +12,9 @@ Singleton {
     readonly property bool active: viewers > 0
 
     readonly property var roots: (Config.dev.roots || []).map(r => r.replace(/^~(?=\/|$)/, Quickshell.env("HOME")))
-    // [{ name, path, branch, changed, ahead, behind }]
+    // [{ name, path, branch, changed, ahead, behind, used (s since epoch), common (the shared .git dir, the same
+    // for a repo and its worktrees), unpushed (commits on no remote; 0 for a repo without remotes), oldest
+    // (when the oldest of those was made, s since epoch) }]
     property var repos: []
     property int scanned: 0
     property bool ready: false
@@ -30,9 +32,15 @@ Singleton {
                 ahead=$(printf '%s' "$ab" | sed -n 's/^+\\([0-9]*\\).*/\\1/p')
                 behind=$(printf '%s' "$ab" | sed -n 's/.* -\\([0-9]*\\)$/\\1/p')
                 changed=$(printf '%s\\n' "$s" | grep -vc '^#')
-                [ "$changed" -gt 0 ] || [ "\${ahead:-0}" -gt 0 ] || [ "\${behind:-0}" -gt 0 ] || continue
+                unpushed=0; oldest=0
+                if [ -n "$(git -C "$r" remote 2>/dev/null)" ]; then
+                    unpushed=$(git -C "$r" rev-list --count HEAD --not --remotes 2>/dev/null || echo 0)
+                    [ "$unpushed" -gt 0 ] && oldest=$(git -C "$r" log --format=%ct HEAD --not --remotes 2>/dev/null | tail -n1)
+                fi
+                [ "$changed" -gt 0 ] || [ "\${ahead:-0}" -gt 0 ] || [ "\${behind:-0}" -gt 0 ] || [ "$unpushed" -gt 0 ] || continue
                 index=$(git -C "$r" rev-parse --absolute-git-dir 2>/dev/null)/index
-                printf 'repo\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$(stat -c %Y "$index" 2>/dev/null || echo 0)" "$r" "$head" "$changed" "\${ahead:-0}" "\${behind:-0}"
+                common=$(git -C "$r" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+                printf 'repo\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$(stat -c %Y "$index" 2>/dev/null || echo 0)" "$r" "$head" "$changed" "\${ahead:-0}" "\${behind:-0}" "$common" "$unpushed" "\${oldest:-0}"
             done`, "sh", ...root.roots]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -40,7 +48,7 @@ Singleton {
                 root.scanned = lines.filter(l => l === "scanned").length;
                 root.repos = lines.filter(l => l.startsWith("repo\t")).map(l => l.split("\t"))
                     .sort((a, b) => parseInt(b[1]) - parseInt(a[1]))
-                    .map(f => ({ path: f[2], name: f[2].split("/").pop(), branch: f[3], changed: parseInt(f[4]), ahead: parseInt(f[5]), behind: parseInt(f[6]) }));
+                    .map(f => ({ path: f[2], name: f[2].split("/").pop(), branch: f[3], changed: parseInt(f[4]), ahead: parseInt(f[5]), behind: parseInt(f[6]), used: parseInt(f[1]), common: f[7] || f[2] + "/.git", unpushed: parseInt(f[8]) || 0, oldest: parseInt(f[9]) || 0 }));
                 root.ready = true;
             }
         }
