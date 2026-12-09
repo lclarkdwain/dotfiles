@@ -16,6 +16,7 @@ Item {
     // the island's centre in this card's x; negative hides the tether
     property real tetherX: 40
     property real tetherLength: 12
+    property bool anchored: true
     property real fillAlpha: Tokens.panelAlpha
     property bool scan: true
 
@@ -48,5 +49,6 @@ Item {
         at: root.tetherX
         length: root.tetherLength
         sign: root.sign
+        anchored: root.anchored
     }
 }

@@ -92,6 +92,7 @@ PanelWindow {
             y: row.y
             at: root.centreX - row.x
             length: row.y
+            anchored: root.opened
         }
 
         Row {

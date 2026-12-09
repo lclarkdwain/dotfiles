@@ -90,6 +90,7 @@ PanelWindow {
             scan: root.scan
             tetherX: root.anchorX >= 0 ? root.anchorX - x : -1
             tetherLength: y - root.anchorBottom
+            anchored: root.hover.pinned
 
             // loaded only while showing, so its samplers and animations stop with it
             Loader {
