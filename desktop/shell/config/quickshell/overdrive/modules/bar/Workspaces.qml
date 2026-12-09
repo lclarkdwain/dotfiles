@@ -243,7 +243,7 @@ Plate {
                                     if (m.button === Qt.MiddleButton)
                                         w.close();
                                     else
-                                        w.activate();
+                                        Hypr.focusWindow(w);
                                 }
                             }
                         }

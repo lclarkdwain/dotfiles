@@ -15,6 +15,18 @@ Singleton {
         Hyprland.dispatch(`hl.dsp.focus({ workspace = "${id}" })`);
     }
 
+    // focus a window (a Wayland toplevel) itself: since 0.57.2 Hyprland only marks a window urgent when
+    // asked to activate it, so a picker's activate() would not switch to it
+    function focusWindow(toplevel) {
+        const h = Hyprland.toplevels.values.find(x => x.wayland === toplevel);
+        if (!h) {
+            toplevel.activate();
+            return;
+        }
+        const address = h.address.startsWith("0x") ? h.address : "0x" + h.address;
+        Hyprland.dispatch(`hl.dsp.focus({ window = "address:${address}" })`);
+    }
+
     function toggleSpecial(name) {
         Hyprland.dispatch(`hl.dsp.workspace.toggle_special("${name}")`);
     }

@@ -217,7 +217,7 @@ Scope {
             if (w.length === 0)
                 return;
             Panels.close();
-            w[0].activate();
+            Hypr.focusWindow(w[0]);
         }
 
         function scrambled(name) {
