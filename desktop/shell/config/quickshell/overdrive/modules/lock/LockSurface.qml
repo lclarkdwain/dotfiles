@@ -213,7 +213,7 @@ Item {
                 id: halo
                 anchors.centerIn: lockDial
                 width: 820 * root.fit
-                height: 820
+                height: width
                 sign: lockDial.hot
                 turns: [root.turn(0), root.turn(1), root.turn(2)]
                 dust: [root.dust(0), root.dust(1), root.dust(2)]
