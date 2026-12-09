@@ -17,11 +17,13 @@ Item {
     property real pad: Tokens.s5
     // close like an old TV switching off: squash to a bright line, the line to a dot, the dot out
     property bool tvOff: false
-    // split the area under the header into this many cells, divided by drafting lines like the margin
-    // line; the body is then that whole area, for a row of cells each cellWidth wide
+    // split the area under the header into this many cells a row, over rows rows, divided by drafting
+    // lines like the margin line and the header rule; the body is then that whole area
     property int cells: 0
+    property int rows: 1
     property int selected: -1
     readonly property real cellWidth: cells > 0 ? (width - margin - 1) / cells : 0
+    readonly property real cellHeight: (height - head - 1) / Math.max(1, rows)
     // from the moment shown turns on until the closing has finished: what a window stays mapped for
     readonly property bool present: shown || opening.running || closing.running || switchOff.running
     // shown changes before loading has finished are its initial value, not an opening or a closing
@@ -190,15 +192,26 @@ Item {
                 Cross { y: root.h - 1; opacity: root.p * 0.6 }
             }
         }
+
+        // the row dividers, run like the header rule, crossing the margin line
+        Repeater {
+            model: root.cells > 0 ? Math.max(0, root.rows - 1) : 0
+            Item {
+                required property int index
+                y: root.head + (index + 1) * root.cellHeight * root.d
+                H { x: -parent.parent.o; len: root.w + 2 * parent.parent.o; color: root.faintColor }
+                Cross { x: root.margin; opacity: root.p * 0.6 }
+            }
+        }
     }
 
     // the selected cell, tinted, its corners crossed brightly
     Item {
         visible: root.cells > 0 && root.selected >= 0
-        x: root.margin + root.selected * root.cellWidth
-        y: root.head
+        x: root.margin + root.selected % Math.max(1, root.cells) * root.cellWidth
+        y: root.head + Math.floor(root.selected / Math.max(1, root.cells)) * root.cellHeight
         width: root.cellWidth
-        height: root.height - root.head
+        height: root.cellHeight + 1
         opacity: root.p
 
         Rectangle { x: 1; y: 1; width: parent.width - 1; height: parent.height - 2; color: Qt.alpha(root.sign, 0.1) }

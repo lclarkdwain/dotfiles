@@ -1,4 +1,4 @@
-// Window switcher: cards for every window; Tab or arrows move, Enter or 1-9 focuses
+// Window switcher: a Draft frame with a cell for every window; Tab or arrows move, Enter or 1-9 focuses
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -53,12 +53,13 @@ Scope {
         id: win
 
         property int sel: 0
+        // the window picked, focused once the overlay is gone: while it is up it holds the keyboard, and
+        // Hyprland hands focus back to the window it took it from when it goes
+        property var picked: null
 
         function go(i) {
-            const t = root.windows[i];
+            picked = root.windows[i] || null;
             Panels.close();
-            if (t)
-                t.activate();
         }
 
         function move(d) {
@@ -68,10 +69,15 @@ Scope {
         }
 
         name: "switcher"
+        frame: grid
         exclusiveKeys: true
         backdrop: Qt.alpha(Theme.crust, 0.8)
 
         onVisibleChanged: {
+            if (!visible && picked) {
+                Hypr.focusWindow(picked);
+                picked = null;
+            }
             if (visible) {
                 // start on the previous window, like alt-tab
                 sel = Math.min(1, Math.max(0, root.windows.length - 1));
@@ -98,38 +104,33 @@ Scope {
             }
         }
 
-        Column {
+        // swallow clicks inside the grid
+        MouseArea {
+            anchors.fill: grid
+        }
+
+        Draft {
+            id: grid
+
+            readonly property int n: Math.max(1, root.windows.length)
+            readonly property int across: Math.min(n, 5)
+            readonly property real cw: Tokens.px(200)
+            readonly property real ch: Tokens.px(150)
+
             anchors.centerIn: parent
-            spacing: 22
-
-            Column {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 4
-
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "// " + root.windows.length + " OPEN"
-                    color: Theme.glitch
-                    font.family: Theme.mono
-                    font.pixelSize: 12
-                    font.letterSpacing: 1.5
-                }
-
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "WINDOWS"
-                    color: Theme.head
-                    font.family: Theme.text
-                    font.pixelSize: 32
-                    font.bold: true
-                    font.letterSpacing: 3
-                }
-            }
+            width: margin + 1 + across * cw
+            height: head + 1 + Math.ceil(n / across) * ch
+            shown: win.wanted
+            tvOff: true
+            title: "WINDOWS"
+            tag: root.windows.length + " OPEN"
+            sign: Theme.accent
+            cells: across
+            rows: Math.ceil(n / across)
+            selected: win.sel
 
             Flow {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.max(1, Math.min(root.windows.length, 4)) * 236 - 12
-                spacing: 12
+                width: grid.across * grid.cellWidth
 
                 Repeater {
                     model: root.windows
@@ -141,82 +142,51 @@ Scope {
                         required property int index
                         readonly property bool cur: index === win.sel
 
-                        width: 224
-                        height: 150
+                        width: grid.cellWidth
+                        height: grid.cellHeight
 
-                        Chamfer {
-                            anchors.fill: parent
-                            topRight: 14
-                            bottomLeft: 14
-                            fill: card.cur ? Theme.surface : Qt.alpha(Theme.bg, 0.9)
-                            stroke: card.cur ? Theme.accent : Theme.line
+                        Txt {
+                            x: Tokens.s3
+                            y: Tokens.s2
+                            role: "caption"
+                            text: card.index < 9 ? card.index + 1 : ""
+                            color: card.cur ? Theme.accent : Qt.alpha(Theme.accent, 0.6)
                         }
-
-                        Rectangle {
-                            x: 12
-                            y: 14
-                            width: 24
-                            height: 24
-                            color: card.cur ? Theme.accent : "transparent"
-                            border.color: card.cur ? Theme.accent : Theme.line
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: card.index < 9 ? card.index + 1 : ""
-                                color: card.cur ? Theme.bg : Theme.accent
-                                font.family: Theme.mono
-                                font.pixelSize: 13
-                            }
-                        }
-
-                        Text {
+                        Txt {
                             anchors.right: parent.right
-                            anchors.rightMargin: 24
-                            anchors.top: parent.top
-                            anchors.topMargin: 16
+                            anchors.rightMargin: Tokens.s3
+                            y: Tokens.s2
+                            role: "caption"
                             text: "WS " + root.workspaceOf(card.modelData)
                             color: Theme.muted
-                            font.family: Theme.mono
-                            font.pixelSize: 12
                         }
+                        AppIcon {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: parent.height * 0.2
+                            size: Tokens.px(44)
+                            appId: card.modelData.appId
+                        }
+                        Txt {
+                            x: Tokens.s3
+                            y: parent.height * 0.64
+                            width: parent.width - 2 * Tokens.s3
+                            elide: Text.ElideRight
+                            horizontalAlignment: Text.AlignHCenter
+                            role: "label"
+                            text: card.modelData.title || card.modelData.appId
+                            color: card.cur ? Theme.bright : Theme.fg
 
-                        Neon {
-                            anchors.fill: parent
-                            lit: card.cur
-                            color: Theme.accent
-
-                            AppIcon {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                y: 42
-                                size: 48
-                                appId: card.modelData.appId
-                            }
-
-                            Text {
-                                x: 14
-                                y: 104
-                                width: parent.width - 28
-                                elide: Text.ElideRight
-                                horizontalAlignment: Text.AlignHCenter
-                                text: card.modelData.title || card.modelData.appId
-                                color: card.cur ? Theme.bright : Theme.fg
-                                font.family: Theme.ui
-                                font.pixelSize: 15
-                                font.bold: true
-                            }
-
-                            Text {
-                                x: 14
-                                y: 124
-                                width: parent.width - 28
-                                elide: Text.ElideRight
-                                horizontalAlignment: Text.AlignHCenter
-                                text: (card.modelData.appId || "").toUpperCase()
-                                color: Theme.muted
-                                font.family: Theme.mono
-                                font.pixelSize: 11
-                                font.letterSpacing: 1
-                            }
+                            Redacted {}
+                        }
+                        Txt {
+                            x: Tokens.s3
+                            y: parent.height * 0.8
+                            width: parent.width - 2 * Tokens.s3
+                            elide: Text.ElideRight
+                            horizontalAlignment: Text.AlignHCenter
+                            role: "caption"
+                            text: (card.modelData.appId || "").toUpperCase()
+                            color: Theme.muted
                         }
 
                         MouseArea {
@@ -229,15 +199,16 @@ Scope {
                     }
                 }
             }
+        }
 
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "[TAB / ← →] PICK   [ENTER] FOCUS   [1-9] DIRECT   [ESC] CLOSE"
-                color: Theme.glitch
-                font.family: Theme.mono
-                font.pixelSize: 12
-                font.letterSpacing: 1
-            }
+        Txt {
+            anchors.horizontalCenter: grid.horizontalCenter
+            anchors.top: grid.bottom
+            anchors.topMargin: Tokens.s5
+            visible: win.wanted
+            role: "caption"
+            text: "TAB / ← → PICK  ·  ENTER FOCUS  ·  1-9 DIRECT  ·  ESC CLOSE"
+            color: Qt.alpha(Theme.accent, 0.6)
         }
     }
 }
