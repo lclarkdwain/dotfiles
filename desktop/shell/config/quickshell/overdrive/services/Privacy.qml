@@ -27,7 +27,9 @@ Singleton {
         const out = [];
         for (const n of nodes) {
             const p = n.properties || {};
-            const name = (p["application.name"] || p["application.process.binary"] || n.name || "").toUpperCase();
+            const app = p["application.name"] || "", bin = p["application.process.binary"] || "";
+            // a stream named after its app plus a part, like "ZOOM VoiceEngine", shows as the app
+            const name = (bin && app.toLowerCase().startsWith(bin.toLowerCase()) ? bin : app || bin || n.name || "").toUpperCase();
             if (name && !out.includes(name))
                 out.push(name);
         }
