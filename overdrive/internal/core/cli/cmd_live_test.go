@@ -117,6 +117,7 @@ func TestLiveUpdateOverdriveLane(t *testing.T) {
 	f := laneFake(co, "profiles/p.toml")
 	withFake(t, f)
 	withSteps(t)
+	withNews(t, nil, nil)
 	installAsBuilt(t, f, "overdrive")
 
 	if code, out, errOut := runCLI(t, "update"); code != ExitOK || !strings.Contains(out, "already up to date") {
