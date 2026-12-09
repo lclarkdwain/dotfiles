@@ -42,7 +42,12 @@ Item {
     readonly property real c: 7
     readonly property real w: width
     readonly property real h: height
-    readonly property color line: Qt.alpha(lit ? Qt.lighter(sign, 1.35) : surge > 0 ? Qt.lighter(sign, 1 + 0.35 * surge) : sign, Math.max(lit ? 0.95 : 0.55, 0.55 + 0.45 * surge) * flicker)
+    readonly property color line: lineOf(sign)
+    // with a fill, the outline is in the fill's colour as far as the fill reaches
+    readonly property real split: fill !== null ? fillClip.width : 0
+    function lineOf(c: color): color {
+        return Qt.alpha(lit ? Qt.lighter(c, 1.35) : surge > 0 ? Qt.lighter(c, 1 + 0.35 * surge) : c, Math.max(lit ? 0.95 : 0.55, 0.55 + 0.45 * surge) * flicker);
+    }
     readonly property real head: headW >= 0 ? headW : Math.min(w * 0.4, 44)
     readonly property real headAt: headX >= 0 ? headX : c
 
@@ -166,15 +171,31 @@ Item {
             blurMax: 10
         }
 
+        // the outline past the split (all of it without a fill)
+        Item {
+            x: root.split
+            y: -10
+            width: root.w - root.split + 10
+            height: root.h + 20
+            clip: true
+            Shape {
+                x: -parent.x
+                y: 10
+                width: root.w
+                height: root.h
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    fillColor: "transparent"
+                    strokeColor: root.line
+                    strokeWidth: 1 + 0.5 * root.surge
+                    PathPolyline { path: root.outline(0.5) }
+                }
+            }
+        }
+
         Shape {
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                fillColor: "transparent"
-                strokeColor: root.line
-                strokeWidth: 1 + 0.5 * root.surge
-                PathPolyline { path: root.outline(0.5) }
-            }
             // hatching in the cut bottom-right corner
             ShapePath {
                 fillColor: "transparent"
@@ -186,20 +207,85 @@ Item {
             }
         }
 
-        Rectangle {
-            x: root.headAt
-            width: root.head
-            height: 3
-            color: Qt.alpha(root.surge > 0 ? Qt.lighter(root.sign, 1 + 0.4 * root.surge) : root.sign, 0.9 * root.flicker)
-            Behavior on x { NumberAnimation { duration: Tokens.move; easing.type: Easing.OutCubic } }
-            Behavior on width { NumberAnimation { duration: Tokens.move; easing.type: Easing.OutCubic } }
-        }
+        // the header bar and its dots past the split
+        Item {
+            x: root.split
+            width: root.w - root.split
+            height: 4
+            clip: true
+            Item {
+                x: -parent.x
+                width: root.w
+                height: 4
 
-        Row {
-            x: root.headX >= 0 ? root.w - 22 : root.c + root.head + 4
-            y: 0.5
-            spacing: 2
-            Repeater { model: 3; Rectangle { width: 2; height: 2; color: Qt.alpha(root.sign, 0.8 * root.flicker) } }
+                Rectangle {
+                    x: root.headAt
+                    width: root.head
+                    height: 3
+                    color: Qt.alpha(root.surge > 0 ? Qt.lighter(root.sign, 1 + 0.4 * root.surge) : root.sign, 0.9 * root.flicker)
+                    Behavior on x { NumberAnimation { duration: Tokens.move; easing.type: Easing.OutCubic } }
+                    Behavior on width { NumberAnimation { duration: Tokens.move; easing.type: Easing.OutCubic } }
+                }
+
+                Row {
+                    x: root.headX >= 0 ? root.w - 22 : root.c + root.head + 4
+                    y: 0.5
+                    spacing: 2
+                    Repeater { model: 3; Rectangle { width: 2; height: 2; color: Qt.alpha(root.sign, 0.8 * root.flicker) } }
+                }
+            }
+        }
+    }
+
+    // the outline up to the split, in the fill's colour with a glow of its own
+    Item {
+        visible: root.split > 0
+        x: -10
+        y: -10
+        width: root.split + 10
+        height: root.h + 20
+        clip: true
+        Item {
+            x: 10
+            y: 10
+            width: root.w
+            height: root.h
+            layer.enabled: true
+            layer.effect: MultiEffect {
+                shadowEnabled: true
+                shadowColor: fillClip.tint
+                shadowOpacity: root.lit ? 0.9 : 0.55 + 0.4 * root.surge
+                shadowBlur: 0.5
+                shadowHorizontalOffset: 0
+                shadowVerticalOffset: 0
+                blurMax: 10
+            }
+            Shape {
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    fillColor: "transparent"
+                    strokeColor: root.lineOf(fillClip.tint)
+                    strokeWidth: 1 + 0.5 * root.surge
+                    PathPolyline { path: root.outline(0.5) }
+                }
+            }
+
+            Rectangle {
+                x: root.headAt
+                width: root.head
+                height: 3
+                color: Qt.alpha(root.surge > 0 ? Qt.lighter(fillClip.tint, 1 + 0.4 * root.surge) : fillClip.tint, 0.9 * root.flicker)
+                Behavior on x { NumberAnimation { duration: Tokens.move; easing.type: Easing.OutCubic } }
+                Behavior on width { NumberAnimation { duration: Tokens.move; easing.type: Easing.OutCubic } }
+            }
+
+            Row {
+                x: root.headX >= 0 ? root.w - 22 : root.c + root.head + 4
+                y: 0.5
+                spacing: 2
+                Repeater { model: 3; Rectangle { width: 2; height: 2; color: Qt.alpha(fillClip.tint, 0.8 * root.flicker) } }
+            }
         }
     }
 
