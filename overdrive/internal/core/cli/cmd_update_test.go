@@ -267,7 +267,7 @@ func TestOfferCleanup(t *testing.T) {
 	f := &run.Fake{Outputs: map[string]string{
 		"pacman -Qq":   "btop\noverdrive\noverdrive-gaming\noverdrive-zram\nsteam\nzram-generator\n",
 		"pacman -Qdtq": "hyprpaper\nleftover-of-mine\n",
-		"pacman -Rnsp --print-format %n hyprpaper overdrive-gaming": "hyprpaper\noverdrive-gaming\nsteam\n",
+		"pacman -Rsp --print-format %n hyprpaper overdrive-gaming": "hyprpaper\noverdrive-gaming\nsteam\n",
 	}}
 	calls := withSteps(t)
 	env, out := fixEnv(f, true)

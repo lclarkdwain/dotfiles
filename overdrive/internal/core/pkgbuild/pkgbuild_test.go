@@ -457,10 +457,14 @@ func TestScriptletStarts(t *testing.T) {
 	if !strings.Contains(install, "systemctl start sshd.service\n") {
 		t.Errorf("post_install does not start it:\n%s", got)
 	}
+	upgrade, remove, _ := strings.Cut(upgrade, "pre_remove")
 	if strings.Contains(upgrade, "start") {
 		t.Errorf("an upgrade starts a unit the user may have stopped:\n%s", got)
 	}
-	if strings.Contains(scriptlet([]string{"nftables.service"}, nil), "start") {
-		t.Error("a unit not in start_units is started")
+	if !strings.Contains(remove, "systemctl stop sshd.service\n") {
+		t.Errorf("pre_remove leaves it running:\n%s", got)
+	}
+	if s := scriptlet([]string{"nftables.service"}, nil); strings.Contains(s, "start") || strings.Contains(s, "stop") {
+		t.Error("a unit not in start_units is started or stopped")
 	}
 }

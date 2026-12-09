@@ -877,7 +877,8 @@ func (env *Env) offerCleanup(want []string, oldDeps map[string]bool) []string {
 		return nil
 	}
 	sort.Strings(targets)
-	all, err := env.Run.Output(env.Ctx, "pacman", append([]string{"-Rnsp", "--print-format", "%n"}, targets...)...)
+	// no -n: pacman refuses --nosave with --print, and nothing was ever offered
+	all, err := env.Run.Output(env.Ctx, "pacman", append([]string{"-Rsp", "--print-format", "%n"}, targets...)...)
 	if err != nil {
 		o.Note("warn", "no longer needed, but pacman would not remove them: %s", strings.Join(targets, " "))
 		return nil
