@@ -59,144 +59,26 @@ Scope {
         id: win
 
         name: "keys"
+        frame: sheet
         backdrop: Qt.alpha(Theme.crust, 0.88)
 
         onWantedChanged: {
             if (wanted) {
                 binds.reload();
-                list.contentY = 0;
+                sheet.scroller.contentY = 0;
             }
         }
 
-        Frame {
-            id: frame
+        KeySheet {
+            id: sheet
 
             anchors.centerIn: parent
-            width: Math.min(parent.width - 80, 1320)
-            height: parent.height - 100
-            title: "KEYBINDS"
-            subtitle: "FROM HYPR/KEYS/BINDS.LUA"
-
-            // swallow clicks inside the sheet
-            MouseArea {
-                anchors.fill: parent
-            }
-
-            Flickable {
-                id: list
-
-                anchors.fill: parent
-                clip: true
-                contentHeight: flow.implicitHeight
-                boundsBehavior: Flickable.StopAtBounds
-
-                Row {
-                    id: flow
-
-                    width: list.width
-                    spacing: 28
-
-                    Repeater {
-                        model: root.columns
-
-                        Column {
-                            id: column
-
-                            required property var modelData
-
-                            width: (flow.width - 2 * flow.spacing) / 3
-                            spacing: 18
-
-                            Repeater {
-                                model: column.modelData
-
-                                Column {
-                                    id: group
-
-                                    required property var modelData
-
-                                    width: column.width
-                                    spacing: 4
-
-                                    Heading {
-                                        text: group.modelData.name
-                                        bottomPadding: 4
-                                    }
-
-                                    Repeater {
-                                        model: group.modelData.items
-
-                                        Item {
-                                            id: bind
-
-                                            required property var modelData
-
-                                            width: group.width
-                                            height: Math.max(20, caps.implicitHeight)
-
-                                            Text {
-                                                anchors.left: parent.left
-                                                anchors.right: caps.left
-                                                anchors.rightMargin: 10
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                elide: Text.ElideRight
-                                                text: bind.modelData.label
-                                                color: Theme.fg
-                                                font.family: Theme.ui
-                                                font.pixelSize: 14
-                                                font.bold: true
-                                            }
-
-                                            Column {
-                                                id: caps
-
-                                                anchors.right: parent.right
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                spacing: 3
-
-                                                Repeater {
-                                                    model: bind.modelData.keys
-
-                                                    Row {
-                                                        id: combo
-
-                                                        required property var modelData
-
-                                                        anchors.right: parent.right
-                                                        spacing: 3
-
-                                                        Repeater {
-                                                            model: combo.modelData
-
-                                                            Rectangle {
-                                                                required property string modelData
-
-                                                                width: cap.implicitWidth + 10
-                                                                height: 18
-                                                                color: Theme.surface
-                                                                border.color: Theme.line
-
-                                                                Text {
-                                                                    id: cap
-                                                                    anchors.centerIn: parent
-                                                                    text: parent.modelData
-                                                                    color: Theme.accent
-                                                                    font.family: Theme.mono
-                                                                    font.pixelSize: 11
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            width: Math.min(parent.width - Tokens.px(80), Tokens.px(1320))
+            height: parent.height - Tokens.px(100)
+            shown: win.wanted
+            tvOff: true
+            columns: root.columns
+            count: root.groups.reduce((n, g) => n + g.items.length, 0)
         }
     }
 }
