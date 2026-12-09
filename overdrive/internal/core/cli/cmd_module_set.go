@@ -78,10 +78,10 @@ func moduleSet(env *Env, args []string, verb string) int {
 				}
 				enable = append(enable, id)
 				changes = append(changes, "enable: add "+id)
-			case !on && m.IsEssential():
-				return nil, nil, fmt.Errorf("%s is essential: the desktop needs it, so it cannot be turned off", id)
 			case state[id] != "on":
 				env.Out.Note("info", "%s is already off", id)
+			case m.IsEssential():
+				return nil, nil, fmt.Errorf("%s is essential: the desktop needs it, so it cannot be turned off", id)
 			case slices.Contains(enable, id):
 				enable = slices.DeleteFunc(enable, func(x string) bool { return x == id })
 				changes = append(changes, "enable: drop "+id)

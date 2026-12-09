@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"overdrive/internal/core/manifest"
 	"overdrive/internal/core/run"
 )
 
@@ -209,7 +210,7 @@ func TestExtensionRemoveDeleteCloneScope(t *testing.T) {
 	}
 }
 
-// Turning on an opt-in module that is also in disable drops it from disable and adds it to enable.
+// An essential module refuses to be turned off, but one a host file already turned off can come back.
 func TestModuleEssential(t *testing.T) {
 	sb, host := hostSandbox(t)
 	withFake(t, &run.Fake{})
@@ -244,8 +245,20 @@ func TestModuleEssential(t *testing.T) {
 	if !essential["desktop/base"] || essential["w/tool"] || essential["desktop/extra"] {
 		t.Fatalf("essential in list: %v", essential)
 	}
+	off, err := manifest.SetHostKey([]byte(readFile(t, host)), "disable", manifest.TOMLList([]string{"desktop/base"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(host, off, 0o644)
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "module", "disable", "desktop/base", "--no-apply"); code != ExitOK || !strings.Contains(out+errOut, "already off") {
+		t.Fatalf("essential already off: %d\n%s%s", code, out, errOut)
+	}
+	if code, out, errOut := runCLI(t, "--root", sb, "--yes", "module", "enable", "desktop/base", "--no-apply"); code != ExitOK || strings.Contains(readFile(t, host), "desktop/base") {
+		t.Fatalf("essential back on: %d\n%s%s\n%s", code, out, errOut, readFile(t, host))
+	}
 }
 
+// Turning on an opt-in module that is also in disable drops it from disable and adds it to enable.
 func TestModuleOnFromDisableOptIn(t *testing.T) {
 	sb, host := hostSandbox(t)
 	withFake(t, &run.Fake{})

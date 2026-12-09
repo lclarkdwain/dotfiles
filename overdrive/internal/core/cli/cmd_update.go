@@ -100,8 +100,11 @@ func cmdUpdate(env *Env, args []string) int {
 	if *check {
 		return updateCheck(env)
 	}
-	if code, handed := env.handOver(!*system); handed {
-		return code
+	// a dry run shows what is incoming without running any of it
+	if !env.Global.DryRun {
+		if code, handed := env.handOver(!*system); handed {
+			return code
+		}
 	}
 	env.updating = !*system
 	s, code := env.load(!env.Global.DryRun, false)
