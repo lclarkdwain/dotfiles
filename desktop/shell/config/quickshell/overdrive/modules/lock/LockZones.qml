@@ -12,6 +12,10 @@ Item {
     // minutes east of UTC: local first, then each zone (null: unknown zone)
     property var offsets: []
 
+    // false until date(1) has answered, or for a zone it doesn't know
+    function known(i) {
+        return offsets.length > 0 && offsets[i + 1] !== null && offsets[i + 1] !== undefined;
+    }
     function zoneDate(i) {
         const off = offsets[i + 1] ?? 0;
         return new Date(now.getTime() + (off - (offsets[0] ?? 0)) * 60000);
@@ -22,6 +26,7 @@ Item {
     }
 
     Component.onCompleted: zoneProc.running = true
+    onZonesChanged: zoneProc.running = true
     onNowChanged: if (now.getMinutes() === 0 && now.getSeconds() === 0)
         zoneProc.running = true
 

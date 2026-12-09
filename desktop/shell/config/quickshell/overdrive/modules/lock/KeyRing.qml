@@ -29,7 +29,7 @@ Item {
             id: tick
             required property int index
             // lit by a key, or all of them once it is decided
-            readonly property bool lit: root.auth.granted || root.auth.denied || (root.auth.busy ? Math.abs(index - root.sweep) % root.count < 4 : index < Math.min(root.n, root.count))
+            readonly property bool lit: root.auth.granted || root.auth.denied || (root.auth.busy ? (root.sweep - index + root.count) % root.count < 4 : index < Math.min(root.n, root.count))
             readonly property bool newest: !root.auth.busy && !root.auth.denied && !root.auth.granted && index === Math.min(root.n, root.count) - 1
             property real flash: 0
 

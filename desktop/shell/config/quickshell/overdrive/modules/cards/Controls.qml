@@ -10,9 +10,18 @@ PanelOverlay {
 
     readonly property bool shown: Panels.open === "sidebar"
 
+    // counted only on a real change, and handed back if it goes away while shown
+    property bool counted: false
     onShownChanged: {
+        if (shown === counted)
+            return;
         Vpn.viewers += shown ? 1 : -1;
         Recorder.viewers += shown ? 1 : -1;
+        counted = shown;
+    }
+    Component.onDestruction: if (counted) {
+        Vpn.viewers--;
+        Recorder.viewers--;
     }
 
     name: "sidebar"

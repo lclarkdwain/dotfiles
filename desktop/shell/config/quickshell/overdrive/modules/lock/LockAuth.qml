@@ -80,6 +80,7 @@ Scope {
         state = "idle";
         message = "";
         hits = 0;
+        fails = 0;
         realm = newRealm;
         grantedRealm = "";
     }
@@ -124,10 +125,15 @@ Scope {
     readonly property int openingMs: 2600
     readonly property int skipMs: 300
 
+    // every screen jumps to its ending when the animation is skipped
+    signal hurried
+
     // the animation is cut short: hand back once the skipped ending has played
     function hurry() {
-        if (granted && opening.running && opening.interval > skipMs)
+        if (granted && opening.running && opening.interval > skipMs) {
             opening.interval = skipMs; // a running Timer restarts on a new interval
+            hurried();
+        }
     }
 
     Timer {

@@ -14,7 +14,7 @@ Item {
     required property var auth
     required property var stats
     property bool preview: false
-    property date now: new Date()
+    readonly property date now: clock.date
 
     signal closePreview
 
@@ -22,18 +22,18 @@ Item {
         return String(n).padStart(2, "0");
     }
 
-    Timer {
-        interval: 1000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: root.now = new Date()
+    SystemClock {
+        id: clock
+        precision: SystemClock.Seconds
     }
 
     Connections {
         target: root.auth
         function onKeyed() {
             lockDial.kick(0.22);
+        }
+        function onHurried() {
+            root.jumpToFade();
         }
         function onFailed() {
             shake.restart();
@@ -50,10 +50,7 @@ Item {
         }
     }
 
-    // the unlock, 0..1 over the auth's openingMs, a vault opening: the frames collapse into their crosshairs, each
-    // layer of the orbit and the clock turns and clicks home in turn, outermost first; the whole clicks once and
-    // ACCESS GRANTED decodes; then layer by layer from the outside in each breaks into fragments and then atoms,
-    // and the lock fades off the wallpaper. Enter or Escape skips to the fade.
+    // the unlock, 0..1 over auth.openingMs: the vault turns and clicks, then breaks into atoms and fades
     property real opening: 0
     // the same, in seconds
     readonly property real t: opening * root.auth.openingMs / 1000
@@ -76,10 +73,9 @@ Item {
     readonly property real click: t > 1.07 && t < 1.2 ? Math.sin((t - 1.07) / 0.13 * Math.PI) : 0
     readonly property real flare: clamp01((t - 1.07) / 0.18)
 
-    function skip() {
+    function jumpToFade() {
         if (t >= fadeAt || !opener.running)
             return;
-        root.auth.hurry();
         opener.stop();
         opening = fadeAt * 1000 / root.auth.openingMs;
         skipper.start();
@@ -114,7 +110,7 @@ Item {
         Keys.onPressed: event => {
             if (root.auth.granted) {
                 if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Escape)
-                    root.skip();
+                    root.auth.hurry();
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                 root.auth.submit();
             else if (event.key === Qt.Key_Backspace)
@@ -375,7 +371,7 @@ Item {
                                         font.letterSpacing: 2
                                     }
                                     Text {
-                                        text: root.pad(zone.at.getHours()) + ":" + root.pad(zone.at.getMinutes())
+                                        text: zones.known(zone.index) ? root.pad(zone.at.getHours()) + ":" + root.pad(zone.at.getMinutes()) : "--:--"
                                         color: zone.shift !== 0 ? Theme.glitch : Theme.bright
                                         font.family: Theme.text
                                         font.weight: Font.DemiBold
@@ -571,7 +567,7 @@ Item {
                         LockReadout {
                             width: parent.width
                             label: "UPTIME"
-                            value: Telemetry.uptime.toUpperCase()
+                            value: root.stats.uptime.toUpperCase()
                             tone: Theme.fgSoft
                         }
                     }

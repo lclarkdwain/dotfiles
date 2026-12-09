@@ -1,4 +1,4 @@
-// Lock-screen data: lock time, caps lock, layout, held messages
+// Lock-screen data: lock time, caps lock, uptime, held messages
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -14,30 +14,30 @@ Scope {
     property int held: 0
 
     property bool caps: false
-    property string layout: ""
+    property string uptime: ""
 
     // the services only sample while something is watching
     property bool watching: false
 
-    onActiveChanged: {
+    onActiveChanged: sync()
+    // active may already be true when this loads, e.g. after a reload while locked
+    Component.onCompleted: sync()
+
+    function sync() {
         if (active) {
             lockedAt = Date.now();
             held = 0;
             keyboard.running = true;
         }
         if (active !== watching) {
-            const d = active ? 1 : -1;
-            Media.viewers += d;
-            Telemetry.viewers += d;
+            Media.viewers += active ? 1 : -1;
             watching = active;
         }
     }
 
     Component.onDestruction: {
-        if (watching) {
+        if (watching)
             Media.viewers--;
-            Telemetry.viewers--;
-        }
     }
 
     Connections {
@@ -62,10 +62,8 @@ Scope {
                 try {
                     const kbs = JSON.parse(text).keyboards;
                     const kb = kbs.find(k => k.main) ?? kbs[0];
-                    if (kb) {
+                    if (kb)
                         root.caps = kb.capsLock;
-                        root.layout = (kb.active_keymap || "").split(" ")[0].slice(0, 3).toUpperCase();
-                    }
                 } catch (e) {}
             }
         }
@@ -76,5 +74,21 @@ Scope {
         running: root.active
         repeat: true
         onTriggered: root.readKeyboard()
+    }
+
+    FileView {
+        id: uptimeFile
+        path: "/proc/uptime"
+        onLoaded: {
+            const s = Math.floor(parseFloat(text()));
+            root.uptime = Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h " + Math.floor(s % 3600 / 60) + "m";
+        }
+    }
+    Timer {
+        interval: 60000
+        running: root.active
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: uptimeFile.reload()
     }
 }

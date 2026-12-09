@@ -86,7 +86,7 @@ Row {
         }
         Text {
             anchors.right: parent.right
-            text: "TO " + ({ halt: "SHUT DOWN", restart: "RESTART", standby: "STANDBY" })[root.armed] ?? ""
+            text: "TO " + (({ halt: "SHUT DOWN", restart: "RESTART", standby: "STANDBY" })[root.armed] ?? "")
             color: Theme.alert
             font.family: Theme.text
             font.weight: Font.DemiBold

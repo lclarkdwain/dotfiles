@@ -1,8 +1,4 @@
-// The lock's clock: three numbered rings, hours inside, seconds outside, that turn so the time lines up in a
-// drafted reading window at three o'clock and reads left to right. The left half is the sky: by day the sun climbs
-// an arc from six o'clock (sunrise) past nine (noon) to twelve (sunset); by night the moon, in its real phase,
-// takes the same path. The weather rides beside whichever is up. The rings whirl a turn while the passphrase
-// is checked. Every key jolts it with a short glitch tear; a wrong passphrase tears it harder.
+// The lock's clock: numbered rings turn the time into a window at three o'clock; the left half is a sun and moon sky
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
@@ -126,7 +122,8 @@ Item {
                 // how far along the arc: the day from sunrise to sunset, or the night from sunset to sunrise
                 readonly property real f: day ? (nowMin - up) / (down - up) : ((nowMin - down + 1440) % 1440) / (1440 - (down - up))
                 // the moon's age in the 29.53-day cycle, 0 new, 0.5 full, from a known new moon
-                readonly property real phase: (((root.now.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000 / 29.530588853) % 1 + 1) % 1
+                // rounded so the moon repaints a few times a day, not every second
+                readonly property real phase: Math.round((((root.now.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000 / 29.530588853) % 1 + 1) % 1 * 200) / 200
                 // a top-based clockwise angle to a point on the arc
                 function at(deg, rr) {
                     const t = (deg - 90) * Math.PI / 180;
@@ -387,7 +384,8 @@ Item {
         rotation: -turns * step - (root.whirling ? 360 * (key === "m" ? -1 : 1) : 0)
         Behavior on rotation {
             NumberAnimation {
-                duration: root.whirling ? 1400 + (ring.key === "s" ? 300 : ring.key === "m" ? 150 : 0) : ring.smooth ? 1000 : 700
+                // the seconds glide lands before the next tick, or the ring falls behind and the second leaves the window
+                duration: root.whirling ? 1400 + (ring.key === "s" ? 300 : ring.key === "m" ? 150 : 0) : ring.smooth ? 900 : 700
                 easing.type: root.whirling ? Easing.InOutCubic : ring.smooth ? Easing.Linear : Easing.OutBack
             }
         }

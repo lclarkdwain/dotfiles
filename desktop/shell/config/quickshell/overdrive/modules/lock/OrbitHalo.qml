@@ -50,7 +50,7 @@ Item {
         NumberAnimation on spin { running: root.visible; loops: Animation.Infinite; from: 0; to: 360 * layer.dir; duration: layer.period }
     }
 
-    // ---- back: wide faint arcs, out of focus
+    // back: wide faint arcs, out of focus
     Layer {
         index: 0
         period: 160000
@@ -70,7 +70,7 @@ Item {
         }
     }
 
-    // ---- middle, clockwise: broken outer arcs, pips, outlined wedge panels
+    // clockwise: broken outer arcs, pips, outlined wedge panels
     Layer {
         index: 1
         period: 120000
@@ -108,7 +108,7 @@ Item {
         }
     }
 
-    // ---- middle, counter-clockwise: radial dividers and a broken ring with pips
+    // counter-clockwise: radial dividers and a broken ring with pips
     Layer {
         period: 90000
         dir: -1

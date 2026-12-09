@@ -215,7 +215,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.h + 16
         visible: root.auth.fails > 0
-        text: "BREACH " + root.pad(root.auth.fails) + " / 03"
+        text: "BREACH " + root.pad(Math.min(root.auth.fails, 3)) + " / 03"
         color: Theme.alert
         font.family: Theme.mono
         font.pixelSize: 11
