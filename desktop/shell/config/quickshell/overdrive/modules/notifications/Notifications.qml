@@ -21,12 +21,14 @@ Scope {
     }
 
     PanelWindow {
+        id: win
+        // room around the toasts for their frame lines to run past the corners
+        readonly property real room: Tokens.px(16)
+
         visible: Notifs.tracked.values.length > 0
         anchors.top: true
         anchors.right: true
-        margins.top: 8
-        margins.right: 12
-        implicitWidth: 400
+        implicitWidth: Tokens.px(380) + 2 * room
         implicitHeight: 600
         color: "transparent"
         exclusionMode: ExclusionMode.Normal
@@ -36,8 +38,10 @@ Scope {
 
         Column {
             id: stack
-            width: parent.width
-            spacing: 10
+            x: win.room
+            y: win.room
+            width: parent.width - 2 * win.room
+            spacing: Tokens.s5
 
             Repeater {
                 model: Notifs.tracked
