@@ -91,7 +91,7 @@ Item {
         Island {
             id: logoIsland
             interactive: true
-            onClicked: Panels.toggle("launcher")
+            onClicked: Panels.toggleSystem()
             TornText { text: "OD//"; font.family: Theme.text; font.pixelSize: 17; font.bold: true; font.letterSpacing: 2; anchors.verticalCenter: parent.verticalCenter }
         }
 
