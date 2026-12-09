@@ -431,9 +431,10 @@ Scope {
                             }
                         }
 
+                        // the prefixes are listed in the footer
                         Text {
                             visible: !parent.text
-                            text: "SEARCH   > CMD   = CALC   # CLIP   : EMOJI"
+                            text: "SEARCH"
                             color: Theme.dim
                             font: parent.font
                         }
@@ -642,29 +643,25 @@ Scope {
                 x: 640
                 y: rule.y + 18
                 width: 340
-                height: card.implicitHeight + 40
+                height: cardFrame.head + card.implicitHeight + 32
                 opacity: root.reveal(0.2, 0.4)
 
-                HudFrame {
+                Draft {
+                    id: cardFrame
                     anchors.fill: parent
-                    fill: Theme.surface
+                    still: true
+                    fill: 0.94
+                    title: "SELECTED"
+                    tag: win.pad(win.sel + 1)
                 }
 
                 Column {
                     id: card
 
-                    x: 20
-                    y: 20
-                    width: parent.width - 40
+                    x: cardFrame.margin + 14
+                    y: cardFrame.head + 14
+                    width: parent.width - x - 20
                     spacing: 10
-
-                    Text {
-                        text: "SELECTED // " + win.pad(win.sel + 1)
-                        color: Theme.muted
-                        font.family: Theme.mono
-                        font.pixelSize: 12
-                        font.letterSpacing: 1.5
-                    }
 
                     Text {
                         width: parent.width
@@ -744,44 +741,25 @@ Scope {
                 x: detail.x + detail.width + 20
                 y: detail.y
                 width: 340
-                height: pinCol.implicitHeight + 36
+                height: pinFrame.head + pinCol.implicitHeight + 32
                 opacity: root.reveal(0.25, 0.4)
 
-                HudFrame {
+                Draft {
+                    id: pinFrame
                     anchors.fill: parent
-                    fill: Qt.alpha(Theme.bg, 0.9)
+                    still: true
+                    fill: 0.9
+                    title: "PINNED"
+                    note: win.pinned.length + " / " + win.maxPins
                 }
 
                 Column {
                     id: pinCol
 
-                    x: 20
-                    y: 18
-                    width: parent.width - 40
+                    x: pinFrame.margin + 14
+                    y: pinFrame.head + 14
+                    width: parent.width - x - 20
                     spacing: 10
-
-                    Row {
-                        spacing: 8
-
-                        Text {
-                            id: pinsTitle
-                            text: "PINNED"
-                            color: Theme.head
-                            font.family: Theme.text
-                            font.pixelSize: 15
-                            font.bold: true
-                            font.letterSpacing: 2
-                        }
-
-                        Text {
-                            anchors.baseline: pinsTitle.baseline
-                            text: "// " + win.pinned.length + " / " + win.maxPins
-                            color: Theme.glitch
-                            font.family: Theme.mono
-                            font.pixelSize: 11
-                            font.letterSpacing: 1
-                        }
-                    }
 
                     Note {
                         visible: win.pinned.length === 0
