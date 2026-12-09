@@ -226,8 +226,8 @@ Row {
                     Column {
                         width: media.width - 2 * media.pad - Tokens.px(64) - Tokens.s5
                         spacing: Tokens.s2
-                        Txt { width: parent.width; font.bold: true; elide: Text.ElideRight; text: Media.plain(Media.player ? (Media.player.trackTitle || "UNKNOWN TRACK") : "") }
-                        Txt { width: parent.width; role: "caption"; elide: Text.ElideRight; text: Media.plain(Media.player ? (Media.player.trackArtist || "") : "") }
+                        Txt { width: parent.width; font.bold: true; elide: Text.ElideRight; text: Redact.mask(Media.plain(Media.player ? (Media.player.trackTitle || "UNKNOWN TRACK") : "")) }
+                        Txt { width: parent.width; role: "caption"; elide: Text.ElideRight; text: Redact.mask(Media.plain(Media.player ? (Media.player.trackArtist || "") : "")) }
                         Meter {
                             width: parent.width
                             stretch: true

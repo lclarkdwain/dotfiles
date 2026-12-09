@@ -13,4 +13,7 @@ hl.layer_rule({ match = { namespace = "launcher" }, animation = "popin 80%", blu
 hl.layer_rule({ match = { namespace = "^overdrive-[a-z]+$" }, blur = true, ignore_alpha = 0.3 })
 
 -- overlays drawn in the Draft frame make their own entrance and exit: no slide from the screen edge
-hl.layer_rule({ match = { namespace = "^overdrive-(osd|power|notifications|switcher|keys)$" }, no_anim = true })
+hl.layer_rule({
+    match = { namespace = "^overdrive-(osd|power|notifications|switcher|keys|desktop-hud|desktop-media)$" },
+    no_anim = true,
+})

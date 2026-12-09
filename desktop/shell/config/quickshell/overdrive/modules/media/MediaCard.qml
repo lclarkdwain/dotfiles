@@ -1,4 +1,5 @@
-// Now-playing card on the desktop, bottom left; only while the workspace is empty
+// Now-playing card on the desktop, bottom left, in a Draft frame; only while the workspace is empty. Click it for
+// Today; title and artist are hidden while redacting.
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -28,159 +29,116 @@ PanelWindow {
     Component.onDestruction: if (counted) Media.viewers -= 1
 
     screen: modelData
-    visible: shown || card.present
+    // stays up while the frame switches off
+    visible: shown || frame.present
     anchors.bottom: true
     anchors.left: true
-    margins.left: 28
-    margins.bottom: 28
-    implicitWidth: 400
-    implicitHeight: 176
+    margins.left: 28 - room
+    margins.bottom: 28 - room
+    implicitWidth: 420 + 2 * room
+    implicitHeight: frame.height + 2 * room
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Bottom
     WlrLayershell.namespace: "overdrive-desktop-media"
 
-    Glitch {
-        id: card
+    // room around the frame for its corner marks
+    readonly property int room: 12
 
-        anchors.fill: parent
+    Draft {
+        id: frame
+
+        x: root.room
+        y: root.room
+        width: 420
+        height: head + pad * 0.6 + col.implicitHeight + pad
         shown: root.shown
+        tvOff: true
+        title: "MEDIA"
+        note: Media.player ? (Media.player.identity || "PLAYER").toUpperCase() : ""
+        tag: Media.playing ? "PLAYING" : "PAUSED"
+        sign: Theme.sign.audio
 
-        HudFrame {
+        MouseArea {
             anchors.fill: parent
-            sign: Theme.sign.audio
-            fill: Qt.alpha(Theme.bg, 0.88)
+            cursorShape: Qt.PointingHandCursor
+            onClicked: Panels.toggleDash()
         }
 
-        Row {
-            x: 14
-            y: 10
-            spacing: 10
+        Column {
+            id: col
+            width: parent.width
+            spacing: Tokens.s4
 
-            Text {
-                id: heading
-                text: "MEDIA"
-                color: Theme.head
-                font.family: Theme.text
-                font.pixelSize: 15
-                font.bold: true
-                font.letterSpacing: 2
-            }
+            Row {
+                spacing: Tokens.s5
 
-            Text {
-                anchors.baseline: heading.baseline
-                text: "// " + (Media.playing ? "PLAYING" : "PAUSED")
-                color: Theme.sign.audio
-                font.family: Theme.mono
-                font.pixelSize: 11
-                font.letterSpacing: 1
-            }
-        }
-
-        Item {
-            id: body
-
-            anchors.fill: parent
-            anchors.topMargin: 36
-
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: Panels.toggleDash()
-            }
-
-            Cover {
-                id: cover
-                x: 14
-                y: 0
-                width: 72
-                height: 72
-            }
-
-            Column {
-                x: cover.x + cover.width + 12
-                y: 0
-                width: body.width - x - 14
-                spacing: 2
-
-                Text {
-                    width: parent.width
-                    elide: Text.ElideRight
-                    text: Media.player ? (Media.player.identity || "PLAYER").toUpperCase() : ""
-                    color: Theme.muted
-                    font.family: Theme.mono
-                    font.pixelSize: 11
-                    font.letterSpacing: 1
+                Cover {
+                    width: Tokens.px(64)
+                    height: Tokens.px(64)
                 }
 
-                Text {
-                    width: parent.width
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    text: Media.plain(Media.player ? (Media.player.trackTitle || "UNKNOWN TRACK") : "")
-                    color: Theme.bright
-                    font.family: Theme.ui
-                    font.pixelSize: 16
-                    font.bold: true
-                }
+                Column {
+                    width: col.width - Tokens.px(64) - Tokens.s5
+                    spacing: Tokens.s1
 
-                Text {
-                    width: parent.width
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    text: Media.plain(Media.player ? (Media.player.trackArtist || "") : "")
-                    color: Theme.fg
-                    font.family: Theme.ui
-                    font.pixelSize: 13
-                }
-
-                Item { width: 1; height: 3 }
-
-                Row {
-                    spacing: 6
-
-                    Text {
-                        text: Media.fmt(Media.player ? Media.player.position : 0)
-                        color: Theme.muted
-                        font.family: Theme.mono
-                        font.pixelSize: 10
-                        anchors.verticalCenter: parent.verticalCenter
+                    Txt {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        role: "value"
+                        font.pixelSize: Tokens.px(16)
+                        text: Redact.mask(Media.plain(Media.player ? (Media.player.trackTitle || "UNKNOWN TRACK") : ""))
+                        color: Theme.bright
+                    }
+                    Txt {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        role: "caption"
+                        text: Redact.mask(Media.plain(Media.player ? (Media.player.trackArtist || "") : "").toUpperCase())
+                        color: Qt.alpha(Theme.sign.audio, 0.8)
                     }
 
-                    Seg {
-                        count: 18
-                        value: Media.player && Media.player.length > 0 ? Media.player.position / Media.player.length * 100 : 0
-                        on: Theme.sign.audio
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
+                    Item { width: 1; height: Tokens.s2 }
 
-                    Text {
-                        text: Media.fmt(Media.player ? Media.player.length : 0)
-                        color: Theme.muted
-                        font.family: Theme.mono
-                        font.pixelSize: 10
-                        anchors.verticalCenter: parent.verticalCenter
+                    // elapsed, the track as segments, length
+                    Item {
+                        width: parent.width
+                        height: Tokens.px(14)
+
+                        Txt { id: elapsed; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Media.fmt(Media.player ? Media.player.position : 0); color: Theme.bright }
+                        Meter {
+                            x: elapsed.width + Tokens.s3
+                            width: parent.width - x - length.width - Tokens.s3
+                            anchors.verticalCenter: parent.verticalCenter
+                            count: 32
+                            stretch: true
+                            thickness: Tokens.px(4)
+                            value: Media.player && Media.player.length > 0 ? Media.player.position / Media.player.length * 100 : 0
+                            color: Theme.sign.audio
+                            off: Qt.alpha(Theme.sign.audio, 0.15)
+                        }
+                        Txt { id: length; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Media.fmt(Media.player ? Media.player.length : 0); color: Theme.muted }
                     }
                 }
             }
 
-            MediaControls {
-                anchors.right: parent.right
-                anchors.rightMargin: 14
-                anchors.top: cover.bottom
-                anchors.topMargin: -24
-                spacing: 6
-                buttonWidth: 28
-                buttonHeight: 22
-                glyphSize: 12
-            }
+            Item {
+                width: parent.width
+                height: Tokens.px(26)
 
-            Visualiser {
-                x: 14
-                width: body.width - 28
-                height: 30
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 14
+                Visualiser {
+                    width: parent.width - controls.width - Tokens.s5
+                    height: parent.height
+                }
+                MediaControls {
+                    id: controls
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Tokens.s2
+                    buttonWidth: 28
+                    buttonHeight: 22
+                    glyphSize: 12
+                }
             }
         }
     }
