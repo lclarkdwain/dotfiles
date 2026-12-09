@@ -26,7 +26,7 @@ Page {
             items: g.binds.filter(b => {
                 const hay = (b.label + " " + b.id + " " + b.keys.join(" ") + " " + g.name).toLowerCase();
                 return words.every(w => hay.includes(w));
-            }).map(b => ({ id: b.id, label: b.label.toUpperCase(), keys: b.keys.map(k => k.toUpperCase() + (b.numbered ? " + 1-9" : "")) }))
+            }).map(b => ({ id: b.id, label: b.label.toUpperCase(), keys: b.keys.map(k => KeyNames.caps(k, b.numbered).join(" + ")) }))
         })).filter(g => g.items.length > 0);
     }
     readonly property int count: groups.reduce((n, g) => n + g.items.length, 0)

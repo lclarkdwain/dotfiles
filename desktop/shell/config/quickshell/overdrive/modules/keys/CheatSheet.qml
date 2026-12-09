@@ -11,36 +11,9 @@ Scope {
 
     // written by hypr/keys/binds.lua each time Hyprland loads its config
     readonly property string source: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/overdrive-keybinds.json"
-    readonly property var pretty: ({
-            mouse_down: "WHEEL ↓",
-            mouse_up: "WHEEL ↑",
-            page_down: "PGDN",
-            page_up: "PGUP",
-            super_l: "SUPER",
-            grave: "`",
-            backslash: "\\",
-            slash: "/",
-            minus: "-",
-            equal: "=",
-            comma: ",",
-            period: ".",
-            escape: "ESC",
-            delete: "DEL",
-            backspace: "BKSP",
-            up: "↑",
-            down: "↓",
-            left: "←",
-            right: "→"
-        })
-
-    // one row of key caps per combo; a numbered bind is its modifier plus 1-9
+    // one row of key caps per combo
     function keysOf(keys, numbered) {
-        return keys.map(combo => {
-            const parts = combo.split("+").map(k => k.trim()).filter(k => k !== "").map(k => root.pretty[k.toLowerCase()] || k.toUpperCase()).filter((k, i, all) => k !== all[i - 1]);
-            if (numbered)
-                parts.push("1-9");
-            return parts;
-        });
+        return keys.map(combo => KeyNames.caps(combo, numbered));
     }
 
     // [{ name, items: [{ label, keys: [[cap, ...], ...] }] }]
