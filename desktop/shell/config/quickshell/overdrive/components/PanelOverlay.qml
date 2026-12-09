@@ -12,9 +12,12 @@ PanelWindow {
     // screen dim behind the content; it tears with the content
     property color backdrop: "transparent"
     readonly property bool wanted: Panels.open === name
+    // a Draft frame that makes its own entrance and exit; the overlay then stays up until it has closed
+    property Item frame: null
+    readonly property bool framed: frame !== null
     default property alias content: fx.content
 
-    visible: wanted || fx.present
+    visible: framed ? wanted || frame.present : wanted || fx.present
     Component.onCompleted: {
         if (!Panels.names.includes(name))
             console.warn(`PanelOverlay: "${name}" is missing from Panels.names`);
@@ -48,11 +51,12 @@ PanelWindow {
     Glitch {
         id: fx
         anchors.fill: parent
-        shown: root.wanted
+        shown: root.framed || root.wanted
 
         Rectangle {
             anchors.fill: parent
             color: root.backdrop
+            opacity: root.framed && !root.wanted ? 0 : 1
         }
     }
 }

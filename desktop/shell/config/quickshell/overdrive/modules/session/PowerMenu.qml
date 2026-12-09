@@ -1,4 +1,4 @@
-// Power menu: five tiles; reboot and shut down need a second press to confirm
+// Power menu: five cells of a Draft frame; reboot and shut down need a second press to confirm
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -49,6 +49,7 @@ Scope {
         }
 
         name: "power"
+        frame: menu
         exclusiveKeys: true
         backdrop: Qt.alpha(Theme.crust, 0.9)
 
@@ -94,7 +95,7 @@ Scope {
             anchors.fill: menu
         }
 
-        Column {
+        Draft {
             id: menu
 
             readonly property string up: {
@@ -104,124 +105,53 @@ Scope {
             }
 
             anchors.centerIn: parent
-            spacing: 26
-
-            Column {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 4
-
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "// SESSION : UP " + menu.up
-                    color: Theme.glitch
-                    font.family: Theme.mono
-                    font.pixelSize: 12
-                    font.letterSpacing: 1.5
-                }
-
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "POWER"
-                    color: Theme.head
-                    font.family: Theme.text
-                    font.pixelSize: 34
-                    font.bold: true
-                    font.letterSpacing: 3
-                }
-            }
+            width: Tokens.px(720)
+            height: Tokens.px(170)
+            shown: win.wanted
+            tvOff: true
+            title: "SESSION"
+            tag: "UP " + up
+            sign: Theme.head
+            cells: root.items.length
+            selected: win.sel
 
             Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 16
-
                 Repeater {
                     model: root.items
 
                     Item {
-                        id: tile
+                        id: cell
 
                         required property var modelData
                         required property int index
                         readonly property bool cur: index === win.sel
                         readonly property bool armed: index === win.armed
-                        // the sign's colour: coral for reboot and shut down, cyan otherwise, red once armed
-                        readonly property color sign: armed ? Theme.alert : modelData.danger ? Theme.glitch : Theme.accent
+                        readonly property color ink: armed || modelData.danger ? Theme.glitch : cur ? Theme.bright : Theme.fg
 
-                        width: 180
-                        height: 220
+                        width: menu.cellWidth
+                        height: menu.height - menu.head - 2
 
-                        Chamfer {
-                            anchors.fill: parent
-                            topRight: 16
-                            bottomLeft: 16
-                            fill: tile.cur ? Theme.surface : Qt.alpha(Theme.bg, 0.9)
-                            stroke: tile.armed ? Theme.alert : tile.cur ? tile.sign : Theme.line
+                        Txt {
+                            x: Tokens.s3
+                            y: Tokens.s2
+                            role: "caption"
+                            text: cell.modelData.key
+                            color: cell.cur ? Theme.head : Qt.alpha(Theme.head, 0.6)
                         }
-
-                        Hatch {
-                            visible: tile.armed
-                            x: 18
-                            y: parent.height - 22
-                            width: parent.width - 36
-                            height: 8
-                            gap: 6
-                            lineWidth: 2
-                            stripe: Theme.alert
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: parent.height * 0.24
+                            text: cell.modelData.glyph
+                            color: cell.ink
+                            font.family: Theme.icon
+                            font.pixelSize: Tokens.px(28)
                         }
-
-                        Rectangle {
-                            x: 14
-                            y: 14
-                            width: 26
-                            height: 26
-                            color: tile.armed ? Theme.alert : tile.cur ? tile.sign : "transparent"
-                            border.color: tile.armed ? Theme.alert : tile.cur ? tile.sign : Theme.line
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: tile.modelData.key
-                                color: tile.cur || tile.armed ? Theme.bg : Theme.accent
-                                font.family: Theme.mono
-                                font.pixelSize: 14
-                            }
-                        }
-
-                        Neon {
-                            anchors.fill: parent
-                            lit: tile.cur && !tile.armed
-                            buzz: tile.armed
-                            color: tile.sign
-
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                y: 66
-                                text: tile.modelData.glyph
-                                color: tile.armed ? Theme.alert : tile.modelData.danger ? Theme.glitch : tile.cur ? Theme.bright : Theme.fg
-                                font.family: Theme.icon
-                                font.pixelSize: 36
-                            }
-
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                y: 150
-                                text: tile.armed ? tile.modelData.label + "?" : tile.modelData.label
-                                color: tile.armed ? Theme.alert : tile.modelData.danger ? Theme.glitch : tile.cur ? Theme.bright : Theme.fg
-                                font.family: Theme.text
-                                font.pixelSize: 18
-                                font.bold: true
-                                font.letterSpacing: 2
-                            }
-
-                            Text {
-                                visible: tile.armed
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                y: 176
-                                text: "PRESS AGAIN"
-                                color: Theme.alert
-                                font.family: Theme.mono
-                                font.pixelSize: 11
-                                font.letterSpacing: 2
-                            }
+                        Txt {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: parent.height * 0.66
+                            role: "label"
+                            text: cell.armed ? "PRESS AGAIN" : cell.modelData.label
+                            color: cell.ink
                         }
 
                         MouseArea {
@@ -229,24 +159,25 @@ Scope {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onEntered: {
-                                win.sel = tile.index;
-                                if (win.armed !== tile.index)
+                                win.sel = cell.index;
+                                if (win.armed !== cell.index)
                                     win.armed = -1;
                             }
-                            onClicked: win.run(tile.index)
+                            onClicked: win.run(cell.index)
                         }
                     }
                 }
             }
+        }
 
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "[← →] PICK   [ENTER] RUN   [L O S R P] DIRECT   [ESC] CLOSE"
-                color: Theme.glitch
-                font.family: Theme.mono
-                font.pixelSize: 12
-                font.letterSpacing: 1
-            }
+        Txt {
+            anchors.horizontalCenter: menu.horizontalCenter
+            anchors.top: menu.bottom
+            anchors.topMargin: Tokens.s5
+            visible: win.wanted
+            role: "caption"
+            text: "← → PICK  ·  ENTER RUN  ·  L O S R P DIRECT  ·  ESC CLOSE"
+            color: Qt.alpha(Theme.head, 0.6)
         }
     }
 }
