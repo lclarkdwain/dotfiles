@@ -30,6 +30,8 @@ Item {
     readonly property bool hovered: hover.hovered
     readonly property bool lit: interactive && hovered
     property real flicker: 1
+    // the border visualiser's lift with the bass, 0..1: lines and glow only, so the content stays readable
+    readonly property real surge: Config.bar.visualiserBorders && Media.playing ? Media.pulse : 0
 
     signal clicked(var mouse)
     signal wheeled(var wheel)
@@ -40,7 +42,7 @@ Item {
     readonly property real c: 7
     readonly property real w: width
     readonly property real h: height
-    readonly property color line: Qt.alpha(lit ? Qt.lighter(sign, 1.35) : sign, (lit ? 0.95 : 0.55) * flicker)
+    readonly property color line: Qt.alpha(lit ? Qt.lighter(sign, 1.35) : surge > 0 ? Qt.lighter(sign, 1 + 0.35 * surge) : sign, Math.max(lit ? 0.95 : 0.55, 0.55 + 0.45 * surge) * flicker)
     readonly property real head: headW >= 0 ? headW : Math.min(w * 0.4, 44)
     readonly property real headAt: headX >= 0 ? headX : c
 
@@ -157,7 +159,7 @@ Item {
         layer.effect: MultiEffect {
             shadowEnabled: true
             shadowColor: root.sign
-            shadowOpacity: root.lit ? 0.9 : 0.55
+            shadowOpacity: root.lit ? 0.9 : 0.55 + 0.4 * root.surge
             shadowBlur: 0.5
             shadowHorizontalOffset: 0
             shadowVerticalOffset: 0
@@ -170,7 +172,7 @@ Item {
             ShapePath {
                 fillColor: "transparent"
                 strokeColor: root.line
-                strokeWidth: 1
+                strokeWidth: 1 + 0.5 * root.surge
                 PathPolyline { path: root.outline(0.5) }
             }
             // hatching in the cut bottom-right corner
@@ -188,7 +190,7 @@ Item {
             x: root.headAt
             width: root.head
             height: 3
-            color: Qt.alpha(root.sign, 0.9 * root.flicker)
+            color: Qt.alpha(root.surge > 0 ? Qt.lighter(root.sign, 1 + 0.4 * root.surge) : root.sign, 0.9 * root.flicker)
             Behavior on x { NumberAnimation { duration: Tokens.move; easing.type: Easing.OutCubic } }
             Behavior on width { NumberAnimation { duration: Tokens.move; easing.type: Easing.OutCubic } }
         }

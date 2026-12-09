@@ -61,7 +61,9 @@ Singleton {
                 property bool bt: true
                 property bool bat: true
                 // audio waveform behind the clock while something plays
-                property bool visualiser: true
+                property bool visualiser: false
+                // island borders pulsing with the bass while something plays
+                property bool visualiserBorders: true
             }
 
             // colour scheme: a file in ~/.config/overdrive/schemes, or "dynamic" for the wallpaper's colours

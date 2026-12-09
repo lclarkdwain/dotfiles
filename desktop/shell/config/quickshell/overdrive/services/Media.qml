@@ -14,6 +14,20 @@ Singleton {
     property int viewers: 0
     property var levels: []
 
+    // for the border visualiser: how far the bass rises above its recent average, 0..1, so each hit stands out
+    // and the borders settle between hits; quick to rise, slower to fall
+    property real pulse: 0
+    property real bassAvg: 0
+    onLevelsChanged: {
+        if (!Config.bar.visualiserBorders || levels.length < 8) {
+            pulse = 0;
+            return;
+        }
+        const e = levels.slice(0, 8).reduce((a, b) => a + b, 0) / 800, d = Math.max(0, e - bassAvg);
+        pulse += (Math.min(1, d / 0.12) - pulse) * (d / 0.12 > pulse ? 0.6 : 0.2);
+        bassAvg += (e - bassAvg) * 0.04;
+    }
+
     readonly property var players: Mpris.players.values
     // the picked player, else the first one playing, else the first one
     readonly property var player: players.length === 0 ? null : players.find(p => pick !== "" && p.dbusName === pick) ?? players.find(p => p.isPlaying) ?? players[0]

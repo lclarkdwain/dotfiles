@@ -82,9 +82,9 @@ void main() {
         float al = x < 0.5 ? mix(0.8, 0.9, t) : mix(0.9, 0.8, u);
         col = over(col, c, al);
     }
-    // scanlines: every third row dimmed by the background
+    // scanlines: every third row of the waveform dimmed by the background; the clear area stays clear
     if (mod(floor(p.y), 3.0) == 1.0)
-        col = over(col, bg.rgb, 0.55);
+        col.rgb = mix(col.rgb, bg.rgb, 0.55);
 
     fragColor = vec4(col.rgb * col.a, col.a) * qt_Opacity;
 }

@@ -18,10 +18,10 @@ Item {
     SystemClock { id: clock; precision: SystemClock.Minutes }
     SystemClock { id: recClock; enabled: Recorder.recording; precision: SystemClock.Seconds }
 
-    // Sensors feeds the Spine; Media's viewer count runs cava while the visualiser is on
+    // Sensors feeds the Spine; Media's viewer count runs cava while either visualiser is on
     property bool counted: false
     function syncViewer() {
-        const want = Config.bar.visualiser;
+        const want = Config.bar.visualiser || Config.bar.visualiserBorders;
         if (want === counted)
             return;
         Media.viewers += want ? 1 : -1;
@@ -39,6 +39,7 @@ Item {
     Connections {
         target: Config.bar
         function onVisualiserChanged() { root.syncViewer(); }
+        function onVisualiserBordersChanged() { root.syncViewer(); }
     }
 
     // the long links: layered wires between the groups
