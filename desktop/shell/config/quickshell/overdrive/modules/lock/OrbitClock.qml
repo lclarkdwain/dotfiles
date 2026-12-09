@@ -193,6 +193,8 @@ Item {
                     visible: sky.day
                     x: sky.body.x
                     y: sky.body.y
+                    scale: root.u
+                    transformOrigin: Item.TopLeft
                     Rectangle { x: -13; y: -13; width: 26; height: 26; radius: 13; color: "transparent"; border.color: Qt.alpha(Theme.glitch, 0.4); border.width: 1 }
                     Rectangle { x: -7; y: -7; width: 14; height: 14; radius: 7; color: Theme.glitch }
                     Repeater {
@@ -212,15 +214,18 @@ Item {
                 Canvas {
                     id: moon
                     visible: !sky.day
-                    x: sky.body.x - 13
-                    y: sky.body.y - 13
-                    width: 26
-                    height: 26
+                    x: sky.body.x - width / 2
+                    y: sky.body.y - height / 2
+                    width: Math.ceil(26 * root.u)
+                    height: width
                     property real phase: sky.phase
                     onPhaseChanged: requestPaint()
+                    onWidthChanged: requestPaint()
                     onPaint: {
                         const g = getContext("2d"), r = 8, cx = 13, cy = 13;
-                        g.clearRect(0, 0, width, height);
+                        g.reset();
+                        // drawn on a 26px grid, scaled to the clock's size
+                        g.scale(width / 26, height / 26);
                         // the outer ring, as the sun's, and the dark side near black inside a faint outline
                         g.strokeStyle = Qt.alpha(Theme.fg, 0.35);
                         g.lineWidth = 1;
@@ -257,7 +262,7 @@ Item {
                     // coral by day; white at night, since the moonlight teal is too close to the lines
                     readonly property color tone: sky.day ? Theme.glitch : Theme.bright
                     visible: Weather.ready
-                    x: sky.body.x + 22
+                    x: sky.body.x + 22 * root.u
                     y: sky.body.y - height / 2
                     layer.enabled: true
                     layer.effect: MultiEffect {

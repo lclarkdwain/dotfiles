@@ -15,6 +15,8 @@ Item {
     required property var stats
     property bool preview: false
     readonly property date now: clock.date
+    // the clock, its orbit and the passphrase size to the screen's height, 1080 being the reference
+    readonly property real fit: Math.max(0.7, Math.min(1.6, height / 1080))
 
     signal closePreview
 
@@ -210,7 +212,7 @@ Item {
             OrbitHalo {
                 id: halo
                 anchors.centerIn: lockDial
-                width: 820
+                width: 820 * root.fit
                 height: 820
                 sign: lockDial.hot
                 turns: [root.turn(0), root.turn(1), root.turn(2)]
@@ -220,9 +222,9 @@ Item {
             OrbitClock {
                 id: lockDial
                 x: (parent.width - width) / 2
-                y: parent.height * 0.5 - height / 2 - 80
-                width: 680
-                height: 680
+                y: parent.height * 0.5 - height / 2 - 80 * root.fit
+                width: 680 * root.fit
+                height: 680 * root.fit
                 now: root.now
                 auth: root.auth
                 turns: [root.turn(4), root.turn(5), root.turn(6)]
@@ -234,17 +236,17 @@ Item {
             // the music round the clock's rim, gone once the breakdown starts
             RimWave {
                 anchors.centerIn: lockDial
-                width: lockDial.width + 120
+                width: lockDial.width + 120 * root.fit
                 height: width
                 inner: lockDial.width / 640 * 300 + 3
-                reach: 30
+                reach: 30 * root.fit
                 tone: lockDial.hot
                 visible: Media.playing && Media.levels.length > 0
                 opacity: 1 - root.clamp01((root.t - 1.4) / 0.3)
             }
             Atomize {
                 anchors.centerIn: lockDial
-                width: lockDial.width + 44
+                width: lockDial.width + 44 * root.fit
                 height: width
                 progress: root.dust(3)
                 tint: lockDial.hot
@@ -258,7 +260,9 @@ Item {
             PassFrame {
                 id: pass
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: lockDial.y + lockDial.height / 2 + halo.height / 2 + 6
+                y: lockDial.y + lockDial.height / 2 + halo.height / 2 + 6 * root.fit
+                scale: root.fit
+                transformOrigin: Item.Top
                 auth: root.auth
                 caps: root.stats.caps
                 away: root.t > 0.15
@@ -297,7 +301,7 @@ Item {
                     x: 330
                     y: 22
                     // stops short of the orbit
-                    width: Math.max(0, parent.width / 2 - 430 - 330)
+                    width: Math.max(0, parent.width / 2 - 430 * root.fit - 330)
                     height: 1
                     color: Qt.alpha(Theme.accent, 0.18)
                     Repeater {
