@@ -48,6 +48,9 @@ type Env struct {
 	Baseline *Baseline          // what is normal on this machine; nil until --save-baseline
 	Modules  []*manifest.Module // the host's enabled modules; nil when they cannot be resolved
 	Checkout string             // the dev-mode checkout; empty in release mode or without a host file
+	// Extensions is how many the host lists; ExtensionProblems why each skipped one could not load.
+	Extensions        int
+	ExtensionProblems []string
 }
 
 type Check struct {

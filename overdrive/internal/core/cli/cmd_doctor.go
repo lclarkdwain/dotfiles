@@ -130,7 +130,8 @@ func (env *Env) doctorEnv(st *doctor.State) *doctor.Env {
 		name = u.Username
 	}
 	mods, checkout := env.enabledModules()
-	return &doctor.Env{Ctx: env.Ctx, Roots: env.Roots, Run: env.Run, Now: time.Now, UID: os.Getuid(), User: name, Baseline: st.Baseline, Modules: mods, Checkout: checkout}
+	return &doctor.Env{Ctx: env.Ctx, Roots: env.Roots, Run: env.Run, Now: time.Now, UID: os.Getuid(), User: name, Baseline: st.Baseline, Modules: mods, Checkout: checkout,
+		Extensions: env.extensions, ExtensionProblems: env.extSkipped}
 }
 
 // enabledModules resolves the host's modules for the checks that compare against them, and names

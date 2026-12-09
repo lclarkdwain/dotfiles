@@ -41,6 +41,7 @@ func (env *Env) loadModules(h *manifest.Host, dir, checkout string, lenient bool
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	env.extensions, env.extSkipped = len(names), nil
 	var clones []string
 	for _, n := range names {
 		p := env.extensionPath(n, h.Extensions[n])
@@ -57,6 +58,7 @@ func (env *Env) loadModules(h *manifest.Host, dir, checkout string, lenient bool
 			return nil, err
 		}
 		env.Out.Note("warn", "extension %s skipped: %v", n, err)
+		env.extSkipped = append(env.extSkipped, err.Error())
 	}
 	if err := env.checkExtensions(repo, checkout, clones); err != nil {
 		return nil, err
