@@ -76,6 +76,17 @@ Item {
         lights: false
     }
 
+    readonly property real clockMid: centre.x + clockIsland.x + clockIsland.width / 2
+
+    // the disk lane lights from the clock outward with the music's loudness
+    LaneMeter {
+        anchors.fill: parent
+        lane: 41.5
+        centre: root.clockMid
+        level: Media.loud
+        active: Config.bar.visualiserBorders && Media.playing && Media.levels.length > 0
+    }
+
     GlitchVisualiser {
         visible: Config.bar.visualiser && Media.playing
         x: centre.x + clockIsland.x + clockIsland.width / 2 - width / 2

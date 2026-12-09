@@ -18,11 +18,16 @@ Singleton {
     // and the borders settle between hits; quick to rise, slower to fall
     property real pulse: 0
     property real bassAvg: 0
+    property real loud: 0
     onLevelsChanged: {
         if (!Config.bar.visualiserBorders || levels.length < 8) {
             pulse = 0;
+            loud = 0;
             return;
         }
+        // overall loudness for the lane meter: quick to rise, slower to fall
+        const all = Math.min(1, levels.reduce((a, b) => a + b, 0) / levels.length / 100 * 1.1);
+        loud += (all - loud) * (all > loud ? 0.3 : 0.07);
         const e = levels.slice(0, 8).reduce((a, b) => a + b, 0) / 800, d = Math.max(0, e - bassAvg);
         pulse += (Math.min(1, d / 0.12) - pulse) * (d / 0.12 > pulse ? 0.6 : 0.2);
         bassAvg += (e - bassAvg) * 0.04;

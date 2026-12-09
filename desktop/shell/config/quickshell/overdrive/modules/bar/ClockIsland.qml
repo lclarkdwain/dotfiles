@@ -1,8 +1,6 @@
-// The clock as the bar's hero island: a seconds strip filling along the bottom edge each minute, and an
-// echo frame overlapping two corners
+// The clock as the bar's hero island, with an echo frame overlapping two corners
 import QtQuick
 import QtQuick.Shapes
-import Quickshell
 import qs.theme
 
 Island {
@@ -10,8 +8,6 @@ Island {
 
     pad: 16
     spacing: 10
-
-    SystemClock { id: tick; precision: SystemClock.Seconds }
 
     // echo frame: up-left and down-right, overlapping the frame's corners
     Shape {
@@ -33,22 +29,4 @@ Island {
             }
         }
     }
-
-    // seconds, one segment each, along the bottom edge
-    Row {
-        parent: root
-        x: 10
-        y: root.height - 5
-        spacing: 1
-        Repeater {
-            model: 60
-            Rectangle {
-                required property int index
-                width: Math.max(1, (root.width - 20 - 59) / 60)
-                height: 2
-                color: index <= tick.date.getSeconds() ? Qt.alpha(root.sign, 0.85) : Qt.alpha(root.sign, 0.14)
-            }
-        }
-    }
-
 }
