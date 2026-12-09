@@ -10,6 +10,9 @@ Item {
 
     property var down: []
     property var up: []
+    // bytes per second shown in the readouts
+    property real rateIn: Sensors.rxRate
+    property real rateOut: Sensors.txRate
     property color sign: Theme.accent
     property int samples: 60
     readonly property real readW: Tokens.px(112)
@@ -19,9 +22,9 @@ Item {
     height: Tokens.px(96)
 
     Txt { y: Tokens.s1; role: "caption"; text: "↓ IN"; color: Qt.alpha(root.sign, 0.8) }
-    Txt { y: Tokens.px(14); role: "value"; font.pixelSize: Tokens.px(22); text: Sensors.bytes(Sensors.rxRate); color: Theme.bright }
+    Txt { y: Tokens.px(14); role: "value"; font.pixelSize: Tokens.px(22); text: Sensors.bytes(root.rateIn); color: Theme.bright }
     Txt { y: Tokens.px(50); role: "caption"; text: "↑ OUT"; color: Qt.alpha(root.sign, 0.8) }
-    Txt { y: Tokens.px(63); role: "value"; font.pixelSize: Tokens.px(22); text: Sensors.bytes(Sensors.txRate); color: Theme.fg }
+    Txt { y: Tokens.px(63); role: "value"; font.pixelSize: Tokens.px(22); text: Sensors.bytes(root.rateOut); color: Theme.fg }
 
     Canvas {
         id: plot

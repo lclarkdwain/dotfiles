@@ -3,6 +3,7 @@ import QtQuick
 import qs.components
 import qs.services
 import qs.theme
+import "../hud"
 
 Row {
     id: root
@@ -417,17 +418,17 @@ Row {
             width: parent.width
             title: "NETWORK"
             sign: Theme.sign.network
-            headerRight: Txt { role: "caption"; text: "↓ " + root.m.bytes(root.m.rx) + "  ↑ " + root.m.bytes(root.m.tx) }
             Column {
                 width: parent.width
                 spacing: Tokens.s3
-                // download filled, upload as a line over it, both on one scale
-                Item {
+                // the HUD's trace: download above the axis, upload below, so they never overlap
+                NetTrace {
                     width: parent.width
-                    height: Tokens.px(40)
-                    readonly property real peak: Math.max(1024, ...root.m.rxHistory, ...root.m.txHistory)
-                    Graph { anchors.fill: parent; max: parent.peak; values: root.m.rxHistory; stroke: Theme.sign.network; fill: Qt.alpha(Theme.sign.network, 0.12) }
-                    Graph { anchors.fill: parent; max: parent.peak; values: root.m.txHistory; stroke: Theme.bright; fill: "transparent" }
+                    down: root.m.rxHistory
+                    up: root.m.txHistory
+                    rateIn: root.m.rx
+                    rateOut: root.m.tx
+                    sign: Theme.sign.network
                 }
                 Repeater {
                     model: Math.min(4, root.m.nets.length)
