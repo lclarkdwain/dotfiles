@@ -19,7 +19,9 @@ Scope {
             hover: Panels.dashHover
             screenName: Panels.dashScreen
             anchorX: Panels.dashAnchorX
-            anchorBottom: Panels.dashAnchorBottom
+            // below the floating row when it shows, chained to it
+            anchorBottom: Math.max(Panels.dashAnchorBottom, Panels.rowBottoms[modelData.name] || 0)
+            hitTop: Panels.dashAnchorBottom
             title: "TODAY"
             subtitle: Qt.formatDate(clock.date, "ddd dd.MM").toUpperCase()
             // the dial brings its own rings; an orbit behind it would clash

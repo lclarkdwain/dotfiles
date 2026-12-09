@@ -19,6 +19,8 @@ PanelWindow {
     property string screenName: ""
     property real anchorX: -1
     property real anchorBottom: 38
+    // where the hover zone starts, when the tether hangs from something below the island
+    property real hitTop: anchorBottom
     property string title: ""
     property string subtitle: ""
     property color sign: Theme.accent
@@ -50,7 +52,7 @@ PanelWindow {
     Item {
         id: hit
         x: card.x
-        y: root.anchorBottom
+        y: root.hitTop
         width: card.width
         height: card.y + card.height - y
     }
@@ -73,7 +75,7 @@ PanelWindow {
         HoloCard {
             id: card
             x: root.cardX
-            y: 56
+            y: Math.max(56, root.anchorBottom + 18)
             width: implicitWidth
             // before the body loads, a stand-in size keeps the card sensible
             implicitWidth: (body.item ? body.item.width : 1000) + 2 * Tokens.s6

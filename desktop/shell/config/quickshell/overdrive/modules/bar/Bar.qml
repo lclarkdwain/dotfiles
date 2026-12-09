@@ -29,7 +29,15 @@ Scope {
             id: islandBar
             anchors.fill: parent
             barScreen: bar.screen
+            rowDots: floatRow.active ? floatRow.dots : []
         }
+    }
+
+    FloatRow {
+        id: floatRow
+        screen: root.modelData
+        centreX: islandBar.clockMid
+        clockBottom: islandBar.clockBottom
     }
 
     // clicks pass straight through to the bar

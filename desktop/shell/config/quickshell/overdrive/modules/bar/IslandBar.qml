@@ -1,5 +1,5 @@
 // The bar as one circuit of islands: logo, workspaces and tray left; updates, clock and reboot centred;
-// alerts, toggles that are on, media, CPU/MEM, NET, BT, VOL, BAT and power right. The
+// toggles that are on, CPU/MEM, NET, BT, VOL, BAT and power right; alerts and media float below in FloatRow. The
 // groups are joined by layered wires, and network and disk activity travel the Spine edge to edge.
 import QtQuick
 import Quickshell
@@ -11,12 +11,13 @@ Item {
     id: root
 
     property var barScreen: null
+    // FloatRow's active islands' colours, for the clock's header-bar segments
+    property var rowDots: []
     readonly property string screenName: barScreen ? barScreen.name : ""
 
     implicitHeight: 44
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
-    SystemClock { id: recClock; enabled: Recorder.recording; precision: SystemClock.Seconds }
 
     // Sensors feeds the Spine; Media's viewer count runs cava while the visualiser is on
     property bool counted: false
@@ -45,17 +46,6 @@ Item {
     Trace { x0: left.x + left.width; x1: centre.x; y0: 6 + left.laneY; sign: Theme.accent }
     Trace { x0: centre.x + centre.width; x1: right.x; y0: 6 + right.laneY; sign: Theme.accent }
 
-    // the right group's width without the track title, to tell whether the title fits
-    readonly property real rightRest: {
-        let w = 0;
-        for (let i = 0; i < right.items.children.length; i++) {
-            const k = right.items.children[i];
-            if (k !== mediaIsland && k.visible)
-                w += k.implicitWidth + right.spacing;
-        }
-        return w;
-    }
-
     // every visible island in bar coordinates, left to right, for the signal path
     readonly property var islands: {
         const out = [];
@@ -76,6 +66,7 @@ Item {
     }
 
     readonly property real clockMid: centre.x + clockIsland.x + clockIsland.width / 2
+    readonly property real clockBottom: centre.y + clockIsland.y + clockIsland.height
 
     // the disk lane lights from the clock outward with the music's loudness
     LaneMeter {
@@ -129,11 +120,33 @@ Item {
         ClockIsland {
             id: clockIsland
             interactive: true
-            onClicked: {
+            // a right-click opens the floating row while it has something
+            onClicked: m => {
+                if (m.button === Qt.RightButton) {
+                    if (root.rowDots.length > 0)
+                        Panels.toggleRow(root.screenName);
+                    return;
+                }
                 Panels.clockAt(clockIsland);
                 Panels.toggleDash();
             }
             onHoveredChanged: Panels.hoverClock(root.screenName, hovered, clockIsland)
+            // a header-bar segment per floating island, on the top edge by the right corner, drawn like the header bar
+            Row {
+                parent: clockIsland
+                x: clockIsland.width - 8 - width
+                y: 0
+                spacing: 2
+                Repeater {
+                    model: root.rowDots
+                    Rectangle {
+                        required property color modelData
+                        width: 8
+                        height: 3
+                        color: Qt.alpha(clockIsland.surge > 0 ? Qt.lighter(modelData, 1 + 0.4 * clockIsland.surge) : modelData, 0.9 * clockIsland.flicker)
+                    }
+                }
+            }
             Text { text: Qt.formatDateTime(clock.date, Config.timeFormat); color: Theme.bright; style: Text.Outline; styleColor: Theme.bg; font.family: Theme.ui; font.pixelSize: 20; font.bold: true; font.letterSpacing: 2; anchors.verticalCenter: parent.verticalCenter }
             Text { text: Qt.formatDateTime(clock.date, "ddd dd.MM").toUpperCase(); color: Theme.fg; style: Text.Outline; styleColor: Theme.bg; font.family: Theme.ui; font.pixelSize: 13; font.bold: true; font.letterSpacing: 1; anchors.verticalCenter: parent.verticalCenter }
         }
@@ -151,51 +164,6 @@ Item {
         id: right
         x: root.width - width - 8
         y: 6
-
-        // alerts: a click stops the recording or mutes the mic
-        Island {
-            visible: Recorder.recording || Privacy.mic || Privacy.screen
-            sign: Recorder.recording ? Theme.alert : Theme.warn
-
-            AlertSegment {
-                visible: Recorder.recording
-                onClicked: Recorder.run([])
-                BarAlert { text: "REC " + Recorder.elapsed(recClock.date.getTime()); anchors.verticalCenter: parent.verticalCenter }
-            }
-            AlertDivider { visible: Recorder.recording && (Privacy.mic || Privacy.screen) }
-            AlertSegment {
-                visible: Privacy.mic
-                onClicked: Audio.toggleMicMute()
-                Key { text: Audio.micMuted ? "MIC OFF" : "MIC" }
-                Value { width: Math.min(implicitWidth, 140); elide: Text.ElideRight; text: Privacy.micApps; color: Audio.micMuted ? Theme.dim : Theme.warn }
-            }
-            AlertDivider { visible: Privacy.mic && Privacy.screen }
-            AlertSegment {
-                visible: Privacy.screen
-                Key { text: "SCREEN" }
-                Value { text: "SHARED"; color: Theme.warn }
-            }
-        }
-
-        // the track title; it drops out first when the right side would reach the centre
-        Island {
-            id: mediaIsland
-            visible: Config.bar.media && Media.player !== null && root.width - 8 - root.rightRest - implicitWidth > centre.x + centre.width + 60
-            interactive: true
-            sign: Theme.sign.audio
-            onClicked: Panels.toggleDash()
-            Key { text: Media.playing ? "PLAY" : "PAUSE" }
-            Text {
-                width: Math.min(implicitWidth, 180)
-                elide: Text.ElideRight
-                text: Media.plain(Media.player ? (Media.player.trackTitle || Media.player.identity || "") : "")
-                textFormat: Text.PlainText
-                color: Theme.fg
-                font.family: Theme.text
-                font.pixelSize: 12
-                anchors.verticalCenter: parent.verticalCenter
-            }
-        }
 
         Island {
             visible: Toggles.dnd || Toggles.keepAwake || Toggles.gameMode || Toggles.redact || Vpn.active !== null

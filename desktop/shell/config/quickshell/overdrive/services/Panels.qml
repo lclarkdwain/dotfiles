@@ -24,6 +24,17 @@ Singleton {
     // the clock's centre x and bottom on its screen, for Today's tether; x -1 before any clock reported it
     property real dashAnchorX: -1
     property real dashAnchorBottom: 38
+    // the screen whose floating row a right-click on the clock opened, "" for none
+    property string rowScreen: ""
+    function toggleRow(screen) {
+        rowScreen = rowScreen === screen ? "" : screen;
+    }
+    // each screen's floating row bottom, 0 while hidden: Today hangs below it
+    property var rowBottoms: ({})
+    function setRowBottom(screen, bottom) {
+        if ((rowBottoms[screen] || 0) !== bottom)
+            rowBottoms = Object.assign({}, rowBottoms, { [screen]: bottom });
+    }
 
     // the bar's clock opens the dashboard on hover; the screen's bottom-right corner opens Controls
     readonly property HoverOpen dashHover: HoverOpen {
