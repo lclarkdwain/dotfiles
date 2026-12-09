@@ -53,9 +53,11 @@ PanelWindow {
         y: root.anchorBottom
         width: card.width
         height: card.y + card.height - y
-        HoverHandler {
-            onHoveredChanged: root.hover.panelHovered = hovered
-        }
+    }
+
+    // on the window, an ancestor of the card: on a sibling, a click inside the card ended the hover and closed it
+    HoverHandler {
+        onHoveredChanged: root.hover.panelHovered = hovered
     }
 
     Item {
