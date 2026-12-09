@@ -1,6 +1,6 @@
 pragma Singleton
 // Everything the system monitor shows: per-thread CPU load and clocks, every temperature sensor, RAPL and
-// battery power, memory and pressure, disks, networks, both GPUs, limits and throttling. Collects only while
+// battery power, memory and pressure, disks, networks, both GPUs, fans, limits and throttling. Collects only while
 // viewed. One long-lived sampler greps every file once a second, so a sample costs two forks, not dozens.
 import QtQuick
 import Quickshell
@@ -18,6 +18,8 @@ Singleton {
     property string cpuModel: ""
     // per thread: { type: "P" | "E", core, maxFreq (MHz) }
     property var threadInfo: []
+    // P- and E-cores; false on a CPU whose cores are all alike
+    property bool hybrid: false
     // [{ group, label, path, crit }]
     property var sensors: []
     // { name, path }
@@ -28,11 +30,21 @@ Singleton {
     property int igpuMax: 0
     property string profilePath: ""
     property string fanPath: ""
+    // [{ label, path }]: board fans that were spinning at start; unused headers read 0
+    property var fans: []
     property var limits: ({})
     property string governor: ""
     property string epp: ""
     property string driver: ""
-    property string nvidiaPath: ""
+    // the discrete GPU, or the AMD card with the most VRAM: "nvidia" or "amd"
+    property string gpuVendor: ""
+    property string gpuPath: ""
+    property string gpuHwmon: ""
+    property string gpuName: ""
+    property int gpuMaxClock: 0
+    // edge, junction and memory limits of an AMD card
+    property var gpuCrit: []
+    readonly property bool hasThrottle: files.indexOf("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count") >= 0
     property var files: []
     // longest first, so a name never matches as the prefix of a longer one
     readonly property var byLength: files.slice().sort((a, b) => b.length - a.length)
@@ -59,6 +71,7 @@ Singleton {
     property var bat: ({})
     property string profile: ""
     property string fanMode: ""
+    property var fanRpm: []
     property var throttle: ({ pkg: 0, core: 0 })
     property var mem: ({})
     property var memHistory: []
@@ -111,10 +124,19 @@ Singleton {
             for h in /sys/class/hwmon/hwmon*; do
                 name=$(cat $h/name)
                 case $name in
+                k10temp|zenpower) for l in $h/temp*_label; do echo "sensor=CPU|$(cat $l)|\${l%_label}_input|"; done ;;
+                asusec|nct67*|it87*|gigabyte_wmi)
+                    for i in $h/temp*_input; do
+                        cat $i >/dev/null 2>&1 && echo "sensor=BOARD|$(cat \${i%_input}_label 2>/dev/null || echo \${i##*/})|$i|"
+                    done
+                    for i in $h/fan*_input; do
+                        [ "$(cat $i 2>/dev/null || echo 0)" -gt 0 ] && echo "rpm=$(cat \${i%_input}_label 2>/dev/null || echo \${i##*/})|$i"
+                    done ;;
                 coretemp) for l in $h/temp*_label; do echo "sensor=CPU|$(cat $l)|\${l%_label}_input|$(cat \${l%_label}_crit 2>/dev/null)"; done ;;
-                nvme) m=$(cat $h/device/model 2>/dev/null | sed 's/[[:space:]]*$//'); for l in $h/temp*_label; do echo "sensor=NVME|$m $(cat $l)|\${l%_label}_input|$(cat \${l%_label}_crit 2>/dev/null)"; done ;;
+                nvme) b=$(ls -d $h/device/nvme*n[0-9]* 2>/dev/null | head -n1); m=\${b##*/}; for l in $h/temp*_label; do echo "sensor=NVME|$m $(cat $l)|\${l%_label}_input|$(cat \${l%_label}_crit 2>/dev/null)"; done ;;
                 spd5118) echo "sensor=MEMORY|DIMM|$h/temp1_input|$(cat $h/temp1_crit 2>/dev/null)" ;;
                 acpitz) echo "sensor=BOARD|ACPI|$h/temp1_input|" ;;
+                iwlwifi*) echo "sensor=NET|Wi-Fi|$h/temp1_input|" ;;
                 esac
             done
             for r in /sys/class/powercap/intel-rapl:0 /sys/class/powercap/intel-rapl:0:*; do
@@ -124,7 +146,20 @@ Singleton {
             for g in /sys/class/drm/card[0-9]; do
                 [ -e $g/gt_act_freq_mhz ] && echo "igpu=$g|$(cat $g/gt_RP0_freq_mhz 2>/dev/null || cat $g/gt_max_freq_mhz)" && break
             done
-            for d in /sys/bus/pci/drivers/nvidia/0000:*; do [ -e $d ] && echo "nvidia=$d" && break; done
+            g=
+            for d in /sys/bus/pci/drivers/nvidia/0000:*; do [ -e $d ] && g=$d && echo "gpu=nvidia|$d" && break; done
+            if [ -z "$g" ]; then
+                max=-1
+                for d in /sys/bus/pci/drivers/amdgpu/0000:*; do
+                    [ -e $d ] || continue
+                    v=$(cat $d/mem_info_vram_total 2>/dev/null || echo 0)
+                    [ "$v" -gt "$max" ] && { max=$v; g=$d; }
+                done
+                if [ -n "$g" ]; then
+                    h=$(ls -d $g/hwmon/hwmon* 2>/dev/null | head -n1)
+                    echo "gpu=amd|$g|$h|$(lspci -vmm -s \${g##*/} 2>/dev/null | sed -n 's/^Device:[[:space:]]*//p')|$(sed -n '$s/^[0-9]*:[[:space:]]*\\([0-9]*\\).*/\\1/p' $g/pp_dpm_sclk 2>/dev/null)|$(cat $h/temp1_crit $h/temp2_crit $h/temp3_crit 2>/dev/null | tr '\\n' ,)"
+                fi
+            fi
             [ -e /sys/firmware/acpi/platform_profile ] && echo "profile=/sys/firmware/acpi/platform_profile"
             for f in /sys/bus/platform/devices/VPC*/fan_mode; do [ -e $f ] && echo "fan=$f"; done
             for a in /sys/class/firmware-attributes/*/attributes; do
@@ -138,10 +173,11 @@ Singleton {
             echo "governor=$(cat $c/cpu0/cpufreq/scaling_governor)"
             echo "epp=$(cat $c/cpu0/cpufreq/energy_performance_preference 2>/dev/null)"
             echo "driver=$(cat $c/cpu0/cpufreq/scaling_driver)"
+            [ -e $c/cpu0/thermal_throttle ] && echo "throttle=1"
         `]
         stdout: StdioCollector {
             onStreamFinished: {
-                const threads = [], sensors = [], rapl = [], disks = [], limits = {};
+                const threads = [], sensors = [], rapl = [], disks = [], fans = [], limits = {};
                 let pcores = "";
                 for (const line of text.split("\n")) {
                     const i = line.indexOf("=");
@@ -155,7 +191,17 @@ Singleton {
                     else if (k === "rapl") rapl.push({ name: f[0], path: f[1] });
                     else if (k === "battery") root.battery = v;
                     else if (k === "igpu") { root.igpu = f[0]; root.igpuMax = +f[1]; }
-                    else if (k === "nvidia") root.nvidiaPath = v;
+                    else if (k === "gpu") {
+                        root.gpuVendor = f[0];
+                        root.gpuPath = f[1];
+                        root.gpuHwmon = f[2] || "";
+                        // "Navi 44 [Radeon RX 9050 / 9060 XT]": the marketing name is in brackets
+                        const m = (f[3] || "").match(/\[([^\]]+)\]/);
+                        root.gpuName = m ? m[1] : (f[3] || "");
+                        root.gpuMaxClock = +f[4] || 0;
+                        root.gpuCrit = (f[5] || "").split(",").filter(x => x).map(x => Math.round(+x / 1000));
+                    }
+                    else if (k === "rpm") fans.push({ label: f[0], path: f[1] });
                     else if (k === "profile") root.profilePath = v;
                     else if (k === "fan") root.fanPath = v;
                     else if (k === "limit") limits[f[0]] = +f[1];
@@ -166,28 +212,43 @@ Singleton {
                 }
                 // P-cores are listed as ranges, "0-11"; the rest are E-cores
                 const inP = n => !pcores || pcores.split(",").some(r => { const [a, b] = r.split("-").map(Number); return n >= a && n <= (b ?? a); });
+                root.hybrid = pcores !== "";
                 root.threadInfo = threads.map(t => ({ type: inP(t.n) ? "P" : "E", core: t.core, maxFreq: t.maxFreq, path: t.path }));
                 // two DIMM sensors report alike; number them
                 let dimm = 0;
-                root.sensors = sensors.map(s => s.label === "DIMM" ? Object.assign(s, { label: "DIMM " + (++dimm) }) : s);
+                // AMD names the package Tctl (Tdie too on older parts, the true reading without Tctl's offset)
+                const tdie = sensors.some(s => s.label === "Tdie");
+                root.sensors = sensors.filter(s => !(tdie && s.label === "Tctl")).map(s => {
+                    if (s.label === "DIMM")
+                        return Object.assign(s, { label: "DIMM " + (++dimm) });
+                    if (s.group === "CPU" && /^T(ctl|die)$/.test(s.label))
+                        return Object.assign(s, { label: "Package" });
+                    if (s.group === "CPU" && /^Tccd\d+$/.test(s.label))
+                        return Object.assign(s, { label: "CCD " + s.label.slice(4) });
+                    return s;
+                });
+                root.fans = fans;
                 root.rapl = rapl;
                 root.disks = disks;
                 root.limits = limits;
-                const fl = root.threadInfo.map(t => t.path).concat(root.sensors.map(s => s.path), rapl.map(r => r.path));
+                const fl = root.threadInfo.map(t => t.path).concat(root.sensors.map(s => s.path), rapl.map(r => r.path), fans.map(x => x.path));
                 if (root.battery)
                     for (const k of ["status", "capacity", "power_now", "energy_now", "energy_full", "energy_full_design", "cycle_count"])
                         fl.push(root.battery + "/" + k);
                 if (root.igpu)
                     fl.push(root.igpu + "/gt_act_freq_mhz");
-                if (root.nvidiaPath)
-                    fl.push(root.nvidiaPath + "/power/runtime_status");
+                if (root.gpuPath)
+                    fl.push(root.gpuPath + "/power/runtime_status");
                 if (root.profilePath)
                     fl.push(root.profilePath);
                 if (root.fanPath)
                     fl.push(root.fanPath);
-                fl.push("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count");
-                for (let n = 0; n < root.threadInfo.length; n++)
-                    fl.push("/sys/devices/system/cpu/cpu" + n + "/thermal_throttle/core_throttle_count");
+                // Intel only
+                if (text.includes("throttle=1")) {
+                    fl.push("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count");
+                    for (let n = 0; n < root.threadInfo.length; n++)
+                        fl.push("/sys/devices/system/cpu/cpu" + n + "/thermal_throttle/core_throttle_count");
+                }
                 root.files = fl.concat(["/proc/stat", "/proc/meminfo", "/proc/loadavg", "/proc/uptime", "/proc/pressure/cpu", "/proc/pressure/memory", "/proc/pressure/io", "/proc/diskstats", "/proc/net/dev"]);
                 root.ready = true;
             }
@@ -293,6 +354,7 @@ Singleton {
             profile = one(profilePath);
         if (fanPath)
             fanMode = one(fanPath);
+        fanRpm = fans.map(x => +one(x.path) || 0);
         let core = 0;
         for (let n = 0; n < threadInfo.length; n++)
             core = Math.max(core, +one("/sys/devices/system/cpu/cpu" + n + "/thermal_throttle/core_throttle_count") || 0);
@@ -343,7 +405,7 @@ Singleton {
         }
         diskRates = disks.map(d => {
             const a = cur.disk[d.name], b = prev && prev.disk && prev.disk[d.name];
-            const t = temps.find(s => s.group === "NVME" && d.model && s.label.startsWith(d.model) && s.label.endsWith("Composite"));
+            const t = temps.find(s => s.group === "NVME" && s.label === d.name + " Composite");
             return { name: d.name, model: d.model, read: a && b ? Math.max(0, (a.rd - b.rd) / dt) : 0, write: a && b ? Math.max(0, (a.wr - b.wr) / dt) : 0, temp: t ? t.value : 0 };
         });
 
@@ -374,11 +436,13 @@ Singleton {
 
         if (igpu)
             igpuFreq = +one(igpu + "/gt_act_freq_mhz");
-        if (nvidiaPath) {
-            gpuAsleep = one(nvidiaPath + "/power/runtime_status") !== "active";
-            if (!gpuAsleep && !smi.running && (now - (gpuAt || 0)) >= 2000) {
+        if (gpuPath) {
+            // "unsupported" means runtime PM is off: the card is always awake
+            gpuAsleep = /^suspend/.test(one(gpuPath + "/power/runtime_status"));
+            const reader = gpuVendor === "amd" ? amd : smi;
+            if (!gpuAsleep && !reader.running && (now - (gpuAt || 0)) >= 2000) {
                 gpuAt = now;
-                smi.running = true;
+                reader.running = true;
             }
             if (gpuAsleep)
                 gpuHistory = push(gpuHistory, 0);
@@ -417,13 +481,71 @@ Singleton {
         }
     }
 
+    Process {
+        id: amd
+        command: ["sh", "-c", `
+            r() { k=$1; shift; printf '%s=%s\\n' "$k" "$(cat "$@" 2>/dev/null | head -n1)"; }
+            d=$1 h=$2
+            r util $d/gpu_busy_percent
+            r memUtil $d/mem_busy_percent
+            r memUsed $d/mem_info_vram_used
+            r memTotal $d/mem_info_vram_total
+            r temp $h/temp1_input
+            r hotspot $h/temp2_input
+            r memTemp $h/temp3_input
+            r watts $h/power1_average $h/power1_input
+            r limit $h/power1_cap
+            r clock $h/freq1_input
+            r memClock $h/freq2_input
+            r fan $h/fan1_input
+            r speed $d/current_link_speed
+            r width $d/current_link_width
+            grep -s -H -E '^drm-(client-id|pdev|memory-vram|resident-vram):' /proc/[0-9]*/fdinfo/* | awk -v dev=\${d##*/} '
+                { i = index($0, ":"); f = substr($0, 1, i - 1); r = substr($0, i + 1); j = index(r, ":"); k = substr(r, 1, j - 1); v = substr(r, j + 1); gsub(/^[ \\t]+| KiB$/, "", v)
+                  if (k == "drm-client-id") id[f] = v; else if (k == "drm-pdev") pd[f] = v; else if (k == "drm-resident-vram") res[f] = v; else if (k == "drm-memory-vram") mem[f] = v }
+                END { for (f in id) { if (pd[f] != dev) continue; split(f, p, "/"); if ((p[3], id[f]) in seen) continue; seen[p[3], id[f]] = 1; sum[p[3]] += (f in res) ? res[f] : mem[f] }
+                      for (pid in sum) if (sum[pid] > 0) { c = ""; getline c < ("/proc/" pid "/comm"); print "proc=" pid "|" c "|" sum[pid] } }'
+            printf 'level=%s\\n' "$(sed -n 's/^\\([0-9]*\\):.*\\*.*/\\1/p' $d/pp_dpm_sclk 2>/dev/null)"
+        `, "sh", root.gpuPath, root.gpuHwmon]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const v = {}, procs = [];
+                for (const l of text.split("\n")) {
+                    const i = l.indexOf("=");
+                    if (i <= 0)
+                        continue;
+                    const k = l.slice(0, i), val = l.slice(i + 1).trim();
+                    if (k === "proc") {
+                        const p = val.split("|");
+                        procs.push({ pid: +p[0], name: p[1], mem: Math.round(+p[2] / 1024) });
+                    } else
+                        v[k] = val;
+                }
+                root.gpuProcs = procs.filter(p => p.mem > 0).sort((a, b) => b.mem - a.mem);
+                const n = k => isNaN(parseFloat(v[k])) ? 0 : parseFloat(v[k]);
+                const gen = ({ "2.5": 1, "5.0": 2, "8.0": 3, "16.0": 4, "32.0": 5, "64.0": 6 })[(v.speed || "").split(" ")[0]];
+                root.gpu = {
+                    name: root.gpuName,
+                    util: n("util"), memUtil: n("memUtil"),
+                    temp: Math.round(n("temp") / 1000), hotspot: Math.round(n("hotspot") / 1000), memTemp: Math.round(n("memTemp") / 1000),
+                    memUsed: Math.round(n("memUsed") / 1048576), memTotal: Math.round(n("memTotal") / 1048576),
+                    watts: n("watts") / 1e6, limit: n("limit") / 1e6,
+                    clock: Math.round(n("clock") / 1e6), memClock: Math.round(n("memClock") / 1e6), maxClock: root.gpuMaxClock,
+                    pstate: v.level ? "DPM " + v.level : "", fan: n("fan"),
+                    pcie: gen ? "GEN" + gen + " ×" + v.width : ""
+                };
+                root.gpuHistory = root.push(root.gpuHistory, root.gpu.util);
+            }
+        }
+    }
+
     // slow things: disk usage and failed services
     Process {
         id: slow
-        command: ["sh", "-c", "df -h --output=target,used,size,pcent -x tmpfs -x devtmpfs -x efivarfs -x overlay | tail -n +2; echo @; systemctl --failed --no-legend --plain | wc -l; systemctl --user --failed --no-legend --plain | wc -l"]
+        command: ["sh", "-c", "df -h --output=target,used,size,pcent -x tmpfs -x devtmpfs -x efivarfs -x overlay | tail -n +2; echo @; systemctl --failed --no-legend --plain | wc -l; systemctl --user --failed --no-legend --plain | wc -l; echo @; [ -e /sys/firmware/acpi/platform_profile ] || powerprofilesctl get 2>/dev/null"]
         stdout: StdioCollector {
             onStreamFinished: {
-                const [df, units] = text.split("\n@\n");
+                const [df, units, ppd] = text.split("\n@\n");
                 // Btrfs subvolumes repeat a device; keep distinct sizes by shortest mount point
                 const seen = {};
                 for (const r of (df || "").trim().split("\n").map(l => l.trim().split(/\s+/))) {
@@ -437,6 +559,8 @@ Singleton {
                 const u = (units || "").trim().split("\n");
                 root.failed = +u[0] || 0;
                 root.failedUser = +u[1] || 0;
+                if (!root.profilePath)
+                    root.profile = (ppd || "").trim();
             }
         }
     }

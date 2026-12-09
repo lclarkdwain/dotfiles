@@ -167,7 +167,7 @@ Row {
                                     role: "label"
                                     font.pixelSize: Tokens.tiny
                                     color: core.modelData.type === "P" ? Theme.sign.system : Theme.muted
-                                    text: core.modelData.type + core.modelData.core
+                                    text: (root.m.hybrid ? core.modelData.type : "C") + core.modelData.core
                                 }
                                 // the core's clock: the faster of its threads
                                 Txt {
@@ -195,7 +195,7 @@ Row {
                     Line { width: parent.half; k: "IRQ/S"; v: Math.round(root.m.intrRate).toLocaleString(Qt.locale("C"), "f", 0) }
                     Line { width: parent.half; k: "GOVERNOR"; v: root.m.governor.toUpperCase() }
                     Line { width: parent.half; k: "EPP"; v: root.m.epp.toUpperCase().replace(/_/g, " ") }
-                    Line { width: parent.half; k: "THROTTLED"; v: root.m.throttle.pkg + " PKG · " + root.m.throttle.core + " CORE"; tint: root.m.throttle.pkg + root.m.throttle.core > 0 ? Theme.glitch : Theme.fg }
+                    Line { width: parent.half; visible: root.m.hasThrottle; k: "THROTTLED"; v: root.m.throttle.pkg + " PKG · " + root.m.throttle.core + " CORE"; tint: root.m.throttle.pkg + root.m.throttle.core > 0 ? Theme.glitch : Theme.fg }
                     Line { width: parent.half; k: "UPTIME"; v: root.m.uptime.toUpperCase() }
                 }
             }
@@ -228,7 +228,7 @@ Row {
             width: parent.width
             title: "GPU"
             sign: Theme.sign.system
-            headerRight: Txt { role: "caption"; text: root.m.nvidiaPath ? (root.m.gpu.name || "NVIDIA").toUpperCase() : "" }
+            headerRight: Txt { role: "caption"; text: (root.m.gpu.name || root.m.gpuName || root.m.gpuVendor).toUpperCase() }
 
             Column {
                 width: parent.width
@@ -236,15 +236,15 @@ Row {
 
                 // asleep: say so, and why it stays that way
                 Column {
-                    visible: root.m.gpuAsleep || !root.m.nvidiaPath
+                    visible: root.m.gpuAsleep || !root.m.gpuPath
                     width: parent.width
                     spacing: Tokens.s1
-                    Txt { role: "display"; font.pixelSize: Tokens.value; color: Theme.muted; text: root.m.nvidiaPath ? "ASLEEP" : "NONE" }
-                    Txt { width: parent.width; wrapMode: Text.WordWrap; role: "caption"; text: root.m.nvidiaPath ? "POWERED DOWN (D3). READING IT WOULD WAKE IT, SO THE MONITOR WAITS UNTIL SOMETHING ELSE DOES." : "NO DISCRETE GPU" }
+                    Txt { role: "display"; font.pixelSize: Tokens.value; color: Theme.muted; text: root.m.gpuPath ? "ASLEEP" : "NONE" }
+                    Txt { width: parent.width; wrapMode: Text.WordWrap; role: "caption"; text: root.m.gpuPath ? "POWERED DOWN (D3). READING IT WOULD WAKE IT, SO THE MONITOR WAITS UNTIL SOMETHING ELSE DOES." : "NO DISCRETE GPU" }
                 }
 
                 Column {
-                    visible: !root.m.gpuAsleep && root.m.nvidiaPath !== ""
+                    visible: !root.m.gpuAsleep && root.m.gpuPath !== ""
                     width: parent.width
                     spacing: Tokens.s4
                     Row {
@@ -264,8 +264,11 @@ Row {
                         Line { width: parent.half; k: "MEMORY"; v: (root.m.gpu.memClock ?? 0) + " MHZ" }
                         Line { width: parent.half; k: "STATE"; v: root.m.gpu.pstate ?? "" }
                         Line { width: parent.half; k: "PCIE"; v: root.m.gpu.pcie ?? "" }
-                        Line { width: parent.half; k: "ENCODE"; v: (root.m.gpu.enc ?? 0) + "%" }
-                        Line { width: parent.half; k: "DECODE"; v: (root.m.gpu.dec ?? 0) + "%" }
+                        Line { width: parent.half; visible: root.m.gpuVendor === "nvidia"; k: "ENCODE"; v: (root.m.gpu.enc ?? 0) + "%" }
+                        Line { width: parent.half; visible: root.m.gpuVendor === "nvidia"; k: "DECODE"; v: (root.m.gpu.dec ?? 0) + "%" }
+                        Line { width: parent.half; visible: root.m.gpuVendor === "amd"; k: "HOTSPOT"; v: (root.m.gpu.hotspot ?? 0) + "°"; tint: root.hot(root.m.gpu.hotspot ?? 0, root.m.gpuCrit[1] || 110) ? Theme.glitch : Theme.fg }
+                        Line { width: parent.half; visible: root.m.gpuVendor === "amd"; k: "VRAM TEMP"; v: (root.m.gpu.memTemp ?? 0) + "°"; tint: root.hot(root.m.gpu.memTemp ?? 0, root.m.gpuCrit[2] || 105) ? Theme.glitch : Theme.fg }
+                        Line { width: parent.half; visible: root.m.gpuVendor === "amd"; k: "FAN"; v: (root.m.gpu.fan ?? 0) ? root.m.gpu.fan + " RPM" : "STOPPED" }
                     }
                     Column {
                         visible: root.m.gpuProcs.length > 0
@@ -338,9 +341,12 @@ Row {
                 readonly property var cores: root.m.temps.filter(t => t.group === "CPU" && t.label.startsWith("Core"))
                 readonly property var hottest: cores.reduce((a, b) => !a || b.value > a.value ? b : a, null)
                 // the CPU's package and hottest core here; every core shows in the CPU panel
-                readonly property var rows: root.m.temps.filter(t => t.group !== "CPU" || t.label.startsWith("Package"))
+                // a sensor that reads 0 is off (Wi-Fi with the link down) rather than cold
+                readonly property var rows: root.m.temps.filter(t => t.value > 0 && (t.group !== "CPU" || !t.label.startsWith("Core")))
                     .concat(hottest ? [Object.assign({}, hottest, { label: "HOTTEST " + hottest.label })] : [])
-                    .concat(!root.m.gpuAsleep && root.m.gpu.temp ? [{ group: "GPU", label: "NVIDIA", value: root.m.gpu.temp, crit: root.m.limits.gpu_temp || 90 }] : [])
+                    .concat(!root.m.gpuAsleep && root.m.gpu.temp ? [root.m.gpuVendor === "amd"
+                        ? { group: "GPU", label: "Junction", value: root.m.gpu.hotspot, crit: root.m.gpuCrit[1] || 110 }
+                        : { group: "GPU", label: "NVIDIA", value: root.m.gpu.temp, crit: root.m.limits.gpu_temp || 90 }] : [])
                     .sort((a, b) => b.value - a.value)
                 Repeater {
                     id: therm
@@ -350,8 +356,7 @@ Row {
                         readonly property var modelData: therm.parent.rows[index] ?? { group: "", label: "", value: 0, crit: 0 }
                         readonly property int limit: modelData.crit || (modelData.group === "CPU" ? root.m.limits.cpu_temp || 100 : 90)
                         labelWidth: Tokens.px(170)
-                        readonly property var disk: modelData.group === "NVME" ? root.m.disks.find(d => d.model && modelData.label.startsWith(d.model)) : null
-                        k: disk ? disk.name.toUpperCase() + " · " + modelData.label.slice(disk.model.length).trim().toUpperCase()
+                        k: modelData.group === "NVME" ? modelData.label.replace(" ", " · ").toUpperCase()
                             : modelData.group + " · " + modelData.label.replace(/Package id 0/, "PACKAGE").toUpperCase()
                         v: modelData.value + "°"
                         value: 100 * modelData.value / limit
@@ -372,16 +377,21 @@ Row {
                 columnSpacing: Tokens.s6
                 readonly property real half: (width - columnSpacing) / 2
                 Line { width: parent.half; k: "CPU PACKAGE"; v: (root.m.power["package-0"] || 0).toFixed(1) + " W" }
-                Line { width: parent.half; k: "CORES / UNCORE"; v: (root.m.power.core || 0).toFixed(1) + " / " + (root.m.power.uncore || 0).toFixed(1) }
-                Line { width: parent.half; k: "BATTERY"; v: (root.m.bat.capacity ?? 0) + "% · " + (root.m.bat.watts ?? 0).toFixed(1) + " W" }
-                Line { width: parent.half; k: "HEALTH"; v: (root.m.bat.health ?? 0) + "% · " + (root.m.bat.cycles ?? 0) + " CYC" }
-                Line { width: parent.half; k: "PROFILE"; v: root.m.profile.toUpperCase().replace(/-/g, " "); tint: Theme.sign.power }
+                // AMD has no uncore domain
+                Line { width: parent.half; k: root.m.rapl.some(r => r.name === "uncore") ? "CORES / UNCORE" : "CORES"; v: (root.m.power.core || 0).toFixed(1) + (root.m.rapl.some(r => r.name === "uncore") ? " / " + (root.m.power.uncore || 0).toFixed(1) : " W") }
+                Line { width: parent.half; visible: root.m.battery !== ""; k: "BATTERY"; v: (root.m.bat.capacity ?? 0) + "% · " + (root.m.bat.watts ?? 0).toFixed(1) + " W" }
+                Line { width: parent.half; visible: root.m.battery !== ""; k: "HEALTH"; v: (root.m.bat.health ?? 0) + "% · " + (root.m.bat.cycles ?? 0) + " CYC" }
+                Line { width: parent.half; visible: root.m.profile !== ""; k: "PROFILE"; v: root.m.profile.toUpperCase().replace(/-/g, " "); tint: Theme.sign.power }
                 // ideapad's fan modes, from the kernel's documentation of fan_mode
                 Line { width: parent.half; visible: root.m.fanPath !== ""; k: "FAN MODE"; v: ({ "0": "AUTO", "1": "STANDARD", "2": "DUST CLEAN", "4": "MAX COOLING" })[root.m.fanMode] ?? root.m.fanMode }
                 Line { width: parent.half; visible: root.m.limits.ppt_pl1_spl !== undefined; k: "CPU PL1 / PL2"; v: (root.m.limits.ppt_pl1_spl ?? 0) + " / " + (root.m.limits.ppt_pl2_sppt ?? 0) + " W" }
                 Line { width: parent.half; visible: root.m.limits.gpu_nv_ctgp !== undefined; k: "GPU TGP"; v: (root.m.limits.gpu_nv_ctgp ?? 0) + " W" }
                 Line { width: parent.half; visible: root.m.limits.cpu_temp !== undefined; k: "CPU / GPU LIMIT"; v: (root.m.limits.cpu_temp ?? 0) + "° / " + (root.m.limits.gpu_temp ?? 0) + "°" }
-                Line { width: parent.half; k: "FAN SPEED"; v: "NOT EXPOSED"; tint: Theme.muted }
+                Repeater {
+                    model: root.m.fans
+                    Line { required property var modelData; required property int index; width: parent.half; k: modelData.label.toUpperCase().replace(/_/g, " "); v: (root.m.fanRpm[index] ?? 0) + " RPM" }
+                }
+                Line { width: parent.half; visible: root.m.fans.length === 0 && root.m.fanPath === ""; k: "FAN SPEED"; v: "NOT EXPOSED"; tint: Theme.muted }
             }
         }
 
