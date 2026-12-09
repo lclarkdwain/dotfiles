@@ -111,7 +111,7 @@ Item {
                         if (m.button === Qt.MiddleButton)
                             w.close();
                         else
-                            Hypr.focusWindow(w);
+                            Hypr.focusWindow(w, true);
                     }
                 }
             }

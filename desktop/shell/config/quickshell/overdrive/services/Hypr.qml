@@ -17,14 +17,19 @@ Singleton {
 
     // focus a window (a Wayland toplevel) itself: since 0.57.2 Hyprland only marks a window urgent when
     // asked to activate it, so a picker's activate() would not switch to it
-    function focusWindow(toplevel) {
+    // keepCursor: leave the pointer where it is instead of warping it to the window's centre.
+    // WORKAROUND (Hyprland 0.57.2): focus has no per-call warp switch, so no_warps is flipped around it in one
+    // dispatched Lua function. A global no_warps would let follow_mouse undo keyboard focus. Relies on dispatch
+    // taking a Lua function and hl.config at runtime; replace with a per-call option once Hyprland has one.
+    function focusWindow(toplevel, keepCursor) {
         const h = Hyprland.toplevels.values.find(x => x.wayland === toplevel);
         if (!h) {
             toplevel.activate();
             return;
         }
         const address = h.address.startsWith("0x") ? h.address : "0x" + h.address;
-        Hyprland.dispatch(`hl.dsp.focus({ window = "address:${address}" })`);
+        const focus = `hl.dsp.focus({ window = "address:${address}" })`;
+        Hyprland.dispatch(keepCursor ? `function() local w = hl.get_config("cursor.no_warps"); hl.config({ cursor = { no_warps = true } }); hl.dispatch(${focus}); hl.config({ cursor = { no_warps = w } }) end` : focus);
     }
 
     function toggleSpecial(name) {
