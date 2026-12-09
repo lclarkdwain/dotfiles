@@ -74,7 +74,7 @@ Item {
             font.family: Theme.ui
             font.pixelSize: 13
             text: String(root.wsId).padStart(2, "0")
-            color: root.focused ? Theme.bright : root.wins.length > 0 ? Theme.muted : Theme.dim
+            color: root.focused ? Theme.bright : root.wins.length > 0 ? Theme.fg : Theme.muted
             // cut out of the island's grid lines
             style: root.framed ? Text.Normal : Text.Outline
             styleColor: Theme.bg
