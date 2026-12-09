@@ -101,6 +101,28 @@ local function ruleFor(desc, name)
     return fallback
 end
 
+-- A saved "off" must never leave every screen off: undocked, the panel it turned off may be the only one.
+-- gone is the monitor being removed, which may still be listed.
+local function keepOneOn(gone)
+    local off
+    for _, m in ipairs(hl.get_monitors({ all = true })) do
+        if not (type(gone) == "table" and m.name == gone.name) then
+            if m.enabled then
+                return
+            end
+            off = off or m
+        end
+    end
+    if off then
+        local spec = {}
+        for k, v in pairs(ruleFor(off.description, off.name)) do
+            spec[k] = v
+        end
+        spec.output, spec.disabled = "desc:" .. off.description, nil
+        monitor(spec)
+    end
+end
+
 -- Settings > Displays & Input: per-screen overrides keyed by description, holding only what was changed
 -- (mode, position, scale, disabled) and the connector it was on. Each lands on a copy of the rule the
 -- config and hypr.d set for that screen, so whatever was not changed stays theirs. Run after hypr.d.
@@ -116,6 +138,7 @@ function M.monitors()
     if type(o) ~= "table" then
         return
     end
+    local guard = false
     for desc, m in pairs(o) do
         if type(desc) == "string" and type(m) == "table" then
             local spec = {}
@@ -132,6 +155,14 @@ function M.monitors()
                 spec.scale = tonumber(m.scale) or spec.scale or 1
             end
             monitor(spec)
+            guard = guard or m.disabled == true
+        end
+    end
+    if guard then
+        for _, ev in ipairs({ "hyprland.start", "config.reloaded", "monitor.added", "monitor.removed" }) do
+            hl.on(ev, function(m)
+                pcall(keepOneOn, m)
+            end)
         end
     end
 end

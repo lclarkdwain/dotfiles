@@ -10,7 +10,8 @@ import ".."
 Page {
     id: root
 
-    readonly property string idleFile: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/hypr/user/idle.local.conf"
+    // the path hypridle.conf sources, which cannot read XDG_CONFIG_HOME
+    readonly property string idleFile: Quickshell.env("HOME") + "/.config/hypr/user/idle.local.conf"
     // hypridle has no "never"; a year idle is close enough
     readonly property int never: 525600
     property string conservation: ""
@@ -28,11 +29,16 @@ Page {
     }
 
     Component.onCompleted: Commands.refresh()
+    // closed before the debounce ran: write now rather than lose the change
+    Component.onDestruction: if (apply.running)
+        root.writeIdle()
 
     FileView {
         id: idle
         path: root.idleFile
         printErrors: false
+        // the write finishes before hypridle restarts to read it
+        blockWrites: true
     }
     // one write after the slider stops, not one per step
     Timer {

@@ -1,0 +1,4 @@
+# Settings > Power & Idle writes idle.local.conf here; values in seconds
+$lockAfter = 900
+$screenOffAfter = 1200
+$suspendAfter = 2700

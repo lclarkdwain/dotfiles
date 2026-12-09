@@ -320,19 +320,20 @@ Page {
                         required property var modelData
                         readonly property bool filtered: modelData.state === "filtered"
                         readonly property bool changed: modelData.id in root.pending
+                        // an essential module has no switch while on; one a host file turned off can come back
+                        readonly property bool locked: modelData.essential === true && modelData.state === "enabled"
 
                         label: modelData.id.split("/").pop().toUpperCase() + (changed ? (root.pending[modelData.id] ? "  // TURNS ON" : "  // TURNS OFF") : "")
                         description: modelData.summary + "\n" + modelData.id + (filtered ? "  //  NOT FOR THIS MACHINE: " + modelData.reason : "") + (modelData.state === "disabled" ? "  //  OFF IN THE HOST FILE" : "") + (modelData.required_by.length ? "  //  NEEDED BY " + modelData.required_by.join(", ") : "")
 
                         Toggle {
-                            visible: !row.modelData.essential
+                            visible: !row.locked
                             on: root.wanted(row.modelData)
                             opacity: row.filtered ? 0.35 : 1
                             onToggled: if (!row.filtered && !root.busy) root.flip(row.modelData)
                         }
-                        // the desktop needs it: no switch (an older overdrive leaves the flag out)
                         Txt {
-                            visible: row.modelData.essential === true
+                            visible: row.locked
                             role: "label"
                             color: Theme.accent
                             text: "ESSENTIAL"

@@ -86,8 +86,9 @@ Scope {
 
         // calculator: arithmetic and Math's functions only; anything else is not evaluated
         readonly property var calcItems: {
-            const e = term.replace(/,/g, "").replace(/\^/g, "**").replace(/×/g, "*").replace(/÷/g, "/");
-            if (e === "" || !/^[\d\s+\-*/().%a-z]*$/.test(e))
+            // commas group thousands, except inside a call, where they separate arguments
+            const e = (term.indexOf("(") < 0 ? term.replace(/,/g, "") : term).replace(/\^/g, "**").replace(/×/g, "*").replace(/÷/g, "/");
+            if (e === "" || !/^[\d\s+\-*/().%a-z,]*$/.test(e))
                 return [];
             const fns = { sqrt: "Math.sqrt", sin: "Math.sin", cos: "Math.cos", tan: "Math.tan", log: "Math.log10", ln: "Math.log", abs: "Math.abs", round: "Math.round", floor: "Math.floor", ceil: "Math.ceil", pow: "Math.pow", min: "Math.min", max: "Math.max", pi: "Math.PI", e: "Math.E" };
             let bad = false;
@@ -321,6 +322,9 @@ Scope {
                 input.text = startWith;
                 startWith = "";
                 sel = 0;
+                // reopened in the same mode, onModeChanged does not fire: what was copied since is new
+                if (mode === "clip")
+                    clipList.running = true;
                 Commands.refresh();
                 input.forceActiveFocus();
             }
