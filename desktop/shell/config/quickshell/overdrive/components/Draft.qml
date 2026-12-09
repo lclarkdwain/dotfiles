@@ -23,6 +23,8 @@ Item {
     property real pad: Tokens.s5
     // close like an old TV switching off: squash to a bright line, the line to a dot, the dot out
     property bool tvOff: false
+    // starts already drawn, with no opening: for frames inside a panel that opens on its own
+    property bool still: false
     // split the area under the header into this many cells a row, over rows rows, divided by drafting
     // lines like the margin line and the header rule; the body is then that whole area
     property int cells: 0
@@ -84,6 +86,9 @@ Item {
         ready = true;
         if (torn >= 0) {
             tear.progress = Qt.binding(() => root.torn);
+        } else if (shown && still) {
+            tear.shown = true;
+            tear.snap(true);
         } else if (shown) {
             replay();
         } else {
