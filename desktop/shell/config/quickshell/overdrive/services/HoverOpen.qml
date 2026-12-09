@@ -10,6 +10,8 @@ QtObject {
     property bool pinned: false
     property bool triggerHovered: false
     property bool panelHovered: false
+    // something between trigger and panel, like the bar's floating row under the clock
+    property bool bridgeHovered: false
 
     function hoverTrigger(hovered) {
         triggerHovered = hovered;
@@ -21,11 +23,12 @@ QtObject {
 
     onTriggerHoveredChanged: closer.restart()
     onPanelHoveredChanged: closer.restart()
+    onBridgeHoveredChanged: closer.restart()
 
     readonly property Timer closer: Timer {
         interval: 350
         onTriggered: {
-            if (Panels.open === root.name && !root.pinned && !root.triggerHovered && !root.panelHovered)
+            if (Panels.open === root.name && !root.pinned && !root.triggerHovered && !root.panelHovered && !root.bridgeHovered)
                 Panels.open = "";
         }
     }

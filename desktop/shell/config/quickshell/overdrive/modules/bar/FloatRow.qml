@@ -1,7 +1,7 @@
 // The bar's passing islands: the alerts and the track title float under the clock, growing outward, over
 // windows without taking their space. One shows for a few seconds when it starts; otherwise the row stays
-// hidden behind header-bar segments on the clock until it is right-clicked. Over a fullscreen window only the
-// alerts stay.
+// hidden behind header-bar segments on the clock until it is right-clicked, or while hovering the clock
+// opens Today. Over a fullscreen window only the alerts stay.
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -32,7 +32,9 @@ PanelWindow {
     readonly property string screenName: screen ? screen.name : ""
     readonly property bool opened: Panels.rowScreen === screenName
     property bool fresh: false
-    readonly property bool shown: active && (fresh || opened)
+    // Today opened by hovering the clock; a click pins Today alone, as right-click is the row's own toggle
+    readonly property bool todayHere: Panels.open === "dashboard" && !Panels.dashHover.pinned && (Panels.dashScreen === "" || Panels.dashScreen === screenName)
+    readonly property bool shown: active && (fresh || opened || todayHere)
     // 0..1 as the row slides out from under the clock
     property real reveal: shown ? 1 : 0
     Behavior on reveal { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
@@ -67,6 +69,13 @@ PanelWindow {
     mask: Region { item: row }
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "overdrive-bar-float"
+
+    // the row sits between the clock and Today, so hovering it keeps Today open
+    HoverHandler {
+        onHoveredChanged: Panels.dashHover.bridgeHovered = hovered
+    }
+    // a window hidden under the pointer may never report the leave
+    onVisibleChanged: if (!visible) Panels.dashHover.bridgeHovered = false
 
     // everything below the clock's bottom edge, so the row slides out from under it
     Item {
