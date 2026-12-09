@@ -29,6 +29,7 @@ func handoverEnvFor(t *testing.T, commit string) (*Env, *run.Fake, *[]string) {
 		"git -C " + co + " rev-parse --verify @{u}^{commit}":            "bbbbbbb1111\n",
 		"git -C " + co + " rev-parse --verify --quiet aaaaaaa^{commit}": "aaaaaaa2222\n",
 		"git -C " + co + " rev-parse --verify --quiet bbbbbbb^{commit}": "bbbbbbb1111\n",
+		"git -C " + co + " rev-parse --verify HEAD^{commit}":            "ccccccc3333\n",
 	}, Errors: map[string]error{}, Paths: map[string]bool{}}
 	env.Run = f
 	var execd []string
@@ -50,7 +51,7 @@ func TestHandOverToNewerCheckout(t *testing.T) {
 	// archive, extract and build run with temporary paths: accept any of them
 	wrapped := &prefixFake{Fake: f, ok: []string{"git -C " + filepath.Join(env.Roots.Home, "co") + " archive", "tar -xf", "go -C"}}
 	env.Run = wrapped
-	code, handed := env.handOver()
+	code, handed := env.handOver(true)
 	if !handed || code != ExitOK {
 		t.Fatalf("handed %v, exit %d, calls %q", handed, code, f.Calls)
 	}
@@ -63,19 +64,37 @@ func TestHandOverToNewerCheckout(t *testing.T) {
 	}
 }
 
+// The system lane does not pull: it hands over to the checkout's HEAD, without fetching.
+func TestHandOverSystemLane(t *testing.T) {
+	env, f, execd := handoverEnvFor(t, "aaaaaaa")
+	wrapped := &prefixFake{Fake: f, ok: []string{"git -C " + filepath.Join(env.Roots.Home, "co") + " archive", "tar -xf", "go -C"}}
+	env.Run = wrapped
+	if _, handed := env.handOver(false); !handed || len(*execd) == 0 {
+		t.Fatalf("did not hand over, calls %q", f.Calls)
+	}
+	if build := wrapped.matched[len(wrapped.matched)-1]; !strings.Contains(build, "version.Commit=ccccccc") {
+		t.Errorf("build %q, want HEAD's commit", build)
+	}
+	for _, c := range f.Calls {
+		if strings.Contains(c, " fetch") || strings.Contains(c, "@{u}") {
+			t.Errorf("the system lane asked the upstream: %q", c)
+		}
+	}
+}
+
 func TestNoHandOver(t *testing.T) {
 	env, _, execd := handoverEnvFor(t, "bbbbbbb") // already the upstream's commit
-	if _, handed := env.handOver(); handed || len(*execd) != 0 {
+	if _, handed := env.handOver(true); handed || len(*execd) != 0 {
 		t.Error("handed over to the commit already running")
 	}
 	env, _, execd = handoverEnvFor(t, "aaaaaaa")
 	t.Setenv(handoverEnv, "1")
-	if _, handed := env.handOver(); handed || len(*execd) != 0 {
+	if _, handed := env.handOver(true); handed || len(*execd) != 0 {
 		t.Error("a hand-over's child handed over again")
 	}
 	os.Unsetenv(handoverEnv)
 	env, _, execd = handoverEnvFor(t, "unknown") // go test and go run builds
-	if _, handed := env.handOver(); handed || len(*execd) != 0 {
+	if _, handed := env.handOver(true); handed || len(*execd) != 0 {
 		t.Error("an unstamped build handed over")
 	}
 }
@@ -83,7 +102,7 @@ func TestNoHandOver(t *testing.T) {
 func TestHandOverBuildFails(t *testing.T) {
 	env, f, execd := handoverEnvFor(t, "aaaaaaa")
 	env.Run = &prefixFake{Fake: f, fail: errors.New("no go")}
-	code, handed := env.handOver()
+	code, handed := env.handOver(true)
 	if !handed || code != ExitFailed || len(*execd) != 0 {
 		t.Errorf("handed %v, exit %d, exec %q", handed, code, *execd)
 	}

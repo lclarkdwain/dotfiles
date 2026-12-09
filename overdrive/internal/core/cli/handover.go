@@ -19,9 +19,10 @@ const handoverEnv = "OVERDRIVE_HANDOVER"
 var execHandover = func(bin string, args, env []string) error { return syscall.Exec(bin, args, env) }
 
 // handOver re-runs a dev-mode update with the overdrive built from the commit the update ends on,
-// when that is not the running one: an older binary cannot read newer modules. ok is false when
-// the update goes on in this process.
-func (env *Env) handOver() (code int, ok bool) {
+// when that is not the running one: an older binary cannot read newer modules. A pulling update
+// ends on the upstream's commit; the system lane does not pull, so on the checkout's HEAD. ok is
+// false when the update goes on in this process.
+func (env *Env) handOver(pull bool) (code int, ok bool) {
 	if env.Roots.Sandbox || version.Commit == "unknown" || os.Getenv(handoverEnv) != "" {
 		return 0, false
 	}
@@ -37,13 +38,15 @@ func (env *Env) handOver() (code int, ok bool) {
 		out, err := env.Run.Output(env.Ctx, "git", append([]string{"-C", co}, a...)...)
 		return strings.TrimSpace(out), err
 	}
-	// the update reports a failed fetch or a missing upstream itself
-	if _, err := git("fetch", "--quiet"); err != nil {
-		return 0, false
-	}
 	target := "HEAD"
-	if _, err := git("merge-base", "--is-ancestor", "HEAD", "@{u}"); err == nil {
-		target = "@{u}"
+	if pull {
+		// the update reports a failed fetch or a missing upstream itself
+		if _, err := git("fetch", "--quiet"); err != nil {
+			return 0, false
+		}
+		if _, err := git("merge-base", "--is-ancestor", "HEAD", "@{u}"); err == nil {
+			target = "@{u}"
+		}
 	}
 	want, err := git("rev-parse", "--verify", target+"^{commit}")
 	if err != nil {
