@@ -1,9 +1,11 @@
-// A tray app's menu, drawn in the shell's frame style under its icon; submenus open in place with a back row
+// A tray app's menu as a card under its icon, like the bar's other cards; submenus open in place with a
+// back row. Hover-opened it floats free; pinned by a right-click it is wired to the icon and Esc closes it.
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
 import qs.components
+import qs.modules.cards
 import qs.theme
 
 PanelWindow {
@@ -11,8 +13,9 @@ PanelWindow {
 
     // the SystemTrayItem whose menu is shown, or null
     property var item: null
-    // left edge of the icon, in screen coordinates
+    // the icon's centre x, in screen coordinates
     property real iconX: 0
+    property bool pinned: false
     // submenu handles opened on top of the item's menu
     property var stack: []
     readonly property bool hovered: hover.hovered
@@ -20,151 +23,107 @@ PanelWindow {
 
     signal done
 
-    readonly property int menuWidth: 260
+    readonly property int cardWidth: 280
+    readonly property int margin: 12
+    readonly property int islandBottom: 38
+    readonly property int drop: 18
+    readonly property real cardLeft: Math.max(8, Math.min(iconX - cardWidth / 2, (screen ? screen.width : 1920) - cardWidth - 8)) - margin
 
     visible: item !== null
     onItemChanged: stack = []
 
     anchors.top: true
     anchors.left: true
-    // the same drop as the dashboard and the drop-down panels, lined up with the icon, kept on screen
-    margins.top: 56
-    margins.left: Math.max(8, Math.min(iconX - 12, (screen ? screen.width : 1920) - menuWidth - 8))
-    implicitWidth: menuWidth
-    implicitHeight: frame.height
+    margins.top: islandBottom
+    margins.left: cardLeft
+    implicitWidth: cardWidth + 2 * margin
+    implicitHeight: drop + card.height + margin
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "overdrive-traymenu"
+    WlrLayershell.keyboardFocus: pinned ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-    QsMenuOpener {
-        id: opener
-        menu: root.stack.length > 0 ? root.stack[root.stack.length - 1] : root.item && root.item.hasMenu ? root.item.menu : null
+    HoverHandler { id: hover }
+
+    Item {
+        focus: root.pinned
+        Keys.onEscapePressed: root.done()
     }
 
-    Frame {
-        id: frame
+    readonly property int depth: 3
+    QsMenuOpener { id: level0; menu: root.item && root.item.hasMenu ? root.item.menu : null }
+    QsMenuOpener { id: level1; menu: root.stack.length > 0 ? root.stack[0] : null }
+    QsMenuOpener { id: level2; menu: root.stack.length > 1 ? root.stack[1] : null }
+    QsMenuOpener { id: level3; menu: root.stack.length > 2 ? root.stack[2] : null }
+    readonly property QsMenuOpener opener: [level0, level1, level2, level3][Math.min(stack.length, depth)]
 
-        width: root.menuWidth
-        height: list.implicitHeight + 64
-        title: root.stack.length > 0 ? "SUBMENU" : root.title
-
-        HoverHandler { id: hover }
+    HoloCard {
+        id: card
+        x: root.margin
+        y: root.drop
+        width: root.cardWidth
+        height: implicitHeight
+        title: root.title
+        subtitle: root.stack.length > 0 ? "SUBMENU" : ""
+        tag: "TRY-01"
+        shown: root.item !== null
+        tetherX: root.iconX - root.cardLeft - root.margin
+        tetherLength: root.drop
+        anchored: root.pinned
 
         Column {
-            id: list
             width: parent.width
-            spacing: 2
 
-            // back out of a submenu
-            ListRow {
+            Entry {
                 visible: root.stack.length > 0
-                width: parent.width
-                height: 28
+                glyph: "\u{f004d}"
+                label: "BACK"
+                clickable: true
                 onClicked: root.stack = root.stack.slice(0, -1)
-
-                Key {
-                    x: 8
-                    text: "‹  BACK"
-                }
             }
 
-            Note {
-                visible: opener.children.values.length === 0
-                width: parent.width
+            Txt {
+                visible: root.opener.children.values.length === 0
+                role: "caption"
                 text: root.item && root.item.hasMenu ? "EMPTY MENU" : "NO MENU · CLICK TO OPEN"
             }
 
             Repeater {
-                model: opener.children
+                model: root.opener.children
 
                 Item {
                     id: entry
 
                     required property var modelData
-                    readonly property bool separator: modelData.isSeparator
                     readonly property bool checkable: modelData.buttonType !== QsMenuButtonType.None
 
-                    width: list.width
-                    height: separator ? 9 : 30
+                    width: parent.width
+                    height: modelData.isSeparator ? Tokens.s3 : row.implicitHeight
 
-                    Rectangle {
-                        visible: entry.separator
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width
-                        height: 1
-                        color: Theme.line
-                    }
-
-                    Rectangle {
-                        visible: !entry.separator
-                        anchors.fill: parent
-                        color: area.containsMouse && entry.modelData.enabled ? Qt.alpha(Theme.accent, 0.15) : "transparent"
-                    }
-
-                    Row {
-                        visible: !entry.separator
-                        anchors.left: parent.left
-                        anchors.leftMargin: 8
-                        anchors.right: parent.right
-                        anchors.rightMargin: 8
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
+                    Entry {
+                        id: row
+                        visible: !entry.modelData.isSeparator
                         opacity: entry.modelData.enabled ? 1 : 0.4
-
-                        // check box or radio state
-                        Rectangle {
-                            visible: entry.checkable
-                            width: 12
-                            height: 12
-                            radius: entry.modelData.buttonType === QsMenuButtonType.RadioButton ? 6 : 0
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: entry.modelData.checkState === Qt.Checked ? Theme.accent : "transparent"
-                            border.color: Theme.accent
-                        }
-
-                        IconImage {
-                            visible: !entry.checkable && entry.modelData.icon !== ""
-                            implicitSize: 16
-                            source: entry.modelData.icon
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-
-                        Text {
-                            width: parent.width - 40
-                            elide: Text.ElideRight
-                            text: entry.modelData.text.replace(/_(?!_)/g, "").replace(/__/g, "_")
-                            color: Theme.fg
-                            font.family: Theme.text
-                            font.pixelSize: 13
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                    }
-
-                    Text {
-                        visible: entry.modelData.hasChildren
-                        anchors.right: parent.right
-                        anchors.rightMargin: 8
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "›"
-                        color: Theme.muted
-                        font.family: Theme.mono
-                        font.pixelSize: 14
-                    }
-
-                    MouseArea {
-                        id: area
-                        anchors.fill: parent
-                        enabled: !entry.separator && entry.modelData.enabled
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        label: entry.modelData.text.replace(/_(?!_)/g, "").replace(/__/g, "_")
+                        clickable: entry.modelData.enabled
+                        selected: entry.checkable && entry.modelData.checkState === Qt.Checked
+                        leads: entry.modelData.hasChildren && root.stack.length < root.depth
                         onClicked: {
-                            if (entry.modelData.hasChildren) {
+                            if (!entry.modelData.enabled)
+                                return;
+                            if (entry.modelData.hasChildren && root.stack.length < root.depth) {
                                 root.stack = root.stack.concat([entry.modelData]);
                             } else {
                                 entry.modelData.triggered();
                                 root.done();
                             }
+                        }
+
+                        IconImage {
+                            visible: entry.modelData.icon !== ""
+                            implicitSize: 16
+                            source: entry.modelData.icon
                         }
                     }
                 }

@@ -111,6 +111,8 @@ Item {
             role: "value"
             color: root.selected || area.containsMouse ? root.sign : Theme.muted
             font.pixelSize: Tokens.title
+            height: Tokens.px(16)
+            verticalAlignment: Text.AlignVCenter
             anchors.verticalCenter: parent.verticalCenter
         }
     }

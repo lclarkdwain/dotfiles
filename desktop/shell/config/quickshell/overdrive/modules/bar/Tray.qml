@@ -1,4 +1,4 @@
-// System tray; hover or right-click shows the app's menu, left activates, middle is secondary action
+// System tray; hover shows the app's menu, right-click pins it, left activates, middle is secondary action
 import QtQuick
 import Quickshell
 import Quickshell.Services.SystemTray
@@ -12,39 +12,43 @@ Plate {
     readonly property bool wanted: Config.bar.tray && SystemTray.items.values.length > 0
     // the bar's screen, for the menu window
     property var barScreen: null
-    // the tray item under the pointer and its icon's left edge on screen
+    // the tray item under the pointer and its icon's centre on screen
     property var hoverItem: null
     property real hoverX: 0
     readonly property bool hovering: hoverItem !== null || menu.hovered
 
-    function show(item, x) {
+    function show(item, x, pin) {
         openTimer.stop();
         closeTimer.stop();
         menu.iconX = x;
         menu.item = item;
+        menu.pinned = pin;
     }
 
     pad: 10
     visible: wanted
-    onHoveringChanged: hovering ? closeTimer.stop() : closeTimer.restart()
+    onHoveringChanged: hovering || menu.pinned ? closeTimer.stop() : closeTimer.restart()
 
     // a short pause before opening, so passing over the tray does not flash menus
     Timer {
         id: openTimer
         interval: 250
-        onTriggered: if (root.hoverItem) root.show(root.hoverItem, root.hoverX)
+        onTriggered: if (root.hoverItem && !menu.pinned) root.show(root.hoverItem, root.hoverX, false)
     }
 
     Timer {
         id: closeTimer
         interval: 350
-        onTriggered: menu.item = null
+        onTriggered: if (!menu.pinned) menu.item = null
     }
 
     TrayMenu {
         id: menu
         screen: root.barScreen
-        onDone: item = null
+        onDone: {
+            item = null;
+            pinned = false;
+        }
     }
 
     Key { text: "TRAY" }
@@ -74,10 +78,11 @@ Plate {
                 cursorShape: Qt.PointingHandCursor
                 onEntered: {
                     root.hoverItem = item.modelData;
-                    root.hoverX = item.mapToItem(null, 0, 0).x;
-                    // a menu is already open: switch to this icon's at once
+                    root.hoverX = item.mapToItem(null, item.width / 2, 0).x;
+                    if (menu.pinned)
+                        return;
                     if (menu.item !== null)
-                        root.show(item.modelData, root.hoverX);
+                        root.show(item.modelData, root.hoverX, false);
                     else
                         openTimer.restart();
                 }
@@ -90,7 +95,10 @@ Plate {
                     if (m.button === Qt.MiddleButton) {
                         item.modelData.secondaryActivate();
                     } else if (m.button === Qt.RightButton || item.modelData.onlyMenu) {
-                        root.show(item.modelData, item.mapToItem(null, 0, 0).x);
+                        if (menu.pinned && menu.item === item.modelData)
+                            menu.done();
+                        else
+                            root.show(item.modelData, item.mapToItem(null, item.width / 2, 0).x, true);
                     } else {
                         item.modelData.activate();
                     }
