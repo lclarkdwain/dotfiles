@@ -37,4 +37,4 @@ note       = "builds upstream git HEAD (unpinned: trust is in upstream) with car
 [zen-browser-bin]
 maintainer = "Larvey"
 reviewed   = "2026-12-05"
-note       = "co-maintainer NextWorks; repackages the official GitHub release tarball, sha256 pinned; policies.json only disables the built-in updater; the personal extension's apps"
+note       = "co-maintainer NextWorks; repackages the official GitHub release tarball, sha256 pinned; policies.json only disables the built-in updater; the default browser in desktop/hyprland's vars.lua"

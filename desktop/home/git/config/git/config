@@ -7,9 +7,6 @@
 [color]
   ui = true
 
-[github]
-  user = lclarkdwain
-
 # Machine-specific settings (e.g. the Git LFS filter written by
 # install-gamedev.sh). Gitignored; silently skipped when absent.
 # Later includes win: an extension's identity, this machine's overrides, then per-remote emails

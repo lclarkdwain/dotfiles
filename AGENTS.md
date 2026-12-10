@@ -2,7 +2,7 @@
 
 Overdrive: an Arch Linux desktop (overdrive-shell on Hyprland) plus the `overdrive` CLI that
 installs and maintains it. Design docs (architecture, ADRs, CLI spec, migration
-plan) live in the user's Obsidian vault (`~/Documents/Overdrive`), not in this repo.
+plan) are kept outside this repo.
 
 ## Edits are live
 
@@ -76,10 +76,3 @@ broken desktop, not a failing test.
 client names, email addresses, hostnames, tokens, keys, or absolute
 `/home/<user>` paths. `overdrive dev check --staged` scans added lines for them; put
 employer, client and host names in `.git/info/overdrive-denylist` (never tracked).
-
-## Claude accounts
-
-Work and personal use separate config dirs; this repo is personal territory.
-`claude` opens a picker, `claude-which` reports without launching. Never write
-to `~/.claude` or `~/.claude-personal` directly — the only tracked path into
-them is the `claude` module of the owner's `personal` extension (its own repo).
