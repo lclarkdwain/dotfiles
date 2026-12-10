@@ -97,7 +97,7 @@ Item {
 
         Island {
             id: trayIsland
-            visible: tray.visible
+            visible: tray.wanted
             pad: 2
             Tray { id: tray; barScreen: root.barScreen; slash: false; anchors.verticalCenter: parent.verticalCenter }
         }
