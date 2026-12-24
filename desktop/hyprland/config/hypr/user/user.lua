@@ -2,7 +2,7 @@
 
 local home = os.getenv("HOME")
 
--- Monitors: the owner's layout comes from an extension's hypr.d drop-in
+-- Monitors: Hyprland places them; Settings > Displays & Input overrides one screen at a time
 hl.monitor({ output = "", mode = "highres", position = "auto", scale = 1 })
 
 -- NVIDIA as the render GPU; skipped when uwsm/env-hyprland put the Intel iGPU first

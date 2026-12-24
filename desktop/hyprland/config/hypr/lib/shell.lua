@@ -88,13 +88,13 @@ function M.recordMonitors()
     end)
 end
 
--- the last rule for this screen, by description or connector, else the catch-all
+-- the last rule for this screen, by description or connector, else the last catch-all
 local function ruleFor(desc, name)
     local fallback = {}
     for _, r in ipairs(rules) do
         if r.output == "desc:" .. desc or (name and r.output == name) then
             fallback = r
-        elseif r.output == "" and not fallback.output then
+        elseif r.output == "" and (fallback.output or "") == "" then
             fallback = r
         end
     end
