@@ -110,6 +110,19 @@ func searchCatalog(lists syncLists, catalog []App, words []string) ([]App, error
 			sync[f[1]] = f
 		}
 	}
+	// of a package's several apps that match alike, the one named like it: Thunar, not its Bulk Rename
+	q := strings.ToLower(strings.Join(words, " "))
+	named := map[string]App{}
+	for _, a := range hits {
+		if strings.EqualFold(a.Title, a.Name) {
+			named[a.Name] = a
+		}
+	}
+	for i, a := range hits {
+		if n, ok := named[a.Name]; ok && matchScore(n, q) <= matchScore(a, q) {
+			hits[i] = n
+		}
+	}
 	rank(hits, words)
 	var found []App
 	seen := map[string]bool{}

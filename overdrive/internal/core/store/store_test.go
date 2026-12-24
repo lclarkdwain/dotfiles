@@ -121,13 +121,15 @@ const catalogXML = `<?xml version="1.0"?><components origin="arch-extra">
 <component type="desktop-application"><name>Office Writer</name><summary>Documents</summary><pkgname>office</pkgname></component>
 <component type="desktop-application"><name>Office Draw</name><summary>Diagrams</summary><pkgname>office</pkgname></component>
 <component type="desktop-application"><name>Drawn Out</name><summary>Gone from the repos</summary><pkgname>gone</pkgname></component>
+<component type="desktop-application"><name>Bulk Rename</name><summary>Names</summary><pkgname>thunar</pkgname></component>
+<component type="desktop-application"><name>Thunar</name><summary>Files</summary><pkgname>thunar</pkgname></component>
 <component type="addon"><name>Draw addon</name><summary>s</summary><pkgname>addon</pkgname></component>
 </components>`
 
 func TestSearch(t *testing.T) {
 	dir, ctx := t.TempDir(), context.Background()
 	f := &run.Fake{Outputs: map[string]string{
-		"pacman -Sl":                       "extra krita 6.0-1 [installed]\nextra office 1-1\nextra addon 1-1\n",
+		"pacman -Sl":                       "extra krita 6.0-1 [installed]\nextra office 1-1\nextra addon 1-1\nextra thunar 4-1\n",
 		`env LC_ALL=C pacman -Ss -- c\+\+`: "extra/xc++ 1-1 (group) [installed: 0-1]\n    An x\nextra/c++ 2-1\n    A c\n",
 	}, Errors: map[string]error{"env LC_ALL=C pacman -Ss -- zzz": &run.ExitError{Code: 1}}}
 
@@ -158,6 +160,11 @@ func TestSearch(t *testing.T) {
 	f.Outputs["env LC_ALL=C pacman -Qi -- tool"] = "Name            : tool\nDescription     : A tool\n"
 	if s, err := Shown(ctx, f, dir, []string{"krita", "tool"}); err != nil || s["krita"].Title != "Krita" || s["tool"].Summary != "A tool" {
 		t.Errorf("shown: %+v, %v", s, err)
+	}
+	for word, title := range map[string]string{"thunar": "Thunar", "bulk": "Bulk Rename"} {
+		if found, _, _ := Search(ctx, f, dir, []string{word}, false); len(found) != 1 || found[0].Title != title {
+			t.Errorf("%s: want %s, got %+v", word, title, found)
+		}
 	}
 	f.Outputs["env LC_ALL=C pacman -Ss -- draw"] = "extra/draw 1-1\n    A tool\nextra/krita 6.0-1 [installed]\n    Paint\n"
 	if found, apps, err := Search(ctx, f, dir, []string{"draw"}, true); err != nil || apps || len(found) != 3 || found[0].Title != "Office Draw" || found[1].Title != "Krita" || found[2].Name != "draw" {
