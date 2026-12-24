@@ -93,9 +93,9 @@ Column {
                 glyph: "󰖂"
                 label: "VPN"
                 sign: Theme.sign.network
-                on: Vpn.active !== null
+                on: Vpn.active !== null || Vpn.unchecked !== null
                 available: Vpn.providers.length > 0 || Vpn.connections.length > 0
-                detail: Vpn.active ? Vpn.active.name : Vpn.providers.length || Vpn.connections.length ? "OFF" : "NONE"
+                detail: Vpn.active ? Vpn.active.name : Vpn.unchecked ? "NOT CHECKED" : Vpn.providers.length || Vpn.connections.length ? "OFF" : "NONE"
                 secret: Vpn.active !== null
                 onToggled: Vpn.toggle()
             }

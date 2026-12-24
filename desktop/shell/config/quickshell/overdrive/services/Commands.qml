@@ -37,7 +37,7 @@ Singleton {
         { id: "redact", name: "Redact", sub: "Mask names, addresses and other private text in the shell", words: "privacy hide screen share streaming", group: "TOGGLE", glyph: "\u{f0209}", stay: true,
             state: () => Toggles.redact ? "ON" : "OFF", run: () => Toggles.redact = !Toggles.redact },
         { id: "vpn", name: "VPN", sub: "Connect or disconnect the default VPN", words: "vpn tunnel wireguard", group: "TOGGLE", glyph: "\u{f0582}", stay: true,
-            state: () => Vpn.active !== null ? "ON" : "OFF", run: () => Vpn.toggle() },
+            state: () => Vpn.active !== null ? "ON" : Vpn.unchecked !== null ? "NOT CHECKED" : "OFF", run: () => Vpn.toggle() },
         { id: "record", name: "Record Screen", sub: "Start or stop a screen recording", words: "record capture video", group: "TOGGLE", glyph: "\u{f044b}",
             state: () => Recorder.recording ? "REC" : "", run: () => Recorder.run([]) },
         { id: "recordSound", name: "Record Screen With Sound", sub: "Start a screen recording with desktop audio", words: "record capture video audio", group: "TOGGLE", glyph: "\u{f044b}",

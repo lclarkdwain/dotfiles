@@ -132,7 +132,7 @@ Page {
         SettingRow {
             label: "INTERFACE"
             description: root.formPreset === "wireguard" ? "The config name: wg0 for /etc/wireguard/wg0.conf. Also how its status is checked."
-                : root.formPreset === "custom" ? "Network interface the VPN creates, to show it as connected. Optional."
+                : root.formPreset === "custom" ? "Network interface the VPN creates, to show whether it is connected. Without it you get separate CONNECT and DISCONNECT buttons."
                 : "Leave empty for the default, " + Vpn.presets[root.formPreset].iface + "."
             Field { id: formIface; hint: root.formPreset === "wireguard" ? "wg0" : Vpn.presets[root.formPreset].iface || "tun0" }
         }
@@ -353,6 +353,8 @@ Page {
                     required property var modelData
                     required property int index
                     readonly property bool up: Vpn.connected(modelData)
+                    readonly property bool tracked: Vpn.tracked(modelData)
+                    readonly property bool maybeUp: Vpn.maybeUp(modelData)
                     readonly property string missing: Vpn.missingTool(modelData)
                     readonly property string error: Vpn.errors[modelData.id] || ""
 
@@ -360,6 +362,7 @@ Page {
                     description: missing !== "" ? missing + " is not installed"
                         : error !== "" ? error
                         : (Vpn.presets[modelData.preset] ? Vpn.presets[modelData.preset].label.toLowerCase() : "custom") + (Vpn.ifaceOf(modelData) ? "  ·  " + Vpn.ifaceOf(modelData) : "") + (Vpn.busy === modelData.id ? "  ·  working..." : up ? "  ·  connected" : "")
+                        + (tracked ? "" : "\n" + (maybeUp ? "Told to connect" : "Status unknown") + "; set its interface to see whether it is up.")
 
                     Row {
                         spacing: 8
@@ -375,7 +378,24 @@ Page {
                             onClicked: root.editProvider(provider.modelData)
                         }
 
+                        Button {
+                            visible: !provider.tracked
+                            text: "CONNECT"
+                            primary: !provider.maybeUp
+                            enabled: Vpn.busy === ""
+                            onClicked: Vpn.setProvider(provider.modelData, true)
+                        }
+
+                        Button {
+                            visible: !provider.tracked
+                            text: "DISCONNECT"
+                            primary: provider.maybeUp
+                            enabled: Vpn.busy === "" || (Vpn.busy === provider.modelData.id && provider.maybeUp)
+                            onClicked: Vpn.setProvider(provider.modelData, false)
+                        }
+
                         Toggle {
+                            visible: provider.tracked
                             on: provider.up
                             onToggled: Vpn.toggleProvider(provider.modelData)
                         }

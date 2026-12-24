@@ -18,7 +18,7 @@ Singleton {
     // provider id -> the last error, with a hint when one is known
     property var errors: ({})
     // id of the provider whose command is running
-    property string busy: ""
+    readonly property string busy: disconnect.running ? disconnect.provider.id : connect.running ? connect.provider.id : ""
 
     // built-in providers and their commands; custom ones bring their own commands
     readonly property var presets: ({
@@ -34,6 +34,8 @@ Singleton {
     readonly property var providers: Config.vpn.providers || []
     readonly property var defaultProvider: providers.find(p => p.id === Config.vpn.selected) ?? providers[0] ?? null
     readonly property var upProvider: providers.find(p => connected(p)) ?? null
+    // one that was told to connect and cannot be checked; never shown as a VPN that is up
+    readonly property var unchecked: providers.find(p => maybeUp(p)) ?? null
     readonly property var nmActive: connections.find(c => c.active) ?? null
     // what Controls shows: the provider or NetworkManager VPN that is up
     readonly property var active: upProvider ? { name: displayName(upProvider) } : nmActive
@@ -65,15 +67,36 @@ Singleton {
         return preset && preset.tool && !(p.up && p.down) && !installed.includes(preset.tool) ? preset.tool : "";
     }
 
-    function toggleProvider(p) {
-        const cmd = command(p, !connected(p));
-        if (!cmd || busy !== "")
+    // a provider with no interface cannot be checked; all that is known is the last command that worked
+    function tracked(p) {
+        return ifaceOf(p) !== "";
+    }
+
+    function maybeUp(p) {
+        return !tracked(p) && (state.sent.includes(p.id) || (connect.running && connect.provider.id === p.id));
+    }
+
+    function setSent(id, up) {
+        state.sent = state.sent.filter(x => x !== id).concat(up ? [id] : []);
+    }
+
+    function setProvider(p, up, announce) {
+        const cmd = command(p, up);
+        // a connect command may stay in the foreground for as long as the VPN is up: it must not block the disconnect
+        const cuts = !up && !disconnect.running && connect.running && connect.provider.id === p.id;
+        if (!cmd || (busy !== "" && !cuts))
             return;
         errors = Object.assign({}, errors, { [p.id]: "" });
-        busy = p.id;
+        connect.cut = cuts;
+        const run = up ? connect : disconnect;
         run.provider = p;
+        run.announce = announce === true;
         run.command = cmd;
         run.running = true;
+    }
+
+    function toggleProvider(p, announce) {
+        setProvider(p, !(connected(p) || maybeUp(p)), announce);
     }
 
     // set by toggle() while it waits for fresh NetworkManager and interface lists
@@ -97,8 +120,7 @@ Singleton {
     // the default provider, else the first NetworkManager VPN
     function toggleNow() {
         if (defaultProvider) {
-            run.announce = busy === "";
-            toggleProvider(defaultProvider);
+            toggleProvider(defaultProvider, true);
             return;
         }
         const target = nmActive ?? connections[0];
@@ -121,6 +143,7 @@ Singleton {
     }
 
     function remove(id) {
+        setSent(id, false);
         Config.vpn.providers = providers.filter(p => p.id !== id);
         if (Config.vpn.selected === id)
             Config.vpn.selected = "";
@@ -139,24 +162,55 @@ Singleton {
         return "";
     }
 
+    function ended(run, up, code, error) {
+        const p = run.provider;
+        const cut = up && connect.cut;
+        if (code !== 0 && !cut) {
+            const lines = error.trim().split("\n");
+            errors = Object.assign({}, errors, { [p.id]: hint(p, error) || lines[lines.length - 1] || "FAILED WITH CODE " + code });
+            if (run.announce)
+                Jobs.notify("VPN " + displayName(p), errors[p.id]);
+        }
+        if (code === 0 && !cut)
+            setSent(p.id, up);
+        refreshSoon.restart();
+    }
+
     Process {
-        id: run
+        id: connect
 
         property var provider: null
         // started away from the Network page, where the error would show
         property bool announce: false
+        // a disconnect was asked for while this still ran, so its exit is no failure
+        property bool cut: false
 
-        stderr: StdioCollector { id: runErr }
-        onExited: code => {
-            if (code !== 0 && provider) {
-                const lines = runErr.text.trim().split("\n");
-                root.errors = Object.assign({}, root.errors, { [provider.id]: root.hint(provider, runErr.text) || lines[lines.length - 1] || "FAILED WITH CODE " + code });
-                if (announce)
-                    Jobs.notify("VPN " + root.displayName(provider), root.errors[provider.id]);
-            }
-            announce = false;
-            root.busy = "";
-            refreshSoon.restart();
+        stderr: StdioCollector { id: connectErr }
+        onExited: code => root.ended(connect, true, code, connectErr.text)
+    }
+
+    Process {
+        id: disconnect
+
+        property var provider: null
+        property bool announce: false
+
+        stderr: StdioCollector { id: disconnectErr }
+        onExited: code => root.ended(disconnect, false, code, disconnectErr.text)
+    }
+
+    // runtime file: survives a shell restart, forgotten at logout
+    FileView {
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/overdrive-vpn.json"
+        atomicWrites: true
+        blockLoading: true
+        printErrors: false
+        onAdapterUpdated: writeAdapter()
+
+        JsonAdapter {
+            id: state
+            // ids of the providers whose last command that worked was the connect one
+            property var sent: []
         }
     }
 
@@ -215,7 +269,7 @@ Singleton {
         target: "vpn"
         function toggle(): void { root.toggle(); }
         function status(): string {
-            return JSON.stringify({ up: root.active ? root.active.name : "", busy: root.busy, errors: root.errors });
+            return JSON.stringify({ up: root.active ? root.active.name : "", unchecked: root.unchecked ? root.displayName(root.unchecked) : "", busy: root.busy, errors: root.errors });
         }
     }
 
