@@ -2,6 +2,7 @@
 // and spells out what the next press does.
 import QtQuick
 import Quickshell
+import qs.services
 import qs.theme
 
 Row {
@@ -9,6 +10,8 @@ Row {
 
     property bool preview: false
     property string armed: ""
+    // standby is fine during an update; the other two would cut it off halfway
+    readonly property bool blocked: Updates.running && armed !== "standby"
 
     spacing: 10
     layoutDirection: Qt.RightToLeft
@@ -32,7 +35,9 @@ Row {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: {
-                if (on) {
+                if (on && root.blocked)
+                    disarm.restart();
+                else if (on) {
                     root.armed = "";
                     if (!root.preview)
                         Quickshell.execDetached(modelData[3]);
@@ -78,7 +83,7 @@ Row {
         rightPadding: 8
         Text {
             anchors.right: parent.right
-            text: "PRESS AGAIN"
+            text: root.blocked ? "UPDATE RUNNING" : "PRESS AGAIN"
             color: Theme.alert
             font.family: Theme.mono
             font.pixelSize: 11
@@ -86,7 +91,7 @@ Row {
         }
         Text {
             anchors.right: parent.right
-            text: "TO " + (({ halt: "SHUT DOWN", restart: "RESTART", standby: "STANDBY" })[root.armed] ?? "")
+            text: (root.blocked ? "WAIT TO " : "TO ") + (({ halt: "SHUT DOWN", restart: "RESTART", standby: "STANDBY" })[root.armed] ?? "")
             color: Theme.alert
             font.family: Theme.text
             font.weight: Font.DemiBold

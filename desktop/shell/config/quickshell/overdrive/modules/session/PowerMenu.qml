@@ -34,6 +34,10 @@ Scope {
 
         function run(i) {
             const it = root.items[i];
+            if (Session.blocked(it.cmd)) {
+                sel = i;
+                return;
+            }
             if (it.danger && armed !== i) {
                 armed = i;
                 sel = i;
@@ -126,7 +130,8 @@ Scope {
                         required property int index
                         readonly property bool cur: index === win.sel
                         readonly property bool armed: index === win.armed
-                        readonly property color ink: armed || modelData.danger ? Theme.glitch : cur ? Theme.bright : Theme.fg
+                        readonly property bool blocked: Session.blocked(modelData.cmd)
+                        readonly property color ink: blocked ? Theme.muted : armed || modelData.danger ? Theme.glitch : cur ? Theme.bright : Theme.fg
 
                         width: menu.cellWidth
                         height: menu.height - menu.head - 2
@@ -150,7 +155,7 @@ Scope {
                             anchors.horizontalCenter: parent.horizontalCenter
                             y: parent.height * 0.66
                             role: "label"
-                            text: cell.armed ? "PRESS AGAIN" : cell.modelData.label
+                            text: cell.blocked ? "UPDATING" : cell.armed ? "PRESS AGAIN" : cell.modelData.label
                             color: cell.ink
                         }
 
@@ -176,7 +181,7 @@ Scope {
             anchors.topMargin: Tokens.s5
             visible: win.wanted
             role: "caption"
-            text: "← → PICK  ·  ENTER RUN  ·  L O S R P DIRECT  ·  ESC CLOSE"
+            text: Updates.running ? "AN UPDATE IS RUNNING  ·  LOG OUT, REBOOT AND SHUT DOWN WAIT FOR IT  ·  ESC CLOSE" : "← → PICK  ·  ENTER RUN  ·  L O S R P DIRECT  ·  ESC CLOSE"
             color: Qt.alpha(Theme.head, 0.6)
         }
     }

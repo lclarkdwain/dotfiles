@@ -42,11 +42,12 @@ Page {
     SettingRow {
         visible: Updates.reboot.length > 0
         label: "RESTART NEEDED"
-        description: Updates.reboot.map(r => "· " + r).join("\n")
+        description: Updates.reboot.map(r => "· " + r).join("\n") + (Updates.running ? "\nWait for the running update to finish first." : "")
 
         Button {
             text: "RESTART"
             danger: true
+            enabled: !Updates.running
             onClicked: Panels.toggle("power")
         }
     }
@@ -61,6 +62,7 @@ Page {
 
             Meter {
                 width: Tokens.px(220)
+                stretch: true
                 count: Updates.progress ? Updates.progress.steps : 1
                 value: Updates.progress ? 100 * Updates.progress.step / Updates.progress.steps : 0
             }
@@ -76,8 +78,8 @@ Page {
 
             Button {
                 text: "UPDATE SYSTEM"
-                primary: Updates.system > 0
-                enabled: Updates.system > 0 || Updates.news > 0
+                primary: Updates.system > 0 && !Updates.running
+                enabled: !Updates.running && (Updates.system > 0 || Updates.news > 0)
                 onClicked: Updates.updateSystem()
             }
         }
@@ -92,7 +94,7 @@ Page {
                 Button {
                     text: Updates.runActive && Updates.runKind === "review" ? "REVIEWING..." : "REVIEW"
                     busy: Updates.runActive && Updates.runKind === "review"
-                    enabled: !Updates.runActive
+                    enabled: !Updates.running && !Updates.runActive
                     onClicked: Updates.runLane("review")
                 }
 
@@ -100,7 +102,7 @@ Page {
                     text: Updates.runActive && Updates.runKind === "apply" ? "APPLYING..." : "APPLY"
                     primary: root.reviewed && !root.upToDate
                     busy: Updates.runActive && Updates.runKind === "apply"
-                    enabled: root.reviewed && !root.upToDate
+                    enabled: !Updates.running && root.reviewed && !root.upToDate
                     onClicked: Updates.runLane("apply")
                 }
             }
@@ -114,6 +116,7 @@ Page {
             Button {
                 text: "OPEN TERMINAL"
                 primary: true
+                enabled: !Updates.running
                 onClicked: Updates.updateOverdrive()
             }
         }

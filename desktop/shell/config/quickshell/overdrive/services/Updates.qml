@@ -25,8 +25,15 @@ Singleton {
     readonly property int system: repo + aur
     readonly property int total: system + (overdrive ? 1 : 0) + extensions
 
+    // an update is changing the system: no second one, and no restart, until it ends
+    readonly property bool running: progress !== null || runActive && runKind === "apply"
+
     function run(script) {
-        Jobs.open("a terminal", [...Config.promptTerminal, "sh", "-c", script + "; overdrive update --check >/dev/null; printf '\\npress enter to close'; read -r _"]);
+        if (running) {
+            Quickshell.execDetached(["notify-send", "-a", "overdrive", "--", "An update is already running", "Its progress is in the Overdrive window, under UPDATES."]);
+            return;
+        }
+        Jobs.terminal(["sh", "-c", script + "; overdrive update --check >/dev/null; printf '\\npress enter to close'; read -r _"]);
     }
 
     function updateSystem() {
@@ -64,7 +71,7 @@ Singleton {
     readonly property bool runNeedsTerminal: !runActive && runExit !== 0 && runLines.some(l => l.indexOf("in a terminal") >= 0)
 
     function runLane(kind) {
-        if (runActive || startP.running)
+        if (running || runActive || startP.running)
             return;
         const review = "overdrive --no-color update --dry-run >\"$2\" 2>&1; c=$?; cat \"$2\"";
         const apply = "overdrive --no-color update --dry-run >\"$2.now\" 2>&1; if cmp -s \"$2\" \"$2.now\"; then overdrive --no-color update --yes; c=$?; "
@@ -96,21 +103,25 @@ Singleton {
         repeat: true
         triggeredOnStart: true
         onTriggered: if (!aliveP.running) {
-            aliveP.command = ["sh", "-c", "systemctl --user is-active -q overdrive-update-ui; echo $?; test -d /proc/" + (root.progress ? root.progress.pid : 0) + "; echo $?"];
+            aliveP.pid = root.progress ? root.progress.pid : 0;
+            // pacman outlives a stopped update until the package at hand is done
+            aliveP.command = ["sh", "-c", "systemctl --user is-active -q overdrive-update-ui; echo $?; test -d /proc/" + aliveP.pid + " || pgrep -x pacman >/dev/null; echo $?"];
             aliveP.running = true;
         }
     }
 
     Process {
         id: aliveP
+        property int pid: 0
         stdout: StdioCollector {
             onStreamFinished: {
-                const [unit, pid] = text.trim().split("\n");
+                const [unit, alive] = text.trim().split("\n");
                 if (unit !== "0" && root.runActive) {
                     root.runActive = false;
                     root.runExit = -1;
                 }
-                if (pid !== "0")
+                // not a run that started meanwhile
+                if (alive !== "0" && root.progress && root.progress.pid === aliveP.pid)
                     root.progress = null;
             }
         }
