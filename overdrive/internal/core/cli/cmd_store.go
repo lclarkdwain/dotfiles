@@ -250,11 +250,14 @@ type storeDetails struct {
 	// BlockedBy: module (an enabled one has it), updates (they must come first) or other.
 	BlockedBy string `json:"blocked_by,omitempty"`
 	// Flatpak only: known to come from the app's own makers, and what it may do outside its sandbox.
-	Verified    bool               `json:"verified"`
-	AUR         *store.AURFacts    `json:"aur,omitempty"`
-	Unusual     []store.Concern    `json:"unusual,omitempty"`
-	Trusted     bool               `json:"trusted,omitempty"` // on an AUR trust list, so update --system builds it anyway
-	Permissions []store.Permission `json:"permissions"`       // null for an Arch app, which has no sandbox
+	Verified bool            `json:"verified"`
+	AUR      *store.AURFacts `json:"aur,omitempty"`
+	Unusual  []store.Concern `json:"unusual,omitempty"`
+	Trusted  bool            `json:"trusted,omitempty"` // on an AUR trust list, so update --system builds it anyway
+	// TrustChanged: it has another maintainer than the trust list reviewed, so update --system skips it.
+	TrustChanged bool               `json:"trust_changed,omitempty"`
+	Gone         bool               `json:"gone,omitempty"` // installed, but no longer on the AUR
+	Permissions  []store.Permission `json:"permissions"`    // null for an Arch app, which has no sandbox
 }
 
 // oneApp parses a verb's flags and its single app.

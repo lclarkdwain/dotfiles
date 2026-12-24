@@ -69,8 +69,9 @@ func (env *Env) alarms(s store.AURSeen, name, version string) []store.Concern {
 	return cs
 }
 
-// aurApp reads a package and why it cannot be installed, if so.
-func (env *Env) aurApp(name string) (info storeDetails, a *store.App, code int) {
+// aurApp reads a package and why it cannot be installed, if so. local settles for what this
+// machine knows of an installed one when the AUR has no answer; its AUR facts are nil then.
+func (env *Env) aurApp(name string, local bool) (info storeDetails, a *store.App, code int) {
 	s, code := env.load(false, true)
 	if s == nil {
 		return info, nil, env.Out.Finish(code, nil)
@@ -88,12 +89,24 @@ func (env *Env) aurApp(name string) (info storeDetails, a *store.App, code int) 
 		return info, nil, env.storeFail(ExitFailed, "%v", err)
 	}
 	a, d, err := store.DescribeAUR(env.Ctx, name, installed)
+	m := by[name]
+	if err != nil && local && installed[name] != "" {
+		_, listed := trust[name]
+		info = storeDetails{Details: &store.Details{Package: store.Package{Repo: store.AUR, Name: name, Version: installed[name]}}, Source: store.AUR,
+			Module: m.ID, ModuleState: m.State, Desktops: []string{}, Installed: installed[name], Trusted: listed, Gone: errors.Is(err, store.ErrNotOnAUR)}
+		text := fmt.Sprintf("Its AUR page could not be read (%v).", err)
+		if info.Gone {
+			text = "It is no longer on the AUR, so no update builds it."
+		}
+		info.Unusual = []store.Concern{{Text: text}}
+		return info, &store.App{Name: name}, ExitOK
+	}
 	if err != nil {
 		return info, nil, env.storeFail(ExitFailed, "%s: %v", name, err)
 	}
-	m := by[name]
 	info = storeDetails{Details: d, Source: store.AUR, AUR: a.AUR, Module: m.ID, ModuleState: m.State, Desktops: []string{}, Installed: installed[name]}
-	_, info.Trusted = trust[name]
+	reviewed, listed := trust[name]
+	info.Trusted, info.TrustChanged = listed, listed && (a.AUR.Maintainer == "" || a.AUR.Maintainer != reviewed.Maintainer)
 	history := make(chan []store.Concern, 1)
 	go func() { history <- env.aurHistory(a.AUR) }()
 	like := store.Lookalike(env.Ctx, env.Run, name, a.AUR.Votes)
@@ -113,7 +126,7 @@ func (env *Env) aurApp(name string) (info storeDetails, a *store.App, code int) 
 }
 
 func (env *Env) aurInfo(name string) int {
-	info, a, code := env.aurApp(name)
+	info, a, code := env.aurApp(name, true)
 	if a == nil {
 		return code
 	}
@@ -124,7 +137,9 @@ func (env *Env) aurInfo(name string) int {
 	if info.Installed != "" {
 		if i := receiptIndex(receipts, store.AUR, name); i >= 0 {
 			info.FromStore, info.Since = true, &receipts[i].Installed
-			info.Unusual = append(store.NewMaintainer(receipts[i].Maintainer, info.AUR.Maintainer), info.Unusual...)
+			if info.AUR != nil {
+				info.Unusual = append(store.NewMaintainer(receipts[i].Maintainer, info.AUR.Maintainer), info.Unusual...)
+			}
 		}
 		entries, err := store.DesktopEntries(env.Ctx, env.Run, env.Roots.SysPath, []string{name})
 		if err != nil {
@@ -132,9 +147,13 @@ func (env *Env) aurInfo(name string) int {
 		}
 		info.Desktops = append(info.Desktops, entries[name]...)
 	}
-	env.printAUR(a, info.Details)
+	if info.AUR != nil {
+		env.printAUR(a, info.Details)
+	}
 	env.warnUnusual(info.Unusual)
 	switch {
+	case info.Gone, info.TrustChanged:
+		env.Out.Printf("installed: %s; updates do not build it now\n", info.Installed)
 	case info.FromStore:
 		env.Out.Printf("installed from the store: %s\n", info.Installed)
 	case info.Installed != "" && info.Trusted:
@@ -154,7 +173,7 @@ func (env *Env) aurInstall(name string, planOnly bool, review string) int {
 		fmt.Fprintln(env.Errw(), "overdrive store install: --review is not for AUR apps, which are reviewed in a terminal")
 		return ExitUsage
 	}
-	info, a, code := env.aurApp(name)
+	info, a, code := env.aurApp(name, false)
 	if a == nil {
 		return code
 	}
@@ -278,7 +297,7 @@ func storeAdopt(env *Env, args []string) int {
 		fmt.Fprintf(env.Errw(), "overdrive store adopt: only for AUR apps, as aur:%s\n", name)
 		return ExitUsage
 	}
-	info, a, code := env.aurApp(name)
+	info, a, code := env.aurApp(name, false)
 	if a == nil {
 		return code
 	}
@@ -286,7 +305,7 @@ func storeAdopt(env *Env, args []string) int {
 		return env.storeFail(ExitRefused, "%s is not installed", name)
 	}
 	if info.ModuleState == "enabled" {
-		return env.storeFail(ExitRefused, "the module %s installs %s and updates it", info.Module, name)
+		return env.storeFail(ExitRefused, "the module %s includes %s, so it is not the store's to adopt", info.Module, name)
 	}
 	if info.Trusted {
 		return env.storeFail(ExitRefused, "%s is on an AUR trust list, so overdrive update --system already updates it", name)

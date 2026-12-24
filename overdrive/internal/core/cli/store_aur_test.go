@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -183,6 +184,55 @@ func TestStoreAdopt(t *testing.T) {
 	}
 	if code, _, _ := runCLI(t, "--root", sb, "store", "adopt", "brave-bin"); code != ExitUsage {
 		t.Errorf("without a source: exit %d", code)
+	}
+}
+
+// The page says updates cover a package only while its maintainer is the one the trust list reviewed.
+func TestStoreInfoTrustChanged(t *testing.T) {
+	sb, f, _ := aurSandbox(t)
+	f.Outputs["pacman -Q"] = "bash 5-1\nbrave-bin 1-1\n"
+	list := filepath.Join(sb, "home/co/packaging/aur-trust.toml")
+	for reviewed, changed := range map[string]bool{"brave": false, "alice": true} {
+		os.WriteFile(list, []byte("[brave-bin]\nmaintainer = \""+reviewed+"\"\nreviewed = \"2026-12-04\"\nnote = \"n\"\n"), 0o644)
+		_, out, errOut := runCLI(t, "--root", sb, "--json", "store", "info", "aur:brave-bin")
+		var got struct {
+			Data struct {
+				Trusted bool `json:"trusted"`
+				Changed bool `json:"trust_changed"`
+			} `json:"data"`
+		}
+		json.Unmarshal([]byte(out), &got)
+		if !got.Data.Trusted || got.Data.Changed != changed {
+			t.Errorf("reviewed under %s: %+v %s", reviewed, got.Data, errOut)
+		}
+	}
+}
+
+// An installed app keeps its details, and so its REMOVE, when the AUR has no answer.
+func TestStoreInfoWithoutAUR(t *testing.T) {
+	sb, f, _ := aurSandbox(t)
+	f.Outputs["pacman -Q"] = "bash 5-1\nbrave-bin 1-1\n"
+	f.Outputs["pacman -Qmq"] = "brave-bin\n"
+	store.WriteReceipts(filepath.Join(sb, "home/.local/state/overdrive/store.json"), []store.Receipt{{Source: store.AUR, Name: "brave-bin", Maintainer: "brave"}})
+	for reply, gone := range map[string]bool{`{"results":[]}`: true, "": false} {
+		store.AURGet = func(context.Context, string) ([]byte, error) {
+			if reply == "" {
+				return nil, errors.New("offline")
+			}
+			return []byte(reply), nil
+		}
+		code, out, errOut := runCLI(t, "--root", sb, "--json", "store", "info", "aur:brave-bin")
+		var got struct{ Data storeDetails }
+		json.Unmarshal([]byte(out), &got)
+		if d := got.Data; code != ExitOK || d.Installed != "1-1" || !d.FromStore || d.Gone != gone || d.AUR != nil || len(d.Unusual) != 1 {
+			t.Errorf("%q: exit %d, %+v %s", reply, code, d, errOut)
+		}
+		if code, _, _ := runCLI(t, "--root", sb, "store", "info", "aur:zed-bin"); code != ExitFailed {
+			t.Errorf("%q: one that is not installed: exit %d", reply, code)
+		}
+		if code, _, _ := runCLI(t, "--root", sb, "store", "adopt", "aur:brave-bin"); code != ExitFailed {
+			t.Errorf("%q: adopt: exit %d", reply, code)
+		}
 	}
 }
 
