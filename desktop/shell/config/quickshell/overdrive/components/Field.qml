@@ -1,5 +1,6 @@
 // Single-line text input in a bordered box; accepted(text) on Enter
 import QtQuick
+import qs.services
 import qs.theme
 
 Rectangle {
@@ -17,6 +18,20 @@ Rectangle {
     function focusInput() {
         input.forceActiveFocus();
     }
+
+    readonly property bool navigable: true
+    // editing uncovers a secret, so while redacting the keyboard stops on the box and Enter opens it
+    function takeFocus() {
+        if (secret && Redact.active)
+            root.forceActiveFocus(Qt.TabFocusReason);
+        else
+            input.forceActiveFocus(Qt.TabFocusReason);
+    }
+    Keys.onPressed: event => {
+        if (root.activeFocus)
+            ring.key(event);
+    }
+    FocusRing { id: ring; onPressed: root.focusInput() }
 
     implicitWidth: 240
     implicitHeight: 28

@@ -11,12 +11,24 @@ Item {
     property color on: Theme.accent
     // greys the lit part, for a control that is present but inactive
     property bool dim: false
-    // how far one wheel notch moves it
+    // how far one wheel notch or arrow key moves it
     property real step: 5
     // off on scrolling pages, where the wheel must scroll and not change what it passes over
     property bool wheel: true
     signal moved(real value)
     signal released
+
+    readonly property bool navigable: true
+    function nudge(by) {
+        moved(Math.max(0, Math.min(100, value + by * step)));
+    }
+    Keys.onLeftPressed: nudge(-1)
+    Keys.onRightPressed: nudge(1)
+    Keys.onReleased: event => {
+        if ((event.key === Qt.Key_Left || event.key === Qt.Key_Right) && !event.isAutoRepeat)
+            released();
+    }
+    FocusRing {}
 
     function valueAt(px) {
         return Math.max(0, Math.min(100, px / width * 100));
@@ -49,7 +61,7 @@ Item {
         onWheel: w => {
             w.accepted = slider.wheel;
             if (slider.wheel)
-                slider.moved(Math.max(0, Math.min(100, slider.value + Math.sign(w.angleDelta.y) * slider.step)));
+                slider.nudge(Math.sign(w.angleDelta.y));
         }
     }
 }

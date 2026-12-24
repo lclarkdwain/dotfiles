@@ -34,6 +34,7 @@ Page {
         width: parent ? parent.width : 0
         height: 34
         active: current
+        navigable: true
         onClicked: pick()
 
         Text {

@@ -37,6 +37,9 @@ Item {
                 f.contentY = Math.max(-f.topMargin, Math.min(f.contentHeight - f.height, y - f.height / 3));
             }
             flash.restart();
+            const first = KeyNav.collect(slot)[0];
+            if (first)
+                KeyNav.focus(first);
             Panels.settingsFocus = "";
         }
     }

@@ -8,6 +8,11 @@ Item {
     readonly property alias hovered: area.containsMouse
     signal clicked
 
+    // on for rows whose click does something
+    property bool navigable: false
+    Keys.onPressed: event => ring.key(event)
+    FocusRing { id: ring; out: 0; onPressed: root.clicked() }
+
     height: 32
 
     MouseArea {

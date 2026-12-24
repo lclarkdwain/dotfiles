@@ -16,6 +16,22 @@ Item {
     property bool armed: false
     signal clicked
 
+    readonly property bool navigable: enabled
+    Keys.onPressed: event => ring.key(event)
+    FocusRing { id: ring; onPressed: root.press() }
+
+    function press() {
+        if (!enabled || busy)
+            return;
+        if (confirm && !armed) {
+            armed = true;
+            disarm.restart();
+            return;
+        }
+        armed = false;
+        clicked();
+    }
+
     Timer {
         id: disarm
         interval: 3000
@@ -85,14 +101,6 @@ Item {
         hoverEnabled: true
         enabled: root.enabled && !root.busy
         cursorShape: root.busy ? Qt.BusyCursor : Qt.PointingHandCursor
-        onClicked: {
-            if (root.confirm && !root.armed) {
-                root.armed = true;
-                disarm.restart();
-                return;
-            }
-            root.armed = false;
-            root.clicked();
-        }
+        onClicked: root.press()
     }
 }

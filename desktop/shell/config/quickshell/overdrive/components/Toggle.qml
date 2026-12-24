@@ -9,6 +9,9 @@ Row {
     property bool on: false
     signal toggled
 
+    readonly property bool navigable: true
+    Keys.onPressed: event => ring.key(event)
+
     spacing: 8
 
     Text {
@@ -22,6 +25,8 @@ Row {
     }
 
     Rectangle {
+        FocusRing { id: ring; visible: root.activeFocus; onPressed: root.toggled() }
+
         width: 34
         height: 16
         color: "transparent"

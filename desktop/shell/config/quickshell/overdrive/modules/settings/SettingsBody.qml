@@ -1,13 +1,16 @@
 // A settings-style window's contents (Settings, Overdrive): the page list (or search results) in a sidebar,
 // and the page in the drop panels' hologram frame. Typing in the search finds pages and the settings on them; picking a setting opens its
-// page, scrolls to it and flashes it.
+// page, scrolls to it and flashes it. Tab and the arrows move between the controls, which take the keys they use
+// themselves first (a slider's left and right, a field's typing).
 import QtQuick
 import qs.components
 import qs.services
 import qs.theme
 
-Item {
+FocusScope {
     id: root
+
+    focus: true
 
     property bool shown: true
     // the window's page groups, the current page's index, and how it is labelled
@@ -35,6 +38,173 @@ Item {
             return;
         c.run();
         search.text = "";
+        Qt.callLater(focusNav);
+    }
+
+    // ---- keyboard: the search, the page list (one Tab stop) and the page's controls
+    readonly property Item view: loader.item
+    // where the keyboard last was on the page, to return there when a list is rebuilt under it
+    property int lastIndex: -1
+    property string lastSign: ""
+    onViewChanged: lastIndex = -1
+
+    readonly property Item activeItem: Window.activeFocusItem
+    onActiveItemChanged: {
+        const c = control();
+        if (!c) {
+            restore.restart();
+            return;
+        }
+        lastIndex = view && KeyNav.within(c, view) ? Math.max(0, KeyNav.collect(view.contentItem).indexOf(c)) : -1;
+        lastSign = KeyNav.sign(c);
+    }
+
+    // a danger button is never picked up again by itself: the row under it may be another one
+    Timer {
+        id: restore
+        interval: 50
+        onTriggered: {
+            const c = root.control() ? null : root.lastControl();
+            if (c && !c.danger)
+                KeyNav.focus(c);
+        }
+    }
+
+    function lastControl() {
+        const c = view && lastIndex >= 0 ? KeyNav.collect(view.contentItem)[lastIndex] : null;
+        return c && KeyNav.sign(c) === lastSign ? c : null;
+    }
+
+    // the control the keyboard is on, or null
+    function control() {
+        for (let i = activeItem; i && i !== root; i = i.parent)
+            if (i.navigable === true)
+                return i.visible ? i : null;
+        return null;
+    }
+
+    // what is pinned to the page's top, then what scrolls
+    function pageControls() {
+        return view ? KeyNav.collect(view).filter(c => !KeyNav.within(c, view.contentItem)).concat(KeyNav.collect(view.contentItem)) : [];
+    }
+
+    function focusNav() {
+        const rows = KeyNav.collect(list);
+        const r = rows.find(r => r.active) ?? rows[0];
+        if (r)
+            KeyNav.focus(r);
+    }
+
+    // a control's place in the page's view
+    function box(c) {
+        const p = c.mapToItem(view, 0, 0);
+        return { c: c, top: p.y, bottom: p.y + c.height, left: p.x, right: p.x + c.width, pinned: !KeyNav.within(c, view.contentItem) };
+    }
+
+    function enterPage() {
+        const all = pageControls();
+        const c = lastControl() ?? all.map(box).filter(b => b.pinned || (b.top >= view.pinned && b.bottom <= view.height)).map(b => b.c)[0] ?? all[0];
+        if (c)
+            KeyNav.focus(c);
+        return !!c;
+    }
+
+    function scrollPage(by) {
+        if (view)
+            view.contentY = Math.max(-view.topMargin, Math.min(Math.max(-view.topMargin, view.contentHeight - view.height), view.contentY + by));
+    }
+
+    function tab(back) {
+        const c = control();
+        const page = pageControls();
+        const i = c ? page.indexOf(c) : -1;
+        const next = i + (back ? -1 : 1);
+        if (!c && lastIndex >= 0 && enterPage())
+            return;
+        if (i >= 0 && next >= 0 && next < page.length)
+            KeyNav.focus(page[next]);
+        else if (i >= 0 ? back : c === search && !back)
+            focusNav();
+        else if (page.length && c && i < 0 && (c === search) === back)
+            KeyNav.focus(page[back ? page.length - 1 : 0]);
+        else
+            KeyNav.focus(search);
+    }
+
+    function moveNav(c, dir) {
+        const rows = KeyNav.collect(list);
+        const next = rows[rows.indexOf(c) + dir];
+        if (next)
+            KeyNav.focus(next);
+        else if (dir < 0)
+            KeyNav.focus(search);
+    }
+
+    // the nearest control above or below; where the next one is far off, scroll so nothing between is skipped
+    function moveVertical(c, dir) {
+        const from = box(c);
+        const gap = b => dir > 0 ? b.top - from.bottom : from.top - b.bottom;
+        const aside = b => Math.max(0, b.left - from.right, from.left - b.right);
+        const all = pageControls().map(box);
+        const flow = all.filter(b => !b.pinned && (from.pinned ? dir > 0 && b.top >= view.pinned : gap(b) >= 0));
+        const near = from.pinned ? Math.min(...flow.map(b => b.top)) : Math.min(...flow.map(gap));
+        // the same row of controls: level with the nearest, then the least to the side
+        const next = flow.filter(b => (from.pinned ? b.top : gap(b)) < near + 12).sort((a, b) => aside(a) - aside(b))[0]
+            ?? (dir < 0 && !from.pinned && view.contentY <= -view.topMargin + 1 ? all.find(b => b.pinned) : undefined);
+        if (next && next.bottom > -view.height * 0.6 && next.top < view.height * 1.6)
+            KeyNav.focus(next.c);
+        else
+            scrollPage(dir * view.height * 0.5);
+    }
+
+    function moveSideways(c, dir) {
+        const from = box(c);
+        const next = pageControls().map(box).filter(b => b.top < from.bottom && b.bottom > from.top && b.pinned === from.pinned && (dir > 0 ? b.left >= from.right : b.right <= from.left))
+            .sort((a, b) => dir > 0 ? a.left - b.left : b.right - a.right)[0];
+        if (next)
+            KeyNav.focus(next.c);
+        else if (dir < 0)
+            focusNav();
+    }
+
+    Keys.onPressed: event => {
+        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+            return;
+        const c = control();
+        const inNav = c !== null && KeyNav.within(c, nav);
+        const page = pageControls();
+        event.accepted = true;
+        switch (event.key) {
+        case Qt.Key_Tab:
+            return tab(false);
+        case Qt.Key_Backtab:
+            return tab(true);
+        case Qt.Key_PageUp:
+            return scrollPage(-(view ? view.height : 0) * 0.8);
+        case Qt.Key_PageDown:
+            return scrollPage((view ? view.height : 0) * 0.8);
+        case Qt.Key_Home:
+            return page.length ? KeyNav.focus(page[0]) : scrollPage(-1e6);
+        case Qt.Key_End:
+            return page.length ? KeyNav.focus(page[page.length - 1]) : scrollPage(1e6);
+        case Qt.Key_Up:
+        case Qt.Key_Down:
+            const dir = event.key === Qt.Key_Down ? 1 : -1;
+            if (c === search)
+                return dir > 0 ? focusNav() : undefined;
+            if (inNav)
+                return moveNav(c, dir);
+            if (c)
+                return moveVertical(c, dir);
+            return lastIndex < 0 || !enterPage() ? focusNav() : undefined;
+        case Qt.Key_Left:
+        case Qt.Key_Right:
+            const side = event.key === Qt.Key_Right ? 1 : -1;
+            if (c === null || inNav)
+                return side > 0 ? enterPage() : c ? undefined : focusNav();
+            return moveSideways(c, side);
+        }
+        event.accepted = false;
     }
 
     // ---- the page list, or the search results
@@ -69,7 +239,12 @@ Item {
                 id: search
                 width: parent.width
                 hint: "SEARCH " + root.heading.replace("// ", "")
-                Keys.onDownPressed: root.sel = Math.min(root.sel + 1, root.results.length - 1)
+                // over results the arrows pick one, and typing goes on; else they leave for the page list
+                Keys.onDownPressed: event => {
+                    event.accepted = root.query !== "";
+                    if (event.accepted)
+                        root.sel = Math.min(root.sel + 1, root.results.length - 1);
+                }
                 Keys.onUpPressed: root.sel = Math.max(root.sel - 1, 0)
                 onAccepted: root.pick(root.results[root.sel])
             }
@@ -142,7 +317,7 @@ Item {
             x: Tokens.s5
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Tokens.s5
-            text: "[ESC] CLOSE"
+            text: "[TAB] [ARROWS] MOVE\n[ENTER] PRESS  [ESC] CLOSE"
             color: Theme.glitch
         }
     }
@@ -184,6 +359,7 @@ Item {
         }
 
         Loader {
+            id: loader
             anchors.fill: parent
             source: root.page ? "pages/" + root.page.file + ".qml" : ""
         }
@@ -195,6 +371,7 @@ Item {
         property string sub: ""
         width: parent ? parent.width : 0
         height: sub ? Tokens.px(40) : Tokens.px(30)
+        navigable: true
 
         Rectangle {
             anchors.fill: parent

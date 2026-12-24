@@ -137,6 +137,10 @@ Page {
                 required property string filePath
                 readonly property bool inUse: filePath === root.current
 
+                readonly property bool navigable: true
+                Keys.onPressed: event => tileRing.key(event)
+                FocusRing { id: tileRing; out: 0; onPressed: root.setWallpaper(tile.filePath) }
+
                 width: 160
                 height: 90
 
@@ -340,6 +344,10 @@ Page {
                                 text: card.isDynamic ? "FROM WALLPAPER" : card.active ? "ACTIVE" : ""
                             }
                         }
+
+                        readonly property bool navigable: true
+                        Keys.onPressed: event => cardRing.key(event)
+                        FocusRing { id: cardRing; onPressed: root.apply(card.modelData) }
 
                         MouseArea {
                             id: pickArea
