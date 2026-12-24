@@ -13,11 +13,11 @@ Page {
     id: root
 
     readonly property string query: find.text.trim()
-    // where to look: apps (Arch and Flatpak), arch, flatpak, all of Arch's packages, or the AUR, which is never in the others
+    // where to look: apps (from Arch and Flatpak), all of arch, flatpak, or the aur, which is never in apps
     property string scope: "apps"
     property bool hasFlatpak: false
     property bool hasParu: false
-    readonly property var scopes: (hasFlatpak ? [["apps", "APPS"], ["arch", "ARCH"], ["flatpak", "FLATPAK"], ["all", "ARCH PACKAGES"]] : [["apps", "APPS"], ["all", "ARCH PACKAGES"]]).concat(hasParu ? [["aur", "AUR"]] : [])
+    readonly property var scopes: [["apps", "APPS"], ["arch", "ARCH"], ...(hasFlatpak ? [["flatpak", "FLATPAK"]] : []), ...(hasParu ? [["aur", "AUR"]] : [])]
     // what the store installed, and what the last search found
     property var mine: []
     property var results: []
@@ -128,7 +128,7 @@ Page {
             return;
         searchP.asked = query;
         searchP.scope = scope;
-        searchP.command = ["overdrive", "--json", "store", "search", ...(scope === "all" ? ["--all"] : scope === "apps" ? [] : ["--source", scope]), "--", query];
+        searchP.command = ["overdrive", "--json", "store", "search", ...(scope === "arch" ? ["--all"] : scope === "apps" ? [] : ["--source", scope]), "--", query];
         searchP.running = true;
     }
 
@@ -226,7 +226,7 @@ Page {
                 }
                 root.results = env.data.results;
                 root.total = env.data.total;
-                root.catalog = env.data.apps_only || searchP.scope === "all" || searchP.scope === "aur";
+                root.catalog = env.data.apps_only || searchP.scope !== "apps";
                 root.answered = searchP.asked;
                 root.flathub = env.data.flathub ?? "off";
                 root.flathubError = env.data.flathub_error ?? "";
@@ -254,6 +254,8 @@ Page {
     // ---- keyboard: the list and the details are side by side and scroll on their own
     function rowsOf() { return KeyNav.collect(listColumn); }
     function buttons() { return KeyNav.collect(details); }
+    // between the field and the list, top to bottom
+    function offers() { return [getCatalog, getList, searchAur].filter(b => b.visible); }
     function pickedRow() { return rowsOf().find(r => r.active) ?? rowsOf()[0] ?? null; }
 
     function toDetails() {
@@ -267,18 +269,20 @@ Page {
         const inList = KeyNav.within(c, listColumn);
         const inSide = KeyNav.within(c, details);
         if (!inList && !inSide) {
+            const between = offers();
+            const at = between.indexOf(c);
             const top = [find, ...KeyNav.collect(switches)];
             const i = top.indexOf(c);
             if (dx !== 0 && i + dx < 0)
                 return false;
             if (dx !== 0)
                 KeyNav.focus(top[i + dx] ?? c);
-            else if (dy < 0 && c === getList)
-                KeyNav.focus(find);
+            else if (dy < 0 && at >= 0)
+                KeyNav.focus(between[at - 1] ?? find);
             else if (dy < 0)
                 return false;
-            else if (c !== getList && getList.visible)
-                KeyNav.focus(getList);
+            else if (between[at + 1])
+                KeyNav.focus(between[at + 1]);
             else if (pickedRow())
                 KeyNav.focus(pickedRow());
             return true;
@@ -290,7 +294,7 @@ Page {
                 return toDetails() || true;
             if (dx < 0)
                 return false;
-            KeyNav.focus(all[i + dy] ?? (dy > 0 ? c : getList.visible ? getList : find));
+            KeyNav.focus(all[i + dy] ?? (dy > 0 ? c : offers().pop() ?? find));
             return true;
         }
         if (dx < 0 && i === 0 || dy < 0 && packages.contentY <= 0 && side.contentY <= 0)
@@ -322,7 +326,7 @@ Page {
             width: parent.width - switches.width - 24
             hint: "FIND AN APP"
             // to the results; never an install
-            onAccepted: if (root.pickedRow()) KeyNav.focus(root.pickedRow())
+            onAccepted: { const to = root.pickedRow() ?? root.offers().pop(); if (to) KeyNav.focus(to); }
         }
 
         Row {
@@ -352,12 +356,12 @@ Page {
             width: parent.width
             spacing: 8
 
-            Txt {
-                visible: !root.catalog && root.scope !== "all"
+            Row {
+                visible: !root.catalog && root.scope === "apps"
                 width: parent.width
-                wrapMode: Text.Wrap
-                role: "caption"
-                text: "The app catalog is off, so this lists every Arch package. The module system/optional/store adds app names and icons."
+                spacing: 14
+                Button { id: getCatalog; text: "MODULES"; onClicked: Panels.openSystem(SettingsPages.systemPages.findIndex(p => p.file === "OverdrivePage")) }
+                Txt { width: parent.width - getCatalog.width - 14; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; role: "caption"; text: "The app catalog is off, so this lists every Arch package, without app names and icons. Its module is system/optional/store." }
             }
             Row {
                 visible: root.flathub === "no_list"
@@ -461,8 +465,18 @@ Page {
                 wrapMode: Text.Wrap
                 color: Theme.muted
                 text: !root.searching ? (root.mine.length > 0 || listP.running ? "" : "Nothing installed from the store. Search to find an app.")
-                    : root.answered === "" || root.scope === "flatpak" && root.flathub !== "searched" ? "" : root.total === 0 ? (root.scope === "all" || root.scope === "flatpak" || root.scope === "aur" ? "Nothing found." : "Nothing found. ARCH PACKAGES also looks through what is not an app.")
+                    : root.answered === "" || root.scope === "flatpak" && root.flathub !== "searched" ? "" : root.total === 0 ? (root.scope !== "apps" ? "Nothing found." : root.flathub === "searched" ? "Nothing found in Arch or Flatpak." : "Nothing found in Arch.")
                     : root.total > root.results.length ? "Add a word to narrow it down." : ""
+            }
+
+            Button {
+                id: searchAur
+                visible: root.hasParu && root.scope === "apps" && root.searching && root.answered !== "" && root.total === 0
+                text: "SEARCH THE AUR"
+                onClicked: {
+                    root.scope = "aur";
+                    find.takeFocus();
+                }
             }
         }
 
