@@ -22,7 +22,8 @@ close_notification() {
 
 # Running: stop, wait for the file to finish, then offer Watch / Open / Delete
 if pidof gpu-screen-recorder >/dev/null; then
-  pkill -f gpu-screen-recorder
+  # by process name: -f would also hit anything with the name in its arguments
+  pidof gpu-screen-recorder | xargs -r kill
   while pidof gpu-screen-recorder >/dev/null; do sleep 0.1; done
   nudge_shell
   [[ -f $state/notify-id ]] && close_notification "$(<"$state/notify-id")"
