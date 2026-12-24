@@ -58,10 +58,12 @@ func WriteReceipts(path string, apps []Receipt) error {
 	return fsops.WriteFile(path, append(data, '\n'), 0o644)
 }
 
-// Present keeps the receipts whose package is still installed.
-func Present(apps []Receipt, installed map[string]string) []Receipt {
+// Present keeps the receipts whose app is still installed. A source whose list is nil could not
+// be asked, so its receipts stay.
+func Present(apps []Receipt, installed map[string]map[string]string) []Receipt {
 	return slices.DeleteFunc(slices.Clone(apps), func(a Receipt) bool {
-		_, ok := installed[a.Name]
-		return a.Source == Arch && !ok
+		list := installed[a.Source]
+		_, ok := list[a.Name]
+		return list != nil && !ok
 	})
 }

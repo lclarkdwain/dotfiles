@@ -26,9 +26,13 @@ type App struct {
 	Summary   string `json:"summary"`
 	Version   string `json:"version"`
 	Installed bool   `json:"installed"`
-	// From the catalog, or "": the icon's file (JPEG XL), and the desktop entry the app starts from.
+	// Verified: Flathub knows it comes from the app's own makers. Always false for Arch packages.
+	Verified bool `json:"verified"`
+	// From the catalog, or "": the icon's file, and the desktop entry the app starts from.
 	Icon     string `json:"icon"`
 	Desktop  string `json:"desktop"`
+	url      string
+	ref      string // Flatpak's app/ID/arch/branch
 	keywords string
 }
 
@@ -57,13 +61,7 @@ func Search(ctx context.Context, r run.Runner, catalogDir string, words []string
 	return found, false, err
 }
 
-// syncLists is what `pacman -Sl` answered.
-type syncLists struct {
-	out string
-	err error
-}
-
-func searchCatalog(lists syncLists, catalog []App, words []string) ([]App, error) {
+func matching(catalog []App, words []string) []App {
 	var hits []App
 	for _, a := range catalog {
 		text := strings.ToLower(strings.Join([]string{a.Name, a.Title, a.Summary, a.keywords}, "\n"))
@@ -71,6 +69,24 @@ func searchCatalog(lists syncLists, catalog []App, words []string) ([]App, error
 			hits = append(hits, a)
 		}
 	}
+	return hits
+}
+
+// Merge puts the results of several sources into one list, best first.
+func Merge(words []string, lists ...[]App) []App {
+	all := slices.Concat(lists...)
+	rank(all, words)
+	return all
+}
+
+// syncLists is what `pacman -Sl` answered.
+type syncLists struct {
+	out string
+	err error
+}
+
+func searchCatalog(lists syncLists, catalog []App, words []string) ([]App, error) {
+	hits := matching(catalog, words)
 	if len(hits) == 0 {
 		return nil, nil
 	}
@@ -152,6 +168,15 @@ func readCatalogFile(path, icons string) ([]App, error) {
 		return nil, &fs.PathError{Op: "read", Path: path, Err: err}
 	}
 	defer z.Close()
+	apps, err := parseCatalog(z, icons)
+	if err != nil {
+		return nil, &fs.PathError{Op: "read", Path: path, Err: err}
+	}
+	return apps, nil
+}
+
+// parseCatalog reads AppStream XML: components with a pkgname are Arch's, with a bundle Flathub's.
+func parseCatalog(in io.Reader, icons string) ([]App, error) {
 	type text struct {
 		Lang string `xml:"lang,attr"`
 		Text string `xml:",chardata"`
@@ -166,14 +191,14 @@ func readCatalogFile(path, icons string) ([]App, error) {
 	}
 	var apps []App
 	var origin string
-	d := xml.NewDecoder(z)
+	d := xml.NewDecoder(in)
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
 			return apps, nil
 		}
 		if err != nil {
-			return nil, &fs.PathError{Op: "read", Path: path, Err: err}
+			return nil, err
 		}
 		s, ok := tok.(xml.StartElement)
 		if ok && s.Name.Local == "components" {
@@ -191,7 +216,19 @@ func readCatalogFile(path, icons string) ([]App, error) {
 			Name    []text `xml:"name"`
 			Summary []text `xml:"summary"`
 			Pkg     string `xml:"pkgname"`
-			Launch  []struct {
+			Bundle  []struct {
+				Type string `xml:"type,attr"`
+				Ref  string `xml:",chardata"`
+			} `xml:"bundle"`
+			URLs []struct {
+				Type string `xml:"type,attr"`
+				URL  string `xml:",chardata"`
+			} `xml:"url"`
+			Custom []struct {
+				Key   string `xml:"key,attr"`
+				Value string `xml:",chardata"`
+			} `xml:"custom>value"`
+			Launch []struct {
 				Type string `xml:"type,attr"`
 				ID   string `xml:",chardata"`
 			} `xml:"launchable"`
@@ -206,12 +243,31 @@ func readCatalogFile(path, icons string) ([]App, error) {
 			} `xml:"keywords"`
 		}
 		if err := d.DecodeElement(&c, &s); err != nil {
-			return nil, &fs.PathError{Op: "read", Path: path, Err: err}
+			return nil, err
 		}
-		if (c.Type != "desktop-application" && c.Type != "console-application") || !pkgName.MatchString(c.Pkg) {
+		if c.Type != "desktop-application" && c.Type != "console-application" && c.Type != "desktop" {
 			continue
 		}
-		a := App{Source: Arch, Name: c.Pkg, Title: cmp.Or(plain(c.Name), c.Pkg), Summary: plain(c.Summary)}
+		a := App{Source: Arch, Name: c.Pkg}
+		for _, b := range c.Bundle {
+			if f := strings.Split(strings.TrimSpace(b.Ref), "/"); b.Type == "flatpak" && len(f) == 4 && f[0] == "app" && flatpakID.MatchString(f[1]) {
+				a.Source, a.Repo, a.Name, a.ref = Flatpak, flathub, f[1], strings.TrimSpace(b.Ref)
+			}
+		}
+		if a.Source == Arch && !pkgName.MatchString(a.Name) {
+			continue
+		}
+		a.Title, a.Summary = cmp.Or(plain(c.Name), a.Name), plain(c.Summary)
+		for _, u := range c.URLs {
+			if u.Type == "homepage" {
+				a.url = strings.TrimSpace(u.URL)
+			}
+		}
+		for _, v := range c.Custom {
+			if v.Key == "flathub::verification::verified" {
+				a.Verified = strings.TrimSpace(v.Value) == "true"
+			}
+		}
 		for _, l := range c.Launch {
 			if l.Type == "desktop-id" && a.Desktop == "" {
 				a.Desktop = l.ID
@@ -221,7 +277,11 @@ func readCatalogFile(path, icons string) ([]App, error) {
 		for _, i := range c.Icons {
 			if i.Type == "cached" && i.Width > width {
 				width = i.Width
-				a.Icon = filepath.Join(icons, origin, fmt.Sprintf("%dx%d", width, width), filepath.Base(i.File))
+				dir := origin
+				if a.Source == Flatpak {
+					dir = ""
+				}
+				a.Icon = filepath.Join(icons, dir, fmt.Sprintf("%dx%d", width, width), filepath.Base(i.File))
 			}
 		}
 		for _, k := range c.Keywords {

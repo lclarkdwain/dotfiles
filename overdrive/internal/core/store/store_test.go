@@ -182,7 +182,7 @@ func TestReceipts(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0] != apps[0] {
 		t.Fatalf("%v, %v", got, err)
 	}
-	if left := Present(got, map[string]string{"krita": "2"}); len(left) != 1 || left[0].Name != "krita" || len(got) != 2 {
+	if left := Present(got, map[string]map[string]string{Arch: {"krita": "2"}}); len(left) != 1 || left[0].Name != "krita" || len(got) != 2 {
 		t.Errorf("left %v of %v", left, got)
 	}
 	os.WriteFile(path, []byte(`{"schema": 9}`), 0o644)

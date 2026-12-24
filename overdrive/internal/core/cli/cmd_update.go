@@ -85,7 +85,7 @@ func (env *Env) updatePaths() updatePaths {
 
 func cmdUpdate(env *Env, args []string) int {
 	fs := env.Flags("update")
-	system := fs.Bool("system", false, "the Arch lane: news, pacman -Syu, trusted AUR upgrades, post-checks")
+	system := fs.Bool("system", false, "the Arch lane: news, pacman -Syu, trusted AUR upgrades, the store's Flatpak apps, post-checks")
 	check := fs.Bool("check", false, "only count what is pending (exit 0, or 3 if anything is)")
 	ackNews := fs.Bool("ack-news", false, "mark the unread Arch news shown as read")
 	rebuildAll := fs.Bool("rebuild-all", false, "rebuild and reinstall every package, not only those whose version moved")
@@ -452,6 +452,7 @@ func updateSystem(env *Env, s *setup, ackNews bool) int {
 			return u.finish(ExitFailed, "paru: "+err.Error())
 		}
 	}
+	env.updateFlatpaks(u)
 	u.prog.Set(update.PhasePostChecks, "Checking the result")
 	env.postChecks()
 	u.prog.Set(update.PhaseSnapshotPost, "Taking the post snapshot")

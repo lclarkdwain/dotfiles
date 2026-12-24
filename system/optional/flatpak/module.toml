@@ -1,0 +1,4 @@
+summary = "Flatpak, for apps from Flathub in the store"
+
+[packages]
+repo = ["flatpak"]

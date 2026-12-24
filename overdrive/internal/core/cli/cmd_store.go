@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,11 +15,11 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "store", Summary: "find, install and remove apps (search, info, install, remove, list)", Run: cmdStore})
+	Register(Command{Name: "store", Summary: "find, install and remove apps (search, info, install, remove, list, refresh)", Run: cmdStore})
 }
 
 func cmdStore(env *Env, args []string) int {
-	subs := []string{"search", "info", "install", "remove", "list"}
+	subs := []string{"search", "info", "install", "remove", "list", "refresh"}
 	if len(args) == 0 {
 		return UnknownSub(env, "store", args, subs...)
 	}
@@ -33,6 +34,8 @@ func cmdStore(env *Env, args []string) int {
 		return storeRemove(env, args[1:])
 	case "list":
 		return storeList(env, args[1:])
+	case "refresh":
+		return storeRefresh(env, args[1:])
 	}
 	return UnknownSub(env, "store", args, subs...)
 }
@@ -122,11 +125,19 @@ func storeSearch(env *Env, args []string) int {
 	if by == nil {
 		return code
 	}
+	o := env.Out
+	flat := env.searchFlathub(words)
 	found, apps, err := store.Search(env.Ctx, env.Run, env.catalogDir(), words, *all)
 	if err != nil {
 		return env.storeFail(ExitFailed, "%v", err)
 	}
-	o := env.Out
+	hub := <-flat
+	if hub.err != nil {
+		o.Note("info", "Flathub was not searched: %v", hub.err)
+	}
+	if len(hub.apps) > 0 {
+		found = store.Merge(words, found, hub.apps)
+	}
 	if !apps && !*all {
 		o.Note("info", "no app catalog, so this searched every package; overdrive module enable system/optional/store adds it")
 	}
@@ -136,7 +147,10 @@ func storeSearch(env *Env, args []string) int {
 	}
 	rows := []storeRow{}
 	for _, a := range found {
-		row := storeRow{App: a, Module: by[a.Name].ID}
+		row := storeRow{App: a}
+		if a.Source == store.Arch {
+			row.Module = by[a.Name].ID
+		}
 		rows = append(rows, row)
 		title := a.Name
 		if a.Title != a.Name {
@@ -149,7 +163,14 @@ func storeSearch(env *Env, args []string) int {
 		case row.Module != "":
 			tag = o.paint(yellow, " also in "+row.Module)
 		}
-		o.Printf("%s %s%s\n    %s\n", title, o.paint(dim, a.Version), tag, a.Summary)
+		about := a.Version
+		if a.Source == store.Flatpak {
+			about = "flatpak, not verified"
+			if a.Verified {
+				about = "flatpak, verified"
+			}
+		}
+		o.Printf("%s %s%s\n    %s\n", title, o.paint(dim, about), tag, a.Summary)
 	}
 	if total == 0 {
 		o.Printf("nothing found\n")
@@ -181,33 +202,39 @@ type storeDetails struct {
 	Blocked  string      `json:"blocked,omitempty"`
 	// BlockedBy: module (an enabled one has it), updates (they must come first) or other.
 	BlockedBy string `json:"blocked_by,omitempty"`
+	// Flatpak only: known to come from the app's own makers, and what it may do outside its sandbox.
+	Verified    bool               `json:"verified"`
+	Permissions []store.Permission `json:"permissions,omitempty"`
 }
 
 // oneApp parses a verb's flags and its single app.
-func (env *Env) oneApp(verb string, args []string, extra func(*flag.FlagSet)) (string, int, bool) {
+func (env *Env) oneApp(verb string, args []string, extra func(*flag.FlagSet)) (source, name string, code int, ok bool) {
 	fs := env.Flags("store " + verb)
 	if extra != nil {
 		extra(fs)
 	}
 	if code, ok := Parse(fs, reorderFlags(fs, args)); !ok {
-		return "", code, false
+		return "", "", code, false
 	}
 	if fs.NArg() != 1 {
 		fmt.Fprintf(env.Errw(), "overdrive store %s: name exactly one app\n", verb)
-		return "", ExitUsage, false
+		return "", "", ExitUsage, false
 	}
-	_, name, err := store.ParseRef(fs.Arg(0))
+	source, name, err := store.ParseRef(fs.Arg(0))
 	if err != nil {
 		fmt.Fprintf(env.Errw(), "overdrive store %s: %v\n", verb, err)
-		return "", ExitUsage, false
+		return "", "", ExitUsage, false
 	}
-	return name, 0, true
+	return source, name, 0, true
 }
 
 func storeInfo(env *Env, args []string) int {
-	name, code, ok := env.oneApp("info", args, nil)
+	source, name, code, ok := env.oneApp("info", args, nil)
 	if !ok {
 		return code
+	}
+	if source == store.Flatpak {
+		return env.flatpakInfo(name)
 	}
 	by, code := env.storeSetup()
 	if by == nil {
@@ -227,7 +254,7 @@ func storeInfo(env *Env, args []string) int {
 			return env.storeFail(ExitFailed, "%v", err)
 		}
 		info.Installed = installed[name]
-		if i := receiptIndex(receipts, name); i >= 0 {
+		if i := receiptIndex(receipts, store.Arch, name); i >= 0 {
 			info.FromStore, info.Since = true, &receipts[i].Installed
 		}
 		entries, err := store.DesktopEntries(env.Ctx, env.Run, env.Roots.SysPath, []string{name})
@@ -274,8 +301,8 @@ func storeInfo(env *Env, args []string) int {
 	return o.Finish(ExitOK, info)
 }
 
-func receiptIndex(rs []store.Receipt, name string) int {
-	return slices.IndexFunc(rs, func(r store.Receipt) bool { return r.Source == store.Arch && r.Name == name })
+func receiptIndex(rs []store.Receipt, source, name string) int {
+	return slices.IndexFunc(rs, func(r store.Receipt) bool { return r.Source == source && r.Name == name })
 }
 
 func coveredBy(m moduleRow) string {
@@ -315,12 +342,15 @@ func humanSize(n int64) string {
 func storeInstall(env *Env, args []string) int {
 	var planOnly bool
 	var review string
-	name, code, ok := env.oneApp("install", args, func(fs *flag.FlagSet) {
+	source, name, code, ok := env.oneApp("install", args, func(fs *flag.FlagSet) {
 		fs.BoolVar(&planOnly, "plan", false, "show what it would install, then stop")
 		fs.StringVar(&review, "review", "", "install only the plan with this review code (from --plan --json)")
 	})
 	if !ok {
 		return code
+	}
+	if source == store.Flatpak {
+		return env.flatpakInstall(name, planOnly, review)
 	}
 	by, code := env.storeSetup()
 	if by == nil {
@@ -401,19 +431,27 @@ func storeInstall(env *Env, args []string) int {
 	if !ok {
 		return env.storeFail(ExitFailed, "pacman finished, but %s is not installed", name)
 	}
-	r := store.Receipt{Source: store.Arch, Name: name, Version: version, Installed: time.Now().UTC().Truncate(time.Second)}
-	receipts = slices.DeleteFunc(receipts, func(o store.Receipt) bool { return o.Source == r.Source && o.Name == name })
+	return env.storeInstalled(receipts, store.Receipt{Source: store.Arch, Name: name, Version: version})
+}
+
+// storeInstalled adds the receipt that ends an install.
+func (env *Env) storeInstalled(receipts []store.Receipt, r store.Receipt) int {
+	r.Installed = time.Now().UTC().Truncate(time.Second)
+	receipts = slices.DeleteFunc(receipts, func(o store.Receipt) bool { return o.Source == r.Source && o.Name == r.Name })
 	if err := store.WriteReceipts(env.receiptsPath(), append(receipts, r)); err != nil {
-		return env.storeFail(ExitFailed, "%s is installed, but its receipt was not written: %v", name, err)
+		return env.storeFail(ExitFailed, "%s is installed, but its receipt was not written: %v", r.Name, err)
 	}
-	env.Out.Printf("installed %s %s\n", name, version)
+	env.Out.Printf("installed %s %s\n", r.Name, r.Version)
 	return env.Out.Finish(ExitOK, r)
 }
 
 func storeRemove(env *Env, args []string) int {
-	name, code, ok := env.oneApp("remove", args, nil)
+	source, name, code, ok := env.oneApp("remove", args, nil)
 	if !ok {
 		return code
+	}
+	if source == store.Flatpak {
+		return env.flatpakRemove(name)
 	}
 	by, code := env.storeSetup()
 	if by == nil {
@@ -432,7 +470,7 @@ func storeRemove(env *Env, args []string) int {
 	if err != nil {
 		return env.storeFail(ExitFailed, "%v", err)
 	}
-	if receiptIndex(store.Present(receipts, installed), name) < 0 {
+	if receiptIndex(store.Present(receipts, archOnly(installed)), store.Arch, name) < 0 {
 		return env.storeFail(ExitRefused, "%s was not installed by the store, so it does not remove it", name)
 	}
 	if m := by[name]; m.State == "enabled" {
@@ -453,7 +491,7 @@ func storeRemove(env *Env, args []string) int {
 	if installed, err = store.Installed(env.Ctx, env.Run); err != nil {
 		return env.storeFail(ExitFailed, "%v", err)
 	}
-	if err := store.WriteReceipts(env.receiptsPath(), store.Present(receipts, installed)); err != nil {
+	if err := store.WriteReceipts(env.receiptsPath(), store.Present(receipts, archOnly(installed))); err != nil {
 		return env.storeFail(ExitFailed, "%v", err)
 	}
 	env.Out.Printf("removed %s; files it wrote in your home directory stay\n", name)
@@ -485,33 +523,45 @@ func storeList(env *Env, args []string) int {
 	}
 	rows := []storeListRow{}
 	if len(receipts) > 0 {
-		installed, err := store.Installed(env.Ctx, env.Run)
+		installed, err := env.storeInstalledApps()
 		if err != nil {
 			return env.storeFail(ExitFailed, "%v", err)
 		}
 		present := store.Present(receipts, installed)
-		var names []string
+		names := map[string][]string{}
 		for _, r := range present {
-			names = append(names, r.Name)
+			names[r.Source] = append(names[r.Source], r.Name)
 		}
-		shown, err := store.Shown(env.Ctx, env.Run, env.catalogDir(), names)
+		shown, err := store.Shown(env.Ctx, env.Run, env.catalogDir(), names[store.Arch])
 		if err != nil {
 			return env.storeFail(ExitFailed, "%v", err)
 		}
-		entries, err := store.DesktopEntries(env.Ctx, env.Run, env.Roots.SysPath, names)
+		entries, err := store.DesktopEntries(env.Ctx, env.Run, env.Roots.SysPath, names[store.Arch])
+		if err != nil {
+			return env.storeFail(ExitFailed, "%v", err)
+		}
+		flat := env.flatpaks()
+		flatShown, err := flat.Shown(names[store.Flatpak])
 		if err != nil {
 			return env.storeFail(ExitFailed, "%v", err)
 		}
 		for _, r := range present {
-			a := shown[r.Name]
-			rows = append(rows, storeListRow{r, installed[r.Name], a.Title, a.Summary, a.Icon, a.Desktop, append([]string{}, entries[r.Name]...)})
+			a, desktops := shown[r.Name], append([]string{}, entries[r.Name]...)
+			if r.Source == store.Flatpak {
+				a, desktops = flatShown[r.Name], flat.DesktopEntries(r.Name)
+			}
+			rows = append(rows, storeListRow{r, cmp.Or(installed[r.Source][r.Name], r.Version), cmp.Or(a.Title, r.Name), a.Summary, a.Icon, a.Desktop, desktops})
 		}
 		if len(rows) < len(receipts) && !env.Global.DryRun {
 			env.dropGoneReceipts()
 		}
 	}
 	for _, r := range rows {
-		env.Out.Printf("%s %s %s\n", r.Name, r.Current, env.Out.paint(dim, "since "+r.Installed.Local().Format("2006-01-02")))
+		name := r.Name
+		if r.Source != store.Arch {
+			name = r.Source + ":" + r.Name
+		}
+		env.Out.Printf("%s %s %s\n", name, r.Current, env.Out.paint(dim, "since "+r.Installed.Local().Format("2006-01-02")))
 	}
 	if len(rows) == 0 {
 		env.Out.Printf("no apps installed from the store\n")
@@ -531,7 +581,7 @@ func (env *Env) dropGoneReceipts() {
 	if err != nil {
 		return
 	}
-	installed, err := store.Installed(env.Ctx, env.Run)
+	installed, err := env.storeInstalledApps()
 	if err != nil {
 		return
 	}

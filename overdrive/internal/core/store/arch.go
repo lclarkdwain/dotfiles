@@ -26,6 +26,8 @@ type Package struct {
 	Name     string `json:"name"`
 	Version  string `json:"version"`
 	Download int64  `json:"download"` // bytes still to fetch; 0 when cached
+	// Partial: only some of it is fetched (a Flatpak's translations), so Download is 0.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // Plan is what installing Target would do.
@@ -38,6 +40,10 @@ type Plan struct {
 	Conflicts []string `json:"conflicts"`
 	// Review identifies exactly this set of packages and versions; the root side refuses any other.
 	Review string `json:"review"`
+	// Flatpak only: what the app may do outside its sandbox, and why it gets no more updates.
+	Permissions []Permission `json:"permissions,omitempty"`
+	EndOfLife   string       `json:"end_of_life,omitempty"`
+	Branch      string       `json:"-"`
 }
 
 const printFormat = "%r\t%n\t%v\t%s\t%H"
