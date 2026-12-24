@@ -48,6 +48,9 @@ local volume_down = "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume @DE
 local restore_lock =
     'pidof hyprlock || { systemctl --user stop overdrive-shell.service; hyprlock && rm -f "${XDG_RUNTIME_DIR:-/tmp}/overdrive-locked"; systemctl --user reset-failed overdrive-shell.service; systemctl --user start overdrive-shell.service; }'
 
+local health_report =
+    [[wezterm start --class sysdiag-report -- sh -c 'overdrive doctor -v; printf "\npress enter to close"; read -r _']]
+
 local test_notification = "notify-send -u low -i dialog-information-symbolic 'Test notification' "
     .. [["Here's a really long message to test truncation and wrapping\nYou can middle click or flick this notification to dismiss it!"]]
     .. " -a 'Shell' -A 'Test1=I got it!' -A 'Test2=Another action'"
@@ -130,6 +133,10 @@ local groups = {
     {
         name = "Apps",
         { "terminal", "Terminal", "SUPER + T", app(d.terminal) },
+        -- its own process: a shared one may be showing a project workspace, which hides new windows
+        { "terminalOwn", "Terminal in its own process", "SUPER + Return", run("wezterm start --always-new-process") },
+        -- in their own process and class, so only they go to workspace 1
+        { "terminalPersistent", "Persistent terminal sessions", "SUPER + SHIFT + Return", run("wezterm start --class wezterm-persistent --domain unix --attach") },
         { "browser", "Browser", "SUPER + W", app(d.browser) },
         { "editor", "Editor", "SUPER + C", app(d.editor) },
         { "files", "Files in the terminal", "SUPER + E", app(d.fileExplorer) },
@@ -175,6 +182,8 @@ local groups = {
         { "wallpaper", "Wallpapers", "SUPER + ALT + W", shell("wallpaper") },
         { "lock", "Lock", "SUPER + L", run("loginctl lock-session") },
         { "restoreLock", "Recover the lock screen", "SUPER + ALT + L", run(restore_lock), flags = locked },
+        { "hyprlock", "Lock with hyprlock, if the lock screen died", "SUPER + CTRL + ALT + L", run("pidof hyprlock || hyprlock"), flags = locked },
+        { "healthReport", "Health report", "SUPER + SHIFT + Y", run(health_report) },
         { "sleep", "Sleep", "SUPER + SHIFT + L", run(d.sleepGestureCmd), flags = locked },
         { "shellStop", nil, "CTRL + SUPER + SHIFT + R", run("overdrive shell stop"), flags = release },
         { "shellRestart", nil, "CTRL + SUPER + ALT + R", run("overdrive shell restart"), flags = release },

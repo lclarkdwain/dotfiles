@@ -41,19 +41,6 @@ hl.on("hyprland.shutdown", function()
     os.execute("systemctl --user stop --no-block hyprland-session.target")
 end)
 
--- Keybinds
--- its own process: a shared one may be showing a project workspace, which hides new windows
-hl.bind("SUPER + Return", hl.dsp.exec_cmd("wezterm start --always-new-process"))
--- persistent sessions, in their own process and class, so only they go to workspace 1
-hl.bind("SUPER + SHIFT + Return", hl.dsp.exec_cmd("wezterm start --class wezterm-persistent --domain unix --attach"))
-hl.bind("SUPER + CTRL + ALT + L", hl.dsp.exec_cmd("pidof hyprlock || hyprlock"), { locked = true }) -- recover a dead lock screen
-hl.bind(
-    "SUPER + SHIFT + Y",
-    hl.dsp.exec_cmd(
-        "wezterm start --class sysdiag-report -- sh -c 'overdrive doctor -v; printf \"\\npress enter to close\"; read -r _'"
-    )
-)
-
 -- Window rules
 local function to_workspace(ws, matches)
     for _, match in ipairs(matches) do
