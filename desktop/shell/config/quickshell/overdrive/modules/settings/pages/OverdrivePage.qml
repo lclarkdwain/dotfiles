@@ -165,7 +165,11 @@ Page {
         stdout: StdioCollector {
             onStreamFinished: {
                 const env = root.envelope(text);
-                root.extensions = env && env.data ? env.data : [];
+                if (!env || env.exit !== 0) {
+                    root.fail("EXTENSIONS: " + (root.errorsOf(env) || "exit " + env.exit));
+                    return;
+                }
+                root.extensions = env.data || [];
             }
         }
     }

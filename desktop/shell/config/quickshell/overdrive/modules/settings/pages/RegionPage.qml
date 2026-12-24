@@ -44,14 +44,8 @@ Page {
         }
     }
 
-    Process {
-        id: writeLayout
-        onExited: code => {
-            root.status = code === 0 ? "LAYOUT SET TO " + root.layout.toUpperCase() : "COULD NOT WRITE " + root.userLua;
-            if (code === 0)
-                Quickshell.execDetached(["hyprctl", "reload"]);
-        }
-    }
+    // show the layout the file really holds
+    onActed: readLayout.running = true
 
     // a wrong layout crashes Hyprland, so only accept names the system knows
     function applyLayout(value) {
@@ -61,9 +55,11 @@ Page {
             status = "UNKNOWN LAYOUT: " + (bad.join(", ") || "EMPTY").toUpperCase();
             return;
         }
-        layout = names.join(",");
-        writeLayout.command = ["sed", "-i", "s/\\(kb_layout = \\)\"[^\"]*\"/\\1\"" + layout + "\"/", root.userLua];
-        writeLayout.running = true;
+        status = "";
+        const l = names.join(",");
+        // sed exits 0 when no line matched, so check the file before reloading
+        act("KEYBOARD LAYOUT " + l.toUpperCase(), ["sh", "-c", 'sed -i --follow-symlinks "$1" "$3" || exit; grep -qF "$2" "$3" || { echo "no kb_layout line in $3" >&2; exit 1; }; hyprctl reload', "sh",
+            `s/\\(kb_layout = \\)"[^"]*"/\\1"${l}"/`, `kb_layout = "${l}"`, userLua]);
     }
 
     SettingsSection {
@@ -85,7 +81,8 @@ Page {
 
                 Button {
                     text: "APPLY"
-                    busy: writeLayout.running
+                    busy: root.acting
+                    enabled: !root.acting
                     primary: true
                     onClicked: root.applyLayout(layoutField.text)
                 }
@@ -95,7 +92,7 @@ Page {
         Note {
             visible: root.status !== ""
             text: root.status
-            color: root.status.startsWith("LAYOUT SET") ? Theme.accentHi : Theme.warn
+            color: Theme.warn
         }
     }
 

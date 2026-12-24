@@ -25,10 +25,12 @@ Page {
         const s = m => (m === 0 ? root.never : m) * 60;
         idle.setText("# written by Settings > Power & Idle; edit there\n"
             + "$lockAfter = " + s(i.lock) + "\n$screenOffAfter = " + s(i.screenOff) + "\n$suspendAfter = " + s(i.suspend) + "\n");
-        Quickshell.execDetached(["systemctl", "--user", "restart", "hypridle.service"]);
+        // quiet when it works: this follows every slider change, and the page may be closing
+        Jobs.act("Applying the idle times", ["systemctl", "--user", "restart", "hypridle.service"]);
     }
 
     Component.onCompleted: Commands.refresh()
+    onActed: Commands.refresh()
     // closed before the debounce ran: write now rather than lose the change
     Component.onDestruction: if (apply.running)
         root.writeIdle()
@@ -39,6 +41,7 @@ Page {
         printErrors: false
         // the write finishes before hypridle restarts to read it
         blockWrites: true
+        onSaveFailed: err => Jobs.notify("Saving the idle times", FileViewError.toString(err))
     }
     // one write after the slider stops, not one per step
     Timer {
@@ -70,7 +73,8 @@ Page {
                         required property var modelData
                         text: modelData[0]
                         primary: Commands.profile === modelData[1]
-                        onClicked: Commands.setProfile(modelData[1])
+                        enabled: !root.acting
+                        onClicked: root.act("POWER PROFILE " + modelData[0], ["powerprofilesctl", "set", modelData[1]])
                     }
                 }
             }

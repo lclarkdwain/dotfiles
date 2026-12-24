@@ -34,6 +34,8 @@ Page {
     readonly property string formProblem: formPreset === "wireguard" && formIface.text.trim() === "" ? "WIREGUARD NEEDS THE CONFIG NAME, E.G. wg0 FOR /etc/wireguard/wg0.conf"
         : formPreset === "custom" && (formUp.text.trim() === "" || formDown.text.trim() === "") ? "CUSTOM PROVIDERS NEED A CONNECT AND A DISCONNECT COMMAND" : ""
 
+    onActed: Vpn.refresh()
+
     function saveEditor() {
         if (formProblem !== "")
             return;
@@ -419,7 +421,7 @@ Page {
                         on: vpn.modelData.active
                         onToggled: {
                             const c = vpn.modelData;
-                            Quickshell.execDetached(["nmcli", "connection", c.active ? "down" : "up", "id", c.name]);
+                            root.act("VPN " + c.name + (c.active ? " OFF" : " ON"), ["nmcli", "connection", c.active ? "down" : "up", "id", c.name]);
                         }
                     }
                 }

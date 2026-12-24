@@ -97,13 +97,14 @@ Singleton {
     // the default provider, else the first NetworkManager VPN
     function toggleNow() {
         if (defaultProvider) {
+            run.announce = busy === "";
             toggleProvider(defaultProvider);
             return;
         }
         const target = nmActive ?? connections[0];
         if (!target)
             return;
-        Quickshell.execDetached(["nmcli", "connection", nmActive ? "down" : "up", "id", target.name]);
+        Jobs.act("VPN " + target.name, ["nmcli", "connection", nmActive ? "down" : "up", "id", target.name]);
         refreshSoon.restart();
     }
 
@@ -142,13 +143,18 @@ Singleton {
         id: run
 
         property var provider: null
+        // started away from the Network page, where the error would show
+        property bool announce: false
 
         stderr: StdioCollector { id: runErr }
         onExited: code => {
             if (code !== 0 && provider) {
                 const lines = runErr.text.trim().split("\n");
                 root.errors = Object.assign({}, root.errors, { [provider.id]: root.hint(provider, runErr.text) || lines[lines.length - 1] || "FAILED WITH CODE " + code });
+                if (announce)
+                    Jobs.notify("VPN " + root.displayName(provider), root.errors[provider.id]);
             }
+            announce = false;
             root.busy = "";
             refreshSoon.restart();
         }

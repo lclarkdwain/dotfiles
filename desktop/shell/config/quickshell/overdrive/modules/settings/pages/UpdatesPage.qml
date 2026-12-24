@@ -12,7 +12,7 @@ Page {
     id: root
 
     readonly property var packages: Updates.packages
-    property bool checking: false
+    readonly property bool checking: acting
     readonly property bool reviewed: Updates.runKind === "review" && !Updates.runActive && Updates.runExit === 0
     readonly property bool upToDate: reviewed && Updates.runLines.some(l => l.indexOf("already up to date") >= 0)
     property int unfolded: -1
@@ -26,12 +26,6 @@ Page {
         return !b || isNaN(s) ? "" : s < 60 ? s + "s" : Math.floor(s / 60) + "m " + s % 60 + "s";
     }
 
-    Process {
-        id: recount
-        command: ["overdrive", "update", "--check"]
-        onExited: root.checking = false
-    }
-
     SettingRow {
         label: Updates.total > 0 ? Updates.total + " UPDATES PENDING" : "UP TO DATE"
         description: (Updates.checked ? "Checked " + new Date(Updates.checked).toLocaleString(Qt.locale(), Locale.ShortFormat) : "Not checked yet") + ", and every 6 hours." + (Updates.stale ? "\nThe last check could not reach every source; the counts may be old." : "")
@@ -40,10 +34,8 @@ Page {
             text: root.checking ? "CHECKING..." : "CHECK NOW"
             busy: root.checking
             enabled: !root.checking
-            onClicked: {
-                root.checking = true;
-                recount.running = true;
-            }
+            // 3: something is pending
+            onClicked: root.act("UPDATE CHECK", ["overdrive", "update", "--check"], [0, 3])
         }
     }
 

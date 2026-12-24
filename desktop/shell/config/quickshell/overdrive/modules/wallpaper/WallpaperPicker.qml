@@ -20,7 +20,7 @@ Scope {
     property int revision: 0
 
     function apply(path) {
-        Quickshell.execDetached(["overdrive", "wallpaper", "set", path]);
+        Jobs.act("Wallpaper", ["overdrive", "wallpaper", "set", path]);
         current = path;
         Panels.close();
     }

@@ -139,8 +139,17 @@ Singleton {
     }
 
     function setProfile(p) {
-        Quickshell.execDetached(["powerprofilesctl", "set", p]);
         profile = p;
+        Jobs.act("Power profile", ["powerprofilesctl", "set", p]);
+    }
+
+    // show the profile that is really set, whether or not the change took
+    Connections {
+        target: Jobs
+        function onActed(id, label) {
+            if (label === "Power profile")
+                root.refresh();
+        }
     }
 
     Process {

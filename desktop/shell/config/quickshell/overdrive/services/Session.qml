@@ -14,7 +14,8 @@ Singleton {
     readonly property var reboot: ["systemctl", "reboot"]
     readonly property var poweroff: ["systemctl", "poweroff"]
 
+    // logind can refuse, for one when another program holds an inhibitor
     function run(cmd) {
-        Quickshell.execDetached(cmd);
+        Jobs.act(cmd.slice(0, 2).join(" "), cmd);
     }
 }

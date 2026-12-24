@@ -1,4 +1,5 @@
-// User services the desktop relies on: running state, start at login, toggle
+// User services the desktop relies on: running state, start at login, toggle. The ones it cannot do without
+// (essential, as their modules are) are restarted here, never switched off
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -14,9 +15,10 @@ Page {
     readonly property var units: [
         { unit: "overdrive-update-check.timer", label: "UPDATE CHECK", description: "Counts pending updates after login and every 6 hours." },
         { unit: "overdrive-doctor.timer", label: "HEALTH CHECK", description: "Post-login system health report, notifies on problems." },
-        { unit: "hyprpolkitagent.service", label: "POLKIT AGENT", description: "Password prompts for admin actions." },
+        { unit: "hyprpolkitagent.service", label: "POLKIT AGENT", description: "Password prompts for admin actions.", restart: ["hyprpolkitagent.service"] },
         { unit: "ydotool.service", label: "YDOTOOL", description: "Types the latest clipboard entry (Ctrl+Shift+Alt+V)." },
-        { unit: "pipewire.service", label: "PIPEWIRE", description: "Audio and screen sharing." }
+        { unit: "pipewire.service", label: "PIPEWIRE", description: "Audio and screen sharing. A restart cuts sound for a moment, and calls and recordings with it.",
+            restart: ["pipewire.service", "pipewire-pulse.service", "wireplumber.service"] }
     ]
     // unit -> { active, enabled }
     property var states: ({})
@@ -25,11 +27,12 @@ Page {
         query.running = true;
     }
 
-    function toggle(unit) {
-        const s = states[unit] || {};
-        Quickshell.execDetached(["systemctl", "--user", s.enabled ? "disable" : "enable", "--now", unit]);
-        later.restart();
+    function toggle(u) {
+        const on = (states[u.unit] || {}).enabled;
+        act(u.label + (on ? " OFF" : " ON"), ["systemctl", "--user", on ? "disable" : "enable", "--now", u.unit]);
     }
+
+    onActed: later.restart()
 
     Component.onCompleted: refresh()
 
@@ -57,7 +60,7 @@ Page {
     Note {
         width: parent.width
         wrapMode: Text.Wrap
-        text: "SWITCHING ONE OFF STOPS IT NOW AND AT LOGIN. THE SHELL, WALLPAPER AND IDLE LOCK START WITH HYPRLAND, NOT HERE."
+        text: "SWITCHING ONE OFF STOPS IT NOW AND AT LOGIN. THE POLKIT AGENT AND PIPEWIRE ARE ESSENTIAL: THEY RESTART, BUT DO NOT SWITCH OFF. THE SHELL, WALLPAPER AND IDLE LOCK START WITH HYPRLAND, NOT HERE."
     }
 
     Repeater {
@@ -73,9 +76,18 @@ Page {
             description: modelData.description + "\n" + modelData.unit + "  //  " + (unitState.missing ? "NOT INSTALLED" : (unitState.active ? "RUNNING" : "STOPPED") + (unitState.enabled ? ", STARTS AT LOGIN" : ""))
 
             Toggle {
+                visible: !row.modelData.restart || !row.unitState.enabled
                 on: row.unitState.enabled
                 opacity: row.unitState.missing ? 0.4 : 1
-                onToggled: if (!row.unitState.missing) root.toggle(row.modelData.unit)
+                onToggled: if (!row.unitState.missing) root.toggle(row.modelData)
+            }
+
+            Button {
+                visible: row.modelData.restart !== undefined && row.unitState.enabled
+                text: "RESTART"
+                confirm: true
+                enabled: !root.acting
+                onClicked: root.act("RESTART " + row.modelData.label, ["systemctl", "--user", "restart", ...row.modelData.restart])
             }
         }
     }

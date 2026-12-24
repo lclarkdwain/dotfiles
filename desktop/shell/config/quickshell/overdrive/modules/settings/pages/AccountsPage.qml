@@ -14,6 +14,7 @@ Page {
 
     property var identity: null
     property var ssh: null
+    property bool sshFailed: false
     property string status: ""
     property bool statusBad: false
     property bool busy: false
@@ -108,6 +109,9 @@ Page {
             onStreamFinished: {
                 const env = root.envelope(text);
                 root.ssh = env && env.data ? env.data : null;
+                root.sshFailed = root.ssh === null;
+                if (root.sshFailed)
+                    root.fail("SSH KEYS: " + (root.errorsOf(env) || "exit " + env.exit));
             }
         }
     }
@@ -222,7 +226,7 @@ Page {
 
         SettingRow {
             label: root.ssh === null ? "SSH" : root.ssh.keys.length === 0 ? "NO SSH KEYS" : root.ssh.keys.length + (root.ssh.keys.length === 1 ? " KEY" : " KEYS") + "  ·  " + root.ssh.aliases.length + (root.ssh.aliases.length === 1 ? " IDENTITY" : " IDENTITIES")
-            description: root.ssh === null ? "Reading your SSH setup…" : root.ssh.keys.length === 0 ? "Most people never need one: a private repository asks for it when it does." : "Identities, keys, known hosts and this machine's server mode are on the SSH page."
+            description: root.sshFailed ? "Could not read your SSH setup; open the SSH page for more." : root.ssh === null ? "Reading your SSH setup…" : root.ssh.keys.length === 0 ? "Most people never need one: a private repository asks for it when it does." : "Identities, keys, known hosts and this machine's server mode are on the SSH page."
 
             Button {
                 text: root.ssh !== null && root.ssh.keys.length === 0 ? "CREATE ONE" : "OPEN SSH"

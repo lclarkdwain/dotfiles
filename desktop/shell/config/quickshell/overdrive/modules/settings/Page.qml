@@ -14,7 +14,53 @@ Flickable {
     property bool toastBad: false
     property bool toastBusy: false
     property bool toastHidden: false
-    onToastChanged: toastHidden = false
+    onToastChanged: {
+        toastHidden = false;
+        if (!acting)
+            actText = "";
+    }
+
+    // a quick command run for this page: its outcome takes the strip, and acted() reports it. One at a time
+    signal acted(string label, bool ok)
+    property int actId: 0
+    property bool acting: false
+    property bool actBad: false
+    property string actText: ""
+
+    function act(label, command, okCodes) {
+        if (acting)
+            return;
+        acting = true;
+        actBad = false;
+        actText = label + "…";
+        toastHidden = false;
+        actId = Jobs.act(label, command, okCodes);
+    }
+
+    // for a page's own reads: say why something is missing
+    function fail(text) {
+        actBad = true;
+        actText = text;
+        toastHidden = false;
+    }
+
+    Connections {
+        target: Jobs
+        function onActed(id, label, ok, why) {
+            if (id !== root.actId)
+                return;
+            Jobs.seen = id;
+            root.acting = false;
+            root.actBad = !ok;
+            root.actText = label + (ok ? ": done" : ": " + why);
+            root.toastHidden = false;
+            root.acted(label, ok);
+        }
+    }
+
+    readonly property string stripText: actText !== "" ? actText : toast
+    readonly property bool stripBad: actText !== "" ? actBad : toastBad
+    readonly property bool stripBusy: actText !== "" ? acting : toastBusy
     // room at the top for what is pinned there; a page adds its own
     property real pinned: strip.visible ? strip.height + 8 : 0
     topMargin: pinned
@@ -69,18 +115,18 @@ Flickable {
     // success leaves on its own; a failure stays until dismissed
     Timer {
         interval: 6000
-        running: strip.visible && !root.toastBad && !root.toastBusy
+        running: strip.visible && !root.stripBad && !root.stripBusy
         onTriggered: root.toastHidden = true
     }
 
     Rectangle {
         id: strip
 
-        readonly property color tone: root.toastBad ? Theme.alert : Theme.accent
+        readonly property color tone: root.stripBad ? Theme.alert : Theme.accent
 
         parent: root
         z: 3
-        visible: root.toast !== "" && !root.toastHidden
+        visible: root.stripText !== "" && !root.toastHidden
         width: root.width - 12
         height: Math.max(36, toastText.implicitHeight + 16)
         color: Theme.mantle
@@ -91,7 +137,7 @@ Flickable {
             height: parent.height
             color: strip.tone
             SequentialAnimation on opacity {
-                running: root.toastBusy && strip.visible
+                running: root.stripBusy && strip.visible
                 loops: Animation.Infinite
                 alwaysRunToEnd: true
                 NumberAnimation { to: 0.2; duration: 450 }
@@ -110,13 +156,13 @@ Flickable {
             font.pixelSize: 12
             wrapMode: Text.Wrap
             maximumLineCount: 10
-            text: (root.toastBusy ? "" : root.toastBad ? "✕ " : "✓ ") + Redact.mask(root.toast)
+            text: (root.stripBusy ? "" : root.stripBad ? "✕ " : "✓ ") + Redact.mask(root.stripText)
             color: strip.tone
         }
 
         Button {
             id: dismiss
-            visible: !root.toastBusy
+            visible: !root.stripBusy
             anchors.right: parent.right
             anchors.rightMargin: 6
             y: 4

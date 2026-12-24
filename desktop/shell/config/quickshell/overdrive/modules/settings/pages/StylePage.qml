@@ -32,8 +32,16 @@ Page {
     }
 
     function setWallpaper(path) {
-        Quickshell.execDetached(["overdrive", "wallpaper", "set", path]);
-        current = path;
+        if (acting)
+            return;
+        wanted = path;
+        act("WALLPAPER", ["overdrive", "wallpaper", "set", path]);
+    }
+
+    property string wanted: ""
+    onActed: (label, ok) => {
+        if (ok && label === "WALLPAPER")
+            current = wanted;
     }
 
     // any wallpaper but the current one

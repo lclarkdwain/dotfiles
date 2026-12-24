@@ -32,10 +32,13 @@ Page {
     }
 
     function setDefault(kind, app) {
-        Quickshell.execDetached(["xdg-mime", "default", app.id + ".desktop", ...kind.mimes]);
+        // xdg-mime exits 0 even when another file still overrides the choice, so read it back
+        act(kind.label + " → " + app.name, ["sh", "-c", 'xdg-mime default "$@" || exit; now=$(xdg-mime query default "$2"); [ "$now" = "$1" ] || { echo "still ${now:-not set}" >&2; exit 1; }',
+            "sh", app.id + ".desktop", ...kind.mimes]);
         choosing = -1;
-        later.restart();
     }
+
+    onActed: later.restart()
 
     Component.onCompleted: query_.running = true
 
@@ -136,6 +139,7 @@ Page {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.choosing >= 0 ? "SET AS " + root.kinds[root.choosing].label : "LAUNCH"
                     primary: root.choosing >= 0
+                    enabled: root.choosing < 0 || !root.acting
                     onClicked: root.choosing >= 0 ? root.setDefault(root.kinds[root.choosing], app.modelData) : Apps.run(app.modelData)
                 }
             }

@@ -14,7 +14,7 @@ Page {
 
     // { n, post, date, description, cleanup, important }
     property var rows: []
-    property string made: ""
+    property bool read: false
 
     function refresh() {
         if (!list.running)
@@ -32,12 +32,16 @@ Page {
         command: ["overdrive", "--json", "snapshot", "list"]
         stdout: StdioCollector {
             onStreamFinished: {
-                let all;
+                let env = null;
                 try {
-                    all = JSON.parse(text).data || [];
-                } catch (e) {
+                    env = JSON.parse(text);
+                } catch (e) {}
+                if (!env || env.exit !== 0) {
+                    root.fail("SNAPSHOTS: " + (((env && env.messages) || []).filter(m => m.level === "error").map(m => m.text).join("\n") || "overdrive gave no answer"));
                     return;
                 }
+                root.read = true;
+                const all = env.data || [];
                 const posts = {};
                 for (const s of all)
                     if (s.type === "post")
@@ -50,14 +54,12 @@ Page {
         }
     }
 
-    Process {
-        id: create
-        stderr: StdioCollector { id: createErr }
-        onExited: code => {
-            root.made = code === 0 ? "Snapshot taken." : "Not taken: " + (createErr.text.trim().split("\n").pop() || "exit " + code);
-            name.text = "";
-            root.refresh();
-        }
+    // a failed one keeps its name, to try again
+    onActed: (label, ok) => {
+        if (!ok)
+            return;
+        name.text = "";
+        refresh();
     }
 
     SettingsSection {
@@ -65,7 +67,7 @@ Page {
 
         SettingRow {
             label: "NEW SNAPSHOT"
-            description: (root.made ? root.made + "\n" : "") + "A copy of / to come back to before a risky change. Kept until snapper's cleanup removes it; polkit asks for your password."
+            description: "A copy of / to come back to before a risky change. Kept until snapper's cleanup removes it; polkit asks for your password."
 
             Row {
                 spacing: Tokens.s3
@@ -80,14 +82,11 @@ Page {
 
                 Button {
                     id: take
-                    text: create.running ? "TAKING..." : "TAKE"
+                    text: root.acting ? "TAKING..." : "TAKE"
                     primary: name.text.trim() !== ""
-                    busy: create.running
-                    enabled: name.text.trim() !== "" && !create.running
-                    onClicked: {
-                        create.command = ["overdrive", "snapshot", "create", name.text.trim()];
-                        create.running = true;
-                    }
+                    busy: root.acting
+                    enabled: name.text.trim() !== "" && !root.acting
+                    onClicked: root.act("SNAPSHOT", ["overdrive", "snapshot", "create", name.text.trim()])
                 }
             }
         }
@@ -137,7 +136,7 @@ Page {
         }
 
         Note {
-            visible: root.rows.length === 0 && !list.running
+            visible: root.read && root.rows.length === 0 && !list.running
             text: "NO SNAPSHOTS"
         }
     }
