@@ -1,4 +1,5 @@
 summary = "App catalog for the store: search by app instead of by package"
 
 [packages]
-repo = ["archlinux-appstream-data"]
+# kimageformats reads the catalog's icons, which are JPEG XL
+repo = ["archlinux-appstream-data", "kimageformats", "libjxl"]

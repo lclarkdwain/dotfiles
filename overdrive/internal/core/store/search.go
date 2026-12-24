@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -25,19 +26,29 @@ type App struct {
 	Summary   string `json:"summary"`
 	Version   string `json:"version"`
 	Installed bool   `json:"installed"`
-	keywords  string
+	// From the catalog, or "": the icon's file (JPEG XL), and the desktop entry the app starts from.
+	Icon     string `json:"icon"`
+	Desktop  string `json:"desktop"`
+	keywords string
 }
 
 // Search returns the matches, best first. all asks for any package; otherwise only apps are
-// listed, if the catalog under catalogDir (AppStream XML) is there. apps says which it was.
+// listed, if the AppStream catalog under catalogDir (its xml and icons directories) is there. apps says which it was.
 func Search(ctx context.Context, r run.Runner, catalogDir string, words []string, all bool) (found []App, apps bool, err error) {
 	if !all {
+		// both are slow, so at the same time
+		lists := make(chan syncLists, 1)
+		go func() {
+			out, err := r.Output(ctx, "pacman", "-Sl")
+			lists <- syncLists{out, err}
+		}()
 		catalog, err := readCatalog(catalogDir)
+		l := <-lists
 		if err != nil {
 			return nil, false, err
 		}
 		if catalog != nil {
-			found, err = searchCatalog(ctx, r, catalog, words)
+			found, err = searchCatalog(l, catalog, words)
 			return found, true, err
 		}
 	}
@@ -46,7 +57,13 @@ func Search(ctx context.Context, r run.Runner, catalogDir string, words []string
 	return found, false, err
 }
 
-func searchCatalog(ctx context.Context, r run.Runner, catalog []App, words []string) ([]App, error) {
+// syncLists is what `pacman -Sl` answered.
+type syncLists struct {
+	out string
+	err error
+}
+
+func searchCatalog(lists syncLists, catalog []App, words []string) ([]App, error) {
 	var hits []App
 	for _, a := range catalog {
 		text := strings.ToLower(strings.Join([]string{a.Name, a.Title, a.Summary, a.keywords}, "\n"))
@@ -58,12 +75,11 @@ func searchCatalog(ctx context.Context, r run.Runner, catalog []App, words []str
 		return nil, nil
 	}
 	// The catalog can be months old: the package lists say what exists now, and at which version.
-	out, err := r.Output(ctx, "pacman", "-Sl")
-	if err != nil {
-		return nil, err
+	if lists.err != nil {
+		return nil, lists.err
 	}
 	sync := map[string][]string{}
-	for _, l := range strings.Split(out, "\n") {
+	for _, l := range strings.Split(lists.out, "\n") {
 		if f := strings.Fields(l); len(f) >= 3 && sync[f[1]] == nil {
 			sync[f[1]] = f
 		}
@@ -107,13 +123,13 @@ func rank(apps []App, words []string) {
 
 // readCatalog reads the apps in dir's *.xml.gz; nil without an error when there are none.
 func readCatalog(dir string) ([]App, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*.xml.gz"))
+	files, err := filepath.Glob(filepath.Join(dir, "xml", "*.xml.gz"))
 	if err != nil {
 		return nil, err
 	}
 	var apps []App
 	for _, f := range files {
-		a, err := readCatalogFile(f)
+		a, err := readCatalogFile(f, filepath.Join(dir, "icons"))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -125,7 +141,7 @@ func readCatalog(dir string) ([]App, error) {
 	return apps, nil
 }
 
-func readCatalogFile(path string) ([]App, error) {
+func readCatalogFile(path, icons string) ([]App, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -149,6 +165,7 @@ func readCatalogFile(path string) ([]App, error) {
 		return ""
 	}
 	var apps []App
+	var origin string
 	d := xml.NewDecoder(z)
 	for {
 		tok, err := d.Token()
@@ -159,14 +176,30 @@ func readCatalogFile(path string) ([]App, error) {
 			return nil, &fs.PathError{Op: "read", Path: path, Err: err}
 		}
 		s, ok := tok.(xml.StartElement)
+		if ok && s.Name.Local == "components" {
+			for _, a := range s.Attr {
+				if a.Name.Local == "origin" {
+					origin = filepath.Base(a.Value)
+				}
+			}
+		}
 		if !ok || s.Name.Local != "component" {
 			continue
 		}
 		var c struct {
-			Type     string `xml:"type,attr"`
-			Name     []text `xml:"name"`
-			Summary  []text `xml:"summary"`
-			Pkg      string `xml:"pkgname"`
+			Type    string `xml:"type,attr"`
+			Name    []text `xml:"name"`
+			Summary []text `xml:"summary"`
+			Pkg     string `xml:"pkgname"`
+			Launch  []struct {
+				Type string `xml:"type,attr"`
+				ID   string `xml:",chardata"`
+			} `xml:"launchable"`
+			Icons []struct {
+				Type  string `xml:"type,attr"`
+				Width int    `xml:"width,attr"`
+				File  string `xml:",chardata"`
+			} `xml:"icon"`
 			Keywords []struct {
 				Lang  string   `xml:"lang,attr"`
 				Words []string `xml:"keyword"`
@@ -179,6 +212,18 @@ func readCatalogFile(path string) ([]App, error) {
 			continue
 		}
 		a := App{Source: Arch, Name: c.Pkg, Title: cmp.Or(plain(c.Name), c.Pkg), Summary: plain(c.Summary)}
+		for _, l := range c.Launch {
+			if l.Type == "desktop-id" && a.Desktop == "" {
+				a.Desktop = l.ID
+			}
+		}
+		width := 0
+		for _, i := range c.Icons {
+			if i.Type == "cached" && i.Width > width {
+				width = i.Width
+				a.Icon = filepath.Join(icons, origin, fmt.Sprintf("%dx%d", width, width), filepath.Base(i.File))
+			}
+		}
 		for _, k := range c.Keywords {
 			if k.Lang == "" {
 				a.keywords = strings.Join(k.Words, "\n")

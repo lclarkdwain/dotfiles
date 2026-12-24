@@ -33,8 +33,8 @@ type Plan struct {
 	Target   Package   `json:"target"`
 	With     []Package `json:"with"` // what comes along
 	Download int64     `json:"download"`
-	// Conflicts are installed packages' names or provides this install clashes with; pacman asks
-	// about them, so it needs a terminal.
+	// Conflicts are the installed packages this install would replace; pacman asks about them, so
+	// it needs a terminal.
 	Conflicts []string `json:"conflicts"`
 	// Review identifies exactly this set of packages and versions; the root side refuses any other.
 	Review string `json:"review"`
@@ -77,7 +77,7 @@ func MakePlan(ctx context.Context, r run.Runner, name string) (*Plan, error) {
 			return nil, fmt.Errorf("pacman --print: size %q of %s", f[3], pkg.Name)
 		}
 		if v, ok := installed[pkg.Name]; ok {
-			return nil, fmt.Errorf("it would change %s, which is installed (%s to %s); run overdrive update --system first", pkg.Name, v, pkg.Version)
+			return nil, fmt.Errorf("it would change %s, which is installed (%s to %s): %w", pkg.Name, v, pkg.Version, ErrPending)
 		}
 		p.Download += pkg.Download
 		all = append(all, pkg.Repo+"/"+pkg.Name+" "+pkg.Version)
@@ -92,7 +92,7 @@ func MakePlan(ctx context.Context, r run.Runner, name string) (*Plan, error) {
 	if p.Target.Name == "" {
 		return nil, ErrUnknown
 	}
-	if p.Conflicts, err = satisfied(ctx, r, conflicts); err != nil {
+	if p.Conflicts, err = owners(ctx, r, conflicts); err != nil {
 		return nil, err
 	}
 	slices.Sort(all)
@@ -134,8 +134,8 @@ func checkPending(ctx context.Context, r run.Runner) error {
 	return nil
 }
 
-// satisfied returns the dependency strings an installed package answers.
-func satisfied(ctx context.Context, r run.Runner, deps []string) ([]string, error) {
+// owners names the installed packages that answer any of the dependency strings.
+func owners(ctx context.Context, r run.Runner, deps []string) ([]string, error) {
 	slices.Sort(deps)
 	deps = slices.Compact(deps)
 	if len(deps) == 0 {
@@ -147,7 +147,16 @@ func satisfied(ctx context.Context, r run.Runner, deps []string) ([]string, erro
 		return nil, err
 	}
 	missing := strings.Fields(out)
-	return slices.DeleteFunc(deps, func(d string) bool { return slices.Contains(missing, d) }), nil
+	deps = slices.DeleteFunc(deps, func(d string) bool { return slices.Contains(missing, d) })
+	if len(deps) == 0 {
+		return []string{}, nil
+	}
+	if out, err = r.Output(ctx, "pacman", append([]string{"-Qq", "--"}, deps...)...); err != nil {
+		return nil, err
+	}
+	names := strings.Fields(out)
+	slices.Sort(names)
+	return slices.Compact(names), nil
 }
 
 // Details is what the repositories say about one package.
@@ -174,33 +183,50 @@ func Describe(ctx context.Context, r run.Runner, name string) (*Details, error) 
 	if len(recs) == 0 || recs[0]["Name"] != name {
 		return nil, ErrUnknown
 	}
-	f := recs[0] // the first repository in pacman.conf wins, as for -S
+	return details(recs[0]), nil // the first repository in pacman.conf wins, as for -S
+}
+
+func details(f map[string]string) *Details {
 	return &Details{
-		Package:       Package{Repo: f["Repository"], Name: name, Version: f["Version"], Download: parseSize(f["Download Size"])},
+		Package:       Package{Repo: f["Repository"], Name: f["Name"], Version: f["Version"], Download: parseSize(f["Download Size"])},
 		Summary:       f["Description"],
 		URL:           f["URL"],
 		Licenses:      f["Licenses"],
 		InstalledSize: parseSize(f["Installed Size"]),
-	}, nil
+	}
 }
 
-// InstalledSize adds up what the plan's packages take on disk.
-func (p *Plan) InstalledSize(ctx context.Context, r run.Runner) (int64, error) {
+// Describe reads the target's details and what all the plan's packages take on disk.
+func (p *Plan) Describe(ctx context.Context, r run.Runner) (*Details, int64, error) {
 	names := []string{p.Target.Repo + "/" + p.Target.Name}
 	for _, w := range p.With {
 		names = append(names, w.Repo+"/"+w.Name)
 	}
 	recs, err := syncInfo(ctx, r, names...)
+	if err != nil {
+		return nil, 0, err
+	}
+	var d *Details
 	var n int64
 	for _, f := range recs {
 		n += parseSize(f["Installed Size"])
+		if f["Name"] == p.Target.Name {
+			d = details(f)
+		}
 	}
-	return n, err
+	if d == nil {
+		return nil, 0, fmt.Errorf("pacman -Si says nothing about %s", p.Target.Name)
+	}
+	return d, n, nil
 }
 
-// syncInfo parses `pacman -Si`, whose field names are only stable in the C locale.
 func syncInfo(ctx context.Context, r run.Runner, names ...string) ([]map[string]string, error) {
-	out, err := r.Output(ctx, "env", append([]string{"LC_ALL=C", "pacman", "-Si", "--"}, names...)...)
+	return pacmanInfo(ctx, r, "-Si", names...)
+}
+
+// pacmanInfo parses `pacman -Si` or `-Qi`, whose field names are only stable in the C locale.
+func pacmanInfo(ctx context.Context, r run.Runner, op string, names ...string) ([]map[string]string, error) {
+	out, err := r.Output(ctx, "env", append([]string{"LC_ALL=C", "pacman", op, "--"}, names...)...)
 	if err != nil {
 		return nil, err
 	}

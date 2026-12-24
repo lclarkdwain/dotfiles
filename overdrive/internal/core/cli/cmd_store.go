@@ -44,6 +44,8 @@ func (env *Env) receiptsPath() string {
 	return filepath.Join(env.Roots.State, "overdrive", "store.json")
 }
 
+func (env *Env) catalogDir() string { return env.Roots.SysPath("usr/share/swcatalog") }
+
 func (env *Env) storeFail(code int, format string, args ...any) int {
 	env.Out.Note("error", format, args...)
 	return env.Out.Finish(code, nil)
@@ -120,7 +122,7 @@ func storeSearch(env *Env, args []string) int {
 	if by == nil {
 		return code
 	}
-	found, apps, err := store.Search(env.Ctx, env.Run, env.Roots.SysPath("usr/share/swcatalog/xml"), words, *all)
+	found, apps, err := store.Search(env.Ctx, env.Run, env.catalogDir(), words, *all)
 	if err != nil {
 		return env.storeFail(ExitFailed, "%v", err)
 	}
@@ -165,14 +167,20 @@ type storeDetails struct {
 	*store.Details
 	Source string `json:"source"`
 	// Installed is the installed version, or "".
-	Installed   string `json:"installed"`
-	FromStore   bool   `json:"from_store"` // has a receipt, so the store can remove it
-	Module      string `json:"module,omitempty"`
-	ModuleState string `json:"module_state,omitempty"`
+	Installed string `json:"installed"`
+	FromStore bool   `json:"from_store"` // has a receipt, so the store can remove it
+	// Since is when the store installed it.
+	Since *time.Time `json:"since,omitempty"`
+	// Desktops are the desktop entries it can be opened from.
+	Desktops    []string `json:"desktops"`
+	Module      string   `json:"module,omitempty"`
+	ModuleState string   `json:"module_state,omitempty"`
 	// Plan is what an install would do, nil when there is nothing to install or Blocked says why not.
 	Plan     *store.Plan `json:"plan"`
 	PlanSize int64       `json:"plan_size"` // on disk, everything in Plan
 	Blocked  string      `json:"blocked,omitempty"`
+	// BlockedBy: module (an enabled one has it), updates (they must come first) or other.
+	BlockedBy string `json:"blocked_by,omitempty"`
 }
 
 // oneApp parses a verb's flags and its single app.
@@ -205,30 +213,48 @@ func storeInfo(env *Env, args []string) int {
 	if by == nil {
 		return code
 	}
-	d, err := store.Describe(env.Ctx, env.Run, name)
-	if err != nil {
-		return env.storeFail(ExitFailed, "%s: %v", name, err)
-	}
-	installed, err := store.Installed(env.Ctx, env.Run)
-	if err != nil {
-		return env.storeFail(ExitFailed, "%v", err)
-	}
 	receipts, err := store.ReadReceipts(env.receiptsPath())
 	if err != nil {
 		return env.storeFail(ExitFailed, "%v", err)
 	}
 	m := by[name]
-	info := storeDetails{Details: d, Source: store.Arch, Installed: installed[name], Module: m.ID, ModuleState: m.State}
-	info.FromStore = info.Installed != "" && hasReceipt(receipts, name)
-	if info.Installed == "" {
-		if m.State == "enabled" {
-			info.Blocked = coveredBy(m)
-		} else if info.Plan, err = store.MakePlan(env.Ctx, env.Run, name); err != nil {
-			info.Plan, info.Blocked = nil, err.Error()
-		} else if info.PlanSize, err = info.Plan.InstalledSize(env.Ctx, env.Run); err != nil {
+	info := storeDetails{Source: store.Arch, Module: m.ID, ModuleState: m.State, Desktops: []string{}}
+	plan, planErr := store.MakePlan(env.Ctx, env.Run, name)
+	switch {
+	case errors.Is(planErr, store.ErrInstalled):
+		installed, err := store.Installed(env.Ctx, env.Run)
+		if err != nil {
 			return env.storeFail(ExitFailed, "%v", err)
 		}
+		info.Installed = installed[name]
+		if i := receiptIndex(receipts, name); i >= 0 {
+			info.FromStore, info.Since = true, &receipts[i].Installed
+		}
+		entries, err := store.DesktopEntries(env.Ctx, env.Run, env.Roots.SysPath, []string{name})
+		if err != nil {
+			return env.storeFail(ExitFailed, "%v", err)
+		}
+		info.Desktops = append(info.Desktops, entries[name]...)
+	case errors.Is(planErr, store.ErrUnknown):
+		return env.storeFail(ExitFailed, "%s: %v", name, planErr)
+	case m.State == "enabled":
+		info.Blocked, info.BlockedBy = coveredBy(m), "module"
+	case errors.Is(planErr, store.ErrPending):
+		info.Blocked, info.BlockedBy = planErr.Error(), "updates"
+	case planErr != nil:
+		info.Blocked, info.BlockedBy = planErr.Error(), "other"
+	default:
+		info.Plan = plan
 	}
+	if info.Plan != nil {
+		info.Details, info.PlanSize, err = plan.Describe(env.Ctx, env.Run)
+	} else {
+		info.Details, err = store.Describe(env.Ctx, env.Run, name)
+	}
+	if err != nil {
+		return env.storeFail(ExitFailed, "%s: %v", name, err)
+	}
+	d := info.Details
 	o := env.Out
 	o.Printf("%s %s (%s)\n%s\n%s\n", d.Name, d.Version, d.Repo, d.Summary, d.URL)
 	switch {
@@ -248,8 +274,8 @@ func storeInfo(env *Env, args []string) int {
 	return o.Finish(ExitOK, info)
 }
 
-func hasReceipt(rs []store.Receipt, name string) bool {
-	return slices.ContainsFunc(rs, func(r store.Receipt) bool { return r.Source == store.Arch && r.Name == name })
+func receiptIndex(rs []store.Receipt, name string) int {
+	return slices.IndexFunc(rs, func(r store.Receipt) bool { return r.Source == store.Arch && r.Name == name })
 }
 
 func coveredBy(m moduleRow) string {
@@ -360,6 +386,9 @@ func storeInstall(env *Env, args []string) int {
 		if code != ExitFailed { // refused or cancelled before pacman ran
 			hint = ""
 		}
+		if env.polkitCanAsk() && (code == 126 || code == 127) { // pkexec: dismissed, not authorised
+			err = errors.New("the password prompt was cancelled or refused")
+		}
 	}
 	if err != nil {
 		return env.storeFail(ExitFailed, "%s was not installed (%v)%s", name, err, hint)
@@ -403,7 +432,7 @@ func storeRemove(env *Env, args []string) int {
 	if err != nil {
 		return env.storeFail(ExitFailed, "%v", err)
 	}
-	if !hasReceipt(store.Present(receipts, installed), name) {
+	if receiptIndex(store.Present(receipts, installed), name) < 0 {
 		return env.storeFail(ExitRefused, "%s was not installed by the store, so it does not remove it", name)
 	}
 	if m := by[name]; m.State == "enabled" {
@@ -433,7 +462,12 @@ func storeRemove(env *Env, args []string) int {
 
 type storeListRow struct {
 	store.Receipt
-	Current string `json:"current"` // the version installed now
+	Current  string   `json:"current"` // the version installed now
+	Title    string   `json:"title"`
+	Summary  string   `json:"summary"`
+	Icon     string   `json:"icon"`
+	Desktop  string   `json:"desktop"`  // the catalog's entry
+	Desktops []string `json:"desktops"` // the ones installed
 }
 
 func storeList(env *Env, args []string) int {
@@ -455,8 +489,22 @@ func storeList(env *Env, args []string) int {
 		if err != nil {
 			return env.storeFail(ExitFailed, "%v", err)
 		}
-		for _, r := range store.Present(receipts, installed) {
-			rows = append(rows, storeListRow{r, installed[r.Name]})
+		present := store.Present(receipts, installed)
+		var names []string
+		for _, r := range present {
+			names = append(names, r.Name)
+		}
+		shown, err := store.Shown(env.Ctx, env.Run, env.catalogDir(), names)
+		if err != nil {
+			return env.storeFail(ExitFailed, "%v", err)
+		}
+		entries, err := store.DesktopEntries(env.Ctx, env.Run, env.Roots.SysPath, names)
+		if err != nil {
+			return env.storeFail(ExitFailed, "%v", err)
+		}
+		for _, r := range present {
+			a := shown[r.Name]
+			rows = append(rows, storeListRow{r, installed[r.Name], a.Title, a.Summary, a.Icon, a.Desktop, append([]string{}, entries[r.Name]...)})
 		}
 		if len(rows) < len(receipts) && !env.Global.DryRun {
 			env.dropGoneReceipts()

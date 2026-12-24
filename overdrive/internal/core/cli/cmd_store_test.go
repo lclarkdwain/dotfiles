@@ -20,11 +20,17 @@ func storeSandbox(t *testing.T) (sb string, f *run.Fake, calls *[]string) {
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, "module.toml"), []byte("summary = \"art\"\n[packages]\nrepo = [\"gimp\", \"bash\"]\n"), 0o644)
 	f = &run.Fake{Outputs: map[string]string{
-		"pacman -Q":           "bash 5-1\n",
-		"pacman -Qu":          "",
-		storePrint + "krita":  "extra\tquazip\t1-1\t10\t\nextra\tkrita\t6-1\t100\t\n",
-		storePrint + "rustup": "extra\trustup\t1-1\t5\tbash\n",
-		"pacman -T -- bash":   "",
+		"pacman -Q":                                           "bash 5-1\n",
+		"pacman -Qu":                                          "",
+		storePrint + "krita":                                  "extra\tquazip\t1-1\t10\t\nextra\tkrita\t6-1\t100\t\n",
+		storePrint + "rustup":                                 "extra\trustup\t1-1\t5\tbash\n",
+		"pacman -T -- bash":                                   "",
+		"pacman -Qq -- bash":                                  "bash\n",
+		"pacman -Ql -- krita":                                 "krita /usr/bin/krita\n",
+		"env LC_ALL=C pacman -Qi -- krita":                    "Name            : krita\nDescription     : Paint\n",
+		"env LC_ALL=C pacman -Si -- krita":                    "Repository      : extra\nName            : krita\nInstalled Size  : 1.00 KiB\n",
+		"env LC_ALL=C pacman -Si -- gimp":                     "Repository      : extra\nName            : gimp\n",
+		"env LC_ALL=C pacman -Si -- extra/krita extra/quazip": "Repository      : extra\nName            : krita\nInstalled Size  : 1.00 KiB\n\nRepository      : extra\nName            : quazip\nInstalled Size  : 1.00 KiB\n",
 	}, Errors: map[string]error{}}
 	withFake(t, f)
 	calls = &[]string{}
@@ -188,5 +194,46 @@ func TestStoreInTerminal(t *testing.T) {
 	}
 	if _, out, _ := runCLI(t, "--root", sb, "store", "list"); !strings.Contains(out, "no apps") {
 		t.Errorf("list after remove: %s", out)
+	}
+}
+
+// What the STORE page reads.
+func TestStoreInfo(t *testing.T) {
+	sb, f, _ := storeSandbox(t)
+	info := func(app string) (d struct {
+		Installed, BlockedBy string
+		FromStore            bool   `json:"from_store"`
+		By                   string `json:"blocked_by"`
+		Since                string
+		Desktops             []string
+		Plan                 *store.Plan
+		Size                 int64 `json:"plan_size"`
+	}) {
+		t.Helper()
+		code, out, errOut := runCLI(t, "--root", sb, "--json", "store", "info", app)
+		env := struct{ Data any }{&d}
+		if err := json.Unmarshal([]byte(out), &env); err != nil || code != ExitOK {
+			t.Fatalf("%s: exit %d, %v: %s %s", app, code, err, out, errOut)
+		}
+		return d
+	}
+	if d := info("krita"); d.Plan == nil || d.Size != 2048 || d.By != "" || d.Desktops == nil {
+		t.Errorf("installable: %+v", d)
+	}
+	f.Outputs["pacman -Qu"], f.Errors["pacman -Qu"] = "bash 5-1 -> 6-1\n", nil
+	if d := info("krita"); d.Plan != nil || d.By != "updates" {
+		t.Errorf("pending updates: %+v", d)
+	}
+	f.Outputs["pacman -Qu"] = ""
+	host := filepath.Join(sb, "home/.config/overdrive/host.toml")
+	orig, _ := os.ReadFile(host)
+	os.WriteFile(host, append(orig, "enable = [\"system/optional/art\"]\n"...), 0o644)
+	f.Outputs[storePrint+"gimp"] = "extra\tgimp\t3-1\t5\t\n"
+	if d := info("gimp"); d.Plan != nil || d.By != "module" {
+		t.Errorf("an enabled module's: %+v", d)
+	}
+	f.Outputs["pacman -Q"] = "bash 5-1\nkrita 6-1\n"
+	if d := info("krita"); d.Installed != "6-1" || d.FromStore || d.Since != "" {
+		t.Errorf("installed elsewhere: %+v", d)
 	}
 }

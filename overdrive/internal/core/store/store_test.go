@@ -25,6 +25,7 @@ func fakePacman() *run.Fake {
 			planCmd + "sh2":           "core\tdash\t1-1\t5\t\n",
 			planCmd + "newer":         "extra\tnewer\t1-1\t5\t\ncore\tbash\t5.4-1\t5\t\n",
 			"pacman -T -- cargo rust": "cargo\n",
+			"pacman -Qq -- rust":      "rust\nrust\n",
 		},
 		Errors: map[string]error{
 			"pacman -Qu":              &run.ExitError{Cmd: "pacman", Code: 1},
@@ -113,9 +114,10 @@ Installed Size  : 2.00 GiB
 	}
 }
 
-const catalogXML = `<?xml version="1.0"?><components>
+const catalogXML = `<?xml version="1.0"?><components origin="arch-extra">
 <component type="desktop-application"><id>k</id><name xml:lang="ar">x</name><name>Krita</name>
-<summary>Digital painting</summary><pkgname>krita</pkgname><keywords><keyword>draw</keyword></keywords></component>
+<summary>Digital painting</summary><pkgname>krita</pkgname><launchable type="desktop-id">org.kde.krita.desktop</launchable>
+<icon type="stock">krita</icon><icon type="cached" width="48" height="48">k.jxl</icon><icon type="cached" width="64" height="64">k.jxl</icon><keywords><keyword>draw</keyword></keywords></component>
 <component type="desktop-application"><name>Office Writer</name><summary>Documents</summary><pkgname>office</pkgname></component>
 <component type="desktop-application"><name>Office Draw</name><summary>Diagrams</summary><pkgname>office</pkgname></component>
 <component type="desktop-application"><name>Drawn Out</name><summary>Gone from the repos</summary><pkgname>gone</pkgname></component>
@@ -137,7 +139,8 @@ func TestSearch(t *testing.T) {
 		t.Errorf("no match: %v, %v", found, err)
 	}
 
-	w, _ := os.Create(filepath.Join(dir, "extra.xml.gz"))
+	os.Mkdir(filepath.Join(dir, "xml"), 0o755)
+	w, _ := os.Create(filepath.Join(dir, "xml", "extra.xml.gz"))
 	z := gzip.NewWriter(w)
 	z.Write([]byte(catalogXML))
 	z.Close()
@@ -149,10 +152,17 @@ func TestSearch(t *testing.T) {
 	if found[0].Title != "Office Draw" || found[1].Title != "Krita" || !found[1].Installed || found[1].Version != "6.0-1" {
 		t.Errorf("order or details: %+v", found)
 	}
+	if k := found[1]; k.Desktop != "org.kde.krita.desktop" || k.Icon != filepath.Join(dir, "icons/arch-extra/64x64/k.jxl") {
+		t.Errorf("icon %q, desktop %q", k.Icon, k.Desktop)
+	}
+	f.Outputs["env LC_ALL=C pacman -Qi -- tool"] = "Name            : tool\nDescription     : A tool\n"
+	if s, err := Shown(ctx, f, dir, []string{"krita", "tool"}); err != nil || s["krita"].Title != "Krita" || s["tool"].Summary != "A tool" {
+		t.Errorf("shown: %+v, %v", s, err)
+	}
 	if found, _, _ := Search(ctx, f, dir, []string{"office", "documents"}, false); len(found) != 1 || found[0].Title != "Office Writer" {
 		t.Errorf("all words must match: %+v", found)
 	}
-	os.WriteFile(filepath.Join(dir, "bad.xml.gz"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(dir, "xml", "bad.xml.gz"), []byte("x"), 0o644)
 	if _, _, err := Search(ctx, f, dir, []string{"draw"}, false); err == nil || !strings.Contains(err.Error(), "bad.xml.gz") {
 		t.Errorf("a broken catalog: %v", err)
 	}
@@ -178,5 +188,22 @@ func TestReceipts(t *testing.T) {
 	os.WriteFile(path, []byte(`{"schema": 9}`), 0o644)
 	if _, err := ReadReceipts(path); err == nil {
 		t.Error("an unknown schema was read")
+	}
+}
+
+func TestDesktopEntries(t *testing.T) {
+	dir := t.TempDir()
+	for n, body := range map[string]string{
+		"a.desktop":      "[Desktop Entry]\nType=Application\nName=A\n[Desktop Action x]\nNoDisplay=true\n",
+		"hidden.desktop": "[Desktop Entry]\nType=Application\nNoDisplay=true\n",
+		"link.desktop":   "[Desktop Entry]\nType=Link\n",
+	} {
+		os.WriteFile(filepath.Join(dir, n), []byte(body), 0o644)
+	}
+	f := &run.Fake{Outputs: map[string]string{"pacman -Ql -- a b": "a /usr/bin/a\na /usr/share/applications/\na /usr/share/applications/a.desktop\n" +
+		"a /usr/share/applications/hidden.desktop\na /usr/share/applications/link.desktop\nb /usr/share/applications/gone.desktop\n"}}
+	got, err := DesktopEntries(context.Background(), f, func(p string) string { return filepath.Join(dir, filepath.Base(p)) }, []string{"a", "b"})
+	if err != nil || len(got) != 1 || len(got["a"]) != 1 || got["a"][0] != "a.desktop" {
+		t.Errorf("%v, %v", got, err)
 	}
 }
