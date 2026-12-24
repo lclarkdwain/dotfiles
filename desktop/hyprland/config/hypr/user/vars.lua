@@ -2,7 +2,7 @@
 return {
     terminal = "wezterm",
     browser = "zen-browser",
-    editor = "code",
+    editor = "wezterm start --always-new-process -- nvim",
     audioSettings = "pavucontrol",
     cursorTheme = "Bibata-Modern-Ice",
     sleepGestureCmd = "systemctl suspend", -- no hibernation (zram swap only)
