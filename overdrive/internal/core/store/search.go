@@ -39,29 +39,36 @@ type App struct {
 	keywords string
 }
 
-// Search returns the matches, best first. all asks for any package; otherwise only apps are
-// listed, if the AppStream catalog under catalogDir (its xml and icons directories) is there. apps says which it was.
+// Search returns the matches, best first: only apps, if the AppStream catalog under catalogDir
+// (its xml and icons directories) is there, or with all the apps and then every other package.
+// apps says that it listed only apps.
 func Search(ctx context.Context, r run.Runner, catalogDir string, words []string, all bool) (found []App, apps bool, err error) {
-	if !all {
-		// both are slow, so at the same time
-		lists := make(chan syncLists, 1)
-		go func() {
-			out, err := r.Output(ctx, "pacman", "-Sl")
-			lists <- syncLists{out, err}
-		}()
-		catalog, err := readCatalog(catalogDir)
-		l := <-lists
-		if err != nil {
-			return nil, false, err
-		}
-		if catalog != nil {
-			found, err = searchCatalog(l, catalog, words)
+	// both are slow, so at the same time
+	lists := make(chan syncLists, 1)
+	go func() {
+		out, err := r.Output(ctx, "pacman", "-Sl")
+		lists <- syncLists{out, err}
+	}()
+	catalog, err := readCatalog(catalogDir)
+	l := <-lists
+	if err != nil {
+		return nil, false, err
+	}
+	if catalog != nil {
+		if found, err = searchCatalog(l, catalog, words); err != nil || !all {
 			return found, true, err
 		}
 	}
-	found, err = searchAll(ctx, r, words)
-	rank(found, words)
-	return found, false, err
+	rest, err := searchAll(ctx, r, words)
+	if err != nil {
+		return nil, false, err
+	}
+	rank(rest, words)
+	listed := map[string]bool{}
+	for _, a := range found {
+		listed[a.Name] = true
+	}
+	return append(found, slices.DeleteFunc(rest, func(a App) bool { return listed[a.Name] })...), false, nil
 }
 
 func matching(catalog []App, words []string) []App {

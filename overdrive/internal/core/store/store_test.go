@@ -159,6 +159,10 @@ func TestSearch(t *testing.T) {
 	if s, err := Shown(ctx, f, dir, []string{"krita", "tool"}); err != nil || s["krita"].Title != "Krita" || s["tool"].Summary != "A tool" {
 		t.Errorf("shown: %+v, %v", s, err)
 	}
+	f.Outputs["env LC_ALL=C pacman -Ss -- draw"] = "extra/draw 1-1\n    A tool\nextra/krita 6.0-1 [installed]\n    Paint\n"
+	if found, apps, err := Search(ctx, f, dir, []string{"draw"}, true); err != nil || apps || len(found) != 3 || found[0].Title != "Office Draw" || found[1].Title != "Krita" || found[2].Name != "draw" {
+		t.Errorf("everything, apps first and once: %+v, %v, %v", found, apps, err)
+	}
 	if found, _, _ := Search(ctx, f, dir, []string{"office", "documents"}, false); len(found) != 1 || found[0].Title != "Office Writer" {
 		t.Errorf("all words must match: %+v", found)
 	}

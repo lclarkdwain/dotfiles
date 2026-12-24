@@ -117,7 +117,7 @@ type storeRow struct {
 
 func storeSearch(env *Env, args []string) int {
 	fs := env.Flags("store search")
-	all := fs.Bool("all", false, "any Arch package, not only apps")
+	all := fs.Bool("all", false, "any Arch package, apps first")
 	source := fs.String("source", "", "arch, flatpak or aur (default: arch and flatpak)")
 	limit := fs.Int("limit", 50, "show at most this many (0: all)")
 	if code, ok := Parse(fs, reorderFlags(fs, args)); !ok {
