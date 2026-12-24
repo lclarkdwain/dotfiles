@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -131,6 +132,10 @@ func shellRun(env *cli.Env) int {
 	if err != nil {
 		fmt.Fprintln(env.Errw(), "overdrive shell run: qs (quickshell) is not installed")
 		return cli.ExitFailed
+	}
+	// the shell watches files in here, and never sees them if the directory appears later
+	if err := os.MkdirAll(filepath.Join(env.Roots.Runtime, "overdrive"), 0o700); err != nil {
+		fmt.Fprintf(env.Errw(), "overdrive shell run: %v\n", err)
 	}
 	// -n: a second copy exits at once instead of doubling the shell. No -d: systemd supervises it.
 	err = syscall.Exec(qs, []string{"qs", "-c", "overdrive", "-n"}, Env(os.Environ(), h))
