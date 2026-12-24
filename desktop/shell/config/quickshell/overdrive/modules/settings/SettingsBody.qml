@@ -119,7 +119,7 @@ FocusScope {
     }
 
     function scrollPage(by) {
-        if (view)
+        if (view && !view.scrollKey(by))
             view.contentY = Math.max(-view.topMargin, Math.min(Math.max(-view.topMargin, view.contentHeight - view.height), view.contentY + by));
     }
 
@@ -151,6 +151,8 @@ FocusScope {
 
     // the nearest control above or below; where the next one is far off, scroll so nothing between is skipped
     function moveVertical(c, dir) {
+        if (view.moveKey(c, 0, dir))
+            return;
         const from = box(c);
         const gap = b => dir > 0 ? b.top - from.bottom : from.top - b.bottom;
         const aside = b => Math.max(0, b.left - from.right, from.left - b.right);
@@ -167,6 +169,8 @@ FocusScope {
     }
 
     function moveSideways(c, dir) {
+        if (view.moveKey(c, dir, 0))
+            return;
         const from = box(c);
         const next = pageControls().map(box).filter(b => b.top < from.bottom && b.bottom > from.top && b.pinned === from.pinned && (dir > 0 ? b.left >= from.right : b.right <= from.left))
             .sort((a, b) => dir > 0 ? a.left - b.left : b.right - a.right)[0];
@@ -326,7 +330,7 @@ FocusScope {
             x: Tokens.s5
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Tokens.s5
-            text: "[TAB] [ARROWS] MOVE\n[ENTER] PRESS  [ESC] " + (root.inForm ? "LEAVE FORM" : "CLOSE")
+            text: "[TAB] [ARROWS] MOVE\n[ENTER] PRESS  [ESC] " + (root.inForm ? root.view.leaveText : "CLOSE")
             color: Theme.glitch
         }
     }

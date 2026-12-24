@@ -28,6 +28,8 @@ import qs.theme
 ShellRoot {
     // started here so scripts can reach `qs ipc call sounds` before any event has played
     readonly property var sounds: Sounds
+    // and an install that outlived a restart still reports how it ended
+    readonly property var store: Store
 
     Askpass {}
     Launcher {}

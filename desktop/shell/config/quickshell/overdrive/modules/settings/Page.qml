@@ -12,6 +12,10 @@ Flickable {
     // something is being filled in: Esc calls leaveForm() before it closes the window
     property bool inForm: false
     function leaveForm() {}
+    property string leaveText: "LEAVE FORM"
+    // a page with views of its own side by side moves the keyboard itself: true when it did
+    function moveKey(control, dx, dy) { return false; }
+    function scrollKey(by) { return false; }
     // the page's last action, running or ended, pinned to the top so it shows wherever you scrolled
     property string toast: ""
     property bool toastBad: false
