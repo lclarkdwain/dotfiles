@@ -92,3 +92,15 @@ func TestPrivUnknownVerb(t *testing.T) {
 		t.Errorf("exit %d", code)
 	}
 }
+
+// snapper prints local time already
+func TestSnapshotListDates(t *testing.T) {
+	was := time.Local
+	time.Local = time.FixedZone("ahead", 8*3600)
+	defer func() { time.Local = was }()
+	withFake(t, &run.Fake{Outputs: map[string]string{"snapper -c root --jsonout list": `{"root":[{"number":7,"type":"single","date":"2026-12-25 00:00:10","cleanup":"timeline","description":"timeline"}]}`}})
+	code, out, errOut := runCLI(t, "--root", t.TempDir(), "snapshot", "list")
+	if code != ExitOK || !strings.Contains(out, "2026-12-25 00:00:10") {
+		t.Errorf("exit %d: %q %s", code, out, errOut)
+	}
+}

@@ -18,7 +18,7 @@ type Snapshot struct {
 	Number      int               `json:"number"`
 	Type        string            `json:"type"`
 	Pre         int               `json:"pre_number,omitempty"`
-	Date        string            `json:"date"` // UTC, as snapper stores it
+	Date        string            `json:"date"` // local time, as `snapper list` prints it; info.xml has UTC
 	Description string            `json:"description"`
 	Cleanup     string            `json:"cleanup"`
 	Userdata    map[string]string `json:"userdata,omitempty"`

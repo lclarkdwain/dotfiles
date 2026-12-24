@@ -56,12 +56,12 @@ func snapshotList(env *Env) int {
 		return env.Out.Finish(ExitFailed, nil)
 	}
 	for _, s := range snaps {
-		env.Out.Printf("%5d  %-6s %-19s  %s\n", s.Number, s.Type, localTime(s.Date), s.Description)
+		env.Out.Printf("%5d  %-6s %-19s  %s\n", s.Number, s.Type, s.Date, s.Description)
 	}
 	return env.Out.Finish(ExitOK, snaps)
 }
 
-// localTime shows snapper's UTC date in local time.
+// localTime shows the UTC date in a snapshot's info.xml in local time.
 func localTime(utc string) string {
 	t, err := time.ParseInLocation("2006-01-02 15:04:05", utc, time.UTC)
 	if err != nil {
