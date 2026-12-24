@@ -1,4 +1,6 @@
 //@ pragma IconTheme Papirus-Dark
+//@ pragma Env QS_NO_RELOAD_POPUP=1
+// the reload popup can stay up and leave `qs ipc call` unanswered, which the lock and Redact rely on
 import QtQuick
 import Quickshell
 import qs.modules.askpass
