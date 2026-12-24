@@ -1,5 +1,6 @@
 // The app store (ADR 0022): your apps or the search results on the left, the picked one on the right. A client of
-// `overdrive store --json`; an install runs in services/Store, a removal in a terminal where pacman asks.
+// `overdrive store --json`; an install runs in services/Store, a removal in a terminal where pacman asks, and an
+// AUR install in a terminal where paru shows the build script (ADR 0023).
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -12,10 +13,11 @@ Page {
     id: root
 
     readonly property string query: find.text.trim()
-    // where to look: apps (everywhere), arch, flatpak, or all of Arch's packages
+    // where to look: apps (Arch and Flatpak), arch, flatpak, all of Arch's packages, or the AUR, which is never in the others
     property string scope: "apps"
     property bool hasFlatpak: false
-    readonly property var scopes: hasFlatpak ? [["apps", "APPS"], ["arch", "ARCH"], ["flatpak", "FLATPAK"], ["all", "ARCH PACKAGES"]] : [["apps", "APPS"], ["all", "ALL PACKAGES"]]
+    property bool hasParu: false
+    readonly property var scopes: (hasFlatpak ? [["apps", "APPS"], ["arch", "ARCH"], ["flatpak", "FLATPAK"], ["all", "ARCH PACKAGES"]] : [["apps", "APPS"], ["all", "ARCH PACKAGES"]]).concat(hasParu ? [["aur", "AUR"]] : [])
     // what the store installed, and what the last search found
     property var mine: []
     property var results: []
@@ -31,6 +33,12 @@ Page {
     // source and name: an app can be in both sources
     readonly property string appName: app ? ref(app) : ""
     readonly property bool flatpak: app !== null && app.source === "flatpak"
+    readonly property bool aur: app !== null && app.source === "aur"
+    // unusual facts, never a verdict: malware can have none of them
+    readonly property var unusual: aur && info && info.unusual ? info.unusual : []
+    readonly property var facts: !aur || !info || !info.aur ? [] : [["MAINTAINER", info.aur.maintainer || "nobody"], ["PUBLISHED", day(info.aur.submitted)], ["CHANGED", day(info.aur.modified)], ["VOTES", String(info.aur.votes)], ["WEBSITE", host(info.url)]]
+    function day(t) { return new Date(t).toLocaleDateString(Qt.locale("en"), "d MMM yyyy"); }
+    function host(url) { return (/^https?:\/\/([^\/?#]+)/.exec(url) ?? ["", "none"])[1]; }
     // of the last search: searched, off, no_list or failed
     property string flathub: "off"
     property string flathubError: ""
@@ -43,6 +51,9 @@ Page {
     property string infoError: ""
     readonly property var plan: info ? info.plan : null
     readonly property bool conflicts: plan !== null && plan.conflicts.length > 0
+    readonly property bool aurInstallable: aur && info !== null && info.installed === "" && !info.blocked
+    // here before the store, and nothing else updates it
+    readonly property bool adoptable: aur && info !== null && info.installed !== "" && !info.from_store && !info.trusted && info.module_state !== "enabled"
     readonly property bool installingThis: Store.active && Store.app.ref === appName
 
     loading: listP.running || searchP.running || infoP.running
@@ -78,7 +89,7 @@ Page {
     }
     Component.onCompleted: {
         Store.watched = true;
-        flatpakP.running = true;
+        toolsP.running = true;
         list();
         focusFind.start();
     }
@@ -96,7 +107,7 @@ Page {
     }
 
     function reload() {
-        flatpakP.running = true;
+        toolsP.running = true;
         list();
         if (searching)
             search();
@@ -110,7 +121,7 @@ Page {
 
     function search() {
         later.stop();
-        if (!searching)
+        if (!searching || scope === "aur" && query.length < 2)
             return;
         searchP.again = searchP.running;
         if (searchP.running)
@@ -164,18 +175,22 @@ Page {
             fail(app.title + " is not in the launcher yet; try again in a moment");
     }
 
-    Timer { id: later; interval: 300; onTriggered: root.search() }
+    // the AUR is asked over the network, so after a pause
+    Timer { id: later; interval: root.scope === "aur" ? 700 : 300; onTriggered: root.search() }
     Timer { id: infoLater; interval: 200; onTriggered: root.ask() }
     // after the window has settled its own focus
     Timer { id: focusFind; interval: 80; onTriggered: find.takeFocus() }
 
     Process {
-        id: flatpakP
-        command: ["sh", "-c", "command -v flatpak"]
-        onExited: code => {
-            root.hasFlatpak = code === 0;
-            if (!root.scopes.some(s => s[0] === root.scope))
-                root.scope = "apps";
+        id: toolsP
+        command: ["sh", "-c", "command -v flatpak paru; true"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.hasFlatpak = /\/flatpak$/m.test(text);
+                root.hasParu = /\/paru$/m.test(text);
+                if (!root.scopes.some(s => s[0] === root.scope))
+                    root.scope = "apps";
+            }
         }
     }
 
@@ -211,7 +226,7 @@ Page {
                 }
                 root.results = env.data.results;
                 root.total = env.data.total;
-                root.catalog = env.data.apps_only || searchP.scope === "all";
+                root.catalog = env.data.apps_only || searchP.scope === "all" || searchP.scope === "aur";
                 root.answered = searchP.asked;
                 root.flathub = env.data.flathub ?? "off";
                 root.flathubError = env.data.flathub_error ?? "";
@@ -389,6 +404,9 @@ Page {
                             id: row
                             required property var modelData
                             readonly property string text: modelData.name
+                            // the AUR has no icons
+                            readonly property bool bare: root.searching && modelData.source === "aur"
+                            readonly property string unusual: modelData.unusual && modelData.unusual.length > 0 ? modelData.unusual[0].text + " " : ""
                             width: parent.width
                             height: 50
                             navigable: true
@@ -409,11 +427,11 @@ Page {
                             Rectangle { visible: row.active; width: 2; height: parent.height; color: Theme.accent }
                             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(Theme.line, 0.7) }
 
-                            Txt { id: source; visible: root.hasFlatpak; anchors.right: parent.right; anchors.rightMargin: 10; y: 9; role: "caption"; text: row.modelData.source.toUpperCase() }
-                            StoreIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; app: row.modelData }
+                            Txt { id: source; visible: root.hasFlatpak || root.scope === "aur" || row.modelData.source === "aur"; anchors.right: parent.right; anchors.rightMargin: 10; y: 9; role: "caption"; text: row.modelData.source.toUpperCase() }
+                            StoreIcon { visible: !row.bare; x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; app: row.modelData }
 
                             Column {
-                                x: 56
+                                x: row.bare ? 14 : 56
                                 width: parent.width - x - 10
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 2
@@ -427,9 +445,9 @@ Page {
                                 }
                                 Txt {
                                     width: parent.width
-                                    text: (root.searching && row.modelData.installed ? "Installed. " : "") + (row.modelData.source === "flatpak" && !row.modelData.verified ? "Not verified. " : "") + row.modelData.summary
+                                    text: (root.searching && row.modelData.installed ? "Installed. " : "") + (row.modelData.source === "flatpak" && !row.modelData.verified ? "Not verified. " : "") + row.unusual + row.modelData.summary
                                     font.pixelSize: 13
-                                    color: Theme.muted
+                                    color: row.unusual !== "" ? Theme.alert : Theme.muted
                                 }
                             }
                         }
@@ -443,7 +461,7 @@ Page {
                 wrapMode: Text.Wrap
                 color: Theme.muted
                 text: !root.searching ? (root.mine.length > 0 || listP.running ? "" : "Nothing installed from the store. Search to find an app.")
-                    : root.answered === "" || root.scope === "flatpak" && root.flathub !== "searched" ? "" : root.total === 0 ? (root.scope === "all" || root.scope === "flatpak" ? "Nothing found." : "Nothing found. " + root.scopes[root.scopes.length - 1][1] + " also looks through what is not an app.")
+                    : root.answered === "" || root.scope === "flatpak" && root.flathub !== "searched" ? "" : root.total === 0 ? (root.scope === "all" || root.scope === "flatpak" || root.scope === "aur" ? "Nothing found." : "Nothing found. ARCH PACKAGES also looks through what is not an app.")
                     : root.total > root.results.length ? "Add a word to narrow it down." : ""
             }
         }
@@ -469,24 +487,60 @@ Page {
 
                 SettingsSection {
                     id: about
-                    title: root.flatpak ? "FLATHUB" + (!root.info ? "" : root.info.verified ? " : VERIFIED" : " : NOT VERIFIED") : ["ARCH", (root.info ? root.info.repo : root.app?.repo ?? "").toUpperCase()].filter(s => s).join(" : ")
+                    title: root.aur ? "AUR" : root.flatpak ? "FLATHUB" + (!root.info ? "" : root.info.verified ? " : VERIFIED" : " : NOT VERIFIED") : ["ARCH", (root.info ? root.info.repo : root.app?.repo ?? "").toUpperCase()].filter(s => s).join(" : ")
                     spacing: 12
 
                     Item {
                         width: parent.width
-                        height: 64
-                        StoreIcon { size: 64; app: root.app }
+                        height: root.aur ? 44 : 64
+                        StoreIcon { visible: !root.aur; size: 64; app: root.app }
                         Column {
-                            x: 80
+                            x: root.aur ? 0 : 80
                             width: parent.width - x
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 4
                             Txt { width: parent.width; role: "title"; text: root.app ? root.app.title : "" }
-                            Txt { width: parent.width; role: "caption"; text: root.app ? root.app.name + "  " + (root.info ? root.info.installed || root.info.version : root.app.version) : "" }
+                            Txt { width: parent.width; role: "caption"; text: root.app ? (root.aur ? "" : root.app.name + "  ") + (root.info ? root.info.installed || root.info.version : root.app.version) : "" }
                         }
                     }
 
                     Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; text: root.app ? root.app.summary : "" }
+
+                    Txt {
+                        visible: root.aur && !root.app.installed
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 13
+                        color: Theme.bright
+                        text: "Anyone can publish on the AUR, and nobody checks it first. It can do anything you can. Read its build script before you accept it."
+                    }
+
+                    Column {
+                        visible: root.unusual.length > 0
+                        width: parent.width
+                        spacing: 4
+                        Repeater {
+                            model: root.unusual
+                            Txt { required property var modelData; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 13; color: Theme.alert; text: modelData.text }
+                        }
+                    }
+
+                    Column {
+                        visible: root.facts.length > 0
+                        width: parent.width
+                        spacing: 4
+                        Repeater {
+                            model: root.facts
+                            Item {
+                                id: fact
+                                required property var modelData
+                                width: parent.width
+                                height: factText.height
+                                Txt { role: "value"; text: fact.modelData[0] }
+                                Txt { id: factText; x: 104; width: parent.width - x; wrapMode: Text.Wrap; role: "value"; text: fact.modelData[1] }
+                            }
+                        }
+                    }
 
                     // what an install brings, right above its button
                     Txt {
@@ -557,14 +611,19 @@ Page {
                             id: installButton
                             // an Arch install asks for the password; this one asks for nothing else
                             confirm: root.flatpak
-                            visible: root.plan !== null || root.info === null && root.infoError === "" && root.app !== null && !root.app.installed
-                            text: root.installingThis ? "INSTALLING..." : root.conflicts ? "INSTALL IN A TERMINAL" : "INSTALL"
+                            visible: root.aurInstallable || root.plan !== null || root.info === null && root.infoError === "" && root.app !== null && !root.app.installed
+                            text: root.installingThis ? "INSTALLING..." : root.aur ? "REVIEW IN A TERMINAL" : root.conflicts ? "INSTALL IN A TERMINAL" : "INSTALL"
                             primary: true
                             busy: root.installingThis
                             // only the plan on screen can be installed, and one app at a time; busy keeps the keyboard here
-                            enabled: root.plan !== null && (!Store.active || root.installingThis)
-                            onClicked: root.conflicts ? root.inTerminal(["overdrive", "store", "install", root.appName])
+                            enabled: (root.plan !== null || root.aurInstallable) && (!Store.active || root.installingThis)
+                            onClicked: root.conflicts || root.aur ? root.inTerminal(["overdrive", "store", "install", root.appName])
                                 : Store.install(root.app.source, root.app.name, root.app.title, root.plan.review, 1 + root.plan.with.length)
+                        }
+                        Button {
+                            visible: root.adoptable
+                            text: "ADOPT IN A TERMINAL"
+                            onClicked: root.inTerminal(["overdrive", "store", "adopt", root.appName])
                         }
                         Button {
                             visible: root.info !== null && root.info.blocked_by === "updates"
@@ -668,11 +727,13 @@ Page {
         if (info.installed !== "") {
             if (info.from_store && flatpak)
                 say("From the store, " + new Date(info.since).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + ". Remove opens a terminal, where Flatpak asks first, then asks about shared parts nothing else uses. The app's data in ~/.var/app stays.");
+            else if (info.from_store && aur)
+                say("From the store, " + new Date(info.since).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + ". Updating the system in a terminal shows what changed in its build script and asks. Remove opens a terminal, where pacman lists what goes and asks.");
             else if (info.from_store)
                 say("From the store, " + new Date(info.since).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + ". " + (info.module_state === "enabled" ? "The module " + info.module + " needs it now, so it stays."
                     : "Remove opens a terminal, where pacman lists what goes and asks. Files the app wrote in your home folder stay."));
             else
-                say("Installed outside the store." + (info.module ? " The module " + info.module + " includes it." : ""));
+                say("Installed outside the store." + (info.module ? " The module " + info.module + " includes it." : "") + (adoptable ? " No update builds it. Adopting shows its build script, and from then on updating the system includes it." : aur && info.trusted ? " It is on an AUR trust list, so updating the system includes it." : ""));
             if (flatpak && info.desktops.length > 0 && !DesktopEntries.applications.values.some(e => info.desktops.includes(e.id + ".desktop")))
                 say("The launcher shows it after your next login. OPEN works now.");
         } else if (info.blocked_by === "module") {
@@ -684,7 +745,7 @@ Page {
         } else {
             if (conflicts)
                 say("Conflicts with " + plan.conflicts.join(", ") + ", which is installed and would have to be removed. pacman asks you in the terminal.", true);
-            if (plan.end_of_life)
+            if (plan && plan.end_of_life)
                 say("It gets no more updates: " + plan.end_of_life, true);
             if (info.module)
                 say("The module " + info.module + " includes it. Turning that on in MODULES installs all of it.");
