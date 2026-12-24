@@ -79,7 +79,7 @@ func TestQtTheme(t *testing.T) {
 }
 
 func TestShellMemory(t *testing.T) {
-	const show = "systemctl --user show overdrive-shell.service -p ActiveState -p MemoryCurrent -p MemoryPeak -p MemoryMax"
+	const show = "systemctl --user show overdrive-shell.service -p ActiveState -p MemoryCurrent -p MemoryPeak -p MemoryMax -p ControlGroup"
 	const mib = 1 << 20
 	env, fake := doctortest.Sandbox(t, nil)
 	set := func(state string, cur, peak, max uint64, maxRaw string) {
@@ -107,6 +107,13 @@ func TestShellMemory(t *testing.T) {
 		if !strings.Contains(f.Title, c.title) {
 			t.Errorf("%s: title %q, want %q", c.name, f.Title, c.title)
 		}
+	}
+	// file and inode cache is not the shell's own use
+	env, fake = doctortest.Sandbox(t, map[string]string{
+		"sys/fs/cgroup/app/shell.service/memory.stat": fmt.Sprintf("anon %d\nactive_file %d\ninactive_file %d\nslab_reclaimable %d\n", 400*mib, 100*mib, 100*mib, 1400*mib)})
+	fake.Outputs[show] = fmt.Sprintf("ActiveState=active\nMemoryCurrent=%d\nMemoryPeak=%d\nMemoryMax=%d\nControlGroup=/app/shell.service\n", 2000*mib, 1000*mib, 2048*mib)
+	if f := doctortest.One(t, checkShellMemory(env), doctor.OK); !strings.Contains(f.Title, "19%") {
+		t.Errorf("cache counted as use: %q", f.Title)
 	}
 	if !slices.Contains(fake.Calls, show) {
 		t.Errorf("calls %v", fake.Calls)

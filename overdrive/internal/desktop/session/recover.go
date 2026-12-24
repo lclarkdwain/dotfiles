@@ -8,6 +8,12 @@ import (
 	"overdrive/internal/core/cli"
 )
 
+// With a Lua config Hyprland takes dispatches as Lua and rejects the old "exec hyprlock" form.
+const (
+	dispatchHyprlock = `hl.dsp.exec_cmd("hyprlock")`
+	dispatchExit     = `hl.dsp.exit()`
+)
+
 type recoverState struct {
 	Unit       unitState  `json:"unit"`
 	LockFlag   bool       `json:"lock_flag"`
@@ -72,7 +78,7 @@ func cmdRecover(env *cli.Env, args []string) int {
 			func() error { return os.Remove(LockFlag(env.Roots)) }},
 		{hypr != nil && !st.Hyprlock,
 			"Start hyprlock in the running compositor (to unlock the screen)?",
-			func() error { return hyprctl(*hypr, "dispatch", "exec", "hyprlock") }},
+			func() error { return hyprctl(*hypr, "dispatch", dispatchHyprlock) }},
 		{hypr != nil && st.ShellProcs == 0,
 			"Start the shell again?", func() error {
 				do("systemctl", "--user", "reset-failed", Unit)
@@ -80,7 +86,7 @@ func cmdRecover(env *cli.Env, args []string) int {
 			}},
 		{hypr != nil,
 			"Exit the compositor (it is stuck, e.g. in safe mode)? This ends the graphical session.",
-			func() error { return hyprctl(*hypr, "dispatch", "exit") }},
+			func() error { return hyprctl(*hypr, "dispatch", dispatchExit) }},
 	}
 	for _, s := range steps {
 		if !s.offer || !confirmNo(env, s.q) {

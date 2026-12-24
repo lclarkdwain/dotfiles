@@ -22,7 +22,7 @@ systemctl --user stop overdrive-shell.service
 
 ```sh
 sig=$(ls -t "$XDG_RUNTIME_DIR"/hypr/ | head -1)
-hyprctl --instance "$sig" dispatch exec hyprlock
+hyprctl --instance "$sig" dispatch 'hl.dsp.exec_cmd("hyprlock")'
 ```
 
 Back on the graphical session (Ctrl+Alt+F1 or F2), unlock with hyprlock. The `Super+Alt+L` bind
@@ -45,5 +45,5 @@ systemctl --user start overdrive-shell.service
 **Leave a compositor that is stuck** (this ends the graphical session; SDDM comes back):
 
 ```sh
-hyprctl --instance "$sig" dispatch exit
+hyprctl --instance "$sig" dispatch 'hl.dsp.exit()'
 ```
