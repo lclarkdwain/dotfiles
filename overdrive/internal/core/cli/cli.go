@@ -171,9 +171,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return fail(ExitUsage, fmt.Sprintf("unknown command %q", name))
 	}
-	// priv and priv-install are the root side; dev only reads the checkout, and CI runs it in a
+	// priv, priv-install and priv-store-install are the root side; dev only reads the checkout, and CI runs it in a
 	// root container.
-	if Geteuid() == 0 && name != "priv" && name != "priv-install" && name != "dev" {
+	if Geteuid() == 0 && !slices.Contains([]string{"priv", "priv-install", "priv-store-install", "dev"}, name) {
 		return fail(ExitRefused, "refusing to run as root; it runs as your user and uses sudo per step")
 	}
 	roots, err := root.Resolve(g.Root)

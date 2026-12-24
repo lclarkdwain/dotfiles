@@ -1,0 +1,493 @@
+package cli
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"overdrive/internal/core/fsops"
+	"overdrive/internal/core/store"
+)
+
+func init() {
+	Register(Command{Name: "store", Summary: "find, install and remove apps (search, info, install, remove, list)", Run: cmdStore})
+}
+
+func cmdStore(env *Env, args []string) int {
+	subs := []string{"search", "info", "install", "remove", "list"}
+	if len(args) == 0 {
+		return UnknownSub(env, "store", args, subs...)
+	}
+	switch args[0] {
+	case "search":
+		return storeSearch(env, args[1:])
+	case "info":
+		return storeInfo(env, args[1:])
+	case "install":
+		return storeInstall(env, args[1:])
+	case "remove":
+		return storeRemove(env, args[1:])
+	case "list":
+		return storeList(env, args[1:])
+	}
+	return UnknownSub(env, "store", args, subs...)
+}
+
+// storeTerminal: pacman can ask its own questions here. A variable for the tests.
+var storeTerminal = func(env *Env) bool { return IsTTY(env.Stdin) && !env.Out.JSON() }
+
+func (env *Env) receiptsPath() string {
+	return filepath.Join(env.Roots.State, "overdrive", "store.json")
+}
+
+func (env *Env) storeFail(code int, format string, args ...any) int {
+	env.Out.Note("error", format, args...)
+	return env.Out.Finish(code, nil)
+}
+
+// storeLock keeps two store runs from writing the receipts at once.
+func (env *Env) storeLock() (func(), int) {
+	path := filepath.Join(env.Roots.State, "overdrive", "store.lock")
+	if _, err := fsops.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, env.storeFail(ExitFailed, "%v", err)
+	}
+	unlock, err := fsops.Lock(path)
+	if errors.Is(err, fsops.ErrLocked) {
+		return nil, env.storeFail(ExitLocked, "the store is already installing or removing an app")
+	}
+	if err != nil {
+		return nil, env.storeFail(ExitFailed, "%v", err)
+	}
+	return unlock, ExitOK
+}
+
+// covering maps each package a module installs to that module, an enabled one first. A module
+// that does not fit this hardware covers nothing.
+func (env *Env) covering(s *setup) (map[string]moduleRow, error) {
+	rows, err := env.moduleRows(s)
+	if err != nil {
+		return nil, err
+	}
+	by := map[string]moduleRow{}
+	for _, r := range rows {
+		if r.State == "filtered" {
+			continue
+		}
+		for _, p := range s.repo.Modules[r.ID].Packages.Repo {
+			if have, ok := by[p]; !ok || (have.State != "enabled" && r.State == "enabled") {
+				by[p] = r
+			}
+		}
+	}
+	return by, nil
+}
+
+// storeSetup loads the modules, which decide what the store leaves alone.
+func (env *Env) storeSetup() (map[string]moduleRow, int) {
+	s, code := env.load(false, true)
+	if s == nil {
+		return nil, env.Out.Finish(code, nil)
+	}
+	by, err := env.covering(s)
+	if err != nil {
+		return nil, env.storeFail(ExitFailed, "%v", err)
+	}
+	return by, ExitOK
+}
+
+type storeRow struct {
+	store.App
+	Module string `json:"module,omitempty"` // the module that covers it
+}
+
+func storeSearch(env *Env, args []string) int {
+	fs := env.Flags("store search")
+	all := fs.Bool("all", false, "any package, not only apps")
+	limit := fs.Int("limit", 50, "show at most this many (0: all)")
+	if code, ok := Parse(fs, reorderFlags(fs, args)); !ok {
+		return code
+	}
+	words := strings.Fields(strings.Join(fs.Args(), " "))
+	if len(words) == 0 || *limit < 0 {
+		fmt.Fprintln(env.Errw(), "overdrive store search: give the words to look for, and a --limit of 0 or more")
+		return ExitUsage
+	}
+	by, code := env.storeSetup()
+	if by == nil {
+		return code
+	}
+	found, apps, err := store.Search(env.Ctx, env.Run, env.Roots.SysPath("usr/share/swcatalog/xml"), words, *all)
+	if err != nil {
+		return env.storeFail(ExitFailed, "%v", err)
+	}
+	o := env.Out
+	if !apps && !*all {
+		o.Note("info", "no app catalog, so this searched every package; overdrive module enable system/optional/store adds it")
+	}
+	total := len(found)
+	if *limit > 0 && total > *limit {
+		found = found[:*limit]
+	}
+	rows := []storeRow{}
+	for _, a := range found {
+		row := storeRow{App: a, Module: by[a.Name].ID}
+		rows = append(rows, row)
+		title := a.Name
+		if a.Title != a.Name {
+			title = a.Title + " (" + a.Name + ")"
+		}
+		tag := ""
+		switch {
+		case a.Installed:
+			tag = o.paint(green, " installed")
+		case row.Module != "":
+			tag = o.paint(yellow, " also in "+row.Module)
+		}
+		o.Printf("%s %s%s\n    %s\n", title, o.paint(dim, a.Version), tag, a.Summary)
+	}
+	if total == 0 {
+		o.Printf("nothing found\n")
+	} else if total > len(rows) {
+		o.Printf("%d more; --limit 0 shows all\n", total-len(rows))
+	}
+	return o.Finish(ExitOK, struct {
+		AppsOnly bool       `json:"apps_only"`
+		Total    int        `json:"total"`
+		Results  []storeRow `json:"results"`
+	}{apps, total, rows})
+}
+
+type storeDetails struct {
+	*store.Details
+	Source string `json:"source"`
+	// Installed is the installed version, or "".
+	Installed   string `json:"installed"`
+	FromStore   bool   `json:"from_store"` // has a receipt, so the store can remove it
+	Module      string `json:"module,omitempty"`
+	ModuleState string `json:"module_state,omitempty"`
+	// Plan is what an install would do, nil when there is nothing to install or Blocked says why not.
+	Plan     *store.Plan `json:"plan"`
+	PlanSize int64       `json:"plan_size"` // on disk, everything in Plan
+	Blocked  string      `json:"blocked,omitempty"`
+}
+
+// oneApp parses a verb's flags and its single app.
+func (env *Env) oneApp(verb string, args []string, extra func(*flag.FlagSet)) (string, int, bool) {
+	fs := env.Flags("store " + verb)
+	if extra != nil {
+		extra(fs)
+	}
+	if code, ok := Parse(fs, reorderFlags(fs, args)); !ok {
+		return "", code, false
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintf(env.Errw(), "overdrive store %s: name exactly one app\n", verb)
+		return "", ExitUsage, false
+	}
+	_, name, err := store.ParseRef(fs.Arg(0))
+	if err != nil {
+		fmt.Fprintf(env.Errw(), "overdrive store %s: %v\n", verb, err)
+		return "", ExitUsage, false
+	}
+	return name, 0, true
+}
+
+func storeInfo(env *Env, args []string) int {
+	name, code, ok := env.oneApp("info", args, nil)
+	if !ok {
+		return code
+	}
+	by, code := env.storeSetup()
+	if by == nil {
+		return code
+	}
+	d, err := store.Describe(env.Ctx, env.Run, name)
+	if err != nil {
+		return env.storeFail(ExitFailed, "%s: %v", name, err)
+	}
+	installed, err := store.Installed(env.Ctx, env.Run)
+	if err != nil {
+		return env.storeFail(ExitFailed, "%v", err)
+	}
+	receipts, err := store.ReadReceipts(env.receiptsPath())
+	if err != nil {
+		return env.storeFail(ExitFailed, "%v", err)
+	}
+	m := by[name]
+	info := storeDetails{Details: d, Source: store.Arch, Installed: installed[name], Module: m.ID, ModuleState: m.State}
+	info.FromStore = info.Installed != "" && hasReceipt(receipts, name)
+	if info.Installed == "" {
+		if m.State == "enabled" {
+			info.Blocked = coveredBy(m)
+		} else if info.Plan, err = store.MakePlan(env.Ctx, env.Run, name); err != nil {
+			info.Plan, info.Blocked = nil, err.Error()
+		} else if info.PlanSize, err = info.Plan.InstalledSize(env.Ctx, env.Run); err != nil {
+			return env.storeFail(ExitFailed, "%v", err)
+		}
+	}
+	o := env.Out
+	o.Printf("%s %s (%s)\n%s\n%s\n", d.Name, d.Version, d.Repo, d.Summary, d.URL)
+	switch {
+	case info.FromStore:
+		o.Printf("installed from the store: %s\n", info.Installed)
+	case info.Installed != "":
+		o.Printf("installed, not from the store: %s\n", info.Installed)
+	case info.Blocked != "":
+		o.Printf("cannot install: %s\n", info.Blocked)
+	default:
+		if m.ID != "" {
+			env.Out.Note("info", "%s", alsoIn(name, m))
+		}
+		env.printPlan(info.Plan)
+		o.Printf("%s on disk\n", humanSize(info.PlanSize))
+	}
+	return o.Finish(ExitOK, info)
+}
+
+func hasReceipt(rs []store.Receipt, name string) bool {
+	return slices.ContainsFunc(rs, func(r store.Receipt) bool { return r.Source == store.Arch && r.Name == name })
+}
+
+func coveredBy(m moduleRow) string {
+	return "it belongs to the module " + m.ID + ", which is on; overdrive update installs what a module misses"
+}
+
+// alsoIn points at a module that is off: the app can be installed alone or with the module.
+func alsoIn(name string, m moduleRow) string {
+	return "the module " + m.ID + " includes " + name + "; overdrive module enable " + m.ID + " installs all of it"
+}
+
+func (env *Env) printPlan(p *store.Plan) {
+	o := env.Out
+	o.Printf("installs %s %s\n", p.Target.Name, p.Target.Version)
+	if len(p.With) > 0 {
+		o.Printf("with %d more:\n", len(p.With))
+		for _, w := range p.With {
+			o.Printf("  %s %s\n", w.Name, w.Version)
+		}
+	}
+	if len(p.Conflicts) > 0 {
+		o.Printf("conflicts with what is installed: %s\n", strings.Join(p.Conflicts, " "))
+	}
+	o.Printf("%s to download\n", humanSize(p.Download))
+}
+
+func humanSize(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	}
+	return fmt.Sprintf("%.0f KiB", float64(n)/(1<<10))
+}
+
+func storeInstall(env *Env, args []string) int {
+	var planOnly bool
+	var review string
+	name, code, ok := env.oneApp("install", args, func(fs *flag.FlagSet) {
+		fs.BoolVar(&planOnly, "plan", false, "show what it would install, then stop")
+		fs.StringVar(&review, "review", "", "install only the plan with this review code (from --plan --json)")
+	})
+	if !ok {
+		return code
+	}
+	by, code := env.storeSetup()
+	if by == nil {
+		return code
+	}
+	plan, err := store.MakePlan(env.Ctx, env.Run, name)
+	m := by[name]
+	if m.State == "enabled" && !errors.Is(err, store.ErrInstalled) {
+		return env.storeFail(ExitRefused, "%s: %s", name, coveredBy(m))
+	}
+	if errors.Is(err, store.ErrInstalled) {
+		env.Out.Note("info", "%s is already installed; nothing to do", name)
+		return env.Out.Finish(ExitOK, nil)
+	}
+	if errors.Is(err, store.ErrUnknown) {
+		return env.storeFail(ExitFailed, "%s: %v", name, err)
+	}
+	if err != nil {
+		return env.storeFail(ExitRefused, "%s: %v", name, err)
+	}
+	if m.ID != "" {
+		env.Out.Note("info", "%s", alsoIn(name, m))
+	}
+	env.printPlan(plan)
+	if planOnly || env.Global.DryRun {
+		return env.Out.Finish(ExitOK, plan)
+	}
+	if review != "" && review != plan.Review {
+		return env.storeFail(ExitRefused, "what %s would install has changed since it was shown; look at it again", name)
+	}
+	terminal := storeTerminal(env)
+	if !terminal {
+		if len(plan.Conflicts) > 0 {
+			return env.storeFail(ExitRefused, "%s conflicts with what is installed (%s): install it in a terminal, where pacman can ask", name, strings.Join(plan.Conflicts, " "))
+		}
+		if review == "" && !env.Global.Yes {
+			return env.storeFail(ExitRefused, "nobody to confirm the plan: run it in a terminal, or pass --review with the plan's code")
+		}
+		if !env.Roots.Sandbox && !env.privHas("priv-store-install") {
+			return env.storeFail(ExitRefused, "the installed overdrive cannot install apps this way yet: run overdrive update, or install it in a terminal")
+		}
+	}
+	unlock, code := env.storeLock()
+	if unlock == nil {
+		return code
+	}
+	defer unlock()
+	// read before installing: a receipt file that cannot be read would lose the new app
+	receipts, err := store.ReadReceipts(env.receiptsPath())
+	if err != nil {
+		return env.storeFail(ExitFailed, "%v; nothing installed", err)
+	}
+
+	hint := "; if a download was missing, run overdrive update --system first"
+	if terminal {
+		argv := []string{"sudo", "pacman", "-S", "--needed"}
+		if env.Global.Yes {
+			argv = append(argv, "--noconfirm")
+		}
+		_, err = stepExec(env, append(argv, "--", plan.Target.Repo+"/"+name), false)
+	} else if code := env.rootStep("priv-store-install", cmdPrivStoreInstall, []string{name, plan.Review}); code != ExitOK {
+		err = fmt.Errorf("exit %d", code)
+		if code != ExitFailed { // refused or cancelled before pacman ran
+			hint = ""
+		}
+	}
+	if err != nil {
+		return env.storeFail(ExitFailed, "%s was not installed (%v)%s", name, err, hint)
+	}
+	installed, err := store.Installed(env.Ctx, env.Run)
+	if err != nil {
+		return env.storeFail(ExitFailed, "%v", err)
+	}
+	version, ok := installed[name]
+	if !ok {
+		return env.storeFail(ExitFailed, "pacman finished, but %s is not installed", name)
+	}
+	r := store.Receipt{Source: store.Arch, Name: name, Version: version, Installed: time.Now().UTC().Truncate(time.Second)}
+	receipts = slices.DeleteFunc(receipts, func(o store.Receipt) bool { return o.Source == r.Source && o.Name == name })
+	if err := store.WriteReceipts(env.receiptsPath(), append(receipts, r)); err != nil {
+		return env.storeFail(ExitFailed, "%s is installed, but its receipt was not written: %v", name, err)
+	}
+	env.Out.Printf("installed %s %s\n", name, version)
+	return env.Out.Finish(ExitOK, r)
+}
+
+func storeRemove(env *Env, args []string) int {
+	name, code, ok := env.oneApp("remove", args, nil)
+	if !ok {
+		return code
+	}
+	by, code := env.storeSetup()
+	if by == nil {
+		return code
+	}
+	unlock, code := env.storeLock()
+	if unlock == nil {
+		return code
+	}
+	defer unlock()
+	receipts, err := store.ReadReceipts(env.receiptsPath())
+	if err != nil {
+		return env.storeFail(ExitFailed, "%v", err)
+	}
+	installed, err := store.Installed(env.Ctx, env.Run)
+	if err != nil {
+		return env.storeFail(ExitFailed, "%v", err)
+	}
+	if !hasReceipt(store.Present(receipts, installed), name) {
+		return env.storeFail(ExitRefused, "%s was not installed by the store, so it does not remove it", name)
+	}
+	if m := by[name]; m.State == "enabled" {
+		return env.storeFail(ExitRefused, "the module %s needs %s now", m.ID, name)
+	}
+	argv := []string{"sudo", "pacman", "-Rns", "--", name}
+	if env.Global.DryRun {
+		env.Out.Printf("would run %s\n", strings.Join(argv, " "))
+		return env.Out.Finish(ExitOK, nil)
+	}
+	// --yes never answers here: pacman's list also names the dependencies that go
+	if !storeTerminal(env) {
+		return env.storeFail(ExitRefused, "removing runs in a terminal, where pacman lists what goes and asks")
+	}
+	if _, err := stepExec(env, argv, false); err != nil {
+		return env.storeFail(ExitFailed, "%s was not removed (%v)", name, err)
+	}
+	if installed, err = store.Installed(env.Ctx, env.Run); err != nil {
+		return env.storeFail(ExitFailed, "%v", err)
+	}
+	if err := store.WriteReceipts(env.receiptsPath(), store.Present(receipts, installed)); err != nil {
+		return env.storeFail(ExitFailed, "%v", err)
+	}
+	env.Out.Printf("removed %s; files it wrote in your home directory stay\n", name)
+	return env.Out.Finish(ExitOK, nil)
+}
+
+type storeListRow struct {
+	store.Receipt
+	Current string `json:"current"` // the version installed now
+}
+
+func storeList(env *Env, args []string) int {
+	fs := env.Flags("store list")
+	if code, ok := Parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(env.Errw(), "overdrive store list: takes no arguments")
+		return ExitUsage
+	}
+	receipts, err := store.ReadReceipts(env.receiptsPath())
+	if err != nil {
+		return env.storeFail(ExitFailed, "%v", err)
+	}
+	rows := []storeListRow{}
+	if len(receipts) > 0 {
+		installed, err := store.Installed(env.Ctx, env.Run)
+		if err != nil {
+			return env.storeFail(ExitFailed, "%v", err)
+		}
+		for _, r := range store.Present(receipts, installed) {
+			rows = append(rows, storeListRow{r, installed[r.Name]})
+		}
+		if len(rows) < len(receipts) && !env.Global.DryRun {
+			env.dropGoneReceipts()
+		}
+	}
+	for _, r := range rows {
+		env.Out.Printf("%s %s %s\n", r.Name, r.Current, env.Out.paint(dim, "since "+r.Installed.Local().Format("2006-01-02")))
+	}
+	if len(rows) == 0 {
+		env.Out.Printf("no apps installed from the store\n")
+	}
+	return env.Out.Finish(ExitOK, rows)
+}
+
+// dropGoneReceipts forgets apps removed outside the store. It reads again under the lock; while
+// an install holds it, the next list does this.
+func (env *Env) dropGoneReceipts() {
+	unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "store.lock"))
+	if err != nil {
+		return
+	}
+	defer unlock()
+	receipts, err := store.ReadReceipts(env.receiptsPath())
+	if err != nil {
+		return
+	}
+	installed, err := store.Installed(env.Ctx, env.Run)
+	if err != nil {
+		return
+	}
+	if err := store.WriteReceipts(env.receiptsPath(), store.Present(receipts, installed)); err != nil {
+		env.Out.Note("warning", "%v", err)
+	}
+}

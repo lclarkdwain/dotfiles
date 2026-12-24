@@ -1,0 +1,4 @@
+summary = "App catalog for the store: search by app instead of by package"
+
+[packages]
+repo = ["archlinux-appstream-data"]

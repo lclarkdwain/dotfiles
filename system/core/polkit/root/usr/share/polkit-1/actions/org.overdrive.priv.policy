@@ -2,8 +2,8 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
   "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <!-- Overdrive's root-side steps when the shell runs them, through pkexec (ADR 0010, 0020):
-     only `/usr/bin/overdrive priv …` and `… priv-install …`; in a terminal they are sudo calls.
-     priv-install asks every time: a package runs code as root, and a kept authorisation would
+     only `/usr/bin/overdrive priv …`, `… priv-install …` and `… priv-store-install …`; in a
+     terminal they are sudo calls. The two installs ask every time: a package runs code as root, and a kept authorisation would
      let any process of the user's install one without a prompt. -->
 <policyconfig>
   <vendor>Overdrive</vendor>
@@ -28,5 +28,16 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/overdrive</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">priv-install</annotate>
+  </action>
+  <action id="org.overdrive.store">
+    <description>Install an app from the package repositories</description>
+    <message>Overdrive needs administrator rights to install the app you chose</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/overdrive</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">priv-store-install</annotate>
   </action>
 </policyconfig>
