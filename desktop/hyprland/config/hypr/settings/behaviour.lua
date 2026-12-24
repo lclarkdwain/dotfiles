@@ -38,9 +38,10 @@ hl.config({
         key_press_enables_dpms = true,
         mouse_move_enables_dpms = true,
 
-        -- the lock screen can be restarted after a crash, and shows the desktop blurred behind it
+        -- the lock screen can be restarted after a crash
         allow_session_lock_restore = true,
-        session_lock_xray = true,
+        -- on, windows are drawn under the lock and show while a crashed or replaced lock screen comes back
+        session_lock_xray = false,
     },
 
     debug = { error_position = 1 }, -- config errors at the bottom of the screen

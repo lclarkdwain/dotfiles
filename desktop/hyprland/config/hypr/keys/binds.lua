@@ -184,7 +184,8 @@ local groups = {
         name = "Clipboard and emoji",
         -- the launcher's # mode; Ctrl+Delete there forgets an entry
         { "clipboard", "Clipboard history", "SUPER + V", shell("clipboard") },
-        { "pasteLatest", "Type the latest copy", "CTRL + SHIFT + ALT + V", run('sleep 0.5s && ydotool type -d 1 "$(cliphist list | head -1 | cliphist decode)"'), flags = locked },
+        -- not on the lock screen: it would type a copied password into the unlock field
+        { "pasteLatest", "Type the latest copy", "CTRL + SHIFT + ALT + V", run('sleep 0.5s && ydotool type -d 1 "$(cliphist list | head -1 | cliphist decode)"') },
         { "emoji", "Emoji", "SUPER + Period", shell("emoji") },
     },
 }
