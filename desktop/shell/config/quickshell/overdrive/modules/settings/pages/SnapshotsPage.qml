@@ -22,7 +22,7 @@ Page {
     }
 
     function inTerminal(cmd) {
-        Quickshell.execDetached([...Config.promptTerminal, "sh", "-c", cmd + "; printf '\\npress enter to close'; read -r _"]);
+        Jobs.open("a terminal", [...Config.promptTerminal, "sh", "-c", cmd + "; printf '\\npress enter to close'; read -r _"]);
     }
 
     Component.onCompleted: refresh()

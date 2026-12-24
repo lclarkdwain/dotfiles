@@ -429,7 +429,7 @@ Page {
 
                 Button {
                     text: "IMPORT OR EDIT IN NETWORKMANAGER"
-                    onClicked: Quickshell.execDetached(["nm-connection-editor"])
+                    onClicked: Jobs.open("the connection editor", ["nm-connection-editor"])
                 }
             }
         }

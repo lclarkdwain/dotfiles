@@ -24,9 +24,18 @@ Page {
     readonly property var dismissed: findings.filter(f => f.dismissed)
     readonly property var passing: findings.filter(f => !f.dismissed && f.severity === "ok")
 
+    // asked for while a check ran: that one may have read the state from before a fix
+    property bool again: false
     function refresh() {
-        if (!doctor.running)
+        if (doctor.running)
+            again = true;
+        else
             doctor.running = true;
+    }
+
+    IpcHandler {
+        target: "healthpage"
+        function reload(): void { root.refresh(); }
     }
 
     // the remedy names commands in backticks; the page shows them plain
@@ -38,8 +47,9 @@ Page {
         return [f.detail, f.remedy ? "Fix: " + plain(f.remedy) : "", (f.evidence || []).slice(0, 4).map(e => "· " + Redact.mask(e)).join("\n")].filter(s => s).join("\n");
     }
 
+    // the page checks again when the command ends
     function inTerminal(cmd) {
-        Quickshell.execDetached([...Config.promptTerminal, "sh", "-c", cmd + "; printf '\\npress enter to close'; read -r _"]);
+        Jobs.open("a terminal", [...Config.promptTerminal, "sh", "-c", cmd + "; qs -c overdrive ipc call healthpage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
     }
 
     Component.onCompleted: refresh()
@@ -47,6 +57,12 @@ Page {
     Process {
         id: doctor
         command: ["overdrive", "--json", "doctor"]
+        onRunningChanged: {
+            if (!running && root.again) {
+                root.again = false;
+                Qt.callLater(root.refresh);
+            }
+        }
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

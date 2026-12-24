@@ -398,7 +398,7 @@ Page {
                 Button {
                     visible: Config.style.scheme !== "dynamic"
                     text: "EDIT SCHEME"
-                    onClicked: Quickshell.execDetached([...Config.promptTerminal, "nvim", root.schemes + "/" + Config.style.scheme + ".toml"])
+                    onClicked: Jobs.open("a terminal", [...Config.promptTerminal, "nvim", root.schemes + "/" + Config.style.scheme + ".toml"])
                 }
 
                 Button {

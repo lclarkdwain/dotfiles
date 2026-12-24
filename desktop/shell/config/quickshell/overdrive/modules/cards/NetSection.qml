@@ -161,6 +161,6 @@ Column {
         leads: true
         clickable: true
         sign: Theme.sign.network
-        onClicked: Quickshell.execDetached(["nm-connection-editor"])
+        onClicked: Jobs.open("the connection editor", ["nm-connection-editor"])
     }
 }

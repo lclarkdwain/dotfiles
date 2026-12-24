@@ -171,7 +171,7 @@ Column {
                 glyph: "󰕧"
                 label: fileName
                 clickable: true
-                onClicked: Quickshell.execDetached(["xdg-open", filePath])
+                onClicked: Jobs.open("the recording", ["xdg-open", filePath])
 
                 // two clicks to delete
                 Button {

@@ -21,11 +21,19 @@ Singleton {
 
     // run a quick command and report how it ended: to the page that asked, else a failure is a notification.
     // okCodes are the exit codes that mean success
-    function act(label: string, command: var, okCodes: var): int {
+    function act(label: string, command: var, okCodes: var, folder: var): int {
         count += 1;
-        const p = action.createObject(root, { ident: count, label: label, command: command, okCodes: okCodes || [0] });
+        const p = action.createObject(root, { ident: count, label: label, command: command, okCodes: okCodes || [0], workingDirectory: folder || Quickshell.env("HOME") });
         p.running = true;
         return count;
+    }
+
+    // start an app or a terminal and leave it running; one that is missing or fails within two seconds is reported
+    function open(name: string, command: var, folder: var): void {
+        act("Opening " + name, ["sh", "-c", 'command -v -- "$1" >/dev/null || { echo "$1 is not installed" >&2; exit 127; }\n'
+            + 'log=$(mktemp) || exit; setsid "$@" </dev/null >/dev/null 2>"$log" & pid=$!\n'
+            + 'for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 0.2; kill -0 $pid 2>/dev/null || { wait $pid; code=$?; [ $code = 0 ] || tail -n 1 "$log" >&2; rm -f "$log"; exit $code; }; done\n'
+            + 'rm -f "$log"', "sh", ...command], [0], folder);
     }
 
     function notify(label: string, why: string): void {
