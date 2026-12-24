@@ -37,7 +37,7 @@ Scope {
 
             Shortcut {
                 sequence: "Escape"
-                onActivated: Panels.systemOpen = false
+                onActivated: body.back()
             }
 
             Glitch {
@@ -46,6 +46,7 @@ Scope {
                 Component.onCompleted: Qt.callLater(() => tear.shown = true)
 
                 SettingsBody {
+                    id: body
                     anchors.fill: parent
                     shown: tear.shown
                     groups: SettingsPages.systemGroups

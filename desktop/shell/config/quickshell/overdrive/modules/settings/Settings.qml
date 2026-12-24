@@ -41,10 +41,10 @@ Scope {
             color: Theme.bg
             onClosed: Panels.settingsOpen = false
 
-            // Esc closes from anywhere in the window, text fields included
+            // Esc works from anywhere in the window, text fields included
             Shortcut {
                 sequence: "Escape"
-                onActivated: Panels.settingsOpen = false
+                onActivated: body.back()
             }
 
             // tears the window's content in once it has opened
@@ -54,6 +54,7 @@ Scope {
                 Component.onCompleted: Qt.callLater(() => tear.shown = true)
 
                 SettingsBody {
+                    id: body
                     anchors.fill: parent
                     shown: tear.shown
                     onPicked: i => Panels.settingsPage = i

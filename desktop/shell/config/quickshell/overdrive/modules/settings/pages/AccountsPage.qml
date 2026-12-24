@@ -60,6 +60,11 @@ Page {
         return v.from === "" ? "UNSET" : "FROM " + v.from;
     }
 
+    inForm: edited && !busy
+    function leaveForm() {
+        show(identity);
+    }
+
     // an emptied field is not a value: git keeps the current one
     function save() {
         const args = ["overdrive", "--json", "git", "identity"];

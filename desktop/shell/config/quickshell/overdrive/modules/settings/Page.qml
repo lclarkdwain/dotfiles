@@ -9,6 +9,9 @@ Flickable {
 
     default property alias content: column.data
     property int spacing: 10
+    // something is being filled in: Esc calls leaveForm() before it closes the window
+    property bool inForm: false
+    function leaveForm() {}
     // the page's last action, running or ended, pinned to the top so it shows wherever you scrolled
     property string toast: ""
     property bool toastBad: false

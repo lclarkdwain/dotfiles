@@ -25,6 +25,16 @@ Page {
         contentY = 0;
     }
 
+    inForm: askFor !== null || editing !== null
+    function leaveForm() {
+        if (askFor !== null) {
+            askFor = null;
+            say("");
+        } else {
+            closeEditor();
+        }
+    }
+
     function closeEditor() {
         editing = null;
         contentY = 0;

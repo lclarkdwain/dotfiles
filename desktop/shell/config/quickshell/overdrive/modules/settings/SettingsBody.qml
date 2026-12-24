@@ -41,6 +41,15 @@ FocusScope {
         Qt.callLater(focusNav);
     }
 
+    // Esc: out of the page's form first, then the window
+    readonly property bool inForm: view !== null && view.inForm === true
+    function back() {
+        if (inForm)
+            view.leaveForm();
+        else
+            closeRequested();
+    }
+
     // ---- keyboard: the search, the page list (one Tab stop) and the page's controls
     readonly property Item view: loader.item
     // where the keyboard last was on the page, to return there when a list is rebuilt under it
@@ -317,7 +326,7 @@ FocusScope {
             x: Tokens.s5
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Tokens.s5
-            text: "[TAB] [ARROWS] MOVE\n[ENTER] PRESS  [ESC] CLOSE"
+            text: "[TAB] [ARROWS] MOVE\n[ENTER] PRESS  [ESC] " + (root.inForm ? "LEAVE FORM" : "CLOSE")
             color: Theme.glitch
         }
     }
