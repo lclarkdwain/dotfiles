@@ -122,6 +122,18 @@ func TestUpdateSystemNewsGate(t *testing.T) {
 		t.Fatalf("exit %d, steps %v\n%s", code, *calls, out)
 	}
 
+	// a dry run names what would be built and saves nothing, the news it was told to skip included
+	state := filepath.Join(sb, "home/.local/state/overdrive")
+	code, out, _ = runCLI(t, "--root", sb, "--dry-run", "update", "--system", "--ack-news")
+	if code != ExitOK || !strings.Contains(out, "to build from the AUR:\n  paru ") || len(*calls) != 0 {
+		t.Errorf("dry run: exit %d, steps %v\n%s", code, *calls, out)
+	}
+	for _, n := range []string{"news.json", "updates.json"} {
+		if _, err := os.Stat(filepath.Join(state, n)); err == nil {
+			t.Errorf("the dry run wrote %s", n)
+		}
+	}
+
 	code, out, errOut := runCLI(t, "--root", sb, "--yes", "update", "--system", "--ack-news")
 	if code != ExitOK {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
@@ -156,6 +168,23 @@ func TestUpdateSystemNewsGate(t *testing.T) {
 	// news acknowledged: a third run passes the gate without --ack-news
 	if code, _, _ := runCLI(t, "--root", sb, "--yes", "update", "--system"); code != ExitOK {
 		t.Errorf("after ack: exit %d", code)
+	}
+}
+
+func TestFailedDryRunSavesNothing(t *testing.T) {
+	sb := updateSandbox(t)
+	withFake(t, systemFake())
+	withNews(t, nil, errors.New("offline"))
+	journal := filepath.Join(sb, "home/.local/state/overdrive/updates.json")
+	if code, _, _ := runCLI(t, "--root", sb, "--dry-run", "update", "--system"); code != ExitFailed {
+		t.Errorf("dry run: exit %d", code)
+	}
+	if _, err := os.Stat(journal); err == nil {
+		t.Error("a failed dry run is in the journal")
+	}
+	runCLI(t, "--root", sb, "update", "--system")
+	if _, err := os.Stat(journal); err != nil {
+		t.Error("a failed run is not in the journal")
 	}
 }
 

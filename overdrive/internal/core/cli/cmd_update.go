@@ -359,7 +359,7 @@ func (u *updateRun) finish(code int, msg string) int {
 		result = "failed"
 		u.entry.Result = "failed: " + msg
 	}
-	if u.entry.Pre > 0 || u.entry.OK() || result == "failed" {
+	if !u.env.Global.DryRun && (u.entry.Pre > 0 || u.entry.OK() || result == "failed") {
 		u.journal.Runs = append(u.journal.Runs, u.entry)
 		if err := u.journal.Save(u.paths.journal); err != nil {
 			o.Note("error", "journal: %v", err)
@@ -420,6 +420,17 @@ func updateSystem(env *Env, s *setup, ackNews bool) int {
 	if env.Global.Yes && len(aur) > 0 { // paru's --noconfirm would mark scripts read that nobody saw
 		o.Note("warn", "not built, because their build scripts have to be read; run this without --yes: %s", strings.Join(update.Names(aur), ", "))
 		aur = nil
+	}
+	if len(aur) > 0 {
+		o.Printf("to build from the AUR:\n")
+	}
+	for _, p := range aur {
+		o.Printf("  %s %s → %s\n", p.Name, p.From, p.To)
+	}
+	if f := env.flatpaks(); f.Available() {
+		if apps, _, err := f.Installed(env.Ctx); err == nil && len(apps) > 0 {
+			o.Printf("Flatpak apps to check for updates: %d\n", len(apps))
+		}
 	}
 	if env.Global.DryRun {
 		return o.Finish(ExitOK, pend)
@@ -484,6 +495,9 @@ func (env *Env) newsGate(path string, ack bool) (int, string) {
 	}
 	if !ack {
 		return ExitPending, fmt.Sprintf("%d unread Arch news; read them, then rerun with --ack-news", len(unread))
+	}
+	if env.Global.DryRun {
+		return ExitOK, ""
 	}
 	if err := update.SaveNews(path, update.Ack(st, unread)); err != nil {
 		return ExitFailed, err.Error()

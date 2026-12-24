@@ -358,7 +358,10 @@ func (env *Env) storeAUR(pending []update.Pkg) (reviewed, rest []update.Pkg) {
 		}
 	}
 	if len(reviewed) > 0 {
-		env.Out.Printf("%d AUR apps from the store to review: %s\n", len(reviewed), strings.Join(update.Names(reviewed), ", "))
+		env.Out.Printf("AUR apps from the store, to review and build:\n")
+	}
+	for _, p := range reviewed {
+		env.Out.Printf("  %s %s → %s\n", p.Name, p.From, p.To)
 	}
 	return reviewed, rest
 }
