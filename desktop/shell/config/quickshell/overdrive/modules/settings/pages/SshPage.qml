@@ -57,7 +57,7 @@ Page {
 
     // the page reloads when the terminal's command ends, and once soon after it opens
     function inTerminal(args) {
-        Jobs.open("a terminal", [...Config.promptTerminal, "sh", "-c", args.map(quote).join(" ") + "; qs -c overdrive ipc call sshpage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
+        Jobs.terminal(["sh", "-c", args.map(quote).join(" ") + "; qs -c overdrive ipc call sshpage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
         reloadLater.restart();
     }
 

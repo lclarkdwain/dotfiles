@@ -171,7 +171,7 @@ Column {
                 glyph: "󰕧"
                 label: fileName
                 clickable: true
-                onClicked: Jobs.open("the recording", ["xdg-open", filePath])
+                onClicked: Jobs.openApart("the recording", ["xdg-open", filePath])
 
                 // two clicks to delete
                 Button {

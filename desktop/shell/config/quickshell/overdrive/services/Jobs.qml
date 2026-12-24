@@ -36,6 +36,15 @@ Singleton {
             + 'rm -f "$log"', "sh", ...command], [0], folder);
     }
 
+    // the same in a systemd scope of its own: left in the shell's, it would end with the shell and use up its memory limit
+    function openApart(name: string, command: var): void {
+        open(name, ["uwsm", "app", "--", ...command]);
+    }
+
+    function terminal(command: var): void {
+        openApart("a terminal", [...Config.promptTerminal, ...command]);
+    }
+
     function notify(label: string, why: string): void {
         Quickshell.execDetached(["notify-send", "-a", "overdrive", "-u", "critical", "--", label + " failed", why]);
     }

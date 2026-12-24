@@ -49,7 +49,7 @@ Page {
 
     // the page checks again when the command ends
     function inTerminal(cmd) {
-        Jobs.open("a terminal", [...Config.promptTerminal, "sh", "-c", cmd + "; qs -c overdrive ipc call healthpage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
+        Jobs.terminal(["sh", "-c", cmd + "; qs -c overdrive ipc call healthpage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
     }
 
     Component.onCompleted: refresh()

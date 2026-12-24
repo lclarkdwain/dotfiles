@@ -146,7 +146,7 @@ Page {
     }
 
     function inTerminal(args) {
-        Jobs.open("a terminal", [...Config.promptTerminal, "sh", "-c", args.map(quote).join(" ") + "; qs -c overdrive ipc call storepage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
+        Jobs.terminal(["sh", "-c", args.map(quote).join(" ") + "; qs -c overdrive ipc call storepage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
     }
 
     function size(n) {
@@ -654,7 +654,7 @@ Page {
                         Button {
                             visible: root.info !== null && /^https?:\/\//.test(root.info.url)
                             text: "WEBSITE"
-                            onClicked: Jobs.open("the website", ["xdg-open", root.info.url])
+                            onClicked: Jobs.openApart("the website", ["xdg-open", root.info.url])
                         }
                         Button {
                             visible: root.info !== null && root.info.from_store && root.info.module_state !== "enabled"

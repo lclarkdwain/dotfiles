@@ -97,7 +97,7 @@ Page {
     // onSuccess names an IPC function below, called only when the command succeeds
     function inTerminal(args, onSuccess) {
         const ok = onSuccess ? " && qs -c overdrive ipc call overdrivepage " + onSuccess + " >/dev/null 2>&1" : "";
-        Jobs.open("a terminal", [...Config.promptTerminal, "sh", "-c", args.map(quote).join(" ") + ok + "; qs -c overdrive ipc call overdrivepage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
+        Jobs.terminal(["sh", "-c", args.map(quote).join(" ") + ok + "; qs -c overdrive ipc call overdrivepage reload >/dev/null 2>&1; printf '\\npress enter to close'; read -r _"]);
     }
 
     IpcHandler {
