@@ -119,6 +119,7 @@ Page {
                     Text {
                         width: parent.width
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: app.modelData.name
                         color: Theme.fg
                         font.family: Theme.text

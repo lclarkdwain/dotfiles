@@ -27,6 +27,7 @@ Rectangle {
         y: 8
         width: parent.width - x - root.pad - (noteLabel.visible ? noteLabel.width + 10 : 0)
         elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: root.title
         color: Theme.head
         font.family: Theme.mono
@@ -40,6 +41,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: root.pad
         y: 8
+        textFormat: Text.PlainText
         text: root.note
         color: Theme.dim
         font.family: Theme.mono

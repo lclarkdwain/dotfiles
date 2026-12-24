@@ -185,6 +185,7 @@ Page {
                 }
 
                 Button {
+                confirm: true
                     visible: !root.edited
                     text: "RESET"
                     danger: true

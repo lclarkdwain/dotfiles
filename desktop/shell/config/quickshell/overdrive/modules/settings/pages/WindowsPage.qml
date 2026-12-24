@@ -130,9 +130,12 @@ Page {
                     Level {
                         width: 180
                         dim: app.modelData.opaque
-                        current: app.modelData.opacity
+                        // saved on release: saving rebuilds this row, which would end the drag
+                        property real dragged: app.modelData.opacity
+                        current: dragged
                         min: 0.3
-                        onPicked: v => root.setApp(app.index, { opacity: v })
+                        onPicked: v => dragged = v
+                        onReleased: root.setApp(app.index, { opacity: dragged })
                     }
 
                     Toggle {
@@ -156,7 +159,7 @@ Page {
             Field {
                 id: newApp
                 width: 260
-                hint: "WINDOW CLASS, E.G. ZEN"
+                hint: "WINDOW CLASS, E.G. zen"
                 onAccepted: t => { root.addApp(t); text = ""; }
             }
 
@@ -192,7 +195,7 @@ Page {
         SettingRow {
             label: "RESET THE WINDOW LOOK"
             description: "Put opacity, effects and layout back to their defaults. App overrides stay."
-            Button { text: "RESET"; danger: true; onClicked: WindowStyle.reset() }
+            Button { text: "RESET"; danger: true; confirm: true; onClicked: WindowStyle.reset() }
         }
     }
 }

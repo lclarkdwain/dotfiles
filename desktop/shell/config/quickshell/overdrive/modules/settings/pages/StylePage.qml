@@ -18,6 +18,11 @@ Page {
     readonly property string thumbs: (Quickshell.env("XDG_CACHE_HOME") || home + "/.cache") + "/overdrive/thumbs"
     property string current: ""
     property string status: ""
+    // the scheme to go back to when a render fails
+    property string before: ""
+    toast: status
+    toastBad: status.includes("FAILED")
+    toastBusy: Jobs.rendering
     // the wallpaper grid is a sub-page; the overview shows the current one and the schemes
     property bool browsing: false
 
@@ -61,15 +66,21 @@ Page {
 
     // save the choice and render it; overdrive theme also reloads Hyprland, kitty and Zen
     function apply(name) {
+        if (Jobs.rendering)
+            return;
+        before = Config.style.scheme;
         Config.style.scheme = name;
         status = "APPLYING " + name.toUpperCase() + "...";
-        render.command = ["overdrive", "theme", "render", "--scheme", name];
-        render.running = true;
+        Jobs.render(name);
     }
 
-    Process {
-        id: render
-        onExited: code => root.status = code === 0 ? "SCHEME APPLIED  //  GTK, QT, BTOP AND ZEN ON THEIR NEXT LAUNCH" : "THEME RENDER FAILED  //  RUN overdrive theme render IN A TERMINAL"
+    Connections {
+        target: Jobs
+        function onRendered(scheme, ok) {
+            if (!ok && root.before !== "")
+                Config.style.scheme = root.before;
+            root.status = ok ? "SCHEME APPLIED  //  GTK, QT, BTOP AND ZEN ON THEIR NEXT LAUNCH" : "THEME RENDER FAILED  //  RUN overdrive theme render IN A TERMINAL";
+        }
     }
 
     FolderListModel {
@@ -376,16 +387,10 @@ Page {
 
                 Button {
                     text: "RE-RENDER THEME"
-                    busy: render.running
+                    busy: Jobs.rendering
                     primary: true
                     onClicked: root.apply(Config.style.scheme)
                 }
-            }
-
-            Note {
-                visible: root.status !== ""
-                text: root.status
-                color: root.status.includes("FAILED") ? Theme.alert : Theme.accentHi
             }
         }
 

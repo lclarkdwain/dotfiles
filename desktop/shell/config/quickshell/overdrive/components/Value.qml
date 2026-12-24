@@ -3,6 +3,7 @@ import QtQuick
 import qs.theme
 
 Text {
+    textFormat: Text.PlainText
     color: Theme.accentHi
     font.family: Theme.mono
     font.pixelSize: 14

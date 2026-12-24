@@ -1,4 +1,4 @@
-// Power menu: five cells of a Draft frame; reboot and shut down need a second press to confirm
+// Power menu: five cells of a Draft frame; log out, reboot and shut down need a second press to confirm
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -13,7 +13,7 @@ Scope {
     readonly property bool open: Panels.open === "power"
     readonly property var items: [
         { key: "L", label: "LOCK", glyph: "\u{f033e}", cmd: Session.lock, danger: false },
-        { key: "O", label: "LOG OUT", glyph: "󰍃", cmd: Session.logout, danger: false },
+        { key: "O", label: "LOG OUT", glyph: "󰍃", cmd: Session.logout, danger: true },
         { key: "S", label: "SUSPEND", glyph: "󰒲", cmd: Session.suspend, danger: false },
         { key: "R", label: "REBOOT", glyph: "\u{f0709}", cmd: Session.reboot, danger: true },
         { key: "P", label: "SHUT DOWN", glyph: "⏻", cmd: Session.poweroff, danger: true }

@@ -34,7 +34,7 @@ Item {
                 f = f.parent;
             if (f) {
                 const y = root.mapToItem(f.contentItem, 0, 0).y;
-                f.contentY = Math.max(0, Math.min(f.contentHeight - f.height, y - f.height / 3));
+                f.contentY = Math.max(-f.topMargin, Math.min(f.contentHeight - f.height, y - f.height / 3));
             }
             flash.restart();
             Panels.settingsFocus = "";
@@ -73,6 +73,8 @@ Item {
         Text {
             width: parent.width
             text: root.label
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
             color: Theme.fg
             font.family: Theme.ui
             font.pixelSize: 14
@@ -84,6 +86,7 @@ Item {
             width: parent.width
             visible: root.description !== ""
             text: root.description
+            textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: Theme.muted
             font.family: Theme.ui

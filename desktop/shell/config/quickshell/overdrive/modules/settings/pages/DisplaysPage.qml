@@ -101,7 +101,11 @@ Page {
 
     Component.onCompleted: list.running = true
     // leaving the page answers an open question with "revert"
-    Component.onDestruction: revert()
+    Component.onDestruction: {
+        revert();
+        if (inputApply.running)
+            applyInput();
+    }
 
     Process {
         id: list
@@ -136,12 +140,16 @@ Page {
         onTriggered: root.applyInput()
     }
 
-    // the question, above everything while it is open
+    pinned: pending !== null ? Tokens.px(52) + 8 : 0
+
+    // the question, pinned over the page: it must be answered from wherever the change was made
     Rectangle {
+        parent: root
+        z: 3
         visible: root.pending !== null
-        width: parent.width
+        width: root.width - 12
         height: Tokens.px(52)
-        color: Qt.alpha(Theme.glitch, 0.12)
+        color: Qt.tint(Theme.mantle, Qt.alpha(Theme.glitch, 0.12))
         border.color: Theme.glitch
 
         Txt {
@@ -217,8 +225,9 @@ Page {
                         model: screen.rates
                         Button {
                             required property string modelData
-                            text: Math.round(parseFloat(modelData)) + " HZ"
-                            primary: Math.abs(parseFloat(modelData) - screen.s.refreshRate) < 0.5
+                            // 59.94 and 60.00 would both read 60
+                            text: (screen.rates.filter(r => Math.round(r) === Math.round(modelData)).length > 1 ? parseFloat(modelData).toFixed(2) : Math.round(modelData)) + " HZ"
+                            primary: Math.abs(parseFloat(modelData) - screen.s.refreshRate) < 0.02
                             onClicked: root.change(screen.s, { mode: screen.size + "@" + modelData })
                         }
                     }

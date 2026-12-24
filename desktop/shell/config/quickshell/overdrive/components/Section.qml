@@ -59,6 +59,7 @@ Column {
 
             Txt {
                 role: "label"
+                textFormat: Text.PlainText
                 text: root.title
                 color: root.expanded ? Theme.fg : Theme.muted
                 anchors.verticalCenter: parent.verticalCenter

@@ -84,6 +84,7 @@ Singleton {
     onCityChanged: {
         lat = NaN;
         lon = NaN;
+        ready = false;
         refresh();
     }
     onFahrenheitChanged: refresh()

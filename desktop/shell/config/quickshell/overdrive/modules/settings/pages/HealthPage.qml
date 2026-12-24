@@ -14,6 +14,11 @@ Page {
     property var findings: []
     property var counts: ({})
     property bool showPassing: false
+    // false until a check answered
+    property bool known: false
+    property string failure: ""
+    toast: failure
+    toastBad: true
     readonly property var problems: findings.filter(f => !f.dismissed && (f.severity === "error" || f.severity === "warn"))
     readonly property var notes: findings.filter(f => !f.dismissed && f.severity === "info")
     readonly property var dismissed: findings.filter(f => f.dismissed)
@@ -48,7 +53,12 @@ Page {
                     const d = JSON.parse(text).data;
                     root.findings = d.findings || [];
                     root.counts = d.counts || {};
-                } catch (e) {}
+                    root.known = true;
+                    root.failure = "";
+                } catch (e) {
+                    root.known = false;
+                    root.failure = "The health check gave no answer; run overdrive doctor in a terminal";
+                }
             }
         }
     }
@@ -59,8 +69,8 @@ Page {
     }
 
     SettingRow {
-        label: root.problems.length > 0 ? root.problems.length + (root.problems.length === 1 ? " NEEDS ATTENTION" : " NEED ATTENTION") : "ALL CLEAR"
-        description: (root.counts.ok || 0) + " checks pass, " + (root.counts.info || 0) + " notes, " + (root.counts.dismissed || 0) + " dismissed. Checked after login too, with a notification when something new goes wrong."
+        label: !root.known ? (doctor.running ? "CHECKING" : "CHECK FAILED") : root.problems.length > 0 ? root.problems.length + (root.problems.length === 1 ? " NEEDS ATTENTION" : " NEED ATTENTION") : "ALL CLEAR"
+        description: !root.known ? "" : (root.counts.ok || 0) + " checks pass, " + (root.counts.info || 0) + " notes, " + (root.counts.dismissed || 0) + " dismissed. Checked after login too, with a notification when something new goes wrong."
 
         Button {
             text: doctor.running ? "CHECKING..." : "CHECK AGAIN"
@@ -96,6 +106,8 @@ Page {
             }
 
             Button {
+                // errors cannot be dismissed
+                visible: row.restore || row.modelData.severity !== "error"
                 text: row.restore ? "SHOW AGAIN" : "DISMISS"
                 enabled: !dismissP.running
                 onClicked: {

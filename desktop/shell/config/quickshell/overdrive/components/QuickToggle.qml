@@ -58,6 +58,7 @@ Item {
             Text {
                 width: root.width - 14
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: root.detail
                 color: root.on ? root.sign : Theme.muted
                 font.family: Theme.mono

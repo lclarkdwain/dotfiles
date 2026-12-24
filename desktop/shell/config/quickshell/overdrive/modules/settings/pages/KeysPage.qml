@@ -33,6 +33,8 @@ Page {
 
     FileView {
         id: binds
+        watchChanges: true
+        onFileChanged: reload()
         path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/overdrive-keybinds.json"
         printErrors: false
     }

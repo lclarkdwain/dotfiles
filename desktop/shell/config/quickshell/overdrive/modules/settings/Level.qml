@@ -9,6 +9,7 @@ Slider {
     property bool whole: false
     signal picked(real value)
 
+    wheel: false
     width: 260
     height: 14
     count: 30

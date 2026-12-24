@@ -20,7 +20,8 @@ Page {
     // the CLI's plan for the pending changes
     property var review: null
     property string error: ""
-    property bool busy: false
+    property bool planning: false
+    readonly property bool busy: planning || Jobs.applying
     property string filter: ""
     // packages the last apply left behind (the CLI's removable); removing them is its own step, in a terminal
     property var leftover: []
@@ -48,7 +49,6 @@ Page {
     }
 
     function load() {
-        error = "";
         hostP.running = true;
         modP.running = true;
         extP.running = true;
@@ -107,7 +107,7 @@ Page {
     }
 
     function startReview() {
-        busy = true;
+        planning = true;
         error = "";
         planP.command = ["overdrive", "--json", "module", "set", ...pendingArgs, "--plan"];
         planP.running = true;
@@ -116,13 +116,11 @@ Page {
     function apply() {
         if (needsRoot) {
             inTerminal(["overdrive", "module", "set", ...pendingArgs]);
-            pending = {};
             review = null;
             return;
         }
-        busy = true;
-        applyP.command = ["overdrive", "--json", "--yes", "module", "set", ...pendingArgs];
-        applyP.running = true;
+        error = "";
+        Jobs.applyModules(["overdrive", "--json", "--yes", "module", "set", ...pendingArgs]);
     }
 
     Component.onCompleted: load()
@@ -146,7 +144,17 @@ Page {
         stdout: StdioCollector {
             onStreamFinished: {
                 const env = root.envelope(text);
-                root.modules = env && env.data ? env.data : [];
+                if (!env || !env.data) {
+                    root.error = "MODULES: " + root.errorsOf(env);
+                    return;
+                }
+                root.modules = env.data;
+                // drop the changes that have happened; cancelled or failed ones stay picked
+                const left = {};
+                for (const m of root.modules)
+                    if (m.id in root.pending && root.pending[m.id] !== (m.state === "enabled"))
+                        left[m.id] = root.pending[m.id];
+                root.pending = left;
             }
         }
     }
@@ -167,7 +175,7 @@ Page {
         stdout: StdioCollector {
             onStreamFinished: {
                 const env = root.envelope(text);
-                root.busy = false;
+                root.planning = false;
                 if (env && env.data && env.data.changes) {
                     const d = env.data;
                     for (const k of ["changes", "turns_on", "turns_off", "packages_to_install", "packages_no_longer_needed", "packages_left_installed", "also", "aur"])
@@ -182,20 +190,16 @@ Page {
         }
     }
 
-    Process {
-        id: applyP
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const env = root.envelope(text);
-                root.busy = false;
-                if (!env || env.exit !== 0)
-                    root.error = root.errorsOf(env) || "the apply stopped (exit " + (env ? env.exit : "?") + ")";
-                else
-                    root.leftover = env.data && env.data.removable ? env.data.removable : [];
-                root.pending = {};
-                root.review = null;
-                root.load();
-            }
+    Connections {
+        target: Jobs
+        function onApplied(output) {
+            const env = root.envelope(output);
+            if (!env || env.exit !== 0)
+                root.error = root.errorsOf(env) || "the apply stopped (exit " + (env ? env.exit : "?") + ")";
+            else
+                root.leftover = env.data && env.data.removable ? env.data.removable : [];
+            root.review = null;
+            root.load();
         }
     }
 
@@ -257,7 +261,7 @@ Page {
                 Button {
                     visible: root.review !== null
                     text: root.busy ? "APPLYING…" : "APPLY"
-                    busy: applyP.running
+                    busy: Jobs.applying
                     primary: true
                     enabled: !root.busy
                     onClicked: root.apply()

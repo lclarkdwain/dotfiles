@@ -1,5 +1,6 @@
 // Scrolling page body for the settings window; children stack in a column
 import QtQuick
+import qs.components
 import qs.services
 import qs.theme
 
@@ -8,15 +9,28 @@ Flickable {
 
     default property alias content: column.data
     property int spacing: 10
-    // the outcome of the page's last action, pinned to the bottom so it shows wherever you scrolled
+    // the page's last action, running or ended, pinned to the top so it shows wherever you scrolled
     property string toast: ""
     property bool toastBad: false
+    property bool toastBusy: false
+    property bool toastHidden: false
+    onToastChanged: toastHidden = false
+    // room at the top for what is pinned there; a page adds its own
+    property real pinned: strip.visible ? strip.height + 8 : 0
+    topMargin: pinned
+    // at the top, make the room visible; further down, leave the reader where they are
+    property real lastPinned: 0
+    onPinnedChanged: {
+        if (contentY <= -lastPinned + 1)
+            contentY = -pinned;
+        lastPinned = pinned;
+    }
     // the page is reading what it shows: a line scans along the top
     property bool loading: false
 
     clip: true
     contentWidth: width
-    contentHeight: column.implicitHeight + 8 + (toast !== "" ? toastBar.height : 0)
+    contentHeight: column.implicitHeight + 8
     boundsBehavior: Flickable.StopAtBounds
 
     Column {
@@ -27,25 +41,7 @@ Flickable {
         spacing: root.spacing
     }
 
-    // scroll position on the right: a faint track, and a thumb that brightens while scrolling
-    Rectangle {
-        visible: root.contentHeight > root.height
-        x: root.width - 2
-        width: 1
-        height: root.height
-        color: Theme.line
-    }
-
-    Rectangle {
-        visible: root.contentHeight > root.height
-        x: root.width - 3
-        y: root.visibleArea.yPosition * root.height
-        width: 3
-        height: root.visibleArea.heightRatio * root.height
-        color: Theme.accent
-        opacity: root.moving ? 0.9 : 0.35
-        Behavior on opacity { NumberAnimation { duration: 250 } }
-    }
+    ScrollThumb { view: root }
 
     Item {
         parent: root
@@ -70,28 +66,62 @@ Flickable {
         }
     }
 
-    Rectangle {
-        id: toastBar
-        parent: root
-        z: 2
-        visible: root.toast !== ""
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.rightMargin: 6
-        height: toastText.implicitHeight + 16
-        color: Theme.mantle
-        border.color: root.toastBad ? Theme.alert : Theme.accent
+    // success leaves on its own; a failure stays until dismissed
+    Timer {
+        interval: 6000
+        running: strip.visible && !root.toastBad && !root.toastBusy
+        onTriggered: root.toastHidden = true
+    }
 
-        Text {
+    Rectangle {
+        id: strip
+
+        readonly property color tone: root.toastBad ? Theme.alert : Theme.accent
+
+        parent: root
+        z: 3
+        visible: root.toast !== "" && !root.toastHidden
+        width: root.width - 12
+        height: Math.max(36, toastText.implicitHeight + 16)
+        color: Theme.mantle
+        border.color: tone
+
+        Rectangle {
+            width: 4
+            height: parent.height
+            color: strip.tone
+            SequentialAnimation on opacity {
+                running: root.toastBusy && strip.visible
+                loops: Animation.Infinite
+                alwaysRunToEnd: true
+                NumberAnimation { to: 0.2; duration: 450 }
+                NumberAnimation { to: 1; duration: 450 }
+            }
+        }
+
+        Txt {
             id: toastText
-            anchors.fill: parent
-            anchors.margins: 8
-            wrapMode: Text.Wrap
-            text: Redact.mask(root.toast)
-            color: root.toastBad ? Theme.alert : Theme.accent
-            font.family: Theme.mono
+            anchors.left: parent.left
+            anchors.leftMargin: 16
+            anchors.right: dismiss.left
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            role: "caption"
             font.pixelSize: 12
+            wrapMode: Text.Wrap
+            maximumLineCount: 10
+            text: (root.toastBusy ? "" : root.toastBad ? "✕ " : "✓ ") + Redact.mask(root.toast)
+            color: strip.tone
+        }
+
+        Button {
+            id: dismiss
+            visible: !root.toastBusy
+            anchors.right: parent.right
+            anchors.rightMargin: 6
+            y: 4
+            text: "DISMISS"
+            onClicked: root.toastHidden = true
         }
     }
 }

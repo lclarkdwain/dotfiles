@@ -48,6 +48,7 @@ Page {
         closeEditor();
     }
     property string status: ""
+    pinned: askFor !== null ? 36 : 0
     // network name after the status, masked while redacting
     property string statusName: ""
 
@@ -170,6 +171,7 @@ Page {
             Button {
                 visible: root.editing !== null && root.editing.id !== ""
                 text: "DELETE"
+                confirm: true
                 danger: true
                 onClicked: {
                     Vpn.remove(root.editing.id);
@@ -219,6 +221,10 @@ Page {
 
                     Connections {
                         target: row.modelData
+                        function onConnectedChanged() {
+                            if (row.modelData.connected && root.statusName === row.modelData.name.toUpperCase())
+                                root.say("");
+                        }
                         function onConnectionFailed(reason) {
                             root.say("FAILED  //  " + ConnectionFailReason.toString(reason).toUpperCase());
                             if (root.secured(row.modelData))
@@ -250,6 +256,7 @@ Page {
                         width: parent.width - 330
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: row.modelData.name + (root.secured(row.modelData) ? "  " : "")
                         color: row.modelData.connected ? Theme.bright : Theme.fg
                         font.family: Theme.text
@@ -291,21 +298,30 @@ Page {
                             visible: row.modelData.known
                             text: "FORGET"
                             danger: true
+                            confirm: true
                             onClicked: row.modelData.forget()
                         }
                     }
                 }
             }
 
+            // pinned: the network asked for may be anywhere in a long list
             Row {
+                parent: root
+                z: 3
                 visible: root.askFor !== null
                 spacing: 8
 
                 Field {
                     id: password
                     width: 320
-                    hint: "PASSWORD"
-                    onVisibleChanged: if (visible) { text = ""; forceActiveFocus(); }
+                    password: true
+                    hint: "PASSWORD FOR " + (root.askFor ? Redact.mask(root.askFor.name.toUpperCase()) : "")
+                    onVisibleChanged: {
+                        text = "";
+                        if (visible)
+                            focusInput();
+                    }
                     onAccepted: connectButton.clicked()
                 }
 

@@ -254,6 +254,7 @@ Scope {
                         Text {
                             width: parent.width
                             elide: Text.ElideRight
+                            textFormat: Text.PlainText
                             text: card.fileName.replace(/\.[^.]+$/, "").toUpperCase()
                             color: card.cur ? Theme.bright : Theme.muted
                             font.family: Theme.ui

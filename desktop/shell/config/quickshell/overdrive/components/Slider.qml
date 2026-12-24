@@ -13,7 +13,10 @@ Item {
     property bool dim: false
     // how far one wheel notch moves it
     property real step: 5
+    // off on scrolling pages, where the wheel must scroll and not change what it passes over
+    property bool wheel: true
     signal moved(real value)
+    signal released
 
     function valueAt(px) {
         return Math.max(0, Math.min(100, px / width * 100));
@@ -37,11 +40,16 @@ Item {
         height: parent.height + 10
         cursorShape: Qt.PointingHandCursor
         preventStealing: true
+        onReleased: slider.released()
         onPressed: m => slider.moved(slider.valueAt(m.x))
         onPositionChanged: m => {
             if (pressed)
                 slider.moved(slider.valueAt(m.x));
         }
-        onWheel: w => slider.moved(Math.max(0, Math.min(100, slider.value + Math.sign(w.angleDelta.y) * slider.step)))
+        onWheel: w => {
+            w.accepted = slider.wheel;
+            if (slider.wheel)
+                slider.moved(Math.max(0, Math.min(100, slider.value + Math.sign(w.angleDelta.y) * slider.step)));
+        }
     }
 }

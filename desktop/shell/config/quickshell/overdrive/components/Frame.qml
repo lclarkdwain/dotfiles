@@ -44,6 +44,7 @@ Item {
             // long titles, such as an app's menu heading, stop short of the subtitle and the header items
             width: Math.min(implicitWidth, root.width - 40 - header.width - (subtitleText.visible ? subtitleText.implicitWidth + 10 : 0))
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: root.title
             color: Theme.head
             font.family: Theme.text
@@ -55,6 +56,7 @@ Item {
         Text {
             id: subtitleText
             visible: root.subtitle !== ""
+            textFormat: Text.PlainText
             text: "// " + root.subtitle
             color: Theme.glitch
             font.family: Theme.mono

@@ -50,6 +50,7 @@ Item {
             Txt {
                 visible: root.text !== ""
                 role: "caption"
+                textFormat: Text.PlainText
                 text: root.text
                 color: root.ink
                 anchors.verticalCenter: parent.verticalCenter

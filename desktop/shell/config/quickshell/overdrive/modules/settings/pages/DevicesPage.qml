@@ -77,6 +77,7 @@ Page {
                     Text {
                         width: parent.width
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: row.modelData.name || row.modelData.address
                         color: row.modelData.connected ? Theme.bright : Theme.fg
                         font.family: Theme.text
@@ -110,6 +111,7 @@ Page {
                     }
 
                     Button {
+                confirm: true
                         visible: row.modelData.paired
                         text: "FORGET"
                         danger: true

@@ -11,7 +11,16 @@ Item {
     property bool primary: false
     property bool enabled: true
     property bool busy: false
+    // asks for a second press within 3 s, for what cannot be undone
+    property bool confirm: false
+    property bool armed: false
     signal clicked
+
+    Timer {
+        id: disarm
+        interval: 3000
+        onTriggered: root.armed = false
+    }
 
     readonly property color edge: danger ? Theme.alert : Theme.accent
 
@@ -35,7 +44,7 @@ Item {
         Text {
             id: label
             anchors.centerIn: parent
-            text: root.text
+            text: root.armed ? "PRESS AGAIN" : root.text
             color: root.danger ? Theme.alert : root.primary || area.containsMouse ? root.edge : Theme.fg
             font.family: Theme.ui
             font.pixelSize: 13
@@ -76,6 +85,14 @@ Item {
         hoverEnabled: true
         enabled: root.enabled && !root.busy
         cursorShape: root.busy ? Qt.BusyCursor : Qt.PointingHandCursor
-        onClicked: root.clicked()
+        onClicked: {
+            if (root.confirm && !root.armed) {
+                root.armed = true;
+                disarm.restart();
+                return;
+            }
+            root.armed = false;
+            root.clicked();
+        }
     }
 }

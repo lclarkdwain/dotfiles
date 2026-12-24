@@ -22,6 +22,7 @@ Page {
     property bool statusBad: false
     toast: status
     toastBad: statusBad
+    toastBusy: busy
     property bool busy: false
 
     function load() {
@@ -47,7 +48,7 @@ Page {
     function errorsOf(env) {
         if (!env)
             return "overdrive gave no answer";
-        return (env.messages || []).filter(m => m.level === "error" || m.level === "warn").map(m => m.text).join("\n");
+        return (env.messages || []).filter(m => m.level === "error" || m.level === "warn").map(m => m.text).join("\n") || "failed (exit " + env.exit + ")";
     }
 
     function quote(s) {
@@ -183,12 +184,14 @@ Page {
 
                     Button {
                         text: "TEST"
+                        busy: bgP.running && bgP.label === "TEST " + alias.modelData.name
                         enabled: !root.busy
                         onClicked: root.background("TEST " + alias.modelData.name, ["ssh", "test", alias.modelData.name])
                     }
 
                     Button {
                         text: "COPY KEY"
+                        busy: bgP.running && bgP.label === "COPY " + alias.modelData.name
                         enabled: !root.busy && !alias.modelData.no_key_file
                         onClicked: root.background("COPY " + alias.modelData.name, ["ssh", "copy", alias.modelData.name])
                     }
@@ -277,6 +280,7 @@ Page {
                     Button {
                         visible: !host.modelData.hashed
                         text: "VERIFY"
+                        busy: bgP.running && bgP.label === "VERIFY " + host.modelData.name
                         enabled: !root.busy
                         onClicked: root.background("VERIFY " + host.modelData.name, ["ssh", "hosts", "verify", host.modelData.name])
                     }
@@ -310,11 +314,13 @@ Page {
                 }
 
                 Button {
-                    text: root.busy ? "LOADING…" : "LOAD"
-                    busy: root.busy
+                    text: githubP.running ? "LOADING…" : "LOAD"
+                    busy: githubP.running
                     enabled: !root.busy
                     onClicked: {
                         root.busy = true;
+                        root.statusBad = false;
+                        root.status = "READING THE KEYS ON GITHUB…";
                         githubP.command = ["overdrive", "--json", "ssh", "github", ...(account.text.trim() ? ["--account", account.text.trim()] : [])];
                         githubP.running = true;
                     }
@@ -348,7 +354,7 @@ Page {
 
         SettingRow {
             label: !root.server ? "SERVER MODE" : root.server.installed ? "SERVER MODE : SSHD " + root.server.sshd.toUpperCase() : "SERVER MODE : OFF"
-            description: !root.server ? "Reading…" : (root.server.installed ? (root.server.reachable ? "Reachable now, on a home network." : "Not reachable now: no home network is up.") : root.server.names_module ? "Names only: this machine finds others by name.local, nobody can log in." : "Turn on system/optional/mdns (names) or system/optional/sshd (server mode) on the OVERDRIVE page.") + (root.server.names_module ? "\nNames (.local): " + (root.server.mdns_names ? "on" : "off") : "") + (root.server.laptop && root.server.installed ? "\nThis is a laptop: server mode is meant for a machine that stays home." : "")
+            description: !root.server ? "Reading…" : (root.server.installed ? (root.server.reachable ? "Reachable now, on a home network." : "Not reachable now: no home network is up.") : root.server.names_module ? "Names only: this machine finds others by name.local, nobody can log in." : "Turn on system/optional/mdns (names) or system/optional/sshd (server mode) on the MODULES page.") + (root.server.names_module ? "\nNames (.local): " + (root.server.mdns_names ? "on" : "off") : "") + (root.server.laptop && root.server.installed ? "\nThis is a laptop: server mode is meant for a machine that stays home." : "")
 
             Row {
                 spacing: 8
@@ -356,12 +362,14 @@ Page {
                 Button {
                     visible: root.server !== null && root.server.names_module && !root.server.mdns_names
                     text: "NAMES ON"
+                    enabled: !root.busy
                     onClicked: root.background("NAMES ON", ["--yes", "ssh", "server", "names"])
                 }
 
                 Button {
                     visible: root.server !== null && root.server.installed
                     text: "CHECK SSHD"
+                    enabled: !root.busy
                     onClicked: root.background("CHECK SSHD", ["ssh", "server", "check"])
                 }
 
@@ -387,6 +395,7 @@ Page {
 
                 Button {
                     text: net.modelData.home ? "NOT HOME" : "MARK HOME"
+                    enabled: !root.busy
                     onClicked: root.background(net.modelData.home ? "NOT HOME" : "MARK HOME", ["--yes", "ssh", "server", "home", net.modelData.home ? "remove" : "add", net.modelData.uuid])
                 }
             }

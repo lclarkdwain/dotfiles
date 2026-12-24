@@ -76,6 +76,7 @@ Item {
         }
 
         Flickable {
+            id: navView
             anchors.top: navHead.bottom
             anchors.topMargin: Tokens.s4
             anchors.bottom: closeHint.top
@@ -84,6 +85,8 @@ Item {
             clip: true
             contentHeight: list.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
+
+            ScrollThumb { view: navView }
 
             Column {
                 id: list

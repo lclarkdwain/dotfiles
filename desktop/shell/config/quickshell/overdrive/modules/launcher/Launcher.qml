@@ -585,6 +585,7 @@ Scope {
                                 y: 7
                                 width: parent.width - 170
                                 elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: row.modelData.kind === "clip" ? Redact.mask(row.modelData.name.replace(/\s+/g, " ")) : win.scrambled(row.modelData.name)
                                 color: row.cur ? Theme.bright : Theme.fg
                                 font.family: Theme.ui
@@ -597,6 +598,7 @@ Scope {
                                 y: 29
                                 width: parent.width - 170
                                 elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: row.isApp ? (row.modelData.entry.genericName || win.codeOf(row.modelData.entry)) : row.modelData.kind === "cmd" ? row.modelData.cmd.sub : row.modelData.kind === "clip" ? "CLIPBOARD HISTORY" : (row.modelData.sub || "")
                                 color: Theme.muted
                                 font.family: Theme.ui
@@ -668,6 +670,7 @@ Scope {
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: !panel.cur ? "" : panel.cur.kind === "clip" ? Redact.mask(panel.cur.name) : panel.cur.kind === "emoji" ? panel.cur.char + "  " + panel.cur.name : panel.cur.name
                         color: Theme.head
                         font.family: Theme.text
@@ -681,6 +684,7 @@ Scope {
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: !panel.cur ? "" : panel.cur.kind === "app" ? (panel.cur.entry.comment || "") : panel.cur.kind === "cmd" ? panel.cur.cmd.sub : panel.cur.kind === "clip" ? "" : (panel.cur.sub || "")
                         color: Theme.fg
                         font.family: Theme.ui
@@ -723,6 +727,7 @@ Scope {
                                 required property int index
                                 width: index % 2 === 0 ? 76 : 228
                                 elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: modelData.t
                                 color: modelData.c
                                 font.family: modelData.mono ? Theme.mono : Theme.ui
@@ -815,6 +820,7 @@ Scope {
                                     width: parent.width - 8
                                     horizontalAlignment: Text.AlignHCenter
                                     elide: Text.ElideRight
+                                    textFormat: Text.PlainText
                                     text: tile.modelData.name
                                     color: tileArea.containsMouse ? Theme.bright : Theme.fg
                                     font.family: Theme.ui

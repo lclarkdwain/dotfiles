@@ -41,6 +41,7 @@ Page {
             width: parent.width - 190
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: dev.modelData.description || dev.modelData.nickname || dev.modelData.name
             color: dev.current ? Theme.bright : Theme.fg
             font.family: Theme.text
@@ -78,6 +79,7 @@ Page {
                 spacing: 10
 
                 Slider {
+                    wheel: false
                     width: 260
                     height: 14
                     count: 30
@@ -113,6 +115,7 @@ Page {
                 spacing: 10
 
                 Slider {
+                    wheel: false
                     width: 260
                     height: 14
                     count: 30
@@ -151,6 +154,7 @@ Page {
                     spacing: 10
 
                     Slider {
+                        wheel: false
                         width: 260
                         height: 14
                         count: 30

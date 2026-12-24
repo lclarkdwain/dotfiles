@@ -3,6 +3,7 @@ import QtQuick
 import qs.theme
 
 Text {
+    textFormat: Text.PlainText
     color: Theme.muted
     elide: Text.ElideRight
     font.family: Theme.mono

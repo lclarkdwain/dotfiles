@@ -3,6 +3,7 @@ import QtQuick
 import qs.theme
 
 Text {
+    textFormat: Text.PlainText
     color: Theme.head
     topPadding: 8
     font.family: Theme.mono
