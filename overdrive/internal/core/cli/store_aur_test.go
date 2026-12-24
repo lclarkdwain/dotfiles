@@ -1,0 +1,200 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"overdrive/internal/core/root"
+	"overdrive/internal/core/run"
+	"overdrive/internal/core/store"
+	"overdrive/internal/core/update"
+)
+
+// aurSandbox has brave-bin on the AUR, and a paru that installs it.
+func aurSandbox(t *testing.T) (sb string, f *run.Fake, calls *[]string) {
+	sb, f, calls = storeSandbox(t)
+	f.Paths = map[string]bool{"paru": true}
+	prev := store.AURGet
+	store.AURGet = func(context.Context, string) ([]byte, error) {
+		return []byte(`{"results":[{"Name":"brave-bin","PackageBase":"brave","Version":"2-1","Description":"Web browser","Maintainer":"brave","NumVotes":3}]}`), nil
+	}
+	inner := stepExec
+	stepExec = func(env *Env, argv []string, capture bool) (string, error) {
+		line := strings.Join(argv, " ")
+		if strings.HasPrefix(line, "paru -S") && f.Errors[line] == nil {
+			f.Outputs["pacman -Q"] = "bash 5-1\nbrave-bin 2-1\n"
+		}
+		return inner(env, argv, capture)
+	}
+	t.Cleanup(func() { stepExec, store.AURGet = inner, prev })
+	f.Outputs["git -C "+filepath.Join(sb, "home/.cache/paru/clone/brave")+" rev-parse --verify --quiet AUR_SEEN^{commit}"] = "abc123\n"
+	for _, op := range []string{"-Qi", "-Si"} {
+		f.Outputs["env LC_ALL=C pacman "+op+" -- brave-bin"] = "Name            : brave-bin\nDescription     : Web browser\n"
+	}
+	f.Outputs["pacman -Ql -- brave-bin"] = ""
+	return sb, f, calls
+}
+
+func aurReceipts(t *testing.T, sb string) []store.Receipt {
+	t.Helper()
+	r, err := store.ReadReceipts(filepath.Join(sb, "home/.local/state/overdrive/store.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestAURInstallAndRemove(t *testing.T) {
+	sb, f, calls := aurSandbox(t)
+	for _, c := range []struct {
+		terminal bool
+		args     []string
+		code     int
+	}{
+		{false, []string{"store", "install", "aur:brave-bin"}, ExitRefused},
+		{true, []string{"--yes", "store", "install", "aur:brave-bin"}, ExitRefused},
+		{true, []string{"store", "install", "aur:brave-bin", "--review", "x"}, ExitUsage},
+		{true, []string{"store", "install", "aur:brave-bin", "--plan"}, ExitOK},
+	} {
+		withTerminal(t, c.terminal)
+		if code, _, errOut := runCLI(t, append([]string{"--root", sb}, c.args...)...); code != c.code {
+			t.Errorf("%v: exit %d: %s", c.args, code, errOut)
+		}
+	}
+	f.Outputs["pacman -Qu"] = "bash 5-1 -> 6-1\n"
+	if code, _, errOut := runCLI(t, "--root", sb, "store", "install", "aur:brave-bin"); code != ExitRefused || !strings.Contains(errOut, "update --system") {
+		t.Errorf("pending upgrades: exit %d: %s", code, errOut)
+	}
+	f.Outputs["pacman -Qu"] = ""
+	if len(*calls) != 0 {
+		t.Fatalf("paru ran: %v", *calls)
+	}
+	install := "paru -S --review --needed aur/brave-bin"
+	f.Errors[install] = &run.ExitError{Cmd: "paru", Code: 1}
+	if code, _, _ := runCLI(t, "--root", sb, "store", "install", "aur:brave-bin"); code != ExitFailed || len(aurReceipts(t, sb)) != 0 {
+		t.Errorf("a refused build: exit %d, receipts %v", code, aurReceipts(t, sb))
+	}
+	delete(f.Errors, install)
+	if code, _, errOut := runCLI(t, "--root", sb, "store", "install", "aur:brave-bin"); code != ExitOK || !strings.Contains(errOut, "Enter alone means yes") {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if r := aurReceipts(t, sb); len(r) != 1 || r[0].Source != store.AUR || r[0].Maintainer != "brave" || r[0].Commit != "abc123" || r[0].Adopted {
+		t.Errorf("receipt %+v", r)
+	}
+	if _, out, _ := runCLI(t, "--root", sb, "store", "list"); !strings.Contains(out, "aur:brave-bin 2-1") {
+		t.Errorf("list: %s", out)
+	}
+	if code, _, _ := runCLI(t, "--root", sb, "store", "remove", "brave-bin"); code != ExitRefused {
+		t.Errorf("removing it as an Arch app: exit %d", code)
+	}
+	runCLI(t, "--root", sb, "store", "remove", "aur:brave-bin")
+	if got := (*calls)[len(*calls)-1]; got != "sudo pacman -Rns -- brave-bin" {
+		t.Errorf("remove ran %s", got)
+	}
+}
+
+func TestStoreAdopt(t *testing.T) {
+	sb, f, calls := aurSandbox(t)
+	withTerminal(t, true)
+	adopt := func() (int, string) {
+		code, _, errOut := runCLI(t, "--root", sb, "store", "adopt", "aur:brave-bin")
+		return code, errOut
+	}
+	if code, errOut := adopt(); code != ExitRefused || !strings.Contains(errOut, "not installed") {
+		t.Errorf("not installed: exit %d: %s", code, errOut)
+	}
+	f.Outputs["pacman -Q"], f.Outputs["pacman -Qmq"] = "bash 5-1\nbrave-bin 1-1\n", "other\n"
+	if code, errOut := adopt(); code != ExitRefused || !strings.Contains(errOut, "Arch repositories") {
+		t.Errorf("a repository package: exit %d: %s", code, errOut)
+	}
+	f.Outputs["pacman -Qmq"] = "brave-bin\n"
+	// nobody answers the question, which is not a yes
+	if code, _ := adopt(); code != ExitRefused || len(aurReceipts(t, sb)) != 0 {
+		t.Errorf("unanswered: exit %d, %v", code, aurReceipts(t, sb))
+	}
+	if got := *calls; len(got) != 1 || got[0] != "paru -G --print aur/brave-bin" {
+		t.Errorf("ran %v", got)
+	}
+	roots, err := root.Resolve(sb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prevTTY := IsTTY
+	IsTTY = func(any) bool { return true }
+	t.Cleanup(func() { IsTTY = prevTTY })
+	var out, errOut bytes.Buffer
+	env := &Env{Ctx: context.Background(), Global: &Global{}, Roots: roots, Run: f, Stdin: strings.NewReader("y\n"), Stdout: &out, Stderr: &errOut, Out: newOutput("store", &Global{}, &out, &errOut)}
+	if code := storeAdopt(env, []string{"aur:brave-bin"}); code != ExitOK {
+		t.Fatalf("adopt: exit %d: %s", code, errOut.String())
+	}
+	if r := aurReceipts(t, sb); len(r) != 1 || !r[0].Adopted || r[0].Version != "1-1" || r[0].Maintainer != "brave" {
+		t.Errorf("receipt %+v", r)
+	}
+	if code, _, _ := runCLI(t, "--root", sb, "store", "adopt", "brave-bin"); code != ExitUsage {
+		t.Errorf("without a source: exit %d", code)
+	}
+}
+
+func TestUpdateStoreAUR(t *testing.T) {
+	sb, f, calls := aurSandbox(t)
+	path := filepath.Join(sb, "home/.local/state/overdrive/store.json")
+	maintainers := map[string]string{"brave-bin": "brave", "zed-bin": "mallory", "ok-bin": "me"}
+	prev := update.FetchMaintainers
+	update.FetchMaintainers = func(context.Context, []string) (map[string]string, error) { return maintainers, nil }
+	t.Cleanup(func() { update.FetchMaintainers = prev })
+	pending := []update.Pkg{{Name: "brave-bin"}, {Name: "zed-bin"}, {Name: "gone-bin"}, {Name: "ok-bin"}, {Name: "stranger"}}
+	step := func(yes bool) (built []string, rest int, said string) {
+		t.Helper()
+		if err := store.WriteReceipts(path, []store.Receipt{
+			{Source: store.AUR, Name: "brave-bin", Maintainer: "brave", Commit: "old"}, {Source: store.AUR, Name: "zed-bin", Maintainer: "alice"},
+			{Source: store.AUR, Name: "gone-bin", Maintainer: "g"}, {Source: store.AUR, Name: "ok-bin", Maintainer: "me"}}); err != nil {
+			t.Fatal(err)
+		}
+		*calls = nil
+		roots, err := root.Resolve(sb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var errOut bytes.Buffer
+		g := &Global{Yes: yes}
+		env := &Env{Ctx: context.Background(), Global: g, Roots: roots, Run: f, Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &errOut, Out: newOutput("update", g, io.Discard, &errOut)}
+		p := env.updatePaths()
+		mine, others := env.storeAUR(pending)
+		env.updateStoreAUR(&updateRun{env: env, paths: p, prog: update.NewProgress(p.progress, update.LaneSystem, 6, time.Now)}, mine)
+		for _, c := range *calls {
+			built = append(built, c[strings.LastIndex(c, "/")+1:])
+		}
+		return built, len(others), errOut.String()
+	}
+	withTerminal(t, false)
+	if built, rest, said := step(false); len(built) != 0 || rest != 1 || !strings.Contains(said, "in a terminal") {
+		t.Errorf("no terminal: built %v, rest %d: %s", built, rest, said)
+	}
+	withTerminal(t, true)
+	if built, _, _ := step(true); len(built) != 0 {
+		t.Errorf("--yes built %v", built)
+	}
+	// one that fails does not stop the next; a new maintainer waits for a typed yes
+	f.Errors["env SNAP_PAC_SKIP=y paru --sudoflags --preserve-env=SNAP_PAC_SKIP -S --review aur/brave-bin"] = &run.ExitError{Cmd: "paru", Code: 1}
+	built, _, said := step(false)
+	if strings.Join(built, " ") != "brave-bin ok-bin" || !strings.Contains(said, "maintained by alice when you approved it; now by mallory") || !strings.Contains(said, "gone-bin is no longer on the AUR") {
+		t.Errorf("built %v: %s", built, said)
+	}
+	if r := aurReceipts(t, sb); r[0].Commit != "old" || r[1].Maintainer != "alice" {
+		t.Errorf("a refused update changed its receipt: %+v", r)
+	}
+	delete(f.Errors, "env SNAP_PAC_SKIP=y paru --sudoflags --preserve-env=SNAP_PAC_SKIP -S --review aur/brave-bin")
+	step(false)
+	if r := aurReceipts(t, sb); r[0].Commit != "abc123" {
+		t.Errorf("the approved commit was not kept: %+v", r[0])
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Error(err)
+	}
+}

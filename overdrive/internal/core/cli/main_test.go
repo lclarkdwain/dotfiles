@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"overdrive/internal/core/store"
 	"overdrive/internal/core/update"
 )
 
@@ -31,6 +32,7 @@ func TestMain(m *testing.M) {
 	update.FetchMaintainers = func(context.Context, []string) (map[string]string, error) {
 		return nil, errors.New("tests do not reach the AUR")
 	}
+	store.AURGet = func(context.Context, string) ([]byte, error) { return nil, errors.New("tests do not reach the AUR") }
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

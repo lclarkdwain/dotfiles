@@ -85,7 +85,7 @@ func (env *Env) updatePaths() updatePaths {
 
 func cmdUpdate(env *Env, args []string) int {
 	fs := env.Flags("update")
-	system := fs.Bool("system", false, "the Arch lane: news, pacman -Syu, trusted AUR upgrades, the store's Flatpak apps, post-checks")
+	system := fs.Bool("system", false, "the Arch lane: news, pacman -Syu, trusted AUR upgrades, the store's AUR and Flatpak apps, post-checks")
 	check := fs.Bool("check", false, "only count what is pending (exit 0, or 3 if anything is)")
 	ackNews := fs.Bool("ack-news", false, "mark the unread Arch news shown as read")
 	rebuildAll := fs.Bool("rebuild-all", false, "rebuild and reinstall every package, not only those whose version moved")
@@ -390,6 +390,7 @@ func updateSystem(env *Env, s *setup, ackNews bool) int {
 	pend := update.Check(env.Ctx, env.Run, update.Pending{})
 	aur, untrusted := update.SplitTrusted(pend.AUR, func(n string) bool { _, ok := trust[n]; return ok })
 	o.Printf("%d repo upgrades, %d AUR (%d on the trust list)\n", pend.RepoCount, pend.AURCount, len(aur))
+	reviewed, untrusted := env.storeAUR(untrusted)
 	for _, p := range untrusted {
 		o.Note("warn", "%s %s → %s is not on the AUR trust list; not built", p.Name, p.From, p.To)
 	}
@@ -452,6 +453,7 @@ func updateSystem(env *Env, s *setup, ackNews bool) int {
 			return u.finish(ExitFailed, "paru: "+err.Error())
 		}
 	}
+	env.updateStoreAUR(u, reviewed)
 	env.updateFlatpaks(u)
 	u.prog.Set(update.PhasePostChecks, "Checking the result")
 	env.postChecks()

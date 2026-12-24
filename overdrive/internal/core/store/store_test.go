@@ -80,7 +80,7 @@ func TestPlanRefusesPendingUpgrades(t *testing.T) {
 }
 
 func TestNames(t *testing.T) {
-	for _, bad := range []string{"", "-Syu", "extra/krita", "https://x/y.pkg", "a b", "krita>=1", "a\nb", "aur:krita", "arch:", "../x"} {
+	for _, bad := range []string{"", "-Syu", "extra/krita", "https://x/y.pkg", "a b", "krita>=1", "a\nb", "snap:krita", "arch:", "../x"} {
 		if _, _, err := ParseRef(bad); err == nil {
 			t.Errorf("ParseRef(%q) passed", bad)
 		}
@@ -174,7 +174,7 @@ func TestReceipts(t *testing.T) {
 		t.Fatalf("missing file: %v, %v", r, err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	apps := []Receipt{{Arch, "krita", "1", now}, {Arch, "gone", "1", now}}
+	apps := []Receipt{{Source: Arch, Name: "krita", Version: "1", Installed: now}, {Source: Arch, Name: "gone", Version: "1", Installed: now}}
 	if err := WriteReceipts(path, apps); err != nil {
 		t.Fatal(err)
 	}

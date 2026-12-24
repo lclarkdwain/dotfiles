@@ -61,7 +61,7 @@ func MakePlan(ctx context.Context, r run.Runner, name string) (*Plan, error) {
 	if _, ok := installed[name]; ok {
 		return nil, ErrInstalled
 	}
-	if err := checkPending(ctx, r); err != nil {
+	if err := CheckPending(ctx, r); err != nil {
 		return nil, err
 	}
 	out, err := r.Output(ctx, "pacman", "-S", "--print", "--needed", "--print-format", printFormat, "--", name)
@@ -125,7 +125,8 @@ func Installed(ctx context.Context, r run.Runner) (map[string]string, error) {
 	return m, nil
 }
 
-func checkPending(ctx context.Context, r run.Runner) error {
+// CheckPending is ErrPending while pacman has upgrades waiting.
+func CheckPending(ctx context.Context, r run.Runner) error {
 	out, err := r.Output(ctx, "pacman", "-Qu")
 	// exit 1 with no output means nothing is pending
 	var ee *run.ExitError

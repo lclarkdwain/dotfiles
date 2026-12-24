@@ -29,9 +29,11 @@ type App struct {
 	// Verified: Flathub knows it comes from the app's own makers. Always false for Arch packages.
 	Verified bool `json:"verified"`
 	// From the catalog, or "": the icon's file, and the desktop entry the app starts from.
-	Icon     string `json:"icon"`
-	Desktop  string `json:"desktop"`
+	Icon     string    `json:"icon"`
+	Desktop  string    `json:"desktop"`
+	AUR      *AURFacts `json:"aur,omitempty"`
 	url      string
+	license  string
 	ref      string // Flatpak's app/ID/arch/branch
 	keywords string
 }
@@ -118,23 +120,25 @@ func searchCatalog(lists syncLists, catalog []App, words []string) ([]App, error
 // rank sorts by where the words match: the whole name, its start, inside it, then elsewhere.
 func rank(apps []App, words []string) {
 	q := strings.ToLower(strings.Join(words, " "))
-	score := func(a App) int {
-		best := 3
-		for _, n := range []string{strings.ToLower(a.Name), strings.ToLower(a.Title)} {
-			switch {
-			case n == q:
-				best = 0
-			case strings.HasPrefix(n, q):
-				best = min(best, 1)
-			case strings.Contains(n, q):
-				best = min(best, 2)
-			}
-		}
-		return best
-	}
 	slices.SortStableFunc(apps, func(a, b App) int {
-		return cmp.Or(cmp.Compare(score(a), score(b)), cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)))
+		return cmp.Or(cmp.Compare(matchScore(a, q), matchScore(b, q)), cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)))
 	})
+}
+
+// matchScore is 0 for the whole name, then 1 for its start, 2 for inside it and 3 for elsewhere.
+func matchScore(a App, q string) int {
+	best := 3
+	for _, n := range []string{strings.ToLower(a.Name), strings.ToLower(a.Title)} {
+		switch {
+		case n == q:
+			best = 0
+		case strings.HasPrefix(n, q):
+			best = min(best, 1)
+		case strings.Contains(n, q):
+			best = min(best, 2)
+		}
+	}
+	return best
 }
 
 // readCatalog reads the apps in dir's *.xml.gz; nil without an error when there are none.

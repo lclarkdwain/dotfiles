@@ -45,8 +45,9 @@ func (env *Env) searchFlathub(words []string) <-chan hubResult {
 	return found
 }
 
-func archOnly(installed map[string]string) map[string]map[string]string {
-	return map[string]map[string]string{store.Arch: installed}
+// byPacman is the installed packages for both sources pacman installs from.
+func byPacman(installed map[string]string) map[string]map[string]string {
+	return map[string]map[string]string{store.Arch: installed, store.AUR: installed}
 }
 
 // storeInstalledApps is what each source has installed; no entry for a source that is not there.
@@ -55,7 +56,7 @@ func (env *Env) storeInstalledApps() (map[string]map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	all := archOnly(arch)
+	all := byPacman(arch)
 	if f := env.flatpaks(); f.Available() {
 		if all[store.Flatpak], _, err = f.Installed(env.Ctx); err != nil {
 			return nil, err

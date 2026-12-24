@@ -114,7 +114,7 @@ func TestStoreInstallRefusals(t *testing.T) {
 		{"rustup", "in a terminal", ExitRefused},
 		{"bash", "already installed", ExitOK},
 		{"extra/krita", "not a package name", ExitUsage},
-		{"aur:krita", "unknown source", ExitUsage},
+		{"snap:krita", "unknown source", ExitUsage},
 	} {
 		if code, _, errOut := runCLI(t, "--root", sb, "--yes", "store", "install", c.app); code != c.code || !strings.Contains(errOut, c.why) {
 			t.Errorf("%s: exit %d: %s", c.app, code, errOut)

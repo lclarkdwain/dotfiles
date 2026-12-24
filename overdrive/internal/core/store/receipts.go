@@ -19,6 +19,11 @@ type Receipt struct {
 	Name      string    `json:"name"`
 	Version   string    `json:"version"` // as installed; updates do not touch it
 	Installed time.Time `json:"installed"`
+	// AUR only: who maintained it and which commit of its build script was approved last.
+	Maintainer string `json:"maintainer,omitempty"`
+	Commit     string `json:"commit,omitempty"`
+	// Adopted: it was here before the store, which took it over at the time in Installed.
+	Adopted bool `json:"adopted,omitempty"`
 }
 
 type receiptFile struct {

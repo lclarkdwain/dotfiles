@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -81,11 +82,14 @@ type Fake struct {
 	Errors  map[string]error
 	Paths   map[string]bool
 	Calls   []string
+	mu      sync.Mutex // the store searches its sources at the same time
 }
 
 func (f *Fake) Output(_ context.Context, name string, args ...string) (string, error) {
 	key := strings.Join(append([]string{name}, args...), " ")
+	f.mu.Lock()
 	f.Calls = append(f.Calls, key)
+	f.mu.Unlock()
 	if err, ok := f.Errors[key]; ok {
 		return f.Outputs[key], err
 	}

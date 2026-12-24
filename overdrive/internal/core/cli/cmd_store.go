@@ -15,11 +15,11 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "store", Summary: "find, install and remove apps (search, info, install, remove, list, refresh)", Run: cmdStore})
+	Register(Command{Name: "store", Summary: "find, install and remove apps (search, info, install, remove, list, refresh, adopt)", Run: cmdStore})
 }
 
 func cmdStore(env *Env, args []string) int {
-	subs := []string{"search", "info", "install", "remove", "list", "refresh"}
+	subs := []string{"search", "info", "install", "remove", "list", "refresh", "adopt"}
 	if len(args) == 0 {
 		return UnknownSub(env, "store", args, subs...)
 	}
@@ -36,6 +36,8 @@ func cmdStore(env *Env, args []string) int {
 		return storeList(env, args[1:])
 	case "refresh":
 		return storeRefresh(env, args[1:])
+	case "adopt":
+		return storeAdopt(env, args[1:])
 	}
 	return UnknownSub(env, "store", args, subs...)
 }
@@ -70,9 +72,9 @@ func (env *Env) storeLock() (func(), int) {
 	return unlock, ExitOK
 }
 
-// covering maps each package a module installs to that module, an enabled one first. A module
-// that does not fit this hardware covers nothing.
-func (env *Env) covering(s *setup) (map[string]moduleRow, error) {
+// covering maps each package of a source that a module installs to that module, an enabled one
+// first. A module that does not fit this hardware covers nothing.
+func (env *Env) covering(s *setup, source string) (map[string]moduleRow, error) {
 	rows, err := env.moduleRows(s)
 	if err != nil {
 		return nil, err
@@ -82,7 +84,11 @@ func (env *Env) covering(s *setup) (map[string]moduleRow, error) {
 		if r.State == "filtered" {
 			continue
 		}
-		for _, p := range s.repo.Modules[r.ID].Packages.Repo {
+		names := s.repo.Modules[r.ID].Packages.Repo
+		if source == store.AUR {
+			names = s.repo.Modules[r.ID].Packages.AUR
+		}
+		for _, p := range names {
 			if have, ok := by[p]; !ok || (have.State != "enabled" && r.State == "enabled") {
 				by[p] = r
 			}
@@ -92,12 +98,12 @@ func (env *Env) covering(s *setup) (map[string]moduleRow, error) {
 }
 
 // storeSetup loads the modules, which decide what the store leaves alone.
-func (env *Env) storeSetup() (map[string]moduleRow, int) {
+func (env *Env) storeSetup(source string) (map[string]moduleRow, int) {
 	s, code := env.load(false, true)
 	if s == nil {
 		return nil, env.Out.Finish(code, nil)
 	}
-	by, err := env.covering(s)
+	by, err := env.covering(s, source)
 	if err != nil {
 		return nil, env.storeFail(ExitFailed, "%v", err)
 	}
@@ -112,7 +118,7 @@ type storeRow struct {
 func storeSearch(env *Env, args []string) int {
 	fs := env.Flags("store search")
 	all := fs.Bool("all", false, "any Arch package, not only apps")
-	source := fs.String("source", "", "only arch or flatpak (default: both)")
+	source := fs.String("source", "", "arch, flatpak or aur (default: arch and flatpak)")
 	limit := fs.Int("limit", 50, "show at most this many (0: all)")
 	if code, ok := Parse(fs, reorderFlags(fs, args)); !ok {
 		return code
@@ -122,24 +128,38 @@ func storeSearch(env *Env, args []string) int {
 		fmt.Fprintln(env.Errw(), "overdrive store search: give the words to look for, and a --limit of 0 or more")
 		return ExitUsage
 	}
-	if *source != "" && *source != store.Arch && *source != store.Flatpak || *all && *source == store.Flatpak {
-		fmt.Fprintln(env.Errw(), "overdrive store search: --source is arch or flatpak, and --all is only for arch")
+	if !slices.Contains([]string{"", store.Arch, store.Flatpak, store.AUR}, *source) || *all && *source != "" && *source != store.Arch {
+		fmt.Fprintln(env.Errw(), "overdrive store search: --source is arch, flatpak or aur, and --all is only for arch")
 		return ExitUsage
 	}
-	by, code := env.storeSetup()
+	modulesOf := store.Arch
+	if *source == store.AUR {
+		modulesOf = store.AUR
+	}
+	by, code := env.storeSetup(modulesOf)
 	if by == nil {
 		return code
 	}
 	o := env.Out
 	hub := hubResult{state: "off"}
 	flat := make(<-chan hubResult)
-	withFlathub := *source != store.Arch && !*all
+	withFlathub := (*source == "" || *source == store.Flatpak) && !*all
 	if withFlathub {
 		flat = env.searchFlathub(words)
 	}
 	var found []store.App
 	apps := true
-	if *source != store.Flatpak {
+	switch *source {
+	case store.Flatpak:
+	case store.AUR:
+		installed, err := store.Installed(env.Ctx, env.Run)
+		if err == nil {
+			found, err = store.SearchAUR(env.Ctx, words, installed)
+		}
+		if err != nil {
+			return env.storeFail(ExitFailed, "%v", err)
+		}
+	default:
 		var err error
 		if found, apps, err = store.Search(env.Ctx, env.Run, env.catalogDir(), words, *all); err != nil {
 			return env.storeFail(ExitFailed, "%v", err)
@@ -169,7 +189,7 @@ func storeSearch(env *Env, args []string) int {
 	rows := []storeRow{}
 	for _, a := range found {
 		row := storeRow{App: a}
-		if a.Source == store.Arch {
+		if a.Source != store.Flatpak {
 			row.Module = by[a.Name].ID
 		}
 		rows = append(rows, row)
@@ -190,6 +210,9 @@ func storeSearch(env *Env, args []string) int {
 			if a.Verified {
 				about = "flatpak, verified"
 			}
+		}
+		if a.AUR != nil {
+			about += ", " + aurStanding(a.AUR)
 		}
 		o.Printf("%s %s%s\n    %s\n", title, o.paint(dim, about), tag, a.Summary)
 	}
@@ -228,7 +251,9 @@ type storeDetails struct {
 	BlockedBy string `json:"blocked_by,omitempty"`
 	// Flatpak only: known to come from the app's own makers, and what it may do outside its sandbox.
 	Verified    bool               `json:"verified"`
-	Permissions []store.Permission `json:"permissions"` // null for an Arch app, which has no sandbox
+	AUR         *store.AURFacts    `json:"aur,omitempty"`
+	Trusted     bool               `json:"trusted,omitempty"` // on an AUR trust list, so update --system builds it anyway
+	Permissions []store.Permission `json:"permissions"`       // null for an Arch app, which has no sandbox
 }
 
 // oneApp parses a verb's flags and its single app.
@@ -260,7 +285,10 @@ func storeInfo(env *Env, args []string) int {
 	if source == store.Flatpak {
 		return env.flatpakInfo(name)
 	}
-	by, code := env.storeSetup()
+	if source == store.AUR {
+		return env.aurInfo(name)
+	}
+	by, code := env.storeSetup(source)
 	if by == nil {
 		return code
 	}
@@ -376,7 +404,10 @@ func storeInstall(env *Env, args []string) int {
 	if source == store.Flatpak {
 		return env.flatpakInstall(name, planOnly, review)
 	}
-	by, code := env.storeSetup()
+	if source == store.AUR {
+		return env.aurInstall(name, planOnly, review)
+	}
+	by, code := env.storeSetup(source)
 	if by == nil {
 		return code
 	}
@@ -477,7 +508,7 @@ func storeRemove(env *Env, args []string) int {
 	if source == store.Flatpak {
 		return env.flatpakRemove(name)
 	}
-	by, code := env.storeSetup()
+	by, code := env.storeSetup(source)
 	if by == nil {
 		return code
 	}
@@ -494,7 +525,7 @@ func storeRemove(env *Env, args []string) int {
 	if err != nil {
 		return env.storeFail(ExitFailed, "%v", err)
 	}
-	if receiptIndex(store.Present(receipts, archOnly(installed)), store.Arch, name) < 0 {
+	if receiptIndex(store.Present(receipts, byPacman(installed)), source, name) < 0 {
 		return env.storeFail(ExitRefused, "%s was not installed by the store, so it does not remove it", name)
 	}
 	if m := by[name]; m.State == "enabled" {
@@ -515,7 +546,7 @@ func storeRemove(env *Env, args []string) int {
 	if installed, err = store.Installed(env.Ctx, env.Run); err != nil {
 		return env.storeFail(ExitFailed, "%v", err)
 	}
-	if err := store.WriteReceipts(env.receiptsPath(), store.Present(receipts, archOnly(installed))); err != nil {
+	if err := store.WriteReceipts(env.receiptsPath(), store.Present(receipts, byPacman(installed))); err != nil {
 		return env.storeFail(ExitFailed, "%v", err)
 	}
 	env.Out.Printf("removed %s; files it wrote in your home directory stay\n", name)
@@ -557,11 +588,12 @@ func storeList(env *Env, args []string) int {
 		for _, r := range present {
 			names[r.Source] = append(names[r.Source], r.Name)
 		}
-		shown, err := store.Shown(env.Ctx, env.Run, env.catalogDir(), names[store.Arch])
+		pkgs := slices.Concat(names[store.Arch], names[store.AUR])
+		shown, err := store.Shown(env.Ctx, env.Run, env.catalogDir(), pkgs)
 		if err != nil {
 			return env.storeFail(ExitFailed, "%v", err)
 		}
-		entries, err := store.DesktopEntries(env.Ctx, env.Run, env.Roots.SysPath, names[store.Arch])
+		entries, err := store.DesktopEntries(env.Ctx, env.Run, env.Roots.SysPath, pkgs)
 		if err != nil {
 			return env.storeFail(ExitFailed, "%v", err)
 		}

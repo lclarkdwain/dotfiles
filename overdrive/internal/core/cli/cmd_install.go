@@ -313,7 +313,7 @@ func enabled(res *manifest.Resolution, id string) bool {
 }
 
 // isTTY asks the terminal driver: /dev/null is a character device too, but not a terminal.
-func IsTTY(r any) bool {
+var IsTTY = func(r any) bool {
 	f, ok := r.(*os.File)
 	if !ok {
 		return false
