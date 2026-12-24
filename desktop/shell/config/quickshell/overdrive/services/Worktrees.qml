@@ -22,7 +22,8 @@ Singleton {
     Process {
         id: scan
         // .git is a directory, or a file in a linked worktree; the index's mtime says when it was last used
-        command: ["nice", "-n", "10", "sh", "-c", `
+        // in a scope of its own: git reads every tracked file, and that cache would fill the shell's memory cap
+        command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=MemoryHigh=512M", "nice", "-n", "10", "sh", "-c", `
             for root in "$@"; do find "$root" -maxdepth 3 -name .git -prune 2>/dev/null; done | while IFS= read -r g; do
                 r=\${g%/.git}
                 echo scanned
