@@ -52,8 +52,12 @@ Page {
     readonly property var plan: info ? info.plan : null
     readonly property bool conflicts: plan !== null && plan.conflicts.length > 0
     readonly property bool aurInstallable: aur && info !== null && info.installed === "" && !info.blocked
+    // system updates build it; Arch and Flatpak apps are always updated, so only the AUR's say so
+    // in MY APPS each has a receipt, so there it need not wait for the details
+    readonly property bool managed: aur && (info === null ? !searching && infoError === "" && app !== null
+        : info.installed !== "" && !info.gone && (info.trusted ? !info.trust_changed : info.from_store))
     // here before the store, and nothing else updates it
-    readonly property bool adoptable: aur && info !== null && info.installed !== "" && !info.from_store && !info.trusted && info.module_state !== "enabled"
+    readonly property bool adoptable: aur && info !== null && info.installed !== "" && !info.from_store && !info.trusted && !info.gone && info.module_state !== "enabled"
     readonly property bool installingThis: Store.active && Store.app.ref === appName
 
     loading: listP.running || searchP.running || infoP.running
@@ -506,15 +510,25 @@ Page {
 
                     Item {
                         width: parent.width
-                        height: root.aur ? 44 : 64
+                        height: Math.max(root.aur ? 44 : 64, head.implicitHeight)
                         StoreIcon { visible: !root.aur; size: 64; app: root.app }
                         Column {
+                            id: head
                             x: root.aur ? 0 : 80
                             width: parent.width - x
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 4
                             Txt { width: parent.width; role: "title"; text: root.app ? root.app.title : "" }
-                            Txt { width: parent.width; role: "caption"; text: root.app ? (root.aur ? "" : root.app.name + "  ") + (root.info ? root.info.installed || root.info.version : root.app.version) : "" }
+                            Flow {
+                                width: parent.width
+                                spacing: 4
+                                Repeater {
+                                    model: root.app ? [root.aur ? "" : root.app.name, root.info ? root.info.installed || root.info.version : root.app.version].filter(t => t) : []
+                                    Txt { required property string modelData; width: Math.min(implicitWidth + 6, parent.width); height: Math.max(16, implicitHeight); verticalAlignment: Text.AlignVCenter; wrapMode: Text.WrapAnywhere; role: "caption"; text: modelData }
+                                }
+                                Badge { visible: root.app !== null && (root.info ? root.info.installed !== "" : root.app.installed === true); text: "INSTALLED"; on: true }
+                                Badge { visible: root.managed; text: "MANAGED"; on: true }
+                            }
                         }
                     }
 
@@ -603,7 +617,7 @@ Page {
                         visible: root.info !== null && root.flatpak
                         width: parent.width
                         spacing: 4
-                        Txt { role: "caption"; text: root.allowed.length ? "OUTSIDE ITS SANDBOX IT CAN" : "Asks for nothing outside its sandbox." }
+                        Txt { width: parent.width; wrapMode: Text.Wrap; role: "caption"; text: root.allowed.length ? "OUTSIDE ITS SANDBOX IT CAN" : "Asks for nothing outside its sandbox." }
                         Repeater {
                             model: root.allowed.slice(0, root.shownFirst)
                             Permission { width: parent.width }
@@ -742,12 +756,12 @@ Page {
             if (info.from_store && flatpak)
                 say("From the store, " + new Date(info.since).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + ". Remove opens a terminal, where Flatpak asks first, then asks about shared parts nothing else uses. The app's data in ~/.var/app stays.");
             else if (info.from_store && aur)
-                say("From the store, " + new Date(info.since).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + ". Updating the system in a terminal shows what changed in its build script and asks. Remove opens a terminal, where pacman lists what goes and asks.");
+                say("From the store, " + new Date(info.since).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + ". " + (managed ? "Updating the system in a terminal shows what changed in its build script and asks. " : info.trust_changed ? "It is also on an AUR trust list, but its maintainer is not the one reviewed there, so no update builds it until that list is reviewed. " : "") + "Remove opens a terminal, where pacman lists what goes and asks.");
             else if (info.from_store)
                 say("From the store, " + new Date(info.since).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + ". " + (info.module_state === "enabled" ? "The module " + info.module + " needs it now, so it stays."
                     : "Remove opens a terminal, where pacman lists what goes and asks. Files the app wrote in your home folder stay."));
             else
-                say("Installed outside the store." + (info.module ? " The module " + info.module + " includes it." : "") + (adoptable ? " No update builds it. Adopting shows its build script, and from then on updating the system includes it." : aur && info.trusted ? " It is on an AUR trust list, so updating the system includes it." : ""));
+                say("Installed outside the store." + (info.module ? " The module " + info.module + " includes it." : "") + (adoptable ? " No update builds it. Adopting shows its build script, and from then on updating the system includes it." : !aur || info.gone ? "" : info.trust_changed ? " It is on an AUR trust list, but its maintainer is not the one reviewed there, so no update builds it until that list is reviewed." : info.trusted ? " Nothing to adopt: it is on an AUR trust list, so updating the system already includes it." : " No update builds it, because it is on no AUR trust list."));
             if (flatpak && info.desktops.length > 0 && !DesktopEntries.applications.values.some(e => info.desktops.includes(e.id + ".desktop")))
                 say("The launcher shows it after your next login. OPEN works now.");
         } else if (info.blocked_by === "module") {
