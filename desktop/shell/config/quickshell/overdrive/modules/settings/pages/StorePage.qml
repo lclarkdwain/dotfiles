@@ -12,7 +12,10 @@ Page {
     id: root
 
     readonly property string query: find.text.trim()
-    property bool all: false
+    // where to look: apps (everywhere), arch, flatpak, or all of Arch's packages
+    property string scope: "apps"
+    property bool hasFlatpak: false
+    readonly property var scopes: hasFlatpak ? [["apps", "APPS"], ["arch", "ARCH"], ["flatpak", "FLATPAK"], ["all", "ARCH PACKAGES"]] : [["apps", "APPS"], ["all", "ALL PACKAGES"]]
     // what the store installed, and what the last search found
     property var mine: []
     property var results: []
@@ -24,13 +27,23 @@ Page {
     readonly property var rows: searching ? results : mine
     // the picked row, and what `store info` says about it; null until it has answered
     property string pickedName: ""
-    readonly property var app: rows.find(r => r.name === pickedName) ?? rows[0] ?? null
-    readonly property string appName: app ? app.name : ""
+    readonly property var app: rows.find(r => ref(r) === pickedName) ?? rows[0] ?? null
+    // source and name: an app can be in both sources
+    readonly property string appName: app ? ref(app) : ""
+    readonly property bool flatpak: app !== null && app.source === "flatpak"
+    // of the last search: searched, off, no_list or failed
+    property string flathub: "off"
+    property string flathubError: ""
+    // null for an Arch app
+    readonly property var allowed: info && info.permissions ? info.permissions : []
+    // above INSTALL: every broad or personal permission, and others while there is room; the rest is below
+    readonly property int shownFirst: allowed.length <= 5 ? allowed.length : Math.max(3, allowed.filter(p => p.broad || p.personal).length)
+    function ref(r) { return r.source + ":" + r.name; }
     property var info: null
     property string infoError: ""
     readonly property var plan: info ? info.plan : null
     readonly property bool conflicts: plan !== null && plan.conflicts.length > 0
-    readonly property bool installingThis: Store.active && Store.app.name === appName
+    readonly property bool installingThis: Store.active && Store.app.ref === appName
 
     loading: listP.running || searchP.running || infoP.running
     spacing: 0
@@ -50,7 +63,7 @@ Page {
         pickedName = "";
         later.restart();
     }
-    onAllChanged: {
+    onScopeChanged: {
         answered = "";
         results = [];
         search();
@@ -58,12 +71,14 @@ Page {
     onAppNameChanged: {
         info = null;
         infoError = "";
+        installButton.armed = false;
         side.contentY = 0;
         packages.contentY = 0;
         infoLater.restart();
     }
     Component.onCompleted: {
         Store.watched = true;
+        flatpakP.running = true;
         list();
         focusFind.start();
     }
@@ -81,6 +96,7 @@ Page {
     }
 
     function reload() {
+        flatpakP.running = true;
         list();
         if (searching)
             search();
@@ -100,7 +116,8 @@ Page {
         if (searchP.running)
             return;
         searchP.asked = query;
-        searchP.command = ["overdrive", "--json", "store", "search", ...(all ? ["--all"] : []), "--", query];
+        searchP.scope = scope;
+        searchP.command = ["overdrive", "--json", "store", "search", ...(scope === "all" ? ["--all"] : scope === "apps" ? [] : ["--source", scope]), "--", query];
         searchP.running = true;
     }
 
@@ -128,10 +145,17 @@ Page {
     // the entry OPEN starts: the catalog's if it is installed, or the only one; never a guess among several
     readonly property string opens: {
         const have = info ? info.desktops : [];
+        if (flatpak)
+            return app.desktop || have[0] || "";
         return app && have.includes(app.desktop) ? app.desktop : have.length === 1 ? have[0] : "";
     }
 
     function open() {
+        // needs no desktop entry, which the session only finds after the next login
+        if (flatpak) {
+            Jobs.open(app.title, ["uwsm", "app", "--", "flatpak", "run", app.name]);
+            return;
+        }
         const id = opens.replace(/\.desktop$/, "");
         const entry = DesktopEntries.applications.values.find(e => e.id === id);
         if (entry)
@@ -144,6 +168,16 @@ Page {
     Timer { id: infoLater; interval: 200; onTriggered: root.ask() }
     // after the window has settled its own focus
     Timer { id: focusFind; interval: 80; onTriggered: find.takeFocus() }
+
+    Process {
+        id: flatpakP
+        command: ["sh", "-c", "command -v flatpak"]
+        onExited: code => {
+            root.hasFlatpak = code === 0;
+            if (!root.scopes.some(s => s[0] === root.scope))
+                root.scope = "apps";
+        }
+    }
 
     Process {
         id: listP
@@ -165,6 +199,7 @@ Page {
         id: searchP
         property bool again: false
         property string asked: ""
+        property string scope: ""
         stdout: StdioCollector {
             onStreamFinished: {
                 if (searchP.again || !root.searching)
@@ -176,8 +211,10 @@ Page {
                 }
                 root.results = env.data.results;
                 root.total = env.data.total;
-                root.catalog = env.data.apps_only || root.all;
+                root.catalog = env.data.apps_only || searchP.scope === "all";
                 root.answered = searchP.asked;
+                root.flathub = env.data.flathub ?? "off";
+                root.flathubError = env.data.flathub_error ?? "";
             }
         }
         onRunningChanged: if (!running && again) Qt.callLater(root.search)
@@ -215,15 +252,21 @@ Page {
         const inList = KeyNav.within(c, listColumn);
         const inSide = KeyNav.within(c, details);
         if (!inList && !inSide) {
-            if (dx !== 0 && c !== find)
-                KeyNav.focus(dx < 0 ? (c === allSwitch ? appsSwitch : find) : allSwitch);
-            else if (dx !== 0)
-                KeyNav.focus(dx > 0 ? appsSwitch : find);
-            else if (dy > 0 && pickedRow())
+            const top = [find, ...KeyNav.collect(switches)];
+            const i = top.indexOf(c);
+            if (dx !== 0 && i + dx < 0)
+                return false;
+            if (dx !== 0)
+                KeyNav.focus(top[i + dx] ?? c);
+            else if (dy < 0 && c === getList)
+                KeyNav.focus(find);
+            else if (dy < 0)
+                return false;
+            else if (c !== getList && getList.visible)
+                KeyNav.focus(getList);
+            else if (pickedRow())
                 KeyNav.focus(pickedRow());
-            else
-                return dy > 0;
-            return dx >= 0 || c !== find;
+            return true;
         }
         const all = inList ? rowsOf() : buttons();
         const i = all.indexOf(c);
@@ -232,10 +275,10 @@ Page {
                 return toDetails() || true;
             if (dx < 0)
                 return false;
-            KeyNav.focus(all[i + dy] ?? (dy < 0 ? find : c));
+            KeyNav.focus(all[i + dy] ?? (dy > 0 ? c : getList.visible ? getList : find));
             return true;
         }
-        if (dx < 0 && i === 0 || dy < 0 && packages.contentY <= 0)
+        if (dx < 0 && i === 0 || dy < 0 && packages.contentY <= 0 && side.contentY <= 0)
             KeyNav.focus(dx < 0 ? pickedRow() ?? find : find);
         else if (dx !== 0)
             KeyNav.focus(all[i + dx] ?? c);
@@ -273,25 +316,55 @@ Page {
             anchors.verticalCenter: find.verticalCenter
             spacing: 10
 
-            Choice { id: appsSwitch; text: "APPS"; active: !root.all; onClicked: root.all = false }
-            Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: "/"; color: Theme.dim }
-            Choice { id: allSwitch; text: "ALL PACKAGES"; active: root.all; onClicked: root.all = true }
+            Repeater {
+                model: root.scopes
+                Row {
+                    id: scopeChoice
+                    required property var modelData
+                    required property int index
+                    spacing: 10
+                    Txt { visible: scopeChoice.index > 0; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: "/"; color: Theme.dim }
+                    Choice { text: scopeChoice.modelData[1]; active: root.scope === scopeChoice.modelData[0]; onClicked: root.scope = scopeChoice.modelData[0] }
+                }
+            }
         }
 
-        Txt {
-            id: notice
-            visible: root.searching && root.answered !== "" && !root.catalog && !root.all
+        // what the last search could not look through
+        Column {
+            id: notices
+            visible: root.searching && root.answered !== ""
             y: find.height + 8
             width: parent.width
-            wrapMode: Text.Wrap
-            role: "caption"
-            text: "The app catalog is off, so this lists every package. The module system/optional/store adds app names and icons."
+            spacing: 8
+
+            Txt {
+                visible: !root.catalog && root.scope !== "all"
+                width: parent.width
+                wrapMode: Text.Wrap
+                role: "caption"
+                text: "The app catalog is off, so this lists every Arch package. The module system/optional/store adds app names and icons."
+            }
+            Row {
+                visible: root.flathub === "no_list"
+                width: parent.width
+                spacing: 14
+                Button { id: getList; text: "GET FLATHUB'S LIST"; onClicked: root.inTerminal(["overdrive", "store", "refresh"]) }
+                Txt { width: parent.width - getList.width - 14; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; role: "caption"; text: "Flathub was not searched: its app list is not here yet. It takes about 120\u00a0MB on disk." }
+            }
+            Txt {
+                visible: root.flathub === "failed"
+                width: parent.width
+                wrapMode: Text.Wrap
+                role: "caption"
+                color: Theme.alert
+                text: "Flathub was not searched: " + root.flathubError
+            }
         }
 
         // ---- your apps, or the results
         SettingsSection {
             id: left
-            y: find.height + (notice.visible ? notice.height + 8 : 0)
+            y: find.height + (notices.visible && notices.height > 0 ? notices.height + 8 : 0)
             width: Math.round(parent.width * 0.47)
             title: !root.searching ? "MY APPS : " + root.mine.length : root.answered === "" ? "SEARCHING" : root.total > root.results.length ? root.results.length + " OF " + root.total : "RESULTS : " + root.total
             spacing: 6
@@ -319,10 +392,10 @@ Page {
                             width: parent.width
                             height: 50
                             navigable: true
-                            active: modelData.name === root.appName
-                            onActiveFocusChanged: if (activeFocus) root.pickedName = modelData.name
+                            active: root.ref(modelData) === root.appName
+                            onActiveFocusChanged: if (activeFocus) root.pickedName = root.ref(modelData)
                             onClicked: {
-                                root.pickedName = modelData.name;
+                                root.pickedName = root.ref(modelData);
                                 if (activeFocus)
                                     root.toDetails();
                                 else
@@ -336,6 +409,7 @@ Page {
                             Rectangle { visible: row.active; width: 2; height: parent.height; color: Theme.accent }
                             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(Theme.line, 0.7) }
 
+                            Txt { id: source; visible: root.hasFlatpak; anchors.right: parent.right; anchors.rightMargin: 10; y: 9; role: "caption"; text: row.modelData.source.toUpperCase() }
                             StoreIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; app: row.modelData }
 
                             Column {
@@ -344,7 +418,7 @@ Page {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 2
                                 Txt {
-                                    width: parent.width
+                                    width: parent.width - (source.visible ? source.width + 8 : 0)
                                     text: row.modelData.title
                                     font.pixelSize: 14
                                     font.bold: true
@@ -353,7 +427,7 @@ Page {
                                 }
                                 Txt {
                                     width: parent.width
-                                    text: (root.searching && row.modelData.installed ? "Installed. " : "") + row.modelData.summary
+                                    text: (root.searching && row.modelData.installed ? "Installed. " : "") + (row.modelData.source === "flatpak" && !row.modelData.verified ? "Not verified. " : "") + row.modelData.summary
                                     font.pixelSize: 13
                                     color: Theme.muted
                                 }
@@ -369,7 +443,7 @@ Page {
                 wrapMode: Text.Wrap
                 color: Theme.muted
                 text: !root.searching ? (root.mine.length > 0 || listP.running ? "" : "Nothing installed from the store. Search to find an app.")
-                    : root.answered === "" ? "" : root.total === 0 ? (root.all ? "Nothing found." : "Nothing found. ALL PACKAGES also looks through what is not an app.")
+                    : root.answered === "" || root.scope === "flatpak" && root.flathub !== "searched" ? "" : root.total === 0 ? (root.scope === "all" || root.scope === "flatpak" ? "Nothing found." : "Nothing found. " + root.scopes[root.scopes.length - 1][1] + " also looks through what is not an app.")
                     : root.total > root.results.length ? "Add a word to narrow it down." : ""
             }
         }
@@ -395,7 +469,7 @@ Page {
 
                 SettingsSection {
                     id: about
-                    title: ["ARCH", (root.info ? root.info.repo : root.app?.repo ?? "").toUpperCase()].filter(s => s).join(" : ")
+                    title: root.flatpak ? "FLATHUB" + (!root.info ? "" : root.info.verified ? " : VERIFIED" : " : NOT VERIFIED") : ["ARCH", (root.info ? root.info.repo : root.app?.repo ?? "").toUpperCase()].filter(s => s).join(" : ")
                     spacing: 12
 
                     Item {
@@ -416,11 +490,57 @@ Page {
 
                     // what an install brings, right above its button
                     Txt {
-                        visible: root.plan !== null
+                        visible: root.plan !== null && !root.flatpak
                         width: parent.width
                         wrapMode: Text.Wrap
                         role: "value"
                         text: root.plan ? (1 + root.plan.with.length) + (root.plan.with.length ? "\u00a0PACKAGES" : "\u00a0PACKAGE") + "   " + root.size(root.plan.download) + "\u00a0DOWNLOAD   " + root.size(root.info.plan_size) + "\u00a0ON\u00a0DISK" : ""
+                    }
+
+                    Txt {
+                        visible: root.flatpak && root.info !== null && !root.info.verified
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 13
+                        color: Theme.bright
+                        text: "Not verified: Flathub has not confirmed that this comes from the app's makers."
+                    }
+
+                    Column {
+                        visible: root.plan !== null && root.flatpak
+                        width: parent.width
+                        spacing: 4
+                        Repeater {
+                            model: root.plan && root.flatpak ? [["DOWNLOAD", root.size(root.plan.target.download) + (root.plan.with.length ? " + up to " + root.size(root.plan.download - root.plan.target.download) + "\u00a0shared" : "")], ["ON DISK", root.size(root.info.plan_size) + (root.plan.with.length ? " in all" : "")]] : []
+                            Item {
+                                id: total
+                                required property var modelData
+                                width: parent.width
+                                height: amount.height
+                                Txt { role: "value"; text: total.modelData[0] }
+                                Txt { id: amount; x: 84; width: parent.width - x; wrapMode: Text.Wrap; role: "value"; text: total.modelData[1] }
+                            }
+                        }
+                    }
+
+                    Txt {
+                        visible: root.hasFlatpak && !root.flatpak && root.plan !== null
+                        width: parent.width
+                        role: "caption"
+                        wrapMode: Text.Wrap
+                        text: "Arch apps have no sandbox: it can do anything you can."
+                    }
+
+                    Column {
+                        visible: root.info !== null && root.flatpak
+                        width: parent.width
+                        spacing: 4
+                        Txt { role: "caption"; text: root.allowed.length ? "OUTSIDE ITS SANDBOX IT CAN" : "Asks for nothing outside its sandbox." }
+                        Repeater {
+                            model: root.allowed.slice(0, root.shownFirst)
+                            Permission { width: parent.width }
+                        }
+                        Txt { visible: root.allowed.length > root.shownFirst; role: "caption"; text: (root.allowed.length - root.shownFirst) + " more below." }
                     }
 
                     Flow {
@@ -434,6 +554,9 @@ Page {
                             onClicked: root.open()
                         }
                         Button {
+                            id: installButton
+                            // an Arch install asks for the password; this one asks for nothing else
+                            confirm: root.flatpak
                             visible: root.plan !== null || root.info === null && root.infoError === "" && root.app !== null && !root.app.installed
                             text: root.installingThis ? "INSTALLING..." : root.conflicts ? "INSTALL IN A TERMINAL" : "INSTALL"
                             primary: true
@@ -441,7 +564,7 @@ Page {
                             // only the plan on screen can be installed, and one app at a time; busy keeps the keyboard here
                             enabled: root.plan !== null && (!Store.active || root.installingThis)
                             onClicked: root.conflicts ? root.inTerminal(["overdrive", "store", "install", root.appName])
-                                : Store.install(root.appName, root.app.title, root.plan.review, 1 + root.plan.with.length)
+                                : Store.install(root.app.source, root.app.name, root.app.title, root.plan.review, 1 + root.plan.with.length)
                         }
                         Button {
                             visible: root.info !== null && root.info.blocked_by === "updates"
@@ -483,15 +606,27 @@ Page {
                 }
 
                 SettingsSection {
+                    visible: root.allowed.length > root.shownFirst
+                    title: "IT CAN ALSO"
+                    spacing: 4
+                    Repeater {
+                        model: root.allowed.slice(root.shownFirst)
+                        Permission { width: parent.width }
+                    }
+                }
+
+                SettingsSection {
                     id: installs
-                    visible: root.plan !== null
-                    title: "INSTALLS"
+                    visible: root.plan !== null && (!root.flatpak || root.plan.with.length > 0)
+                    title: root.flatpak && root.plan ? "SHARED PARTS : " + root.plan.with.length : "INSTALLS"
+
+                    Txt { visible: root.flatpak; width: parent.width; wrapMode: Text.Wrap; role: "caption"; text: "Other Flatpak apps reuse these." }
 
                     Flickable {
                         id: packages
                         width: parent.width
                         // the rest of the page, but never too little to read; the whole side scrolls then
-                        height: Math.min(contentHeight, Math.max(120, side.height - about.height - 80))
+                        height: root.flatpak ? contentHeight : Math.min(contentHeight, Math.max(120, side.height - about.height - 80))
                         contentHeight: packageColumn.implicitHeight
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
@@ -503,7 +638,7 @@ Page {
                             spacing: 7
 
                             Repeater {
-                                model: root.plan ? [root.plan.target].concat(root.plan.with) : []
+                                model: !root.plan ? [] : root.flatpak ? root.plan.with : [root.plan.target].concat(root.plan.with)
 
                                 Item {
                                     id: pkg
@@ -511,8 +646,8 @@ Page {
                                     required property int index
                                     width: parent.width
                                     height: 17
-                                    Txt { width: parent.width - version.width - 8; role: "caption"; font.pixelSize: 12; text: pkg.modelData.name; color: pkg.index === 0 ? Theme.fg : Theme.muted }
-                                    Txt { id: version; anchors.right: parent.right; role: "caption"; font.pixelSize: 12; text: pkg.modelData.version }
+                                    Txt { width: parent.width - version.width - 8; role: "caption"; font.pixelSize: 12; text: pkg.modelData.name + (root.flatpak && root.plan.with.filter(p => p.name === pkg.modelData.name).length > 1 ? "  " + pkg.modelData.version : ""); color: pkg.index === 0 && !root.flatpak ? Theme.fg : Theme.muted }
+                                    Txt { id: version; anchors.right: parent.right; role: "caption"; font.pixelSize: 12; text: !root.flatpak ? pkg.modelData.version : pkg.modelData.partial ? "translations" : root.size(pkg.modelData.download) }
                                 }
                             }
                         }
@@ -531,11 +666,15 @@ Page {
         if (!info)
             return out;
         if (info.installed !== "") {
-            if (info.from_store)
+            if (info.from_store && flatpak)
+                say("From the store, " + new Date(info.since).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + ". Remove opens a terminal, where Flatpak asks first, then asks about shared parts nothing else uses. The app's data in ~/.var/app stays.");
+            else if (info.from_store)
                 say("From the store, " + new Date(info.since).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + ". " + (info.module_state === "enabled" ? "The module " + info.module + " needs it now, so it stays."
                     : "Remove opens a terminal, where pacman lists what goes and asks. Files the app wrote in your home folder stay."));
             else
                 say("Installed outside the store." + (info.module ? " The module " + info.module + " includes it." : ""));
+            if (flatpak && info.desktops.length > 0 && !DesktopEntries.applications.values.some(e => info.desktops.includes(e.id + ".desktop")))
+                say("The launcher shows it after your next login. OPEN works now.");
         } else if (info.blocked_by === "module") {
             say("The module " + info.module + " includes it and is on, but it is not installed. Updating Overdrive installs what a module misses.");
         } else if (info.blocked_by === "updates") {
@@ -545,12 +684,22 @@ Page {
         } else {
             if (conflicts)
                 say("Conflicts with " + plan.conflicts.join(", ") + ", which is installed and would have to be removed. pacman asks you in the terminal.", true);
+            if (plan.end_of_life)
+                say("It gets no more updates: " + plan.end_of_life, true);
             if (info.module)
                 say("The module " + info.module + " includes it. Turning that on in MODULES installs all of it.");
             if (Store.active && !installingThis)
                 say(Store.app.title + " is installing; one at a time.");
         }
         return out;
+    }
+
+    component Permission: Txt {
+        required property var modelData
+        wrapMode: Text.Wrap
+        font.pixelSize: 13
+        color: modelData.broad ? Theme.alert : Theme.fg
+        text: modelData.text
     }
 
     // one side of a two-way switch

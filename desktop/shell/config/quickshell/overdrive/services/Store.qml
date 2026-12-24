@@ -8,7 +8,7 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    // the app being installed, or the last one: { id, name, title, total }; null when there is nothing to tell
+    // the app being installed, or the last one: { id, ref, name, title, total }; null when there is nothing to tell
     property var app: null
     property bool active: false
     property int exit: 0
@@ -25,7 +25,11 @@ Singleton {
         if (failed)
             return (why().includes(app.name) ? "" : what + ": ") + why();
         if (!active)
-            return "INSTALLED " + what;
+            return ["INSTALLED " + what, ...lines.filter(l => app.ref.startsWith("flatpak:") && l.startsWith("warning: ")).map(l => l.slice(9))].join("\n");
+        if (lines.some(l => l.startsWith("==> flatpak"))) {
+            const parts = lines.filter(l => l.startsWith("Installing ")).length;
+            return "INSTALLING " + what + "   " + (parts > 0 ? Math.min(parts, app.total) + " of " + app.total : "starting");
+        }
         if (!lines.some(l => l.startsWith("==> pacman")))
             return "INSTALLING " + what + "   " + (lines.some(l => l.startsWith("==> pkexec")) ? "waiting for your password" : "starting");
         const done = lines.filter(l => l.startsWith("installing ")).length;
@@ -48,16 +52,16 @@ Singleton {
     readonly property string log: Quickshell.env("XDG_RUNTIME_DIR") + "/overdrive/store-ui.log"
 
     // review is the code of the plan the user was shown; overdrive refuses any other
-    function install(name: string, title: string, review: string, total: int): void {
+    function install(source: string, name: string, title: string, review: string, total: int): void {
         if (active || startP.running)
             return;
-        app = { id: Date.now(), name: name, title: title, total: total };
+        app = { id: Date.now(), ref: source + ":" + name, name: name, title: title, total: total };
         lines = [];
         exit = 0;
         active = true;
         startP.command = ["systemd-run", "--user", "--quiet", "--collect", "--unit=overdrive-store-ui", "--expand-environment=no", "sh", "-c",
             'mkdir -p "${1%/*}" && exec >"$1" 2>&1; printf "== %s\\n" "$2"; overdrive --no-color store install "$3" --review "$4" </dev/null; echo "== exit $?"',
-            "sh", log, JSON.stringify(app), name, review];
+            "sh", log, JSON.stringify(app), app.ref, review];
         startP.running = true;
     }
 
