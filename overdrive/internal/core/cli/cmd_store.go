@@ -252,6 +252,7 @@ type storeDetails struct {
 	// Flatpak only: known to come from the app's own makers, and what it may do outside its sandbox.
 	Verified    bool               `json:"verified"`
 	AUR         *store.AURFacts    `json:"aur,omitempty"`
+	Unusual     []store.Concern    `json:"unusual,omitempty"`
 	Trusted     bool               `json:"trusted,omitempty"` // on an AUR trust list, so update --system builds it anyway
 	Permissions []store.Permission `json:"permissions"`       // null for an Arch app, which has no sandbox
 }
@@ -562,6 +563,8 @@ type storeListRow struct {
 	Desktop  string   `json:"desktop"`  // the catalog's entry
 	Desktops []string `json:"desktops"` // the ones installed
 	Verified bool     `json:"verified"`
+	// Unusual is what doctor's last look at the AUR found.
+	Unusual []store.Concern `json:"unusual,omitempty"`
 }
 
 func storeList(env *Env, args []string) int {
@@ -602,12 +605,21 @@ func storeList(env *Env, args []string) int {
 		if err != nil {
 			return env.storeFail(ExitFailed, "%v", err)
 		}
+		watch, err := store.LoadAURWatch(filepath.Join(env.Roots.State, "overdrive", "aur.json"))
+		if err != nil {
+			env.Out.Note("warn", "%v", err)
+			watch = &store.AURWatch{}
+		}
 		for _, r := range present {
+			var unusual []store.Concern
+			if s, ok := watch.Packages[r.Name]; ok && r.Source == store.AUR {
+				unusual = env.alarms(s, r.Name, installed[r.Source][r.Name])
+			}
 			a, desktops := shown[r.Name], append([]string{}, entries[r.Name]...)
 			if r.Source == store.Flatpak {
 				a, desktops = flatShown[r.Name], flat.DesktopEntries(r.Name)
 			}
-			rows = append(rows, storeListRow{r, cmp.Or(installed[r.Source][r.Name], r.Version), cmp.Or(a.Title, r.Name), a.Summary, a.Icon, a.Desktop, desktops, a.Verified})
+			rows = append(rows, storeListRow{r, cmp.Or(installed[r.Source][r.Name], r.Version), cmp.Or(a.Title, r.Name), a.Summary, a.Icon, a.Desktop, desktops, a.Verified, unusual})
 		}
 		if len(rows) < len(receipts) && !env.Global.DryRun {
 			env.dropGoneReceipts()

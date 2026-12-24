@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -22,8 +23,10 @@ func aurSandbox(t *testing.T) (sb string, f *run.Fake, calls *[]string) {
 	f.Paths = map[string]bool{"paru": true}
 	prev := store.AURGet
 	store.AURGet = func(context.Context, string) ([]byte, error) {
-		return []byte(`{"results":[{"Name":"brave-bin","PackageBase":"brave","Version":"2-1","Description":"Web browser","Maintainer":"brave","NumVotes":3}]}`), nil
+		return []byte(`{"results":[{"Name":"brave-bin","PackageBase":"brave","Version":"2-1","Description":"Web\u001b[8m browser","Maintainer":"brave","NumVotes":3},
+			{"Name":"zed-bin","PackageBase":"zed-bin","Version":"2-1","Maintainer":"mallory"},{"Name":"ok-bin","PackageBase":"ok-bin","Version":"2-1","Maintainer":"me"}]}`), nil
 	}
+	withHistory(t, store.AURHistory{Newest: time.Unix(0, 0)}, nil)
 	inner := stepExec
 	stepExec = func(env *Env, argv []string, capture bool) (string, error) {
 		line := strings.Join(argv, " ")
@@ -39,6 +42,12 @@ func aurSandbox(t *testing.T) (sb string, f *run.Fake, calls *[]string) {
 	}
 	f.Outputs["pacman -Ql -- brave-bin"] = ""
 	return sb, f, calls
+}
+
+func withHistory(t *testing.T, h store.AURHistory, err error) {
+	prev := store.FetchAURHistory
+	store.FetchAURHistory = func(context.Context, run.Runner, string, string) (store.AURHistory, error) { return h, err }
+	t.Cleanup(func() { store.FetchAURHistory = prev })
 }
 
 func aurReceipts(t *testing.T, sb string) []store.Receipt {
@@ -81,6 +90,38 @@ func TestAURInstallAndRemove(t *testing.T) {
 		t.Errorf("a refused build: exit %d, receipts %v", code, aurReceipts(t, sb))
 	}
 	delete(f.Errors, install)
+	// an unusual package waits for a typed yes, and nobody types one here
+	*calls = nil
+	withHistory(t, store.AURHistory{Newest: time.Now(), Before: time.Now().AddDate(-3, 0, 0)}, nil)
+	if code, _, errOut := runCLI(t, "--root", sb, "store", "install", "aur:brave-bin"); code != ExitRefused || !strings.Contains(errOut, "First change in 3 years") || len(*calls) != 0 {
+		t.Errorf("a long quiet package: exit %d, ran %v: %s", code, *calls, errOut)
+	}
+	withHistory(t, store.AURHistory{}, errors.New("offline"))
+	if code, _, errOut := runCLI(t, "--root", sb, "store", "install", "aur:brave-bin"); code != ExitRefused || !strings.Contains(errOut, "could not be checked") {
+		t.Errorf("unknown history: exit %d: %s", code, errOut)
+	}
+	withHistory(t, store.AURHistory{Newest: time.Unix(0, 0)}, nil)
+	// marks left by earlier runs would hide scripts, those of dependencies too; an installed one keeps its mark
+	clones := filepath.Join(sb, "home/.cache/paru/clone")
+	for _, n := range []string{"brave", "dep", "bash"} {
+		os.MkdirAll(filepath.Join(clones, n, ".git"), 0o755)
+		f.Outputs["git -C "+filepath.Join(clones, n)+" update-ref --no-deref -d AUR_SEEN"] = ""
+	}
+	f.Calls = nil
+	if _, out, _ := runCLI(t, "--root", sb, "store", "info", "aur:brave-bin"); strings.Contains(out, "\x1b") || !strings.Contains(out, `Web\u{1b}[8m browser`) {
+		t.Errorf("escape codes reach the terminal: %q", out)
+	}
+	defer func() {
+		var cleared []string
+		for _, c := range f.Calls {
+			if strings.Contains(c, "-d AUR_SEEN") {
+				cleared = append(cleared, filepath.Base(strings.Fields(c)[2]))
+			}
+		}
+		if strings.Join(cleared, " ") != "brave dep" {
+			t.Errorf("cleared the marks of %v", cleared)
+		}
+	}()
 	if code, _, errOut := runCLI(t, "--root", sb, "store", "install", "aur:brave-bin"); code != ExitOK || !strings.Contains(errOut, "Enter alone means yes") {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
@@ -114,24 +155,28 @@ func TestStoreAdopt(t *testing.T) {
 		t.Errorf("a repository package: exit %d: %s", code, errOut)
 	}
 	f.Outputs["pacman -Qmq"] = "brave-bin\n"
+	prevScript := store.AURScript
+	store.AURScript = func(context.Context, run.Runner, string, string) (string, error) { return "pkgname=brave\n", nil }
+	t.Cleanup(func() { store.AURScript = prevScript })
 	// nobody answers the question, which is not a yes
 	if code, _ := adopt(); code != ExitRefused || len(aurReceipts(t, sb)) != 0 {
 		t.Errorf("unanswered: exit %d, %v", code, aurReceipts(t, sb))
 	}
-	if got := *calls; len(got) != 1 || got[0] != "paru -G --print aur/brave-bin" {
-		t.Errorf("ran %v", got)
+	if len(*calls) != 0 {
+		t.Errorf("ran %v", *calls)
 	}
 	roots, err := root.Resolve(sb)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prevTTY := IsTTY
-	IsTTY = func(any) bool { return true }
-	t.Cleanup(func() { IsTTY = prevTTY })
+	onTerminal(t)
 	var out, errOut bytes.Buffer
-	env := &Env{Ctx: context.Background(), Global: &Global{}, Roots: roots, Run: f, Stdin: strings.NewReader("y\n"), Stdout: &out, Stderr: &errOut, Out: newOutput("store", &Global{}, &out, &errOut)}
+	env := &Env{Ctx: context.Background(), Global: &Global{}, Roots: roots, Run: f, Stdin: strings.NewReader("yes\n"), Stdout: &out, Stderr: &errOut, Out: newOutput("store", &Global{}, &out, &errOut)}
 	if code := storeAdopt(env, []string{"aur:brave-bin"}); code != ExitOK {
 		t.Fatalf("adopt: exit %d: %s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "pkgname=brave") || !strings.Contains(out.String(), "does not check the copy already installed") {
+		t.Errorf("shown: %s", out.String())
 	}
 	if r := aurReceipts(t, sb); len(r) != 1 || !r[0].Adopted || r[0].Version != "1-1" || r[0].Maintainer != "brave" {
 		t.Errorf("receipt %+v", r)
@@ -144,10 +189,6 @@ func TestStoreAdopt(t *testing.T) {
 func TestUpdateStoreAUR(t *testing.T) {
 	sb, f, calls := aurSandbox(t)
 	path := filepath.Join(sb, "home/.local/state/overdrive/store.json")
-	maintainers := map[string]string{"brave-bin": "brave", "zed-bin": "mallory", "ok-bin": "me"}
-	prev := update.FetchMaintainers
-	update.FetchMaintainers = func(context.Context, []string) (map[string]string, error) { return maintainers, nil }
-	t.Cleanup(func() { update.FetchMaintainers = prev })
 	pending := []update.Pkg{{Name: "brave-bin"}, {Name: "zed-bin"}, {Name: "gone-bin"}, {Name: "ok-bin"}, {Name: "stranger"}}
 	step := func(yes bool) (built []string, rest int, said string) {
 		t.Helper()

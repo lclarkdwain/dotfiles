@@ -64,7 +64,12 @@ func (env *Env) trusted(argv []string) []string {
 		out[i] = env.Roots.SysPath("usr/bin/pkexec")
 	case "paru":
 		out[i] = env.Roots.SysPath("usr/bin/paru")
-		out = slices.Insert(out, i+1, "--sudo", env.Roots.SysPath("usr/bin/sudo"))
+		// --review: a SkipReview in paru.conf must not silence it
+		flags := []string{"--sudo", env.Roots.SysPath("usr/bin/sudo"), "--review"}
+		if wrapper := env.Roots.SysPath("usr/share/overdrive/makepkg-unprivileged"); fileExists(wrapper) {
+			flags = append(flags, "--makepkg", wrapper)
+		}
+		out = slices.Insert(out, i+1, flags...)
 	}
 	return out
 }
@@ -383,7 +388,7 @@ func updateSystem(env *Env, s *setup, ackNews bool) int {
 	if code, msg := env.newsGate(u.paths.news, ackNews); code != ExitOK {
 		return u.finish(code, msg)
 	}
-	trust, extOnly, err := env.aurTrust(s)
+	trust, err := env.aurTrust(s)
 	if err != nil {
 		return u.finish(ExitFailed, err.Error())
 	}
@@ -412,17 +417,9 @@ func updateSystem(env *Env, s *setup, ackNews bool) int {
 			}
 		}
 	}
-	if env.Global.Yes { // an extension's commit must not lead to a root build nobody watched
-		var watched []string
-		aur = slices.DeleteFunc(aur, func(p update.Pkg) bool {
-			if extOnly[p.Name] {
-				watched = append(watched, p.Name)
-			}
-			return extOnly[p.Name]
-		})
-		if len(watched) > 0 {
-			o.Note("info", "%s: trusted only by an extension, so built on the next run without --yes", strings.Join(watched, ", "))
-		}
+	if env.Global.Yes && len(aur) > 0 { // paru's --noconfirm would mark scripts read that nobody saw
+		o.Note("warn", "not built, because their build scripts have to be read; run this without --yes: %s", strings.Join(update.Names(aur), ", "))
+		aur = nil
 	}
 	if env.Global.DryRun {
 		return o.Finish(ExitOK, pend)
@@ -446,9 +443,6 @@ func updateSystem(env *Env, s *setup, ackNews bool) int {
 	u.prog.Set(update.PhaseAUR, fmt.Sprintf("Building %d AUR packages", len(aur)))
 	if len(aur) > 0 {
 		paru := append([]string{"env", "SNAP_PAC_SKIP=y", "paru", "--sudoflags", "--preserve-env=SNAP_PAC_SKIP", "-S", "--needed"}, update.Names(aur)...)
-		if env.Global.Yes {
-			paru = append(paru, "--noconfirm")
-		}
 		if _, err := stepExec(env, paru, false); err != nil {
 			return u.finish(ExitFailed, "paru: "+err.Error())
 		}
@@ -769,8 +763,8 @@ func (env *Env) buildInstallApply(s *setup, u *updateRun, all bool) int {
 		// pacman -U cannot fetch from the AUR: a module that gained an AUR package needs it first.
 		if missing := env.missingPackages(b.AUR); len(missing) > 0 {
 			paru := append([]string{"env", "SNAP_PAC_SKIP=y", "paru", "--sudoflags", "--preserve-env=SNAP_PAC_SKIP", "-S", "--needed", "--asdeps"}, missing...)
-			if env.Global.Yes {
-				paru = append(paru, "--noconfirm")
+			if !env.sameHands(s, missing) {
+				return u.finish(ExitRefused, "AUR packages that modules need were not accepted: "+strings.Join(missing, ", "))
 			}
 			if _, err := stepExec(env, paru, false); err != nil {
 				return u.finish(ExitFailed, "paru: "+err.Error())

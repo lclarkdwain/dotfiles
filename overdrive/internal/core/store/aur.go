@@ -77,7 +77,7 @@ func askAUR(ctx context.Context, path string) (*aurReply, error) {
 		if strings.Contains(r.Error, "Too many") {
 			return nil, errors.New("too many packages match; use a longer or rarer word")
 		}
-		return nil, fmt.Errorf("the AUR says: %s", r.Error)
+		return nil, fmt.Errorf("the AUR says: %s", Visible(r.Error))
 	}
 	return &r, nil
 }
@@ -88,7 +88,7 @@ func (r *aurReply) apps(installed map[string]string) []App {
 		if s == nil {
 			return ""
 		}
-		return *s
+		return Visible(*s)
 	}
 	for _, p := range r.Results {
 		if !pkgName.MatchString(p.Name) || !pkgName.MatchString(p.PackageBase) {
@@ -102,7 +102,7 @@ func (r *aurReply) apps(installed map[string]string) []App {
 			f.OutOfDate = &t
 		}
 		apps = append(apps, App{Source: AUR, Repo: AUR, Name: p.Name, Title: p.Name, Summary: text(p.Description),
-			Version: p.Version, Installed: have, AUR: f, url: text(p.URL), license: strings.Join(p.License, " ")})
+			Version: Visible(p.Version), Installed: have, AUR: f, Unusual: slices.Concat(f.New(time.Now()), f.Standing()), url: text(p.URL), license: Visible(strings.Join(p.License, " "))})
 	}
 	return apps
 }

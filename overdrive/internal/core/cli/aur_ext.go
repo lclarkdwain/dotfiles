@@ -11,17 +11,16 @@ import (
 
 	"overdrive/internal/core/manifest"
 	"overdrive/internal/core/pkgbuild"
+	"overdrive/internal/core/update"
 )
 
 // aurTrust is the public AUR trust list with the cloned extensions' lists beside it. Where both
-// name a package the public entry wins; an extension entry may not pin a commit. extOnly marks
-// what only an extension vouches for, which is never built unattended (ADR 0014).
-func (env *Env) aurTrust(s *setup) (trust map[string]pkgbuild.Trust, extOnly map[string]bool, err error) {
-	trust, err = pkgbuild.LoadTrust(filepath.Join(s.repo.Root, "packaging", "aur-trust.toml"))
+// name a package the public entry wins; an extension entry may not pin a commit.
+func (env *Env) aurTrust(s *setup) (map[string]pkgbuild.Trust, error) {
+	trust, err := pkgbuild.LoadTrust(filepath.Join(s.repo.Root, "packaging", "aur-trust.toml"))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	extOnly = map[string]bool{}
 	names := make([]string, 0, len(s.host.Extensions))
 	for n := range s.host.Extensions {
 		names = append(names, n)
@@ -43,11 +42,11 @@ func (env *Env) aurTrust(s *setup) (trust map[string]pkgbuild.Trust, extOnly map
 			case t.Commit != "":
 				env.Out.Note("warn", "extension %s: trust entry %s pins a commit, which only Overdrive's list may; ignored", n, pkg)
 			default:
-				trust[pkg], extOnly[pkg] = t, true
+				trust[pkg] = t
 			}
 		}
 	}
-	return trust, extOnly, nil
+	return trust, nil
 }
 
 // extensionAUR lists the AUR packages enabled extension modules name that no system module does.
@@ -70,6 +69,32 @@ func extensionAUR(repo *manifest.Repo, res *manifest.Resolution) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// sameHands asks before AUR packages that modules need are built, if one is no longer maintained
+// by whoever it was reviewed under, or the AUR does not say. --yes never answers it.
+func (env *Env) sameHands(s *setup, names []string) bool {
+	if len(names) == 0 || env.Roots.Sandbox {
+		return true
+	}
+	trust, err := env.aurTrust(s)
+	if err != nil {
+		env.Out.Note("error", "%v", err)
+		return false
+	}
+	current, err := update.FetchMaintainers(env.Ctx, names)
+	if err != nil {
+		env.Out.Note("warn", "cannot ask the AUR who maintains %s now (%v)", strings.Join(names, ", "), err)
+		return env.confirmYes("Go on to their build scripts?")
+	}
+	ok := true
+	for _, n := range names {
+		if was, now := trust[n].Maintainer, current[n]; now != was {
+			env.Out.Note("warn", "%s is now maintained by %s, not by %s as reviewed", n, maintainerName(now), maintainerName(was))
+			ok = false
+		}
+	}
+	return ok || env.confirmYes("Go on to their build scripts?")
 }
 
 // offerAUR asks to install extensions' AUR packages that are missing. Only a typed yes installs,

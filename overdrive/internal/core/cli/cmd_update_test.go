@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -128,7 +129,6 @@ func TestUpdateSystemNewsGate(t *testing.T) {
 	want := []string{
 		"sudo snapper -c root create --type pre",
 		"sudo SNAP_PAC_SKIP=y pacman -Syu --noconfirm",
-		"env SNAP_PAC_SKIP=y paru --sudoflags --preserve-env=SNAP_PAC_SKIP -S --needed paru --noconfirm",
 		"sudo snapper -c root create --type post",
 	}
 	if len(*calls) != len(want) {
@@ -138,6 +138,9 @@ func TestUpdateSystemNewsGate(t *testing.T) {
 		if !strings.HasPrefix((*calls)[i], w) {
 			t.Errorf("step %d: %s\nwant %s", i, (*calls)[i], w)
 		}
+	}
+	if !strings.Contains(errOut, "run this without --yes: paru") {
+		t.Errorf("the waiting AUR package is not named: %s", errOut)
 	}
 	if !strings.Contains(errOut, "sketchy-bin") {
 		t.Error("untrusted AUR upgrade not reported")
@@ -156,8 +159,31 @@ func TestUpdateSystemNewsGate(t *testing.T) {
 	}
 }
 
+func onTerminal(t *testing.T) {
+	prev := IsTTY
+	IsTTY = func(any) bool { return true }
+	t.Cleanup(func() { IsTTY = prev })
+}
+
+// paru must show every build script: --noconfirm would skip that and still mark it read.
+func TestParuAlwaysAsks(t *testing.T) {
+	sb := updateSandbox(t)
+	withFake(t, systemFake())
+	withNews(t, nil, nil)
+	withMaintainers(t, map[string]string{"paru": "m"})
+	onTerminal(t)
+	calls := withSteps(t)
+	if code, _, errOut := runCLI(t, "--root", sb, "update", "--system"); code != ExitOK {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if got := (*calls)[2]; got != "env SNAP_PAC_SKIP=y paru --sudoflags --preserve-env=SNAP_PAC_SKIP -S --needed paru" {
+		t.Errorf("ran %s", got)
+	}
+}
+
 func TestUpdateSystemSkipsHandedOverAUR(t *testing.T) {
 	sb := updateSandbox(t)
+	onTerminal(t)
 	withFake(t, systemFake())
 	withNews(t, nil, nil)
 	for _, c := range []struct {
@@ -177,7 +203,7 @@ func TestUpdateSystemSkipsHandedOverAUR(t *testing.T) {
 			update.FetchMaintainers = func(context.Context, []string) (map[string]string, error) { return nil, errors.New("offline") }
 			t.Cleanup(func() { update.FetchMaintainers = prev })
 		}
-		code, _, errOut := runCLI(t, "--root", sb, "--yes", "update", "--system")
+		code, _, errOut := runCLI(t, "--root", sb, "update", "--system")
 		if code != ExitOK || !strings.Contains(errOut, c.warn) {
 			t.Errorf("%s: exit %d: %s", c.name, code, errOut)
 		}
@@ -301,25 +327,32 @@ func sortedSet(m map[string]bool) string {
 }
 
 func TestTrusted(t *testing.T) {
-	env := &Env{Roots: root.Roots{Sys: "/"}}
+	sys := t.TempDir() + "/"
+	env := &Env{Roots: root.Roots{Sys: sys}}
 	for _, c := range []struct{ in, want string }{
 		{"sudo pacman -Syu", "/usr/bin/sudo pacman -Syu"},
-		{"env A=1 paru -S x", "/usr/bin/env A=1 /usr/bin/paru --sudo /usr/bin/sudo -S x"},
-		{"paru -S x", "/usr/bin/paru --sudo /usr/bin/sudo -S x"},
+		{"env A=1 paru -S x", "/usr/bin/env A=1 /usr/bin/paru --sudo /usr/bin/sudo --review -S x"},
+		{"paru -S x", "/usr/bin/paru --sudo /usr/bin/sudo --review -S x"},
 		{"git clone u d", "git clone u d"},
 		{"env A=1", "/usr/bin/env A=1"},
 	} {
 		in := strings.Fields(c.in)
-		if got := strings.Join(env.trusted(in), " "); got != c.want {
+		if got := strings.ReplaceAll(strings.Join(env.trusted(in), " "), sys, "/"); got != c.want {
 			t.Errorf("trusted(%q) = %q, want %q", c.in, got, c.want)
 		}
 		if strings.Join(in, " ") != c.in {
 			t.Errorf("trusted(%q) changed its input", c.in)
 		}
 	}
+	wrapper := env.Roots.SysPath("usr/share/overdrive/makepkg-unprivileged")
+	os.MkdirAll(filepath.Dir(wrapper), 0o755)
+	os.WriteFile(wrapper, nil, 0o755)
+	if got := env.trusted([]string{"paru", "-S", "x"}); !slices.Contains(got, wrapper) {
+		t.Errorf("builds without the wrapper: %v", got)
+	}
 }
 
-func TestUpdateSystemYesSkipsExtensionTrusted(t *testing.T) {
+func TestUpdateSystemYesBuildsNoAUR(t *testing.T) {
 	sb := updateSandbox(t)
 	home := filepath.Join(sb, "home")
 	for p, c := range map[string]string{
@@ -340,12 +373,12 @@ func TestUpdateSystemYesSkipsExtensionTrusted(t *testing.T) {
 	if code != ExitOK || !strings.Contains(out, "2 AUR (2 on the trust list)") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
-	if !strings.Contains(errOut, "sketchy-bin: trusted only by an extension, so built on the next run without --yes") {
+	if !strings.Contains(errOut, "run this without --yes: paru, sketchy-bin") {
 		t.Errorf("no note: %s", errOut)
 	}
 	for _, s := range *calls {
-		if strings.Contains(s, "paru --sudoflags") && (strings.Contains(s, "sketchy-bin") || !strings.Contains(s, " paru ")) {
-			t.Errorf("wrong AUR build: %s", s)
+		if strings.Contains(s, "paru") {
+			t.Errorf("--yes built from the AUR: %s", s)
 		}
 	}
 }

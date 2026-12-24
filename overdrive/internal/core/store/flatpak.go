@@ -183,6 +183,7 @@ func (f Flatpaks) remote(ctx context.Context, name string) (*remoteInfo, error) 
 		}
 		return nil, err
 	}
+	out = VisibleText(out)
 	r := &remoteInfo{}
 	fields := map[string]*string{"Ref": &r.ref, "Runtime": &r.runtime, "Commit": &r.commit, "Version": &r.version, "License": &r.license, "End-of-life": &r.eol}
 	for _, l := range strings.Split(out, "\n") {
@@ -202,6 +203,7 @@ func (f Flatpaks) remote(ctx context.Context, name string) (*remoteInfo, error) 
 		return nil, fmt.Errorf("flatpak remote-info says nothing clear about %s", name)
 	}
 	r.meta, err = f.output(ctx, "--user", "remote-info", "--show-metadata", flathub, r.ref)
+	r.meta = VisibleText(r.meta)
 	return r, err
 }
 

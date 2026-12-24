@@ -31,7 +31,7 @@ func TestAURTrustMerge(t *testing.T) {
 	}
 	s := &setup{repo: &manifest.Repo{Root: co}, host: &manifest.Host{Extensions: map[string]manifest.HostExtension{
 		"w": {URL: "u", Path: "~/code/w"}, "absent": {URL: "u", Path: "~/code/absent"}}}}
-	trust, extOnly, err := env.aurTrust(s)
+	trust, err := env.aurTrust(s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,9 +40,6 @@ func TestAURTrustMerge(t *testing.T) {
 	}
 	if _, ok := trust["pinned"]; ok {
 		t.Fatal("an extension entry with a commit was used")
-	}
-	if !reflect.DeepEqual(extOnly, map[string]bool{"slack-desktop": true}) {
-		t.Fatalf("extOnly = %v", extOnly)
 	}
 }
 

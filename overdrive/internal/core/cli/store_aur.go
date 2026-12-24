@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,12 +38,35 @@ func (env *Env) printAUR(a *store.App, d *store.Details) {
 	o.Printf("%s %s (AUR)\n%s\n%s\n", d.Name, d.Version, d.Summary, d.URL)
 	o.Printf("maintained by %s, %d votes, published %s, changed %s\n", maintainerName(f.Maintainer), f.Votes,
 		f.Submitted.Format("2006-01-02"), f.Modified.Format("2006-01-02"))
-	if f.Maintainer == "" {
-		o.Note("warning", "nobody maintains it, so anybody can take it over")
+}
+
+// warnUnusual prints the unusual facts and reports whether one of them needs a typed yes.
+func (env *Env) warnUnusual(cs []store.Concern) (ask bool) {
+	for _, c := range cs {
+		env.Out.Note("warn", "%s", c.Text)
+		ask = ask || c.Ask
 	}
-	if f.OutOfDate != nil {
-		o.Note("warning", "marked out of date since %s", f.OutOfDate.Format("2006-01-02"))
+	return ask
+}
+
+// aurHistory never leaves a failed look unsaid.
+func (env *Env) aurHistory(f *store.AURFacts) []store.Concern {
+	h, err := store.FetchAURHistory(env.Ctx, env.Run, filepath.Join(env.Roots.Cache, "overdrive"), f.Base)
+	if err != nil {
+		return []store.Concern{{Text: "Its history could not be checked for removed changes.", Ask: true}}
 	}
+	return h.Concerns(f, time.Now())
+}
+
+// alarms is what doctor's last look found about an installed package, as the page shows it.
+func (env *Env) alarms(s store.AURSeen, name, version string) []store.Concern {
+	var cs []store.Concern
+	for _, a := range s.Alarms(name, store.InstalledAt(env.Roots.SysPath, name, version), time.Now(), s.Older(env.Ctx, env.Run, version)) {
+		if !a.Quiet {
+			cs = append(cs, store.Concern{Text: a.Title + ". " + a.Detail, Ask: true})
+		}
+	}
+	return cs
 }
 
 // aurApp reads a package and why it cannot be installed, if so.
@@ -54,7 +79,7 @@ func (env *Env) aurApp(name string) (info storeDetails, a *store.App, code int) 
 	if err != nil {
 		return info, nil, env.storeFail(ExitFailed, "%v", err)
 	}
-	trust, _, err := env.aurTrust(s)
+	trust, err := env.aurTrust(s)
 	if err != nil {
 		return info, nil, env.storeFail(ExitFailed, "%v", err)
 	}
@@ -69,6 +94,10 @@ func (env *Env) aurApp(name string) (info storeDetails, a *store.App, code int) 
 	m := by[name]
 	info = storeDetails{Details: d, Source: store.AUR, AUR: a.AUR, Module: m.ID, ModuleState: m.State, Desktops: []string{}, Installed: installed[name]}
 	_, info.Trusted = trust[name]
+	history := make(chan []store.Concern, 1)
+	go func() { history <- env.aurHistory(a.AUR) }()
+	like := store.Lookalike(env.Ctx, env.Run, name, a.AUR.Votes)
+	info.Unusual = slices.Concat(<-history, a.Unusual, like)
 	switch err := store.CheckPending(env.Ctx, env.Run); {
 	case info.Installed != "":
 	case m.State == "enabled":
@@ -95,6 +124,7 @@ func (env *Env) aurInfo(name string) int {
 	if info.Installed != "" {
 		if i := receiptIndex(receipts, store.AUR, name); i >= 0 {
 			info.FromStore, info.Since = true, &receipts[i].Installed
+			info.Unusual = append(store.NewMaintainer(receipts[i].Maintainer, info.AUR.Maintainer), info.Unusual...)
 		}
 		entries, err := store.DesktopEntries(env.Ctx, env.Run, env.Roots.SysPath, []string{name})
 		if err != nil {
@@ -103,6 +133,7 @@ func (env *Env) aurInfo(name string) int {
 		info.Desktops = append(info.Desktops, entries[name]...)
 	}
 	env.printAUR(a, info.Details)
+	env.warnUnusual(info.Unusual)
 	switch {
 	case info.FromStore:
 		env.Out.Printf("installed from the store: %s\n", info.Installed)
@@ -135,6 +166,7 @@ func (env *Env) aurInstall(name string, planOnly bool, review string) int {
 		return env.storeFail(ExitRefused, "%s: %s", name, info.Blocked)
 	}
 	env.printAUR(a, info.Details)
+	ask := env.warnUnusual(info.Unusual)
 	argv := []string{"paru", "-S", "--review", "--needed", "aur/" + name}
 	if planOnly || env.Global.DryRun {
 		env.Out.Printf("would run %s\n", strings.Join(argv, " "))
@@ -152,13 +184,28 @@ func (env *Env) aurInstall(name string, planOnly bool, review string) int {
 	if err != nil {
 		return env.storeFail(ExitFailed, "%v; nothing installed", err)
 	}
-	env.Out.Note("info", "%s", aurReviewHint)
-	if _, err := stepExec(env, argv, false); err != nil {
-		return env.storeFail(ExitFailed, "%s was not installed (%v)", name, err)
+	if ask && !env.confirmYes("Go on to its build script?") {
+		return env.storeFail(ExitRefused, "not installed")
 	}
 	installed, err := store.Installed(env.Ctx, env.Run)
 	if err != nil {
 		return env.storeFail(ExitFailed, "%v", err)
+	}
+	if err := env.showWholeScripts(a.AUR.Base, installed); err != nil {
+		return env.storeFail(ExitFailed, "%v; nothing installed", err)
+	}
+	before := env.foreign()
+	env.Out.Note("info", "%s", aurReviewHint)
+	if _, err := stepExec(env, argv, false); err != nil {
+		return env.storeFail(ExitFailed, "%s was not installed (%v)", name, err)
+	}
+	if installed, err = store.Installed(env.Ctx, env.Run); err != nil {
+		return env.storeFail(ExitFailed, "%v", err)
+	}
+	for _, n := range env.foreign() {
+		if n != name && !slices.Contains(before, n) {
+			env.Out.Note("info", "it brought %s from the AUR as well; overdrive store adopt aur:%s includes that in updates", n, n)
+		}
 	}
 	version, ok := installed[name]
 	if !ok {
@@ -168,10 +215,53 @@ func (env *Env) aurInstall(name string, planOnly bool, review string) int {
 		Maintainer: a.AUR.Maintainer, Commit: env.approvedCommit(a.AUR.Base)})
 }
 
+func (env *Env) foreign() []string {
+	out, _ := env.Run.Output(env.Ctx, "pacman", "-Qmq") // fails when there are none
+	return strings.Fields(out)
+}
+
+func (env *Env) paruClones() string { return filepath.Join(env.Roots.Cache, "paru", "clone") }
+
+// showWholeScripts forgets that paru showed the scripts of packages that are not installed, base
+// and its possible dependencies among them. An old mark would hide what did not change since.
+func (env *Env) showWholeScripts(base string, installed map[string]string) error {
+	entries, err := os.ReadDir(env.paruClones())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	for _, e := range entries {
+		if _, have := installed[e.Name()]; e.IsDir() && (!have || e.Name() == base) {
+			if err := env.markSeen(e.Name(), ""); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// markSeen sets the commit paru compares the next version with; "" or one that is gone makes it
+// show everything.
+func (env *Env) markSeen(base, commit string) error {
+	dir := filepath.Join(env.paruClones(), base)
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		return nil // paru clones it anew, without a mark
+	}
+	args := []string{"-C", dir, "update-ref", "--no-deref", "-d", "AUR_SEEN"}
+	if commit != "" {
+		if _, err := env.Run.Output(env.Ctx, "git", "-C", dir, "cat-file", "-e", commit+"^{commit}"); err == nil {
+			args = []string{"-C", dir, "update-ref", "--no-deref", "AUR_SEEN", commit}
+		}
+	}
+	if _, err := env.Run.Output(env.Ctx, "git", args...); err != nil {
+		return fmt.Errorf("paru's record of what you read of %s could not be reset: %w", base, err)
+	}
+	return nil
+}
+
 // approvedCommit is the commit paru marked when the user last accepted a build script; "" when
 // paru keeps its clones elsewhere or never showed it.
 func (env *Env) approvedCommit(base string) string {
-	out, err := env.Run.Output(env.Ctx, "git", "-C", filepath.Join(env.Roots.Cache, "paru", "clone", base), "rev-parse", "--verify", "--quiet", "AUR_SEEN^{commit}")
+	out, err := env.Run.Output(env.Ctx, "git", "-C", filepath.Join(env.paruClones(), base), "rev-parse", "--verify", "--quiet", "AUR_SEEN^{commit}")
 	if err != nil {
 		return ""
 	}
@@ -227,19 +317,22 @@ func storeAdopt(env *Env, args []string) int {
 		env.Out.Note("info", "%s is already in the store's list", name)
 		return env.Out.Finish(ExitOK, nil)
 	}
-	if _, err := stepExec(env, []string{"paru", "-G", "--print", "aur/" + name}, false); err != nil {
-		return env.storeFail(ExitFailed, "the build script of %s could not be read (%v)", name, err)
+	script, err := store.AURScript(env.Ctx, env.Run, filepath.Join(env.Roots.Cache, "overdrive"), a.AUR.Base)
+	if err != nil {
+		return env.storeFail(ExitFailed, "%v", err)
 	}
+	env.Out.Printf("%s", script)
 	env.printAUR(a, info.Details)
-	env.Out.Printf("Above is its build script today. Once adopted, overdrive update --system offers its updates, each with its changes, and the store can remove it.\n")
+	env.warnUnusual(info.Unusual)
+	env.Out.Printf("Above is what the AUR builds today. This does not check the copy already installed.\nOnce adopted, overdrive update --system offers its updates, each with its changes, and the store can remove it.\n")
 	if env.Global.DryRun {
 		return env.Out.Finish(ExitOK, nil)
 	}
-	if !env.confirm("Adopt " + name + "?") {
+	if !env.confirmYes("Adopt " + name + "?") {
 		return env.storeFail(ExitRefused, "not adopted")
 	}
 	r := store.Receipt{Source: store.AUR, Name: name, Version: info.Installed, Installed: time.Now().UTC().Truncate(time.Second),
-		Maintainer: a.AUR.Maintainer, Commit: env.approvedCommit(a.AUR.Base), Adopted: true}
+		Maintainer: a.AUR.Maintainer, Adopted: true} // no commit: its first update shows the whole script
 	// an Arch receipt of the same name would describe the same package twice
 	receipts = slices.DeleteFunc(receipts, func(o store.Receipt) bool { return o.Source == store.Arch && o.Name == name })
 	if err := store.WriteReceipts(env.receiptsPath(), append(receipts, r)); err != nil {
@@ -282,11 +375,6 @@ func (env *Env) updateStoreAUR(u *updateRun, pending []update.Pkg) {
 		return
 	}
 	u.prog.Set(update.PhaseAUR, "Reviewing AUR apps from the store")
-	current, err := update.FetchMaintainers(env.Ctx, update.Names(pending))
-	if err != nil {
-		o.Note("warn", "cannot ask the AUR who maintains %s (%v); not updated", strings.Join(update.Names(pending), ", "), err)
-		return
-	}
 	unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "store.lock"))
 	if err != nil {
 		o.Note("warn", "the store's AUR apps were not updated: %v", err)
@@ -301,31 +389,38 @@ func (env *Env) updateStoreAUR(u *updateRun, pending []update.Pkg) {
 	o.Note("info", "%s", aurReviewHint)
 	for _, p := range pending {
 		i := receiptIndex(receipts, store.AUR, p.Name)
-		now, known := current[p.Name]
 		if i < 0 {
 			continue
 		}
-		if !known {
-			o.Note("warn", "%s is no longer on the AUR; not updated", p.Name)
+		// asked for each one just before its build, as others may have taken an hour
+		a, _, err := store.DescribeAUR(env.Ctx, p.Name, nil)
+		if errors.Is(err, store.ErrNotOnAUR) {
+			o.Note("warn", "%s is no longer on the AUR; it was renamed or removed, perhaps as malware. Not updated", p.Name)
+			continue
+		}
+		if err != nil {
+			o.Note("warn", "cannot ask the AUR about %s (%v); not updated", p.Name, err)
 			continue
 		}
 		o.Printf("\n%s %s → %s\n", p.Name, p.From, p.To)
-		if was := receipts[i].Maintainer; now != was || now == "" {
-			o.Note("warn", "%s was maintained by %s when you approved it; now by %s", p.Name, maintainerName(was), maintainerName(now))
-			if !env.confirmYes("Go on to its changes?") {
-				o.Note("warn", "%s was not updated", p.Name)
-				continue
-			}
+		unusual := slices.Concat(store.NewMaintainer(receipts[i].Maintainer, a.AUR.Maintainer), a.AUR.Standing(), env.aurHistory(a.AUR))
+		if env.warnUnusual(unusual) && !env.confirmYes("Go on to its changes?") {
+			o.Note("warn", "%s was not updated", p.Name)
+			continue
+		}
+		if store.IsVCS(p.Name) {
+			o.Note("info", "it builds what the project has today, so paru may show no changes although the program changed")
+		}
+		if err := env.markSeen(a.AUR.Base, receipts[i].Commit); err != nil {
+			o.Note("warn", "%v; not updated", err)
+			continue
 		}
 		// no --needed: a -git package keeps its version on the AUR while its source moves on
 		if _, err := stepExec(env, []string{"env", "SNAP_PAC_SKIP=y", "paru", "--sudoflags", "--preserve-env=SNAP_PAC_SKIP", "-S", "--review", "aur/" + p.Name}, false); err != nil {
 			o.Note("warn", "%s was not updated (%v)", p.Name, err)
 			continue
 		}
-		receipts[i].Maintainer = now
-		if a, _, err := store.DescribeAUR(env.Ctx, p.Name, nil); err == nil {
-			receipts[i].Commit = env.approvedCommit(a.AUR.Base)
-		}
+		receipts[i].Maintainer, receipts[i].Commit = a.AUR.Maintainer, env.approvedCommit(a.AUR.Base)
 		if err := store.WriteReceipts(env.receiptsPath(), receipts); err != nil {
 			o.Note("warn", "%v", err)
 		}

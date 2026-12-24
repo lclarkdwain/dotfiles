@@ -1,0 +1,3 @@
+#!/bin/sh
+# paru builds through this, so a build script cannot use the sudo session open in the same terminal.
+exec /usr/bin/setpriv --no-new-privs /usr/bin/makepkg "$@"

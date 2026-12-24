@@ -32,6 +32,7 @@ type App struct {
 	Icon     string    `json:"icon"`
 	Desktop  string    `json:"desktop"`
 	AUR      *AURFacts `json:"aur,omitempty"`
+	Unusual  []Concern `json:"unusual,omitempty"` // of an AUR package, from what a search tells
 	url      string
 	license  string
 	ref      string // Flatpak's app/ID/arch/branch
@@ -188,7 +189,7 @@ func parseCatalog(in io.Reader, icons string) ([]App, error) {
 	plain := func(ts []text) string { // the untranslated one
 		for _, t := range ts {
 			if t.Lang == "" {
-				return strings.TrimSpace(t.Text)
+				return Visible(strings.TrimSpace(t.Text))
 			}
 		}
 		return ""
@@ -264,7 +265,7 @@ func parseCatalog(in io.Reader, icons string) ([]App, error) {
 		a.Title, a.Summary = cmp.Or(plain(c.Name), a.Name), plain(c.Summary)
 		for _, u := range c.URLs {
 			if u.Type == "homepage" {
-				a.url = strings.TrimSpace(u.URL)
+				a.url = Visible(strings.TrimSpace(u.URL))
 			}
 		}
 		for _, v := range c.Custom {

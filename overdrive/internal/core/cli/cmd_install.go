@@ -196,6 +196,10 @@ func cmdInstall(env *Env, args []string) int {
 	if env.Global.DryRun || !env.confirm("Run these steps?") {
 		return o.Finish(ExitPending, data)
 	}
+	if !env.sameHands(s, aur) {
+		o.Note("error", "AUR packages that modules need were not accepted: %s", strings.Join(aur, ", "))
+		return o.Finish(ExitRefused, data)
+	}
 	for _, st := range data.Steps {
 		if env.Roots.Sandbox {
 			o.Printf("%s %s\n", o.paint(dim, "sandbox, not run:"), st)
@@ -297,7 +301,8 @@ func (env *Env) interactive(step string) error {
 	run := env.trusted(f)
 	c := exec.CommandContext(env.Ctx, run[0], run[1:]...)
 	c.Stdin, c.Stdout, c.Stderr = env.Stdin, env.Stdout, env.Stderr
-	if env.Global.Yes && (f[0] == "paru" || f[0] == "makepkg" || (len(f) > 1 && f[1] == "pacman")) {
+	// never paru: --noconfirm marks build scripts read that nobody saw. makepkg builds a reviewed commit.
+	if env.Global.Yes && (f[0] == "makepkg" || (len(f) > 1 && f[1] == "pacman")) {
 		c.Args = append(c.Args, "--noconfirm")
 	}
 	return c.Run()
