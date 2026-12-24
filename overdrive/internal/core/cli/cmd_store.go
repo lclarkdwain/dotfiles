@@ -111,7 +111,8 @@ type storeRow struct {
 
 func storeSearch(env *Env, args []string) int {
 	fs := env.Flags("store search")
-	all := fs.Bool("all", false, "any package, not only apps")
+	all := fs.Bool("all", false, "any Arch package, not only apps")
+	source := fs.String("source", "", "only arch or flatpak (default: both)")
 	limit := fs.Int("limit", 50, "show at most this many (0: all)")
 	if code, ok := Parse(fs, reorderFlags(fs, args)); !ok {
 		return code
@@ -121,19 +122,39 @@ func storeSearch(env *Env, args []string) int {
 		fmt.Fprintln(env.Errw(), "overdrive store search: give the words to look for, and a --limit of 0 or more")
 		return ExitUsage
 	}
+	if *source != "" && *source != store.Arch && *source != store.Flatpak || *all && *source == store.Flatpak {
+		fmt.Fprintln(env.Errw(), "overdrive store search: --source is arch or flatpak, and --all is only for arch")
+		return ExitUsage
+	}
 	by, code := env.storeSetup()
 	if by == nil {
 		return code
 	}
 	o := env.Out
-	flat := env.searchFlathub(words)
-	found, apps, err := store.Search(env.Ctx, env.Run, env.catalogDir(), words, *all)
-	if err != nil {
-		return env.storeFail(ExitFailed, "%v", err)
+	hub := hubResult{state: "off"}
+	flat := make(<-chan hubResult)
+	withFlathub := *source != store.Arch && !*all
+	if withFlathub {
+		flat = env.searchFlathub(words)
 	}
-	hub := <-flat
+	var found []store.App
+	apps := true
+	if *source != store.Flatpak {
+		var err error
+		if found, apps, err = store.Search(env.Ctx, env.Run, env.catalogDir(), words, *all); err != nil {
+			return env.storeFail(ExitFailed, "%v", err)
+		}
+	}
+	if withFlathub {
+		hub = <-flat
+	}
+	if hub.err == nil && hub.state == "off" && *source == store.Flatpak {
+		hub.err = store.ErrNoFlatpak
+	}
+	why := ""
 	if hub.err != nil {
-		o.Note("info", "Flathub was not searched: %v", hub.err)
+		why = hub.err.Error()
+		o.Note("info", "Flathub was not searched: %s", why)
 	}
 	if len(hub.apps) > 0 {
 		found = store.Merge(words, found, hub.apps)
@@ -181,7 +202,10 @@ func storeSearch(env *Env, args []string) int {
 		AppsOnly bool       `json:"apps_only"`
 		Total    int        `json:"total"`
 		Results  []storeRow `json:"results"`
-	}{apps, total, rows})
+		// Flathub: searched, off (not asked for, or no Flatpak), no_list (never fetched) or failed.
+		Flathub      string `json:"flathub"`
+		FlathubError string `json:"flathub_error,omitempty"`
+	}{apps, total, rows, hub.state, why})
 }
 
 type storeDetails struct {
@@ -204,7 +228,7 @@ type storeDetails struct {
 	BlockedBy string `json:"blocked_by,omitempty"`
 	// Flatpak only: known to come from the app's own makers, and what it may do outside its sandbox.
 	Verified    bool               `json:"verified"`
-	Permissions []store.Permission `json:"permissions,omitempty"`
+	Permissions []store.Permission `json:"permissions"` // null for an Arch app, which has no sandbox
 }
 
 // oneApp parses a verb's flags and its single app.
@@ -506,6 +530,7 @@ type storeListRow struct {
 	Icon     string   `json:"icon"`
 	Desktop  string   `json:"desktop"`  // the catalog's entry
 	Desktops []string `json:"desktops"` // the ones installed
+	Verified bool     `json:"verified"`
 }
 
 func storeList(env *Env, args []string) int {
@@ -550,7 +575,7 @@ func storeList(env *Env, args []string) int {
 			if r.Source == store.Flatpak {
 				a, desktops = flatShown[r.Name], flat.DesktopEntries(r.Name)
 			}
-			rows = append(rows, storeListRow{r, cmp.Or(installed[r.Source][r.Name], r.Version), cmp.Or(a.Title, r.Name), a.Summary, a.Icon, a.Desktop, desktops})
+			rows = append(rows, storeListRow{r, cmp.Or(installed[r.Source][r.Name], r.Version), cmp.Or(a.Title, r.Name), a.Summary, a.Icon, a.Desktop, desktops, a.Verified})
 		}
 		if len(rows) < len(receipts) && !env.Global.DryRun {
 			env.dropGoneReceipts()

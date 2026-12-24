@@ -18,21 +18,29 @@ func (env *Env) flatpaks() store.Flatpaks {
 }
 
 type hubResult struct {
-	apps []store.App
-	err  error
+	apps  []store.App
+	state string // as in the search's JSON
+	err   error
 }
 
-// searchFlathub searches alongside the Arch lists. Without Flatpak there is nothing to say.
+// searchFlathub searches alongside the Arch lists.
 func (env *Env) searchFlathub(words []string) <-chan hubResult {
 	found := make(chan hubResult, 1)
 	f := env.flatpaks()
 	if !f.Available() {
-		found <- hubResult{}
+		found <- hubResult{state: "off"}
 		return found
 	}
 	go func() {
 		apps, err := f.Search(env.Ctx, words)
-		found <- hubResult{apps, err}
+		state := "searched"
+		switch {
+		case errors.Is(err, store.ErrNoFlathub):
+			state = "no_list"
+		case err != nil:
+			state = "failed"
+		}
+		found <- hubResult{apps, state, err}
 	}()
 	return found
 }
@@ -95,9 +103,9 @@ func (env *Env) flatpakInfo(name string) int {
 		}
 		if mine {
 			info.Desktops = f.DesktopEntries(name)
-			if info.Permissions, err = f.Granted(env.Ctx, name); err != nil {
-				return env.storeFail(ExitFailed, "%s: %v", name, err)
-			}
+		}
+		if info.Permissions, err = f.Granted(env.Ctx, name, mine); err != nil {
+			return env.storeFail(ExitFailed, "%s: %v", name, err)
 		}
 		// an installed app can be shown without Flathub
 		if info.Details, err = f.Details(env.Ctx, name); err != nil {
@@ -233,7 +241,7 @@ func (env *Env) flatpakInstall(name string, planOnly bool, review string) int {
 		return env.storeFail(ExitFailed, "flatpak finished, but %s is not installed", name)
 	}
 	// Flathub could publish a new build between the plan and the download
-	if granted, err := f.Granted(env.Ctx, name); err != nil {
+	if granted, err := f.Granted(env.Ctx, name, true); err != nil {
 		env.Out.Note("warning", "cannot read what %s may do: %v", name, err)
 	} else if more := store.Gained(plan.Permissions, granted); len(more) > 0 {
 		env.Out.Note("warning", "%s was updated on Flathub meanwhile and may also: %s", name, permissionList(more))

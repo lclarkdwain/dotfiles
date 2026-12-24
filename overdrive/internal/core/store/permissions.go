@@ -12,6 +12,8 @@ type Permission struct {
 	Text string `json:"text"`
 	// Broad ones make the sandbox mean little: all files, all devices, commands on the host.
 	Broad bool `json:"broad"`
+	// Personal ones reach something private inside it, such as keys, passwords or the microphone.
+	Personal bool `json:"personal"`
 }
 
 // metadata is a Flatpak metadata file: group, key, value.
@@ -37,33 +39,33 @@ func parseMetadata(s string) metadata {
 // contextWords words the plain values of [Context]. An empty text is what every windowed app
 // has: nothing to decide on.
 var contextWords = map[string]Permission{
-	"shared=network":           {"Use the network", false},
+	"shared=network":           {Text: "Use the network"},
 	"shared=ipc":               {},
 	"sockets=wayland":          {},
 	"sockets=fallback-x11":     {},
-	"sockets=x11":              {"Use X11, where it can see what other X11 apps show and what is typed in them", true},
-	"sockets=pulseaudio":       {"Play sound and record from the microphone", false},
-	"sockets=session-bus":      {"Talk to every program in your session", true},
-	"sockets=system-bus":       {"Talk to every system service", true},
-	"sockets=ssh-auth":         {"Sign in with the keys in your SSH agent", false},
-	"sockets=gpg-agent":        {"Sign and decrypt with your GPG keys", false},
-	"sockets=pcsc":             {"Use smart cards", false},
-	"sockets=cups":             {"Print", false},
-	"devices=dri":              {"Use the graphics card", false},
-	"devices=input":            {"Read game controllers and other input devices", false},
-	"devices=kvm":              {"Run virtual machines", false},
-	"devices=all":              {"Use every device, such as webcams and USB devices", true},
-	"features=bluetooth":       {"Use Bluetooth", false},
-	"features=devel":           {"Trace and debug its own programs", false},
+	"sockets=x11":              {Text: "Use X11, where it can see what other X11 apps show and what is typed in them", Broad: true},
+	"sockets=pulseaudio":       {Text: "Play sound and record from the microphone", Personal: true},
+	"sockets=session-bus":      {Text: "Talk to every program in your session", Broad: true},
+	"sockets=system-bus":       {Text: "Talk to every system service", Broad: true},
+	"sockets=ssh-auth":         {Text: "Sign in with the keys in your SSH agent", Personal: true},
+	"sockets=gpg-agent":        {Text: "Sign and decrypt with your GPG keys", Personal: true},
+	"sockets=pcsc":             {Text: "Use smart cards", Personal: true},
+	"sockets=cups":             {Text: "Print"},
+	"devices=dri":              {Text: "Use the graphics card"},
+	"devices=input":            {Text: "Read game controllers and other input devices"},
+	"devices=kvm":              {Text: "Run virtual machines"},
+	"devices=all":              {Text: "Use every device, such as webcams and USB devices", Broad: true},
+	"features=bluetooth":       {Text: "Use Bluetooth"},
+	"features=devel":           {Text: "Trace and debug its own programs"},
 	"features=per-app-dev-shm": {}, // memory shared among its own windows
-	"features=multiarch":       {"Run 32-bit programs", false},
-	"filesystems=host":         {"all your files and most of the system's", true},
-	"filesystems=home":         {"your whole home folder", true},
-	"filesystems=host-os":      {"the system's programs and libraries", false},
-	"filesystems=host-etc":     {"the system's settings in /etc", false},
-	"filesystems=host-root":    {"the whole system", true},
-	"filesystems=/":            {"the whole system", true},
-	"filesystems=~":            {"your whole home folder", true},
+	"features=multiarch":       {Text: "Run 32-bit programs"},
+	"filesystems=host":         {Text: "all your files and most of the system's", Broad: true},
+	"filesystems=home":         {Text: "your whole home folder", Broad: true},
+	"filesystems=host-os":      {Text: "the system's programs and libraries"},
+	"filesystems=host-etc":     {Text: "the system's settings in /etc"},
+	"filesystems=host-root":    {Text: "the whole system", Broad: true},
+	"filesystems=/":            {Text: "the whole system", Broad: true},
+	"filesystems=~":            {Text: "your whole home folder", Broad: true},
 }
 
 var xdgFolders = map[string]string{
@@ -79,16 +81,16 @@ var busWords = []struct {
 	name string
 	Permission
 }{
-	{"org.freedesktop.Flatpak", Permission{"Run commands outside the sandbox", true}},
-	{"org.freedesktop.systemd1", Permission{"Start and stop services, which is a way out of the sandbox", true}},
-	{"org.freedesktop.secrets", Permission{"Use your saved passwords (the keyring)", false}},
-	{"org.kde.kwalletd5", Permission{"Use your saved passwords (the keyring)", false}},
-	{"org.kde.kwalletd6", Permission{"Use your saved passwords (the keyring)", false}},
-	{"org.gnome.keyring", Permission{"Use your saved passwords (the keyring)", false}},
-	{"ca.desrt.dconf", Permission{"Read and change desktop settings", false}},
+	{"org.freedesktop.Flatpak", Permission{Text: "Run commands outside the sandbox", Broad: true}},
+	{"org.freedesktop.systemd1", Permission{Text: "Start and stop services, which is a way out of the sandbox", Broad: true}},
+	{"org.freedesktop.secrets", Permission{Text: "Use your saved passwords (the keyring)", Personal: true}},
+	{"org.kde.kwalletd5", Permission{Text: "Use your saved passwords (the keyring)", Personal: true}},
+	{"org.kde.kwalletd6", Permission{Text: "Use your saved passwords (the keyring)", Personal: true}},
+	{"org.gnome.keyring", Permission{Text: "Use your saved passwords (the keyring)", Personal: true}},
+	{"ca.desrt.dconf", Permission{Text: "Read and change desktop settings"}},
 }
 
-// Permissions words what an app's metadata asks for, the broad ones first. What has no wording
+// Permissions words what an app's metadata asks for: the broad ones first, then the personal ones. What has no wording
 // here is shown as written.
 func Permissions(meta string) []Permission {
 	m := parseMetadata(meta)
@@ -110,7 +112,7 @@ func Permissions(meta string) []Permission {
 			case known:
 				add(p)
 			default:
-				add(Permission{key + ": " + v, false})
+				add(Permission{Text: key + ": " + v})
 			}
 		}
 	}
@@ -136,28 +138,29 @@ func Permissions(meta string) []Permission {
 			}
 		}
 		if len(talk) > 0 {
-			add(Permission{bus.what + strings.Join(talk, ", "), slices.Contains(talk, "*")})
+			add(Permission{Text: bus.what + strings.Join(talk, ", "), Broad: slices.Contains(talk, "*")})
 		}
 		if len(own) > 0 {
-			add(Permission{"Answer other programs as: " + strings.Join(own, ", "), false})
+			add(Permission{Text: "Answer other programs as: " + strings.Join(own, ", ")})
 		}
 	}
 	for _, group := range slices.Sorted(maps.Keys(m)) {
 		if kind, ok := strings.CutPrefix(group, "Policy "); ok || group == "USB Devices" {
 			for _, k := range slices.Sorted(maps.Keys(m[group])) {
-				add(Permission{cmp.Or(kind, group) + ": " + k + "=" + m[group][k], false})
+				add(Permission{Text: cmp.Or(kind, group) + ": " + k + "=" + m[group][k]})
 			}
 		}
 	}
-	slices.SortStableFunc(ps, func(a, b Permission) int {
+	rank := func(p Permission) int {
 		switch {
-		case a.Broad == b.Broad:
+		case p.Broad:
 			return 0
-		case a.Broad:
-			return -1
+		case p.Personal:
+			return 1
 		}
-		return 1
-	})
+		return 2
+	}
+	slices.SortStableFunc(ps, func(a, b Permission) int { return cmp.Compare(rank(a), rank(b)) })
 	return ps
 }
 
@@ -175,24 +178,33 @@ func fileAccess(v string) Permission {
 		}
 	}
 	if p, ok := contextWords["filesystems="+where]; ok {
-		return Permission{verb + p.Text, p.Broad}
+		return Permission{Text: verb + p.Text, Broad: p.Broad}
 	}
 	top, rest, sub := strings.Cut(where, "/")
 	if top == "xdg-run" && sub {
-		return Permission{"Connect to your session's " + rest, false}
+		return Permission{Text: "Connect to your session's " + rest}
 	}
 	if name, ok := xdgFolders[top]; ok {
 		if where = name; sub {
 			where = name + "/" + rest
 		}
 	}
-	return Permission{verb + where, verb != "Read " && slices.ContainsFunc(waysOut, func(p string) bool {
-		return where == p || strings.HasPrefix(p, where+"/") || strings.HasPrefix(where, p+"/")
-	})}
+	return Permission{Text: verb + where, Broad: touches(where, secrets) || verb != "Read " && touches(where, waysOut)}
 }
+
+// touches reports whether a folder is, holds or lies in one of the paths.
+func touches(where string, paths []string) bool {
+	return slices.ContainsFunc(paths, func(p string) bool {
+		return where == p || strings.HasPrefix(p, where+"/") || strings.HasPrefix(where, p+"/")
+	})
+}
+
+// secrets are the places where reading is already enough to do harm.
+var secrets = []string{"~/.ssh", "~/.gnupg", "~/.password-store", "~/.local/share/keyrings", "~/.mozilla", "~/.zen"}
 
 // waysOut are folders where a changed file runs a program or lifts a sandbox.
 var waysOut = []string{
+	"~/.bashrc", "~/.bash_profile", "~/.profile", "~/.zshenv", "~/.zshrc", "~/.zprofile",
 	"~/.config/autostart", "~/.config/systemd", "~/.config/hypr", "~/.local/bin",
 	"~/.local/share/applications", "~/.local/share/flatpak", "~/.local/share/systemd",
 }

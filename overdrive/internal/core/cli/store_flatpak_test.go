@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -91,6 +92,71 @@ func TestFlatpakInstallAndRemove(t *testing.T) {
 	}
 	if _, out, _ := runCLI(t, "--root", sb, "store", "list"); !strings.Contains(out, "no apps") {
 		t.Errorf("list after remove: %s", out)
+	}
+}
+
+func TestSearchSources(t *testing.T) {
+	sb, f, _, _ := flatpakSandbox(t)
+	f.Outputs["env LC_ALL=C pacman -Ss -- clocks"] = "extra/clocks-arch 1-1\n    Clocks\n"
+	search := func(args ...string) (names []string, flathub string) {
+		t.Helper()
+		code, out, errOut := runCLI(t, append([]string{"--root", sb, "--json", "store", "search", "clocks"}, args...)...)
+		var env struct {
+			Data struct {
+				Total   int
+				Flathub string
+				Results []struct{ Name string }
+			}
+		}
+		if err := json.Unmarshal([]byte(out), &env); err != nil || code != ExitOK {
+			t.Fatalf("%v: exit %d, %v: %s", args, code, err, errOut)
+		}
+		for _, r := range env.Data.Results {
+			names = append(names, r.Name)
+		}
+		return names, env.Data.Flathub
+	}
+	if n, hub := search(); len(n) != 1 || hub != "no_list" {
+		t.Errorf("no list yet: %v, %s", n, hub)
+	}
+	arch := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
+	dir := filepath.Join(sb, "home/.local/share/flatpak/appstream/flathub", arch, "active")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "appstream.xml"), []byte(`<components><component type="desktop-application"><name>Clocks</name><bundle type="flatpak">app/`+clocks+`/x86_64/stable</bundle></component></components>`), 0o644)
+	for _, c := range []struct {
+		args []string
+		n    int
+		hub  string
+	}{
+		{nil, 2, "searched"},
+		{[]string{"--source", "arch"}, 1, "off"},
+		{[]string{"--source", "flatpak"}, 1, "searched"},
+		{[]string{"--all"}, 1, "off"},
+	} {
+		if n, hub := search(c.args...); len(n) != c.n || hub != c.hub {
+			t.Errorf("%v: %v, %s", c.args, n, hub)
+		}
+	}
+	if code, _, _ := runCLI(t, "--root", sb, "store", "search", "x", "--all", "--source", "flatpak"); code != ExitUsage {
+		t.Errorf("--all with flatpak: exit %d", code)
+	}
+}
+
+// An app installed for the whole system still says what it may do.
+func TestFlatpakInfoSystem(t *testing.T) {
+	sb, f, _, step := flatpakSandbox(t)
+	pre := strings.Replace(step, "env ", "env LC_ALL= LC_MESSAGES=C LC_NUMERIC=C ", 1)
+	f.Outputs[pre+"list --app --columns=application,version,installation"] = clocks + "\t51\tsystem\n"
+	f.Outputs[pre+"--system info --show-metadata "+clocks] = "[Context]\ndevices=all;\n"
+	code, out, errOut := runCLI(t, "--root", sb, "--json", "store", "info", "flatpak:"+clocks)
+	var env struct {
+		Data struct {
+			Permissions []store.Permission
+			FromStore   bool `json:"from_store"`
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil || code != ExitOK || len(env.Data.Permissions) != 1 || env.Data.FromStore {
+		t.Errorf("exit %d, %v: %s %s", code, err, out, errOut)
 	}
 }
 

@@ -330,9 +330,13 @@ func parseSI(s string) int64 {
 	return int64(n * map[string]float64{"bytes": 1, "byte": 1, "kB": 1e3, "MB": 1e6, "GB": 1e9}[c[1]])
 }
 
-// Granted is what the installed app may do.
-func (f Flatpaks) Granted(ctx context.Context, name string) ([]Permission, error) {
-	out, err := f.output(ctx, "--user", "info", "--show-metadata", name)
+// Granted is what an app may do that is installed for the user, or for the whole system.
+func (f Flatpaks) Granted(ctx context.Context, name string, user bool) ([]Permission, error) {
+	where := "--system"
+	if user {
+		where = "--user"
+	}
+	out, err := f.output(ctx, where, "info", "--show-metadata", name)
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +361,7 @@ func (f Flatpaks) Asking(ctx context.Context) ([]Update, error) {
 		if len(c) != 4 {
 			return nil, fmt.Errorf("flatpak remote-ls: unexpected %q", ref)
 		}
-		before, err := f.Granted(ctx, ref)
+		before, err := f.Granted(ctx, ref, true)
 		if err != nil {
 			return nil, err
 		}
