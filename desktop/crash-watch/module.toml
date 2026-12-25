@@ -1,0 +1,3 @@
+summary  = "Watches the shell's memory and reports what filled it when it runs away; see `overdrive crash-watch`"
+default  = false
+requires = ["desktop/session"]

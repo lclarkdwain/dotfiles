@@ -13,6 +13,7 @@ import (
 
 	"overdrive/internal/core/cli"
 	"overdrive/internal/core/run"
+	"overdrive/internal/desktop/crashwatch"
 )
 
 func init() {
@@ -137,8 +138,12 @@ func shellRun(env *cli.Env) int {
 	if err := os.MkdirAll(filepath.Join(env.Roots.Runtime, "overdrive"), 0o700); err != nil {
 		fmt.Fprintf(env.Errw(), "overdrive shell run: %v\n", err)
 	}
+	environ := Env(os.Environ(), h)
+	if err := crashwatch.Start(environ); err != nil {
+		fmt.Fprintf(env.Errw(), "overdrive shell run: crash watcher: %v\n", err)
+	}
 	// -n: a second copy exits at once instead of doubling the shell. No -d: systemd supervises it.
-	err = syscall.Exec(qs, []string{"qs", "-c", "overdrive", "-n"}, Env(os.Environ(), h))
+	err = syscall.Exec(qs, []string{"qs", "-c", "overdrive", "-n"}, environ)
 	fmt.Fprintf(env.Errw(), "overdrive shell run: exec qs: %v\n", err)
 	return cli.ExitFailed
 }
