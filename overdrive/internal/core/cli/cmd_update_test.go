@@ -151,6 +151,9 @@ func TestUpdateSystemNewsGate(t *testing.T) {
 			t.Errorf("step %d: %s\nwant %s", i, (*calls)[i], w)
 		}
 	}
+	if !strings.Contains((*calls)[0], "important=yes") {
+		t.Errorf("rollback needs this one kept: %s", (*calls)[0])
+	}
 	if !strings.Contains(errOut, "run this without --yes: paru") {
 		t.Errorf("the waiting AUR package is not named: %s", errOut)
 	}

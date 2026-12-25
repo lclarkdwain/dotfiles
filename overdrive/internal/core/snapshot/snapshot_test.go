@@ -30,8 +30,8 @@ func TestParseList(t *testing.T) {
 }
 
 func TestCreateArgs(t *testing.T) {
-	got := strings.Join(CreateArgs("post", "overdrive update", 41), " ")
-	want := "snapper -c root create --type post --print-number --cleanup-algorithm number --description overdrive update --userdata important=yes --pre-number 41"
+	got := strings.Join(CreateArgs("post", "overdrive update --system", 41, true), " ")
+	want := "snapper -c root create --type post --print-number --cleanup-algorithm number --description overdrive update --system --userdata important=yes --pre-number 41"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -165,5 +165,11 @@ func TestCleanupOnlyFromRestored(t *testing.T) {
 	f.Outputs["btrfs subvolume delete --recursive "+filepath.Join(r.Top, "@.broken-1")] = ""
 	if err := r.Cleanup(r.Broken()); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestOverdriveLaneSnapshotsAreNotImportant(t *testing.T) {
+	if got := strings.Join(CreateArgs("pre", "overdrive update", 0, false), " "); strings.Contains(got, "important") {
+		t.Error(got)
 	}
 }

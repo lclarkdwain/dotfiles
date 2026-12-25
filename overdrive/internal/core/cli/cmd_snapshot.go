@@ -71,7 +71,13 @@ func localTime(utc string) string {
 }
 
 func snapshotCreate(env *Env, desc string) int {
-	out, err := stepExec(env, append([]string{"sudo"}, snapshot.CreateArgs("single", desc, 0)...), true)
+	var out string
+	var err error
+	if env.viaPolkit() {
+		out, err = env.privOutput("snapshot-create", "--type", "single", "--important", "--description", desc)
+	} else {
+		out, err = stepExec(env, append([]string{"sudo"}, snapshot.CreateArgs("single", desc, 0, true)...), true)
+	}
 	if err != nil {
 		env.Out.Note("error", "%v", err)
 		return env.Out.Finish(ExitFailed, nil)

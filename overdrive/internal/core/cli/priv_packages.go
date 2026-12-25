@@ -120,6 +120,7 @@ func privSnapshotCreate(env *Env, args []string) int {
 	typ := fs.String("type", "", "single, pre or post")
 	desc := fs.String("description", "", "what the snapshot is for")
 	pre := fs.Int("pre-number", 0, "the pre snapshot a post one pairs with")
+	important := fs.Bool("important", false, "keep it by the important limit")
 	if code, ok := Parse(fs, args); !ok {
 		return code
 	}
@@ -141,7 +142,7 @@ func privSnapshotCreate(env *Env, args []string) int {
 		env.Out.Printf("would take a %s snapshot: %s\n", *typ, *desc)
 		return env.Out.Finish(ExitOK, nil)
 	}
-	a := snapshot.CreateArgs(*typ, *desc, *pre)
+	a := snapshot.CreateArgs(*typ, *desc, *pre, *important)
 	out, err := env.Run.Output(env.Ctx, a[0], a[1:]...)
 	if err != nil {
 		env.Out.Note("error", "%v", err)

@@ -309,14 +309,18 @@ func (u *updateRun) snap(pre int) int {
 	typ := map[bool]string{true: "pre", false: "post"}[pre == 0]
 	var out string
 	var err error
+	important := u.entry.Lane == update.LaneSystem
 	if u.env.viaPolkit() {
 		a := []string{"--type", typ, "--description", u.desc()}
+		if important {
+			a = append(a, "--important")
+		}
 		if pre > 0 {
 			a = append(a, "--pre-number", strconv.Itoa(pre))
 		}
 		out, err = u.env.privOutput("snapshot-create", a...)
 	} else {
-		out, err = stepExec(u.env, append([]string{"sudo"}, snapshot.CreateArgs(typ, u.desc(), pre)...), true)
+		out, err = stepExec(u.env, append([]string{"sudo"}, snapshot.CreateArgs(typ, u.desc(), pre, important)...), true)
 	}
 	if err != nil {
 		u.env.Out.Note("warn", "%s snapshot: %v", typ, err)
@@ -471,7 +475,8 @@ func updateSystem(env *Env, s *setup, ackNews bool) int {
 	return u.finish(ExitOK, "")
 }
 
-// newsGate stops the run on unread Arch news until --ack-news.
+// newsGate stops the run on unread Arch news until it is acknowledged: by --ack-news, or by the
+// answer in a terminal. --yes does not count as having read it.
 func (env *Env) newsGate(path string, ack bool) (int, string) {
 	o := env.Out
 	items, err := update.FetchNews(env.Ctx)
@@ -492,6 +497,12 @@ func (env *Env) newsGate(path string, ack bool) (int, string) {
 	}
 	for _, it := range unread {
 		o.Printf("%s  %s\n  %s\n", it.Published.Local().Format("2006-01-02"), it.Title, o.paint(dim, it.Link))
+	}
+	if !ack && !env.Global.Yes && !env.Global.DryRun && IsTTY(env.Stdin) {
+		if !env.confirm("Read the news above? Go on with the update?") {
+			return ExitRefused, "stopped at the Arch news"
+		}
+		ack = true
 	}
 	if !ack {
 		return ExitPending, fmt.Sprintf("%d unread Arch news; read them, then rerun with --ack-news", len(unread))

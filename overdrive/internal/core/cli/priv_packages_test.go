@@ -73,7 +73,7 @@ func TestPrivInstallPackages(t *testing.T) {
 
 func TestPrivSnapshotCreate(t *testing.T) {
 	sb := t.TempDir()
-	a := snapshot.CreateArgs("post", "overdrive update", 41)
+	a := snapshot.CreateArgs("post", "overdrive update", 41, false)
 	withFake(t, &run.Fake{Outputs: map[string]string{strings.Join(a, " "): "42\n"}})
 	code, out, errOut := runCLI(t, "--root", sb, "priv", "snapshot-create", "--type", "post", "--description", "overdrive update", "--pre-number", "41")
 	if code != ExitOK || strings.TrimSpace(out) != "42" {
@@ -108,5 +108,18 @@ func TestPrivHas(t *testing.T) {
 func TestInstallIsNotAPrivVerb(t *testing.T) {
 	if code, _, _ := runCLI(t, "--root", t.TempDir(), "priv", "install-packages", "/x.pkg.tar.zst"); code != ExitUsage {
 		t.Errorf("priv install-packages: exit %d, want %d", code, ExitUsage)
+	}
+}
+
+// The SNAPSHOTS page has no terminal for sudo to ask on.
+func TestSnapshotCreateAsksThroughPolkit(t *testing.T) {
+	sb := t.TempDir()
+	t.Setenv("WAYLAND_DISPLAY", "wayland-1")
+	key := filepath.Join(sb, "sysroot/usr/bin/overdrive") + " priv-install"
+	withFake(t, &run.Fake{Errors: map[string]error{key: &run.ExitError{Code: ExitRefused}}})
+	calls := withSteps(t)
+	runCLI(t, "--root", sb, "snapshot", "create", "before a change")
+	if len(*calls) != 1 || !strings.HasPrefix((*calls)[0], "pkexec ") || !strings.HasSuffix((*calls)[0], "priv snapshot-create --type single --important --description before a change") {
+		t.Errorf("steps %v", *calls)
 	}
 }

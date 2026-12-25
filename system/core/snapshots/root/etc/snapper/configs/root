@@ -1,4 +1,4 @@
-# 10 pacman pre/post pairs (snap-pac) plus 5 hourly and 7 daily.
+# Counted singly: 10 important (system updates, taken by hand) and 10 others, plus 5 hourly and 7 daily.
 SUBVOLUME="/"
 FSTYPE="btrfs"
 QGROUP=""

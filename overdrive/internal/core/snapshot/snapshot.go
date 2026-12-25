@@ -61,10 +61,14 @@ func List(ctx context.Context, r run.Runner) ([]Snapshot, error) {
 }
 
 // CreateArgs is the snapper command for one snapshot; pre > 0 makes it the post of that pre.
-// The number cleanup algorithm keeps update pairs alongside snap-pac's.
-func CreateArgs(typ, desc string, pre int) []string {
+// Snapper's number cleanup keeps important ones by their own limit, so frequent Overdrive updates
+// cannot push out the last system update's pair, which rollback needs.
+func CreateArgs(typ, desc string, pre int, important bool) []string {
 	a := []string{"snapper", "-c", Config, "create", "--type", typ, "--print-number",
-		"--cleanup-algorithm", "number", "--description", desc, "--userdata", "important=yes"}
+		"--cleanup-algorithm", "number", "--description", desc}
+	if important {
+		a = append(a, "--userdata", "important=yes")
+	}
 	if pre > 0 {
 		a = append(a, "--pre-number", strconv.Itoa(pre))
 	}
