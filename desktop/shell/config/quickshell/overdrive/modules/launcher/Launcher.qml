@@ -61,7 +61,8 @@ Scope {
             if (mode === "calc")
                 return calcItems;
             if (mode === "clip")
-                return ranked(clipItems, term);
+                // newest first, however good the match
+                return term === "" ? clipItems : clipItems.filter(x => Commands.score(x.name, "", term) >= 0);
             if (mode === "emoji")
                 return emojiItems;
             if (mode === "cmd")
