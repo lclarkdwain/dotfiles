@@ -27,15 +27,17 @@ Item {
     readonly property int windows: isApp ? host.windowsOf(it?.entry).length : 0
     readonly property color sign: armed ? Theme.glitch : Theme.accent
     // clipboard text is masked while redacting, so its match could not be marked
-    readonly property string term: isApp || kind === "cmd" ? host.term : ""
-    readonly property string name: !it ? "" : kind === "clip" ? Redact.mask(it.name.replace(/\s+/g, " ")) : it.name
-    readonly property string about: it?.entry?.comment ?? it?.cmd?.sub ?? it?.sub ?? ""
+    readonly property string term: isApp || kind === "cmd" || kind === "project" && !Redact.active ? host.term : ""
+    readonly property string name: !it ? "" : kind === "clip" ? Redact.mask(it.name.replace(/\s+/g, " ")) : kind === "project" ? Redact.mask(it.name) : it.name
+    readonly property string about: it?.entry?.comment ?? it?.cmd?.sub ?? (it?.kind === "project" ? Redact.mask(it.sub) : it?.sub) ?? ""
     readonly property string status: it?.cmd?.state() ?? ""
-    readonly property string enter: kind === "app" ? "open" : kind === "cmd" ? (armed ? "press again" : it?.cmd?.confirm ? "run, asks twice" : it?.cmd?.stay ? "switch" : "run") : kind === "clip" ? "copy back" : kind === "fetch" ? "download" : "copy"
+    readonly property string enter: kind === "app" ? "open" : kind === "project" ? "open in editor" : kind === "cmd" ? (armed ? "press again" : it?.cmd?.confirm ? "run, asks twice" : it?.cmd?.stay ? "switch" : "run") : kind === "clip" ? "copy back" : kind === "fetch" ? "download" : "copy"
     readonly property var keys: {
         // not isApp: it can lag behind a change of item
         if (it?.kind === "clip")
             return [["Ctrl+Del", "forget"]];
+        if (it?.kind === "project")
+            return [["Tab", "terminal here"]];
         if (it?.kind !== "app")
             return [];
         const pinned = host.pinOf(it.entry) >= 0;
@@ -90,7 +92,7 @@ Item {
         }
         Tag {
             anchors.verticalCenter: parent.verticalCenter
-            text: root.windows > 0 ? root.windows + (root.windows > 1 ? " windows" : " window") : root.status || (root.it?.cmd?.group.toLowerCase() ?? "")
+            text: root.windows > 0 ? root.windows + (root.windows > 1 ? " windows" : " window") : root.status || (root.it?.cmd?.group.toLowerCase() ?? (root.kind === "project" ? "project" : ""))
             color: root.windows > 0 || ["ON", "LIVE", "ACTIVE", "REC"].includes(root.status) ? Theme.accent : Theme.muted
         }
     }

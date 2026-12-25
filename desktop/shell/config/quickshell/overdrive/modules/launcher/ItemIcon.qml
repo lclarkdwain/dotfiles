@@ -25,7 +25,7 @@ Item {
         // some entries are several characters long
         scale: Math.min(1, root.size * 1.2 / Math.max(1, implicitWidth))
         textFormat: Text.PlainText
-        text: root.kind === "emoji" ? root.it.char : root.kind === "cmd" ? root.it.cmd.glyph : root.kind === "clip" ? (root.it.image ? "\u{f02e9}" : "\u{f014c}") : root.kind === "fetch" ? "\u{f0b9a}" : root.kind === "calc" ? "=" : ""
+        text: root.kind === "emoji" ? root.it.char : root.kind === "cmd" ? root.it.cmd.glyph : root.kind === "clip" ? (root.it.image ? "\u{f02e9}" : "\u{f014c}") : root.kind === "fetch" ? "\u{f0b9a}" : root.kind === "project" ? (root.it.project.of ? "\u{f062c}" : "\u{f02a2}") : root.kind === "calc" ? "=" : ""
         color: root.color
         font.family: Theme.icon
         font.pixelSize: root.size * 0.85

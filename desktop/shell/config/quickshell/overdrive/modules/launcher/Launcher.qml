@@ -39,7 +39,7 @@ Scope {
         readonly property var allApps: DesktopEntries.applications.values.filter(e => !e.noDisplay)
 
         function ranked(list, q) {
-            return Commands.rank(list, q, x => x.kind === "app" ? favoured[x.entry.id] ?? 2 : 3);
+            return Commands.rank(list, q, x => x.kind === "app" ? favoured[x.entry.id] ?? 2 : x.tier ?? 3);
         }
         // app id -> 0 pinned, 1 running: first among equal matches. Taken when the launcher opens, so that
         // pinning a result or a window opening does not reorder the list under the pick
@@ -57,6 +57,10 @@ Scope {
             .sort((a, b) => a.name.localeCompare(b.name))
         readonly property var cmdItems: Commands.all.map(c => ({ kind: "cmd", cmd: c, name: c.name, words: c.words + " " + c.sub }))
 
+        // on a tie: after the apps and before the commands, worktrees last, the most recently used first
+        readonly property var projectItems: Projects.list.map((p, i) => ({ kind: "project", project: p, name: p.name, words: p.of, tier: (p.of ? 4 : 2.5) + i / 10000,
+            sub: (p.of ? "Worktree of " + p.of + "  ·  " : "") + p.short }))
+
         readonly property var items: {
             if (mode === "calc")
                 return calcItems;
@@ -67,8 +71,8 @@ Scope {
                 return emojiItems;
             if (mode === "cmd")
                 return ranked(cmdItems, term);
-            // empty: apps as before; typed: apps and commands, best match first
-            return term === "" ? appItems : ranked(appItems.concat(cmdItems), term);
+            // empty: apps as before; typed: apps, projects and commands, best match first
+            return term === "" ? appItems : ranked(appItems.concat(projectItems, cmdItems), term);
         }
 
         // the rows on screen show items[first] onwards; the pick is always one of them
@@ -201,6 +205,11 @@ Scope {
 
         function focusRunning(i) {
             const it = items[i];
+            if (it?.kind === "project") {
+                Projects.terminal(it.project);
+                Panels.close();
+                return;
+            }
             const w = it && it.kind === "app" ? windowsOf(it.entry) : [];
             if (w.length === 0)
                 return;
@@ -214,7 +223,10 @@ Scope {
                 return;
             if (it.kind === "app")
                 launchEntry(it.entry);
-            else if (it.kind === "cmd") {
+            else if (it.kind === "project") {
+                Projects.edit(it.project);
+                Panels.close();
+            } else if (it.kind === "cmd") {
                 const c = it.cmd;
                 if (c.confirm && armed !== c.id) {
                     armed = c.id;
@@ -310,6 +322,7 @@ Scope {
             if (mode === "clip")
                 clipList.running = true;
             Commands.refresh();
+            Projects.refresh();
             paperPath.running = true;
             input.forceActiveFocus();
             sheet.enter();
