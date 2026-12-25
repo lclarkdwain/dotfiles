@@ -1,4 +1,4 @@
-// One launcher row: a single line, or, for the pick, opened in place with its details and its keys
+// One launcher row in two layers that swap as it becomes the pick: a single line, and the item opened with its keys
 import QtQuick
 import qs.components
 import qs.services
@@ -11,192 +11,153 @@ Item {
     required property var host
     property var it: null
     property int number: 0
-    property bool on: false
-    property real lineHeight: 40
+    // 0 a single line, 1 the pick; in between while the pick moves on or off it
+    property real open: 0
+    property real flash: 0
+    property real lineHeight: 0
+    // where the pick starts below the row's top
+    property real inset: 0
+    property real hintX: 0
+    property real textX: 0
+    property real rightPad: 0
 
     readonly property string kind: it ? it.kind : ""
     readonly property bool isApp: kind === "app"
-    readonly property bool armed: kind === "cmd" && host.armed === it.cmd.id
-    readonly property int windows: isApp ? host.windowsOf(it.entry).length : 0
+    readonly property bool armed: it?.kind === "cmd" && host.armed === it.cmd.id
+    readonly property int windows: isApp ? host.windowsOf(it?.entry).length : 0
     readonly property color sign: armed ? Theme.glitch : Theme.accent
     // clipboard text is masked while redacting, so its match could not be marked
     readonly property string term: isApp || kind === "cmd" ? host.term : ""
     readonly property string name: !it ? "" : kind === "clip" ? Redact.mask(it.name.replace(/\s+/g, " ")) : it.name
-    readonly property string about: isApp ? it.entry.comment : kind === "cmd" ? it.cmd.sub : kind === "fetch" ? it.sub : ""
-    readonly property string facts: {
-        if (kind === "cmd")
-            return it.cmd.group;
-        if (!isApp)
-            return "";
-        const pin = host.pinOf(it.entry);
-        return [host.sourceOf(it.entry), host.codeOf(it.entry), pin >= 0 ? "PINNED " + (pin + 1) : "", (it.entry.command || []).join(" ")].filter(t => t).join("  ·  ");
-    }
-    // a command's state at the right end, or its group when it has none
-    readonly property string status: kind === "cmd" ? it.cmd.state() : ""
-    readonly property string tag: kind !== "cmd" ? "" : armed ? "PRESS AGAIN" : status !== "" ? status : on ? "" : it.cmd.group
+    readonly property string about: it?.entry?.comment ?? it?.cmd?.sub ?? it?.sub ?? ""
+    readonly property string status: it?.cmd?.state() ?? ""
+    readonly property string enter: kind === "app" ? "open" : kind === "cmd" ? (armed ? "press again" : it?.cmd?.confirm ? "run, asks twice" : it?.cmd?.stay ? "switch" : "run") : kind === "clip" ? "copy back" : kind === "fetch" ? "download" : "copy"
     readonly property var keys: {
-        if (isApp) {
-            const pinned = host.pinOf(it.entry) >= 0;
-            return [["ENTER", "OPEN"]].concat(windows > 0 ? [["TAB", "GO TO WINDOW"]] : [], pinned ? [["CTRL+P", "UNPIN"]] : host.pinned.length < host.maxPins ? [["CTRL+P", "PIN"]] : []);
-        }
-        if (kind === "cmd")
-            return [["ENTER", armed ? "CONFIRM" : it.cmd.confirm ? "RUN, ASKS TWICE" : it.cmd.stay ? "SWITCH" : "RUN"]];
-        if (kind === "clip")
-            return [["ENTER", "COPY BACK"], ["CTRL+DEL", "FORGET"]];
-        return [["ENTER", kind === "fetch" ? "DOWNLOAD" : "COPY"]];
+        // not isApp: it can lag behind a change of item
+        if (it?.kind === "clip")
+            return [["Ctrl+Del", "forget"]];
+        if (it?.kind !== "app")
+            return [];
+        const pinned = host.pinOf(it.entry) >= 0;
+        return [].concat(windows > 0 ? [["Tab", "go to window"]] : [], pinned ? [["Ctrl+P", "unpin"]] : host.pinned.length < host.maxPins ? [["Ctrl+P", "pin"]] : []);
     }
-    readonly property real textX: Tokens.px(92)
     readonly property real tagRoom: Tokens.px(130)
 
-    // the pick's cell, tinted, its corners crossed brightly, like the switcher's
-    Item {
-        visible: root.on
-        anchors.fill: parent
-
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: 1
-            color: Qt.alpha(root.sign, 0.1)
-        }
-        Repeater {
-            model: 4
-            Item {
-                required property int index
-                x: index % 2 * parent.width
-                y: Math.floor(index / 2) * parent.height
-                Rectangle { x: -Tokens.s2; width: 2 * Tokens.s2 + 1; height: 1; color: Qt.alpha(root.sign, 0.95) }
-                Rectangle { y: -Tokens.s2; width: 1; height: 2 * Tokens.s2 + 1; color: Qt.alpha(root.sign, 0.95) }
-            }
-        }
+    component Tag: Txt {
+        anchors.right: parent.right
+        anchors.rightMargin: root.rightPad
+        font.pixelSize: Tokens.px(16)
+        color: ["ON", "LIVE", "ACTIVE", "REC"].includes(root.status) ? Theme.accent : Theme.muted
     }
 
-    Txt {
-        visible: root.it !== null
-        x: Tokens.s5
-        y: root.on ? Tokens.s5 : (root.lineHeight - height) / 2
-        role: "caption"
-        text: root.number
-        color: root.on ? Theme.accent : Qt.alpha(Theme.accent, 0.6)
-    }
-
-    // one line
     Item {
-        visible: root.it !== null && !root.on
-        anchors.fill: parent
+        width: parent.width
+        height: root.lineHeight
+        opacity: Math.max(0, 1 - root.open * 2.5)
+        visible: opacity > 0
 
+        KeyHint {
+            x: root.hintX
+            anchors.verticalCenter: parent.verticalCenter
+            held: "Alt+"
+            key: root.number
+            size: Tokens.px(13)
+        }
         ItemIcon {
-            x: Tokens.px(46)
+            x: Tokens.px(112) - width / 2
             anchors.verticalCenter: parent.verticalCenter
             it: root.it
+            size: Tokens.px(30)
         }
         MatchedName {
             id: lineName
             x: root.textX
-            width: parent.width - x - root.tagRoom
+            width: parent.width - x - root.rightPad - root.tagRoom
             anchors.verticalCenter: parent.verticalCenter
             text: root.name
             term: root.term
+            size: Tokens.px(20)
+            family: Theme.text
         }
         Txt {
-            x: lineName.x + lineName.textWidth + Tokens.s5
-            width: Math.max(0, parent.width - x - root.tagRoom)
+            x: lineName.x + lineName.textWidth + Tokens.px(16)
+            width: Math.max(0, parent.width - x - root.rightPad - root.tagRoom)
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: 1
-            text: root.isApp ? (root.it.entry.genericName || root.host.codeOf(root.it.entry)) : root.about
+            text: root.it?.entry?.genericName ?? root.about
             color: Theme.muted
-            font.pixelSize: Tokens.row
+            font.pixelSize: Tokens.px(16)
+        }
+        Tag {
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.windows > 0 ? root.windows + (root.windows > 1 ? " windows" : " window") : root.status || (root.it?.cmd?.group.toLowerCase() ?? "")
+            color: root.windows > 0 || ["ON", "LIVE", "ACTIVE", "REC"].includes(root.status) ? Theme.accent : Theme.muted
         }
     }
 
-    // opened
     Item {
-        visible: root.on
-        anchors.fill: parent
+        y: root.inset
+        width: parent.width
+        height: parent.height - 2 * root.inset
+        opacity: Math.max(0, root.open * 2.5 - 1.5)
+        visible: opacity > 0
 
         ItemIcon {
-            visible: root.kind !== "calc"
-            x: Tokens.px(34)
-            y: Tokens.px(18)
+            x: Tokens.px(92) - width / 2
+            anchors.verticalCenter: parent.verticalCenter
             it: root.it
-            size: Tokens.px(48)
+            size: Tokens.px(68)
             color: root.sign
         }
-        Txt {
-            visible: root.kind === "calc"
-            x: Tokens.px(34)
-            y: Tokens.s4
-            width: parent.width - 2 * x
-            role: "display"
+        MatchedName {
+            visible: root.kind !== "clip"
+            x: root.textX
+            y: Tokens.px(37) - height / 2
+            width: parent.width - x - root.rightPad - root.tagRoom
             text: root.name
-            font.pixelSize: Tokens.px(44)
+            term: root.term
+            size: Tokens.px(34)
+            color: Theme.bright
+            family: Theme.text
         }
         Txt {
             visible: root.kind === "clip"
             x: root.textX
-            y: Tokens.s5
-            width: parent.width - x - Tokens.s7
+            y: Tokens.px(16)
+            width: parent.width - x - root.rightPad
             wrapMode: Text.Wrap
             maximumLineCount: 3
             text: root.name
             color: Theme.bright
             font.family: Theme.mono
-            font.pixelSize: Tokens.px(15)
-        }
-        MatchedName {
-            visible: root.kind !== "calc" && root.kind !== "clip"
-            x: root.textX
-            y: Tokens.px(10)
-            width: parent.width - x - root.tagRoom
-            text: root.name
-            term: root.term
-            size: Tokens.px(24)
-            color: Theme.bright
-            family: Theme.text
-        }
-        Txt {
-            x: root.textX
-            y: Tokens.px(42)
-            width: parent.width - x - Tokens.s7
-            text: root.about
-            font.pixelSize: Tokens.lead
+            font.pixelSize: Tokens.px(17)
         }
         Txt {
             x: root.textX
             y: Tokens.px(65)
-            width: parent.width - x - Tokens.s7
-            role: "caption"
-            text: root.facts
-            font.pixelSize: Tokens.small
+            width: parent.width - x - root.rightPad
+            text: root.about
+            font.pixelSize: Tokens.px(18)
         }
+        Tag { y: Tokens.px(27); text: root.status }
         Row {
-            x: root.kind === "calc" ? Tokens.px(34) : root.textX
-            y: Tokens.px(90)
-            spacing: Tokens.s6
-
+            x: root.textX
+            y: Tokens.px(102)
+            spacing: Tokens.px(22)
             Repeater {
-                model: root.on ? root.keys : []
-                Row {
-                    required property var modelData
-                    spacing: Tokens.s3
-                    Txt { role: "caption"; text: parent.modelData[0]; color: Theme.accent }
-                    Txt { role: "caption"; text: parent.modelData[1]; color: Theme.fg }
-                }
+                model: root.keys
+                KeyHint { required property var modelData; key: modelData[0]; does: modelData[1] }
             }
         }
-    }
-
-    OpenCount {
-        anchors.right: parent.right
-        anchors.rightMargin: Tokens.px(14)
-        y: root.on ? Tokens.px(18) : (root.lineHeight - height) / 2
-        count: root.windows
-    }
-    Txt {
-        anchors.right: parent.right
-        anchors.rightMargin: Tokens.px(14)
-        y: root.on ? Tokens.px(18) : (root.lineHeight - height) / 2
-        role: "caption"
-        text: root.tag
-        color: root.armed ? Theme.glitch : ["ON", "LIVE", "ACTIVE", "REC"].includes(root.status) ? Theme.accent : Theme.muted
+        KeyHint {
+            anchors.right: parent.right
+            anchors.rightMargin: root.rightPad
+            y: Tokens.px(102)
+            opacity: 1 - root.flash * 0.7
+            key: "Enter"
+            does: root.enter
+            tint: root.sign
+            color: root.armed ? root.sign : Theme.bright
+        }
     }
 }

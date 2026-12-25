@@ -1,4 +1,4 @@
-// App launcher and command palette: one Draft frame, the pick opened in place. Plain typing finds apps and commands;
+// App launcher and command palette: no panel, one line drawn from edge to edge of the screen, the pick opened in place. Plain typing finds apps and commands;
 // a prefix picks one source: > commands, = calculator, # clipboard history, : emoji. Tab focuses an app already open.
 import QtQuick
 import Quickshell
@@ -74,7 +74,7 @@ Scope {
         // the rows on screen show items[first] onwards; the pick is always one of them
         property int first: 0
         readonly property bool strip: query === "" && pinned.length > 0
-        readonly property int slots: strip ? 7 : 9
+        readonly property int slots: Math.min(strip ? 7 : 9, sheet.fits)
         function follow() {
             first = Math.max(0, Math.min(sel, Math.max(first, sel - slots + 1)));
         }
@@ -157,23 +157,6 @@ Scope {
             startWith = prefix;
             Panels.toggle("launcher");
         }
-        // short code per freedesktop category
-        readonly property var codes: ({
-                Game: "GAME",
-                Network: "NET",
-                AudioVideo: "MEDIA",
-                Audio: "AUDIO",
-                Video: "VIDEO",
-                Development: "DEV",
-                Graphics: "GFX",
-                Office: "OFFICE",
-                Settings: "SET",
-                System: "SYS",
-                Utility: "UTIL",
-                Education: "EDU",
-                Science: "SCI"
-            })
-
         // open windows per desktop entry id, for their count and Tab
         readonly property var running: {
             const out = {};
@@ -264,6 +247,19 @@ Scope {
             clipLines = clipLines.filter(l => l !== it.line);
         }
 
+        ColorQuantizer {
+            id: paper
+            depth: 0
+            rescaleSize: 32
+        }
+        Process {
+            id: paperPath
+            running: true
+            command: ["readlink", "-f", (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/overdrive/wallpaper"]
+            stdout: StdioCollector {
+                onStreamFinished: if (text.trim() !== "") paper.source = "file://" + text.trim()
+            }
+        }
         Process {
             id: clipList
             command: ["cliphist", "list"]
@@ -282,24 +278,13 @@ Scope {
             onExited: emojiFile.reload()
         }
 
-        function codeOf(e) {
-            for (const c of (e.categories || []))
-                if (codes[c])
-                    return codes[c];
-            return "APP";
-        }
-
-        function sourceOf(e) {
-            const c = (e.command || [])[0] || "";
-            return e.runInTerminal ? "TERMINAL" : c.endsWith("flatpak") ? "FLATPAK" : "NATIVE";
-        }
-
         property var pointer: null // where PickArea last saw it
 
         name: "launcher"
         frame: sheet
         exclusiveKeys: true
-        backdrop: Qt.alpha(Theme.crust, 0.8)
+        // nothing but this lies behind the text: darker over windows, which may be white, and over a bright wallpaper
+        backdrop: Qt.alpha(Theme.crust, (paper.colors[0]?.hslLightness ?? 0) > 0.45 || (Hyprland.focusedWorkspace?.toplevels.values.length ?? 0) > 0 ? 0.82 : 0.7)
 
         onItemsChanged: {
             sel = 0;
@@ -308,8 +293,11 @@ Scope {
         // not onVisibleChanged: reopened while still closing, the window never went away
         onWantedChanged: {
             pointer = null;
-            if (!wanted)
+            sheet.moving = false;
+            if (!wanted) {
+                leave.restart();
                 return;
+            }
             picked = null;
             noteFavoured();
             input.text = startWith;
@@ -320,7 +308,9 @@ Scope {
             if (mode === "clip")
                 clipList.running = true;
             Commands.refresh();
+            paperPath.running = true;
             input.forceActiveFocus();
+            sheet.enter();
         }
         onVisibleChanged: {
             if (!visible && picked) {
@@ -329,10 +319,13 @@ Scope {
             }
         }
 
-        // swallow clicks inside the frame; the wheel moves the pick, which is always on screen
+        // swallow clicks among the rows; the wheel moves the pick, which is always on screen
         MouseArea {
             property real turned: 0
-            anchors.fill: sheet
+            x: sheet.pickLeft
+            y: sheet.head
+            width: sheet.lineRight - x
+            height: sheet.listTop + (win.slots - 1) * sheet.rowHeight + sheet.openHeight - y
             onWheel: w => {
                 turned += w.angleDelta.y;
                 const steps = Math.trunc(turned / 120);
@@ -342,69 +335,132 @@ Scope {
             }
         }
 
-        Draft {
+        Item {
             id: sheet
 
-            readonly property real promptHeight: Tokens.px(64)
-            readonly property real stripHeight: Tokens.px(80)
-            readonly property real rowHeight: Tokens.px(40)
-            readonly property real openHeight: Tokens.px(116)
+            readonly property bool present: win.wanted || leave.running
+            // sizes are of the whole drawing, which lies on the screen itself
+            readonly property real rowHeight: Tokens.px(56)
+            readonly property real inset: Tokens.px(14)
+            readonly property real pickHeight: Tokens.px(138)
+            readonly property real openHeight: pickHeight + 2 * inset
+            readonly property real promptHeight: Tokens.px(86)
+            readonly property real stripHeight: Tokens.px(138)
+            readonly property real span: Math.min(Tokens.px(1080), width - Tokens.px(80))
+            readonly property real pickLeft: Math.round((width - span) / 2)
+            readonly property real lineRight: pickLeft + span
+            readonly property real lineLeft: pickLeft + Tokens.px(26)
+            readonly property real textLeft: pickLeft + Tokens.px(152)
+            readonly property real textRight: lineRight - Tokens.px(46)
+            readonly property real full: promptHeight + stripHeight + Tokens.px(26) + openHeight + 6 * rowHeight
+            readonly property real head: Math.max(Tokens.px(24), Math.round((height - full) / 2 - Tokens.px(52)))
+            // rows that fit under the search on this screen
+            readonly property int fits: height > 0 ? Math.max(1, 1 + Math.floor((height - head - promptHeight - (win.strip ? stripHeight : inset) - Tokens.px(40) - openHeight) / rowHeight)) : 9
 
-            anchors.centerIn: parent
-            width: Tokens.px(800)
-            height: head + promptHeight + openHeight + 8 * rowHeight + 1
-            shown: win.wanted
-            quick: true
-            tvOff: true
-            // one cell: the body is the whole area under the header
-            cells: 1
-            title: ({ all: "RUN", cmd: "COMMANDS", calc: "CALCULATOR", clip: "CLIPBOARD", emoji: "EMOJI" })[win.mode]
-            tag: win.items.length > 0 ? (win.sel + 1) + " / " + win.items.length : win.term !== "" ? "NO MATCH" : ""
+            // what moves: the strip folding away, the pick's place among the rows, the lines, and its landing
+            property bool moving: false
+            property real folded: win.strip ? 0 : 1
+            property real pos: Math.max(0, win.sel - win.first)
+            property real draw: 1
+            property real flash: 0
+            Behavior on folded { enabled: sheet.moving; NumberAnimation { duration: Tokens.dur(130); easing.type: Easing.OutCubic } }
+            Behavior on pos { enabled: sheet.moving; NumberAnimation { duration: Tokens.dur(130); easing.type: Easing.OutCubic } }
 
+            readonly property real shelf: Math.round(head + promptHeight + inset + (stripHeight - inset) * (1 - folded))
+            readonly property real listTop: shelf + Tokens.px(26)
+            readonly property real pickTop: Math.round(listTop + inset + pos * rowHeight)
+
+            anchors.fill: parent
+
+            function enter() {
+                leave.stop();
+                opacity = 1;
+                flash = 0;
+                come.restart();
+                moving = true;
+            }
+            Connections {
+                target: win
+                function onSelChanged() {
+                    if (sheet.moving)
+                        land.restart();
+                }
+            }
+
+            NumberAnimation { id: come; target: sheet; property: "draw"; from: 0; to: 1; duration: Tokens.dur(220); easing.type: Easing.OutCubic }
+            SequentialAnimation {
+                id: land
+                PauseAnimation { duration: Tokens.dur(110) }
+                NumberAnimation { target: sheet; property: "flash"; from: 1; to: 0; duration: Tokens.dur(150); easing.type: Easing.OutQuad }
+            }
+            // the lines go back to the edges they came from
+            ParallelAnimation {
+                id: leave
+                NumberAnimation { target: sheet; property: "draw"; to: 0; duration: Tokens.dur(130); easing.type: Easing.InCubic }
+                NumberAnimation { target: sheet; property: "opacity"; to: 0; duration: Tokens.dur(130); easing.type: Easing.InQuad }
+            }
+
+            StreamLines {
+                id: lines
+                anchors.fill: parent
+                lineLeft: sheet.lineLeft
+                lineRight: sheet.lineRight
+                pickLeft: sheet.pickLeft
+                shelf: sheet.shelf
+                pickTop: sheet.pickTop
+                pickBottom: sheet.pickTop + sheet.pickHeight
+                picked: win.items.length > 0
+                tint: win.armed !== "" ? Theme.glitch : Theme.accent
+                draw: sheet.draw
+                flash: sheet.flash
+            }
+
+            Txt {
+                x: sheet.lineLeft + Tokens.px(22)
+                y: sheet.head + (sheet.promptHeight - height) / 2
+                text: ({ all: "RUN", cmd: "CMD", calc: "CALC", clip: "CLIP", emoji: "EMOJI" })[win.mode]
+                color: Theme.glitch
+                font.family: Theme.text
+                font.pixelSize: Tokens.px(17)
+                font.bold: true
+                font.letterSpacing: 2
+            }
+
+            // the typed prefix lies left of the clip, since the word beside it says the same
             Item {
-                id: area
+                x: sheet.textLeft
+                y: sheet.head
+                width: sources.x - x - Tokens.s7
+                height: sheet.promptHeight
+                clip: true
 
-                // 0,0 is where the margin line crosses the header rule
-                x: -1
-                y: -1
-                width: sheet.width - sheet.margin
-                height: sheet.height - sheet.head
-
-                Text {
-                    id: mark
-                    // a typed prefix takes its place
-                    visible: win.mode === "all"
-                    x: Tokens.px(14)
-                    y: (sheet.promptHeight - height) / 2
-                    text: ">"
-                    color: Theme.accent
+                TextMetrics {
+                    id: prefix
                     font: input.font
+                    text: win.mode === "all" ? "" : win.query.charAt(0)
                 }
 
                 TextInput {
                     id: input
 
-                    x: mark.visible ? mark.x + mark.width + Tokens.s5 : mark.x
-                    y: (sheet.promptHeight - height) / 2
-                    width: sources.x - x - Tokens.s7
+                    x: -Math.round(prefix.advanceWidth)
+                    y: (parent.height - height) / 2
+                    width: parent.width - x
                     focus: true
                     clip: true
                     color: Theme.bright
                     selectionColor: Theme.selection
-                    // a steady block under the letter: nothing repaints while it waits
+                    // steady: nothing repaints while it waits
                     cursorDelegate: Item {
-                        z: -1
-                        Rectangle {
-                            x: 1
-                            y: 3
-                            width: input.font.pixelSize / 2
-                            height: parent.height - 6
-                            color: Qt.alpha(Theme.accent, input.cursorPosition < input.length ? 0.45 : 0.75)
-                        }
+                        width: Tokens.px(6)
+                        Rectangle { x: Tokens.px(3); y: Tokens.px(8); width: Tokens.px(3); height: parent.height - 2 * y; color: lines.tint }
                     }
-                    font.family: Theme.mono
-                    font.pixelSize: Tokens.px(24)
+                    font.family: Theme.text
+                    font.pixelSize: Tokens.px(42)
+                    font.bold: true
                     onTextChanged: win.query = text
+                    // never behind the hidden prefix
+                    onCursorPositionChanged: if (cursorPosition === 0 && win.mode !== "all" && selectedText === "") cursorPosition = 1
                     onVisibleChanged: if (visible) forceActiveFocus()
                     Keys.onEscapePressed: Panels.close()
                     Keys.onDownPressed: win.move(1)
@@ -430,146 +486,158 @@ Scope {
                             return;
                         e.accepted = true;
                     }
-
-                    Text {
-                        visible: !parent.text
-                        x: parent.font.pixelSize
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "APP OR COMMAND"
-                        color: Theme.dim
-                        font.family: Theme.mono
-                        font.pixelSize: Tokens.px(19)
-                    }
                 }
-
-                // the prefixes that search one source, the current one lit
-                Row {
-                    id: sources
-                    anchors.right: parent.right
-                    anchors.rightMargin: Tokens.s6
-                    y: (sheet.promptHeight - height) / 2
-                    spacing: Tokens.s6
-
-                    Repeater {
-                        model: [["cmd", ">", "COMMANDS"], ["calc", "=", "CALC"], ["clip", "#", "CLIPBOARD"], ["emoji", ":", "EMOJI"]]
-                        Row {
-                            required property var modelData
-                            readonly property bool on: win.mode === modelData[0]
-                            spacing: Tokens.s3
-                            Txt { role: "value"; text: parent.modelData[1]; color: parent.on ? Theme.accent : Theme.fg }
-                            Txt { role: "caption"; anchors.verticalCenter: parent.verticalCenter; text: parent.modelData[2]; color: parent.on ? Theme.accent : Theme.muted }
-                        }
-                    }
+                Txt {
+                    visible: input.length <= (win.mode === "all" ? 0 : 1)
+                    x: Tokens.px(18)
+                    y: (parent.height - height) / 2
+                    text: ({ all: "Search", cmd: "Search commands", calc: "Type a sum", clip: "Search the clipboard", emoji: "Search emoji" })[win.mode]
+                    color: Theme.muted
+                    font.family: Theme.text
+                    font.pixelSize: Tokens.px(32)
                 }
+            }
 
-                SheetLine {
-                    x: -sheet.margin - sheet.over
-                    y: sheet.promptHeight
-                    len: sheet.width + 2 * sheet.over
-                }
-
-                // pinned apps, until something is typed
-                Item {
-                    id: pins
-
-                    readonly property real cell: width / win.maxPins
-
-                    visible: win.strip
-                    y: sheet.promptHeight
-                    width: parent.width
-                    height: sheet.stripHeight
-
-                    Repeater {
-                        model: win.maxPins
-                        PinCell {
-                            required property int index
-                            x: index * pins.cell
-                            width: pins.cell
-                            height: pins.height
-                            number: index + 1
-                            entry: win.pinned[index] ?? null
-                            windows: win.windowsOf(entry).length
-                            onRun: win.launchEntry(entry)
-                            onUnpin: win.togglePin(entry)
-                        }
-                    }
-                    Repeater {
-                        model: win.maxPins - 1
-                        SheetLine {
-                            required property int index
-                            x: (index + 1) * pins.cell
-                            vertical: true
-                            len: pins.height
-                            crossStart: true
-                            crossEnd: true
-                        }
-                    }
-                }
+            // the prefixes that search one source, the current one lit
+            Row {
+                id: sources
+                x: sheet.textRight - width
+                y: sheet.head + (sheet.promptHeight - height) / 2
+                spacing: Tokens.px(24)
 
                 Repeater {
-                    model: 9
-
-                    LaunchRow {
-                        id: row
-
-                        required property int index
-                        readonly property int at: win.first + index
-
-                        visible: index < win.slots
-                        y: sheet.promptHeight + (win.strip ? sheet.stripHeight : 0) + index * sheet.rowHeight + (at > win.sel && win.items.length > 0 ? sheet.openHeight - sheet.rowHeight : 0)
-                        width: area.width
-                        height: on ? sheet.openHeight : sheet.rowHeight
-                        host: win
-                        it: win.items[at] ?? null
-                        number: index + 1
-                        on: it !== null && at === win.sel
-                        lineHeight: sheet.rowHeight
-
-                        SheetLine {
-                            visible: row.index > 0 || win.strip
-                            len: row.width
-                            // the lines fade out below the last item, and stay clear of the calculator's words
-                            strength: row.it ? 0.12 : win.mode === "calc" ? 0 : Math.max(0.02, 0.1 - 0.03 * (row.at - win.items.length))
-                        }
-                        // right-click pins or unpins, like Ctrl+P
-                        PickArea {
-                            anchors.fill: parent
-                            enabled: row.it !== null
-                            host: win
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onPointed: win.sel = row.at
-                            onClicked: m => m.button === Qt.RightButton ? (row.isApp && win.togglePin(row.it.entry)) : win.launch(row.at)
-                        }
-                    }
-                }
-
-                // what the calculator understands
-                Column {
-                    visible: win.mode === "calc"
-                    x: Tokens.px(34)
-                    y: sheet.promptHeight + (win.items.length > 0 ? sheet.openHeight : 0) + Tokens.s7
-                    spacing: Tokens.px(10)
-
-                    Repeater {
-                        model: [["OPERATORS", "+  -  *  /  %  ^  ( )"], ["FUNCTIONS", "sqrt  abs  round  floor  ceil  pow  min  max"], ["LOG, TRIG", "log (base 10)  ln  sin  cos  tan  (radians)"], ["CONSTANTS", "pi  e"]]
-                        Row {
-                            required property var modelData
-                            Txt { width: Tokens.px(130); anchors.verticalCenter: parent.verticalCenter; role: "label"; text: parent.modelData[0] }
-                            Txt { role: "value"; text: parent.modelData[1]; color: Theme.fg; font.bold: false }
-                        }
+                    model: [["cmd", ">", "commands"], ["calc", "=", "calc"], ["clip", "#", "clipboard"], ["emoji", ":", "emoji"]]
+                    Row {
+                        required property var modelData
+                        spacing: Tokens.px(7)
+                        Txt { role: "value"; text: parent.modelData[1]; font.pixelSize: Tokens.px(17) }
+                        Txt { anchors.verticalCenter: parent.verticalCenter; text: parent.modelData[2]; color: win.mode === parent.modelData[0] ? Theme.accent : Theme.muted; font.pixelSize: Tokens.px(16) }
                     }
                 }
             }
-        }
 
-        Txt {
-            anchors.horizontalCenter: sheet.horizontalCenter
-            anchors.top: sheet.bottom
-            anchors.topMargin: Tokens.s5 + sheet.over
-            visible: win.wanted
-            role: "caption"
-            text: ["↑ ↓ PICK", "ALT+1-" + win.slots + " DIRECT", win.mode === "all" ? "RIGHT CLICK PIN" : "BACKSPACE LEAVE MODE", "ESC CLOSE"].join("  ·  ")
-            color: Qt.alpha(Theme.accent, 0.6)
+            // pinned apps stand on the line until something is typed; the lines between them cross it
+            Item {
+                id: pins
+
+                readonly property int count: win.pinned.length
+                // a few pins keep to the left rather than spread out
+                readonly property real cell: (sheet.lineRight - sheet.lineLeft) / Math.max(4, count)
+
+                visible: opacity > 0
+                opacity: 1 - sheet.folded
+                x: sheet.lineLeft
+                y: sheet.head + sheet.promptHeight
+                width: sheet.lineRight - x
+                height: sheet.shelf - y
+
+                Rectangle {
+                    x: -lines.over
+                    width: parent.width + 2 * lines.over
+                    height: 1
+                    color: Qt.alpha(lines.tint, 0.2)
+                }
+                Repeater {
+                    model: win.pinned
+                    PinCell {
+                        required property int index
+                        required property var modelData
+                        x: index * pins.cell
+                        y: sheet.shelf - pins.y - height
+                        width: pins.cell
+                        height: sheet.stripHeight - sheet.inset
+                        number: index + 1
+                        entry: modelData
+                        enabled: win.strip
+                        running: win.windowsOf(entry).length > 0
+                        onRun: win.launchEntry(entry)
+                        onUnpin: win.togglePin(entry)
+                    }
+                }
+                Repeater {
+                    model: pins.count < 4 ? pins.count : pins.count - 1
+                    Rectangle {
+                        required property int index
+                        x: Math.round((index + 1) * pins.cell)
+                        y: -lines.over * 0.75
+                        width: 1
+                        height: pins.height + lines.over * 1.75
+                        color: Qt.alpha(lines.tint, 0.26)
+                    }
+                }
+            }
+
+            Repeater {
+                model: 9
+
+                LaunchRow {
+                    required property int index
+
+                    visible: index < win.slots && it !== null
+                    x: sheet.pickLeft
+                    y: sheet.listTop + index * sheet.rowHeight + (sheet.openHeight - sheet.rowHeight) * Math.max(0, Math.min(1, index - sheet.pos))
+                    width: sheet.span
+                    height: sheet.rowHeight + (sheet.openHeight - sheet.rowHeight) * open
+                    host: win
+                    it: win.items[win.first + index] ?? null
+                    number: index + 1
+                    open: Math.max(0, 1 - Math.abs(index - sheet.pos))
+                    flash: sheet.flash
+                    lineHeight: sheet.rowHeight
+                    inset: sheet.inset
+                    hintX: sheet.lineLeft - sheet.pickLeft + Tokens.px(22)
+                    textX: sheet.textLeft - sheet.pickLeft
+                    rightPad: sheet.lineRight - sheet.textRight
+                }
+            }
+
+            // where the rows end up, not where they are while the pick slides: a still pointer would catch them passing.
+            // Right-click pins or unpins, like Ctrl+P
+            Repeater {
+                model: 9
+
+                PickArea {
+                    required property int index
+                    readonly property int at: win.first + index
+                    readonly property var it: win.items[at] ?? null
+
+                    x: sheet.pickLeft
+                    y: sheet.listTop + index * sheet.rowHeight + (at > win.sel ? sheet.openHeight - sheet.rowHeight : 0)
+                    width: sheet.span
+                    height: at === win.sel ? sheet.openHeight : sheet.rowHeight
+                    enabled: it !== null && index < win.slots
+                    host: win
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onPointed: win.sel = at
+                    onClicked: m => m.button === Qt.RightButton ? (it.kind === "app" && win.togglePin(it.entry)) : win.launch(at)
+                }
+            }
+
+            Txt {
+                visible: win.items.length === 0 && win.mode !== "calc" && (win.term !== "" || win.mode === "clip")
+                x: sheet.textLeft
+                y: sheet.shelf + Tokens.px(44)
+                text: win.term !== "" ? "No match" : "Nothing copied yet"
+                color: Theme.muted
+                font.pixelSize: Tokens.px(20)
+            }
+
+            // what the calculator understands
+            Column {
+                visible: win.mode === "calc"
+                x: sheet.textLeft
+                y: sheet.listTop + (win.items.length > 0 ? sheet.openHeight : 0) + Tokens.px(18)
+                spacing: Tokens.px(14)
+
+                Repeater {
+                    model: [["Operators", "+  -  *  /  %  ^  ( )"], ["Functions", "sqrt  abs  round  floor  ceil  pow  min  max"], ["Log, trig", "log (base 10)  ln  sin  cos  tan  (radians)"], ["Constants", "pi  e"]]
+                    Row {
+                        required property var modelData
+                        Txt { width: Tokens.px(130); text: parent.modelData[0]; color: Theme.muted; font.pixelSize: Tokens.px(16) }
+                        Txt { text: parent.modelData[1]; font.pixelSize: Tokens.px(16) }
+                    }
+                }
+            }
         }
     }
 }

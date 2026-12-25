@@ -23,10 +23,6 @@ Item {
     property real pad: Tokens.s5
     // close like an old TV switching off: squash to a bright line, the line to a dot, the dot out
     property bool tvOff: false
-    // for a frame typed into at once: the box and its contents are there from the first frame and only the
-    // lines run out; the TV switch-off takes half the time
-    property bool quick: false
-    readonly property real pace: quick ? 0.5 : 1
     // starts already drawn, with no opening: for frames inside a panel that opens on its own
     property bool still: false
     // split the area under the header into this many cells a row, over rows rows, divided by drafting
@@ -73,24 +69,7 @@ Item {
     function replay() {
         closing.stop();
         switchOff.stop();
-        if (quick) {
-            settle();
-            tear.shown = true;
-            tear.snap(true);
-            d = 1;
-            linesOut.restart();
-        } else {
-            opening.restart();
-        }
-    }
-
-    // undo what the switch-off left, with the lines drawn back in
-    function settle() {
-        sx = 1;
-        sy = 1;
-        glow = 0;
-        opacity = 1;
-        p = 0;
+        opening.restart();
     }
 
     onShownChanged: {
@@ -100,7 +79,6 @@ Item {
             replay();
         } else {
             opening.stop();
-            linesOut.stop();
             (tvOff ? switchOff : closing).restart();
         }
     }
@@ -125,22 +103,17 @@ Item {
             script: {
                 tear.shown = false;
                 tear.snap(false);
-                root.settle();
+                root.sx = 1;
+                root.sy = 1;
+                root.glow = 0;
+                root.opacity = 1;
                 root.d = 0.04;
+                root.p = 0;
             }
         }
         NumberAnimation { target: root; property: "d"; to: 1; duration: 240; easing.type: Easing.OutCubic }
         NumberAnimation { target: root; property: "p"; to: 1; duration: 110; easing.type: Easing.OutQuad }
         ScriptAction { script: tear.shown = true }
-    }
-
-    NumberAnimation {
-        id: linesOut
-        target: root
-        property: "p"
-        to: 1
-        duration: 160
-        easing.type: Easing.OutQuad
     }
 
     SequentialAnimation {
@@ -154,12 +127,12 @@ Item {
     SequentialAnimation {
         id: switchOff
         ParallelAnimation {
-            NumberAnimation { target: root; property: "sy"; to: 0.02; duration: 110 * root.pace; easing.type: Easing.InCubic }
-            NumberAnimation { target: root; property: "glow"; to: 1; duration: 110 * root.pace; easing.type: Easing.InQuad }
+            NumberAnimation { target: root; property: "sy"; to: 0.02; duration: 110; easing.type: Easing.InCubic }
+            NumberAnimation { target: root; property: "glow"; to: 1; duration: 110; easing.type: Easing.InQuad }
         }
-        NumberAnimation { target: root; property: "sx"; to: 0.012; duration: 120 * root.pace; easing.type: Easing.InCubic }
-        PauseAnimation { duration: 40 * root.pace }
-        NumberAnimation { target: root; property: "opacity"; to: 0; duration: 70 * root.pace }
+        NumberAnimation { target: root; property: "sx"; to: 0.012; duration: 120; easing.type: Easing.InCubic }
+        PauseAnimation { duration: 40 }
+        NumberAnimation { target: root; property: "opacity"; to: 0; duration: 70 }
         ScriptAction {
             script: {
                 tear.shown = false;
