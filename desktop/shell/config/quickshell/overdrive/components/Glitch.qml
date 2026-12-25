@@ -10,6 +10,8 @@ Item {
     property bool shown: false
     // holds the tear at progress, for stills; nothing animates
     property bool frozen: false
+    // tear in only once frames arrive: a big window's first ones are late, and would skip most of it
+    property bool late: false
     // true from the moment shown turns on until the closing tear has finished
     readonly property bool present: shown || anim.running || frozen
     // 0 settled on screen, 1 fully torn away
@@ -21,6 +23,7 @@ Item {
     // jumps to fully shown or gone without a tear, for a caller that replays its own opening
     function snap(on: bool): void {
         anim.stop();
+        firstFrames.stop();
         progress = on ? 0 : 1;
     }
 
@@ -31,7 +34,21 @@ Item {
         anim.to = shown ? 0 : 1;
         anim.duration = Config.style.glitch ? (shown ? 280 : 180) : 0;
         anim.easing.type = shown ? Easing.OutCubic : Easing.InCubic;
-        anim.start();
+        firstFrames.stop();
+        if (late && shown && anim.duration > 0) {
+            firstFrames.reset();
+            firstFrames.start();
+        } else {
+            anim.start();
+        }
+    }
+
+    FrameAnimation {
+        id: firstFrames
+        onTriggered: if (currentFrame >= 2) {
+            stop();
+            anim.start();
+        }
     }
 
     NumberAnimation {
@@ -66,7 +83,7 @@ Item {
         property color tintB: Theme.glitch
 
         anchors.fill: parent
-        visible: (anim.running && anim.duration > 0) || (root.frozen && root.progress > 0)
+        visible: (anim.running && anim.duration > 0) || firstFrames.running || (root.frozen && root.progress > 0)
         fragmentShader: Qt.resolvedUrl("shaders/glitch.frag.qsb")
     }
 }

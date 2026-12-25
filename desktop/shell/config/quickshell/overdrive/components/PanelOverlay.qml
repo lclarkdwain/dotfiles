@@ -16,6 +16,7 @@ PanelWindow {
     property Item frame: null
     readonly property bool framed: frame !== null
     default property alias content: fx.content
+    property alias late: fx.late
 
     visible: framed ? wanted || frame.present : wanted || fx.present
     Component.onCompleted: {

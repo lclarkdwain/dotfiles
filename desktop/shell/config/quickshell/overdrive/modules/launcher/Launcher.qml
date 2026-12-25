@@ -281,7 +281,7 @@ Scope {
         property var pointer: null // where PickArea last saw it
 
         name: "launcher"
-        frame: sheet
+        late: true
         exclusiveKeys: true
         // nothing but this lies behind the text: darker over windows, which may be white, and over a bright wallpaper
         backdrop: Qt.alpha(Theme.crust, (paper.colors[0]?.hslLightness ?? 0) > 0.45 || (Hyprland.focusedWorkspace?.toplevels.values.length ?? 0) > 0 ? 0.82 : 0.7)
@@ -295,6 +295,8 @@ Scope {
             pointer = null;
             sheet.moving = false;
             if (!wanted) {
+                firstFrames.stop();
+                come.stop();
                 leave.restart();
                 return;
             }
@@ -338,7 +340,6 @@ Scope {
         Item {
             id: sheet
 
-            readonly property bool present: win.wanted || leave.running
             // sizes are of the whole drawing, which lies on the screen itself
             readonly property real rowHeight: Tokens.px(56)
             readonly property real inset: Tokens.px(14)
@@ -374,9 +375,13 @@ Scope {
 
             function enter() {
                 leave.stop();
-                opacity = 1;
+                come.stop();
+                // reopened while closing: the line goes on from where it is
+                if (!win.visible)
+                    draw = 0;
                 flash = 0;
-                come.restart();
+                firstFrames.reset();
+                firstFrames.start();
                 moving = true;
             }
             Connections {
@@ -387,18 +392,23 @@ Scope {
                 }
             }
 
-            NumberAnimation { id: come; target: sheet; property: "draw"; from: 0; to: 1; duration: Tokens.dur(220); easing.type: Easing.OutCubic }
+            // the first frames are late, while the window appears: start after them, or they skip half of it
+            FrameAnimation {
+                id: firstFrames
+                onTriggered: if (currentFrame >= 2) {
+                    stop();
+                    come.restart();
+                }
+            }
+            NumberAnimation { id: come; target: sheet; property: "draw"; to: 1; duration: Tokens.dur(420); easing.type: Easing.OutSine }
             SequentialAnimation {
                 id: land
                 PauseAnimation { duration: Tokens.dur(110) }
                 NumberAnimation { target: sheet; property: "flash"; from: 1; to: 0; duration: Tokens.dur(150); easing.type: Easing.OutQuad }
             }
-            // the lines go back to the edges they came from
-            ParallelAnimation {
-                id: leave
-                NumberAnimation { target: sheet; property: "draw"; to: 0; duration: Tokens.dur(130); easing.type: Easing.InCubic }
-                NumberAnimation { target: sheet; property: "opacity"; to: 0; duration: Tokens.dur(130); easing.type: Easing.InQuad }
-            }
+            // the line runs back the way it came while the page tears out
+            NumberAnimation { id: leave; target: sheet; property: "draw"; to: 0; duration: Tokens.dur(180); easing.type: Easing.InOutQuad }
+
 
             StreamLines {
                 id: lines
@@ -533,7 +543,7 @@ Scope {
 
                 Rectangle {
                     x: -lines.over
-                    width: parent.width + 2 * lines.over
+                    width: (parent.width + 2 * lines.over) * lines.part(0.15, 0.45)
                     height: 1
                     color: Qt.alpha(lines.tint, 0.2)
                 }
@@ -561,7 +571,7 @@ Scope {
                         x: Math.round((index + 1) * pins.cell)
                         y: -lines.over * 0.75
                         width: 1
-                        height: pins.height + lines.over * 1.75
+                        height: (pins.height + lines.over * 1.75) * lines.part(0.25, 0.5)
                         color: Qt.alpha(lines.tint, 0.26)
                     }
                 }
