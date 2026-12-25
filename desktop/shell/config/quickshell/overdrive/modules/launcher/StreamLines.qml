@@ -35,37 +35,40 @@ Item {
     component H: Rectangle {
         property real to
         property real strength: 0.6
+        property color ink: root.tint
         width: Math.max(0, to - x)
         height: 1
-        color: Qt.alpha(root.tint, strength)
+        color: Qt.alpha(ink, strength)
     }
     component V: Rectangle {
         property real to
         property real strength: 0.6
+        property color ink: root.tint
         width: 1
         height: Math.max(0, to - y)
-        color: Qt.alpha(root.tint, strength)
+        color: Qt.alpha(ink, strength)
     }
     // the 45 degree cut that ends d left of x and d below y
     component Cut: Rectangle {
         property real d
         property real strength: 0.6
+        property color ink: root.tint
         width: d * Math.SQRT2
         height: 1
         transformOrigin: Item.Left
         rotation: 45
         antialiasing: true
-        color: Qt.alpha(root.tint, strength)
+        color: Qt.alpha(ink, strength)
     }
     component Cross: Item {
         id: cross
-        property color ink: root.tint
+        property color ink: Theme.head
         property real arm: Tokens.px(7) * (1 + root.flash)
         Rectangle { x: -cross.arm; width: 2 * cross.arm + 1; height: 1; color: cross.ink }
         Rectangle { y: -cross.arm; width: 1; height: 2 * cross.arm + 1; color: cross.ink }
     }
 
-    // the copy
+    // the copy, in the theme's second colour round the pick
     Item {
         id: copy
 
@@ -81,9 +84,10 @@ Item {
             visible: root.picked
             Cut { visible: root.draw > 0.5; x: copy.x1 - copy.d; y: copy.y1; d: copy.d; strength: copy.faint }
             V { x: copy.x1; y: copy.y1 + copy.d; to: y + (root.pickTop + root.gap + root.over - y) * root.part(0.5, 0.6); strength: copy.faint }
-            H { x: to - (to - copy.x0 + root.over) * root.part(0.55, 0.72); y: root.pickTop + root.gap; to: copy.x1 + root.over; strength: copy.faint }
-            V { x: copy.x0; y: root.pickTop + root.gap - root.over; to: y + (root.pickBottom + root.gap + root.over - y) * root.part(0.68, 0.76); strength: copy.faint }
-            H { x: copy.x0 - root.over; y: root.pickBottom + root.gap; to: x + (root.turn - root.cut - x) * root.part(0.74, 0.92); strength: copy.faint }
+            H { x: to - (to - copy.x0 + root.over) * root.part(0.55, 0.72); y: root.pickTop + root.gap; to: copy.x1 + root.over; strength: copy.faint; ink: Theme.head }
+            V { x: copy.x0; y: root.pickTop + root.gap - root.over; to: y + (root.pickBottom + root.gap + root.over - y) * root.part(0.68, 0.76); strength: copy.faint; ink: Theme.head }
+            H { x: copy.x0 - root.over; y: root.pickBottom + root.gap; to: x + (root.lineRight - x) * root.part(0.74, 0.88); strength: copy.faint; ink: Theme.head }
+            H { x: root.lineRight; y: root.pickBottom + root.gap; to: x + (root.turn - root.cut - x) * root.part(0.88, 0.92); strength: copy.faint }
             Cut { visible: root.draw > 0.92; x: root.turn - root.cut; y: root.pickBottom + root.gap; d: root.cut; strength: copy.faint }
             V {
                 readonly property real from: root.pickBottom + root.gap + root.cut

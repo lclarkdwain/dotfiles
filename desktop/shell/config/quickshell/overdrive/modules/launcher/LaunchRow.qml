@@ -156,7 +156,7 @@ Item {
             opacity: 1 - root.flash * 0.7
             key: "Enter"
             does: root.enter
-            tint: root.sign
+            tint: Theme.head
             color: root.armed ? root.sign : Theme.bright
         }
     }

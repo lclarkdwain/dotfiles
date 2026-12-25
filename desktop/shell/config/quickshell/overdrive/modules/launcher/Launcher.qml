@@ -463,7 +463,7 @@ Scope {
                     // steady: nothing repaints while it waits
                     cursorDelegate: Item {
                         width: Tokens.px(6)
-                        Rectangle { x: Tokens.px(3); y: Tokens.px(8); width: Tokens.px(3); height: parent.height - 2 * y; color: lines.tint }
+                        Rectangle { x: Tokens.px(3); y: Tokens.px(8); width: Tokens.px(3); height: parent.height - 2 * y; color: Theme.head }
                     }
                     font.family: Theme.text
                     font.pixelSize: Tokens.px(42)
