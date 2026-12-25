@@ -13,7 +13,7 @@ PanelWindow {
 
     required property var modelData
     readonly property var monitor: Hyprland.monitorFor(modelData)
-    readonly property bool shown: Config.desktop.hud && !Toggles.gameMode && (!monitor || !monitor.activeWorkspace || monitor.activeWorkspace.toplevels.values.length === 0)
+    readonly property bool shown: Config.desktop.hud && !Toggles.gameMode && !Session.locked && (!monitor || !monitor.activeWorkspace || monitor.activeWorkspace.toplevels.values.length === 0)
 
     // whether this HUD is in the services' viewer counts; shown can change before onCompleted runs, so sync from both
     property bool counted: false

@@ -11,6 +11,8 @@ Singleton {
     readonly property alias rendering: theme.running
 
     signal applied(string output)
+    // set by the MODULES page when it takes an apply's outcome; without it, a failure is a notification
+    property bool appliedSeen: false
     signal rendered(string scheme, bool ok)
     // a quick action ended; why is its last line of output, or its exit code
     signal acted(int id, string label, bool ok, string why)
@@ -91,6 +93,22 @@ Singleton {
         modules.running = true;
     }
 
+    function endApply(text: string): void {
+        appliedSeen = false;
+        applied(text);
+        if (appliedSeen)
+            return;
+        let env = null;
+        // the envelope is all of the output, or its last line after events
+        for (const s of [text, text.trim().split("\n").pop()]) {
+            try {
+                env = env || JSON.parse(s);
+            } catch (e) {}
+        }
+        if (!env || env.exit !== 0)
+            notify("Applying the modules", (env && env.messages || []).filter(m => m.level === "error").map(m => m.text).join("\n") || "Open Overdrive > Modules to try again");
+    }
+
     function render(scheme: string): void {
         if (theme.running)
             return;
@@ -100,7 +118,7 @@ Singleton {
 
     Process {
         id: modules
-        stdout: StdioCollector { onStreamFinished: root.applied(text) }
+        stdout: StdioCollector { onStreamFinished: root.endApply(text) }
     }
 
     Process {

@@ -17,7 +17,9 @@ Column {
     property var askFor: null
 
     readonly property var device: Net.wifiDevice
-    readonly property var networks: device ? device.networks.values.filter(n => n.name).slice().sort((a, b) => (b.connected - a.connected) || (b.signalStrength - a.signalStrength)).slice(0, 9) : []
+    readonly property int most: 9
+    readonly property var networks: found.slice(0, most)
+    readonly property var found: device ? device.networks.values.filter(n => n.name).slice().sort((a, b) => (b.connected - a.connected) || (b.signalStrength - a.signalStrength)) : []
 
     function say(text: string, name: string) {
         status = text;
@@ -88,7 +90,7 @@ Column {
             width: parent.width - wifiSwitch.width - Tokens.s4
             elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
-            text: root.status !== "" ? root.status + Redact.mask(root.statusName) : !Networking.wifiEnabled ? "WI-FI OFF" : root.networks.length + (root.networks.length === 1 ? " NETWORK NEARBY" : " NETWORKS NEARBY")
+            text: root.status !== "" ? root.status + Redact.mask(root.statusName) : !Networking.wifiEnabled ? "WI-FI OFF" : root.found.length + (root.found.length === 1 ? " NETWORK NEARBY" : " NETWORKS NEARBY")
             color: root.status.startsWith("FAILED") || root.status.startsWith("PASSWORD") ? Theme.warn : Theme.muted
         }
         Switch {
@@ -131,6 +133,17 @@ Column {
                 }
             }
         }
+    }
+
+    Entry {
+        visible: root.found.length > root.most
+        width: parent.width
+        label: (root.found.length - root.most) + " MORE"
+        description: "The full list is in Settings"
+        leads: true
+        clickable: true
+        sign: Theme.sign.network
+        onClicked: Panels.openSettings(SettingsPages.pages.findIndex(p => p.file === "NetworkPage"))
     }
 
     // the password for a new secured network

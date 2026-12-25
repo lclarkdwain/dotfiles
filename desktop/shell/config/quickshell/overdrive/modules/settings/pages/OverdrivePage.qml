@@ -197,6 +197,7 @@ Page {
     Connections {
         target: Jobs
         function onApplied(output) {
+            Jobs.appliedSeen = true;
             const env = root.envelope(output);
             if (!env || env.exit !== 0)
                 root.error = root.errorsOf(env) || "the apply stopped (exit " + (env ? env.exit : "?") + ")";

@@ -28,8 +28,9 @@ Scope {
         visible: Notifs.tracked.values.length > 0
         anchors.top: true
         anchors.right: true
+        // the full height, so a long stack is not cut off; clicks beside it pass through
+        anchors.bottom: true
         implicitWidth: Tokens.px(380) + 2 * room
-        implicitHeight: 600
         color: "transparent"
         exclusionMode: ExclusionMode.Normal
         WlrLayershell.layer: WlrLayer.Overlay

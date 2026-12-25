@@ -113,7 +113,8 @@ Singleton {
 
     readonly property var all: fixed.concat(settings, system)
 
-    // 0 the name starts with q, 1 a word in it does, 2 the name holds it, 3 only the other words do; -1 no match
+    // 0 the name starts with q, 1 a word in it does, 2 the name holds it, 3 only the other words do, 4 every
+    // word of q is somewhere in either; -1 no match
     // punctuation is ignored, so "wifi" finds "Wi-Fi"
     function score(name, words, q) {
         const bare = t => t.toLowerCase().replace(/[-_.,:;'"·&/()+!?]/g, "");
@@ -126,7 +127,11 @@ Singleton {
             return 1;
         if (n.includes(b) || n.replace(/\s/g, "").includes(b))
             return 2;
-        return bare(words || "").includes(b) ? 3 : -1;
+        const w = bare(words || "");
+        if (w.includes(b))
+            return 3;
+        const parts = b.split(/\s+/).filter(p => p);
+        return parts.length > 1 && parts.every(p => n.includes(p) || w.includes(p)) ? 4 : -1;
     }
     // items with a name and words, matching q, best first; on a tie, lower tiers, then names. tier(item) is optional
     function rank(list, q, tier = x => x.kind === "app" ? 0 : 1) {

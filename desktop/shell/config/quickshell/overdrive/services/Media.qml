@@ -34,8 +34,13 @@ Singleton {
     }
 
     readonly property var players: Mpris.players.values
-    // the picked player, else the first one playing, else the first one
-    readonly property var player: players.length === 0 ? null : players.find(p => pick !== "" && p.dbusName === pick) ?? players.find(p => p.isPlaying) ?? players[0]
+    // the one that played last, so the play key resumes it after a pause
+    property string last: ""
+    readonly property var active: players.find(p => p.isPlaying) ?? null
+    onActiveChanged: if (active)
+        last = active.dbusName
+    // the picked player, else the first one playing, else the last that played, else the first one
+    readonly property var player: players.length === 0 ? null : players.find(p => pick !== "" && p.dbusName === pick) ?? active ?? players.find(p => p.dbusName === last) ?? players[0]
     readonly property bool playing: player !== null && player.isPlaying
 
     // mathematical bold, italic and similar letters (fake styling in titles) back to plain ones

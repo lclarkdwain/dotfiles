@@ -14,7 +14,7 @@ PanelWindow {
     required property var modelData
     readonly property var monitor: Hyprland.monitorFor(modelData)
     readonly property bool desktopEmpty: !monitor || !monitor.activeWorkspace || monitor.activeWorkspace.toplevels.values.length === 0
-    readonly property bool shown: Config.desktop.mediaCard && Media.player !== null && desktopEmpty
+    readonly property bool shown: Config.desktop.mediaCard && Media.player !== null && desktopEmpty && !Session.locked
 
     // whether this card is in Media's viewer count; shown can change before onCompleted runs, so sync from both
     property bool counted: false

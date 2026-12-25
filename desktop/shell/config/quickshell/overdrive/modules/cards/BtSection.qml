@@ -10,7 +10,9 @@ Column {
     id: root
 
     readonly property var adapter: Bt.adapter
-    readonly property var devices: adapter ? adapter.devices.values.slice().sort((a, b) => (b.connected - a.connected) || (b.paired - a.paired) || (a.name || "").localeCompare(b.name || "")).slice(0, 9) : []
+    readonly property int most: 9
+    readonly property var devices: found.slice(0, most)
+    readonly property var found: adapter ? adapter.devices.values.slice().sort((a, b) => (b.connected - a.connected) || (b.paired - a.paired) || (a.name || "").localeCompare(b.name || "")) : []
 
     spacing: Tokens.s3
 
@@ -28,7 +30,7 @@ Column {
         Txt {
             role: "caption"
             anchors.verticalCenter: parent.verticalCenter
-            text: !root.adapter ? "NO ADAPTER" : !root.adapter.enabled ? "BLUETOOTH OFF" : root.adapter.discovering ? "SCANNING…" : root.devices.length + (root.devices.length === 1 ? " DEVICE KNOWN" : " DEVICES KNOWN")
+            text: !root.adapter ? "NO ADAPTER" : !root.adapter.enabled ? "BLUETOOTH OFF" : root.adapter.discovering ? "SCANNING…" : root.found.length + (root.found.length === 1 ? " DEVICE KNOWN" : " DEVICES KNOWN")
         }
         Row {
             id: switches
@@ -79,5 +81,16 @@ Column {
                 }
             }
         }
+    }
+
+    Entry {
+        visible: root.found.length > root.most
+        width: parent.width
+        label: (root.found.length - root.most) + " MORE"
+        description: "The full list is in Settings"
+        leads: true
+        clickable: true
+        sign: Theme.sign.network
+        onClicked: Panels.openSettings(SettingsPages.pages.findIndex(p => p.file === "DevicesPage"))
     }
 }
