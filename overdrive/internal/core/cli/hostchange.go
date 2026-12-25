@@ -188,8 +188,9 @@ func (env *Env) changeHost(edit hostEdit, planOnly, noApply bool) int {
 		if err != nil {
 			return fail(err)
 		}
-		u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
-		u.entry.Pre = u.snap(0)
+		if err := u.begin(); err != nil {
+			return u.finish(ExitFailed, err.Error())
+		}
 		return env.buildInstallApply(s, u, false)
 	}
 	if len(d.Install) > 0 {

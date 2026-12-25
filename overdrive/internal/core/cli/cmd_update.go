@@ -271,6 +271,8 @@ type updateRun struct {
 	entry   update.Entry
 	prog    *update.Progress
 	snapper bool
+	noSnap  bool // a snapshot was asked for and failed
+	begun   bool // the entry is in the journal file, still "running"
 	// removable is what offerCleanup left installed, for the page's REMOVE.
 	removable []string
 	writeHost func() error // the agreed host rewrite, written once the new modules are in place
@@ -324,13 +326,37 @@ func (u *updateRun) snap(pre int) int {
 	}
 	if err != nil {
 		u.env.Out.Note("warn", "%s snapshot: %v", typ, err)
+		u.noSnap = true
 		return 0
 	}
 	n, err := snapshot.ParseNumber(out)
 	if err != nil && !u.env.Roots.Sandbox {
+		u.noSnap = true
 		u.env.Out.Note("warn", "%s snapshot: %v", typ, err)
 	}
 	return n
+}
+
+// begin takes the pre snapshot and writes the entry down before anything changes, so a run that is
+// cut short (power loss, a closed terminal) can still be seen and rolled back.
+func (u *updateRun) begin() error {
+	u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
+	u.entry.Pre = u.snap(0)
+	if u.entry.Lane == update.LaneSystem && u.noSnap && !u.withoutSnapshot() {
+		return errors.New("the pre snapshot failed; nothing was upgraded (overdrive doctor checks snapshots)")
+	}
+	u.journal.Runs = append(u.journal.Runs, u.entry)
+	if err := u.journal.Save(u.paths.journal); err != nil {
+		u.journal.Runs = u.journal.Runs[:len(u.journal.Runs)-1]
+		return fmt.Errorf("journal: %w", err)
+	}
+	u.begun = true
+	return nil
+}
+
+// withoutSnapshot asks whether to upgrade with nothing to roll back to; --yes is not an answer to that.
+func (u *updateRun) withoutSnapshot() bool {
+	return !u.env.Global.Yes && IsTTY(u.env.Stdin) && u.env.confirmYes("The pre snapshot failed, so this upgrade could not be rolled back. Go on without one?")
 }
 
 // installed is `pacman -Q`, recorded before and after so a run says what it changed.
@@ -363,8 +389,12 @@ func (u *updateRun) finish(code int, msg string) int {
 		result = "failed"
 		u.entry.Result = "failed: " + msg
 	}
-	if !u.env.Global.DryRun && (u.entry.Pre > 0 || u.entry.OK() || result == "failed") {
-		u.journal.Runs = append(u.journal.Runs, u.entry)
+	if !u.env.Global.DryRun && (u.begun || u.entry.Pre > 0 || u.entry.OK() || result == "failed") {
+		if u.begun {
+			u.journal.Runs[len(u.journal.Runs)-1] = u.entry
+		} else {
+			u.journal.Runs = append(u.journal.Runs, u.entry)
+		}
 		if err := u.journal.Save(u.paths.journal); err != nil {
 			o.Note("error", "journal: %v", err)
 			code = ExitFailed
@@ -444,8 +474,9 @@ func updateSystem(env *Env, s *setup, ackNews bool) int {
 	}
 
 	u.entry.Before = u.installed()
-	u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
-	u.entry.Pre = u.snap(0)
+	if err := u.begin(); err != nil {
+		return u.finish(ExitFailed, err.Error())
+	}
 	// SNAP_PAC_SKIP: the run's own pair replaces snap-pac's per-transaction pairs.
 	u.prog.Set(update.PhasePacman, fmt.Sprintf("Upgrading %d packages", pend.RepoCount))
 	pacman := []string{"sudo", "SNAP_PAC_SKIP=y", "pacman", "-Syu"}
@@ -631,8 +662,9 @@ func updateOverdrive(env *Env, s *setup, all, review bool) int {
 		if why := env.headlessRefusal(s); why != "" {
 			return u.finish(ExitRefused, why+"; run overdrive update in a terminal")
 		}
-		u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
-		u.entry.Pre = u.snap(0)
+		if err := u.begin(); err != nil {
+			return u.finish(ExitFailed, err.Error())
+		}
 		return env.buildInstallApply(s, u, all)
 	}
 	env.showIncoming(pulls)
@@ -648,8 +680,9 @@ func updateOverdrive(env *Env, s *setup, all, review bool) int {
 	if code, stop := env.fixHostBeforePull(s, u, pulls); stop {
 		return code
 	}
-	u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
-	u.entry.Pre = u.snap(0)
+	if err := u.begin(); err != nil {
+		return u.finish(ExitFailed, err.Error())
+	}
 	u.prog.Set(update.PhaseOverdrive, "Pulling")
 	for _, p := range pulls {
 		if _, err := stepExec(env, []string{"git", "-C", p.Dir, "merge", "--ff-only", "--quiet", "@{u}"}, false); err != nil {
@@ -714,8 +747,9 @@ func updateRelease(env *Env, s *setup, all bool) int {
 	if why := env.headlessRefusal(s); why != "" {
 		return u.finish(ExitRefused, why+"; run overdrive update in a terminal")
 	}
-	u.prog.Set(update.PhaseSnapshotPre, "Taking the pre snapshot")
-	u.entry.Pre = u.snap(0)
+	if err := u.begin(); err != nil {
+		return u.finish(ExitFailed, err.Error())
+	}
 	return env.buildInstallApply(s, u, all)
 }
 

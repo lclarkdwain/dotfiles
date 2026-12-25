@@ -268,6 +268,55 @@ func TestUpdateFailedRunIsJournaled(t *testing.T) {
 	}
 }
 
+// A run killed during pacman leaves its entry behind, with the snapshot to go back to.
+func TestUpdateJournaledBeforePacman(t *testing.T) {
+	sb := updateSandbox(t)
+	withFake(t, systemFake())
+	withNews(t, nil, nil)
+	path := filepath.Join(sb, "home/.local/state/overdrive/updates.json")
+	prev := stepExec
+	during := &update.Journal{}
+	stepExec = func(env *Env, argv []string, capture bool) (string, error) {
+		if argv[1] == "snapper" {
+			return "7\n", nil
+		}
+		if len(during.Runs) == 0 {
+			during, _ = update.LoadJournal(path)
+		}
+		return "", nil
+	}
+	t.Cleanup(func() { stepExec = prev })
+	if code, _, errOut := runCLI(t, "--root", sb, "--yes", "update", "--system"); code != ExitOK {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if e, ok := during.LastSystemPre(); !ok || e.Pre != 7 || e.Result != "running" {
+		t.Errorf("during pacman: %+v", during.Runs)
+	}
+	if j, _ := update.LoadJournal(path); len(j.Runs) != 1 || !j.Runs[0].OK() {
+		t.Errorf("afterwards: %+v", j.Runs)
+	}
+}
+
+func TestUpdateStopsWithoutSnapshot(t *testing.T) {
+	sb := updateSandbox(t)
+	withFake(t, systemFake())
+	withNews(t, nil, nil)
+	upgraded := false
+	prev := stepExec
+	stepExec = func(env *Env, argv []string, capture bool) (string, error) {
+		if argv[1] == "snapper" {
+			return "", &run.ExitError{Cmd: "snapper", Code: 1}
+		}
+		upgraded = true
+		return "", nil
+	}
+	t.Cleanup(func() { stepExec = prev })
+	code, _, errOut := runCLI(t, "--root", sb, "--yes", "update", "--system")
+	if code != ExitFailed || upgraded || !strings.Contains(errOut, "nothing was upgraded") {
+		t.Errorf("exit %d, upgraded %v: %s", code, upgraded, errOut)
+	}
+}
+
 func TestUpdateRefusesLiveAndDirty(t *testing.T) {
 	fakeLiveHome(t)
 	withFake(t, &run.Fake{})
