@@ -19,6 +19,8 @@ RestartSec=1
 MemoryMax=2G
 MemorySwapMax=256M
 OOMPolicy=stop
+# The lock screen's password can be in the shell's memory: a crash must not save it to disk.
+LimitCORE=0
 # SIGTERM to the whole cgroup, never `qs kill` (it segfaults in GlobalShortcut teardown).
 KillMode=control-group
 TimeoutStopSec=5
