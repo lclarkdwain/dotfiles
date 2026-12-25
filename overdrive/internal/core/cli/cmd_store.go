@@ -566,6 +566,7 @@ type storeListRow struct {
 	Desktop  string   `json:"desktop"`  // the catalog's entry
 	Desktops []string `json:"desktops"` // the ones installed
 	Verified bool     `json:"verified"`
+	Also     []string `json:"also,omitempty"`
 	// Unusual is what doctor's last look at the AUR found.
 	Unusual []store.Concern `json:"unusual,omitempty"`
 }
@@ -622,7 +623,7 @@ func storeList(env *Env, args []string) int {
 			if r.Source == store.Flatpak {
 				a, desktops = flatShown[r.Name], flat.DesktopEntries(r.Name)
 			}
-			rows = append(rows, storeListRow{r, cmp.Or(installed[r.Source][r.Name], r.Version), cmp.Or(a.Title, r.Name), a.Summary, a.Icon, a.Desktop, desktops, a.Verified, unusual})
+			rows = append(rows, storeListRow{r, cmp.Or(installed[r.Source][r.Name], r.Version), cmp.Or(a.Title, r.Name), a.Summary, a.Icon, a.Desktop, desktops, a.Verified, a.Also, unusual})
 		}
 		if len(rows) < len(receipts) && !env.Global.DryRun {
 			env.dropGoneReceipts()

@@ -31,6 +31,7 @@ type App struct {
 	// From the catalog, or "": the icon's file, and the desktop entry the app starts from.
 	Icon     string    `json:"icon"`
 	Desktop  string    `json:"desktop"`
+	Also     []string  `json:"also,omitempty"` // the package's other apps, which come and go with it
 	AUR      *AURFacts `json:"aur,omitempty"`
 	Unusual  []Concern `json:"unusual,omitempty"` // of an AUR package, from what a search tells
 	url      string
@@ -178,6 +179,17 @@ func readCatalog(dir string) ([]App, error) {
 			return nil, err
 		}
 		apps = append(apps, a...)
+	}
+	titles := map[string][]string{}
+	for _, a := range apps {
+		titles[a.Name] = append(titles[a.Name], a.Title)
+	}
+	for i, a := range apps {
+		for _, t := range titles[a.Name] {
+			if t != "" && t != a.Title && !slices.Contains(apps[i].Also, t) {
+				apps[i].Also = append(apps[i].Also, t)
+			}
+		}
 	}
 	return apps, nil
 }

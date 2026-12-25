@@ -162,8 +162,8 @@ func TestSearch(t *testing.T) {
 		t.Errorf("shown: %+v, %v", s, err)
 	}
 	for word, title := range map[string]string{"thunar": "Thunar", "bulk": "Bulk Rename"} {
-		if found, _, _ := Search(ctx, f, dir, []string{word}, false); len(found) != 1 || found[0].Title != title {
-			t.Errorf("%s: want %s, got %+v", word, title, found)
+		if found, _, _ := Search(ctx, f, dir, []string{word}, false); len(found) != 1 || found[0].Title != title || len(found[0].Also) != 1 || found[0].Also[0] == title {
+			t.Errorf("%s: want %s and the other one, got %+v", word, title, found)
 		}
 	}
 	f.Outputs["env LC_ALL=C pacman -Ss -- draw"] = "extra/draw 1-1\n    A tool\nextra/krita 6.0-1 [installed]\n    Paint\n"
