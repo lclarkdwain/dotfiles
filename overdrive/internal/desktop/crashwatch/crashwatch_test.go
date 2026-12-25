@@ -21,19 +21,27 @@ import (
 // The tests then run off the main thread, as the watcher's counts do.
 func init() { runtime.LockOSThread() }
 
-func TestWatcherActsOncePerShell(t *testing.T) {
+func TestWatcherActsOncePerRise(t *testing.T) {
 	var w watcher
 	big := child{"zen-bin", 1500 * mib}
+	unlock := reading{shell: 511 * mib, group: group{shmem: 693 * mib}}
 	for i, step := range []struct {
 		r    reading
 		want action
 	}{
 		{reading{shell: 500 * mib}, nothing},
-		{reading{shell: 1199 * mib}, nothing},
-		{reading{shell: 1200 * mib}, countShell},
+		{unlock, nothing},
+		{reading{shell: 1499 * mib}, nothing},
+		{reading{shell: 1500 * mib}, countShell},
 		{reading{shell: 1900 * mib}, nothing},
+		{reading{shell: 1100 * mib}, nothing},
+		{reading{shell: 1600 * mib}, nothing},
+		{reading{shell: 900 * mib}, nothing},
+		{reading{shell: 1600 * mib}, countShell},
 		{reading{shell: 300 * mib, child: big}, reportChild},
 		{reading{shell: 300 * mib, child: big}, nothing},
+		{reading{shell: 300 * mib}, nothing},
+		{reading{shell: 300 * mib, child: big}, reportChild},
 	} {
 		if got := w.see(step.r); got != step.want {
 			t.Errorf("step %d: %v, want %v", i, got, step.want)
@@ -49,7 +57,7 @@ func TestWatcherActsOncePerShell(t *testing.T) {
 
 func TestSharedMemoryCounts(t *testing.T) {
 	var w watcher
-	if got := w.see(reading{shell: 700 * mib, group: group{shmem: 500 * mib}}); got != countShell {
+	if got := w.see(reading{shell: 900 * mib, group: group{shmem: 600 * mib}}); got != countShell {
 		t.Errorf("%v", got)
 	}
 }

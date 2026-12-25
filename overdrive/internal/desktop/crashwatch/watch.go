@@ -16,7 +16,8 @@ import (
 
 const (
 	busyAt    = 800 * mib  // look more often from here
-	countAt   = 1200 * mib // count what is in it from here; the unit's limit is 2 GiB
+	countAt   = 1500 * mib // count what is in it from here: unlocking reaches 1200, the unit's limit is 2 GiB
+	calmAt    = 1000 * mib // back to normal: the next rise counts again
 	calm      = time.Second
 	busy      = 200 * time.Millisecond
 	keepLog   = 7 * 24 * time.Hour
@@ -37,12 +38,18 @@ const (
 // watcher decides; it touches nothing itself.
 type watcher struct {
 	recent            []reading
-	counted, reported bool // once per shell process
+	counted, reported bool // once per rise
 }
 
 func (w *watcher) see(r reading) action {
 	if w.recent = append(w.recent, r); len(w.recent) > recentLen {
 		w.recent = w.recent[1:]
+	}
+	if r.own() < calmAt {
+		w.counted = false
+	}
+	if r.child.mem < calmAt {
+		w.reported = false
 	}
 	switch {
 	case !w.counted && r.own() >= countAt:
