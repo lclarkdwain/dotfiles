@@ -25,7 +25,7 @@ Scope {
         // room around the toasts for their frame lines to run past the corners
         readonly property real room: Tokens.px(16)
 
-        visible: Notifs.tracked.values.length > 0
+        visible: Notifs.popups.length > 0
         anchors.top: true
         anchors.right: true
         // the full height, so a long stack is not cut off; clicks beside it pass through
@@ -45,7 +45,7 @@ Scope {
             spacing: Tokens.s5
 
             Repeater {
-                model: Notifs.tracked
+                model: ScriptModel { values: Notifs.popups }
 
                 Toast {
                     required property var modelData

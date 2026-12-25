@@ -166,6 +166,14 @@ Item {
         y: 6
 
         Island {
+            visible: Config.bar.messages && Notifs.unread > 0
+            interactive: true
+            sign: Theme.head
+            onClicked: Panels.toggle("sidebar")
+            Key { text: "MSG" } Value { text: Notifs.unread; color: Theme.head }
+        }
+
+        Island {
             visible: Toggles.dnd || Toggles.keepAwake || Toggles.gameMode || Toggles.redact || Vpn.active !== null
             BarFlag { on: Toggles.dnd; text: "\u{f009b}"; color: Theme.warn; onTapped: Toggles.dnd = false }
             BarFlag { on: Toggles.keepAwake; text: "\u{f0176}"; onTapped: Toggles.keepAwake = false }

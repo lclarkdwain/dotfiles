@@ -40,7 +40,8 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         onClicked: {
-            const def = root.notif.actions.find(a => a.identifier === "default");
+            const def = Notifs.defaultAction(root.notif);
+            Notifs.read(root.notif.id);
             root.close();
             if (def)
                 def.invoke();
@@ -59,7 +60,7 @@ Item {
         sign: root.sign
 
         onPresentChanged: if (!present && root.leaving)
-            root.notif.dismiss()
+            Notifs.fold(root.notif)
 
         Column {
             id: col
@@ -128,6 +129,7 @@ Item {
                             onClicked: {
                                 // close before invoking, which can destroy this toast
                                 const picked = action.modelData;
+                                Notifs.read(root.notif.id);
                                 root.close();
                                 picked.invoke();
                             }

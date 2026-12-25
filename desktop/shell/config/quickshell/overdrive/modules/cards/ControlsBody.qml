@@ -202,7 +202,7 @@ Column {
         light: true
         collapsible: false
         title: "NOTIFICATIONS"
-        note: String(Notifs.history.count)
+        note: (Notifs.unread > 0 ? Notifs.unread + " NEW  ·  " : "") + Notifs.history.count
         headerRight: Button {
             visible: Notifs.history.count > 0
             text: "CLEAR"
@@ -217,36 +217,99 @@ Column {
             spacing: Tokens.s3
             model: Notifs.history
 
-            delegate: Column {
+            delegate: Item {
+                id: note
+
                 required property var model
                 readonly property color tone: model.level === "critical" ? Theme.alert : Theme.warn
+                readonly property bool opens: Notifs.canOpen(model.uid, model.entry, model.app)
+                // one with nothing to open unfolds instead
+                property bool unfolded: false
+
                 width: ListView.view.width
-                spacing: Tokens.s1
+                height: words.height + 2 * Tokens.s3
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: Qt.alpha(Theme.raised, noteArea.containsMouse || drop.containsMouse ? 0.5 : 0)
+                }
+                Rectangle {
+                    visible: note.model.fresh
+                    width: 2
+                    height: parent.height
+                    color: Theme.head
+                }
+                MouseArea {
+                    id: noteArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (!note.opens) {
+                            note.unfolded = !note.unfolded;
+                            Notifs.read(note.model.uid);
+                            return;
+                        }
+                        Notifs.open(note.model.uid);
+                        root.done();
+                    }
+                }
+
+                Column {
+                    id: words
+                    x: Tokens.s4
+                    y: Tokens.s3
+                    width: parent.width - 2 * Tokens.s4
+                    spacing: Tokens.s1
+
+                    Row {
+                        spacing: Tokens.s3
+                        Txt { visible: note.model.level !== ""; role: "caption"; font.bold: true; text: note.model.level.toUpperCase(); color: note.tone }
+                        Txt { role: "caption"; text: note.model.app; color: note.model.fresh ? Theme.glitch : Theme.muted }
+                        Txt { role: "caption"; text: note.model.time }
+                    }
+                    Txt {
+                        width: parent.width
+                        role: "body"
+                        font.bold: true
+                        elide: Text.ElideRight
+                        text: note.model.summary
+                        color: note.model.fresh ? Theme.bright : Theme.fg
+                        Redacted {}
+                    }
+                    Txt {
+                        width: parent.width
+                        visible: text !== ""
+                        role: "caption"
+                        text: note.model.body
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        maximumLineCount: note.unfolded ? 20 : 2
+                        elide: Text.ElideRight
+                        Redacted {}
+                    }
+                }
 
                 Row {
-                    spacing: Tokens.s3
-                    Txt { visible: model.level !== ""; role: "label"; text: model.level.toUpperCase(); color: parent.parent.tone }
-                    Txt { role: "caption"; text: model.app; color: Theme.glitch }
-                    Txt { role: "caption"; text: model.time }
-                }
-                Txt {
-                    width: parent.width
-                    role: "body"
-                    font.bold: true
-                    elide: Text.ElideRight
-                    text: model.summary
-                    Redacted {}
-                }
-                Txt {
-                    width: parent.width
-                    visible: text !== ""
-                    role: "caption"
-                    text: model.body
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    Redacted {}
+                    visible: noteArea.containsMouse || drop.containsMouse
+                    anchors.right: parent.right
+                    anchors.rightMargin: Tokens.s4
+                    y: Tokens.s3
+                    spacing: Tokens.s4
+                    Txt { visible: note.opens; role: "caption"; text: "OPEN ›"; color: Theme.accent }
+                    Txt {
+                        role: "caption"
+                        text: "✕"
+                        color: drop.containsMouse ? Theme.bright : Theme.muted
+                        MouseArea {
+                            id: drop
+                            anchors.fill: parent
+                            anchors.margins: -Tokens.s3
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Notifs.remove(note.model.uid)
+                        }
+                    }
                 }
             }
         }

@@ -16,6 +16,7 @@ Page {
         SettingRow { label: "MEDIA"; description: "Track title while something plays; opens Today, which holds the player."; ConfigToggle { section: "bar"; key: "media" } }
         SettingRow { label: "TRAY"; description: "System tray icons, after the workspaces."; ConfigToggle { section: "bar"; key: "tray" } }
         SettingRow { label: "UPDATES"; description: "Pending update count beside the clock, only when there are some."; ConfigToggle { section: "bar"; key: "updates" } }
+        SettingRow { label: "NEW NOTIFICATIONS"; description: "How many you have not seen, only when there are some; click to open them in Controls."; ConfigToggle { section: "bar"; key: "messages" } }
         SettingRow { label: "AUDIO VISUALISER"; description: "While something plays, the island borders pulse with the bass and the bottom lane lights from the clock outward with the volume. Off in game mode."; ConfigToggle { section: "bar"; key: "visualiserBorders" } }
         SettingRow { label: "SIGNAL LIGHTS"; description: "Small lights run along the bar with network and disk traffic. Off saves some CPU. Off in game mode."; ConfigToggle { section: "bar"; key: "signalLights" } }
         SettingRow { label: "CPU"; description: "Processor load, the first meter of the SYS plate."; ConfigToggle { section: "bar"; key: "cpu" } }

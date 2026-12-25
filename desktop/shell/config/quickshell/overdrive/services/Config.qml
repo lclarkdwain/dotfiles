@@ -54,6 +54,7 @@ Singleton {
                 property bool media: true
                 property bool tray: true
                 property bool updates: true
+                property bool messages: true
                 property bool cpu: true
                 property bool mem: true
                 property bool vol: true

@@ -18,7 +18,13 @@ PanelOverlay {
         Vpn.viewers += shown ? 1 : -1;
         Recorder.viewers += shown ? 1 : -1;
         counted = shown;
+        // open long enough to have been read, not a brush against the hot corner
+        if (!shown && looked)
+            Notifs.readAll();
+        looked = false;
     }
+    property bool looked: false
+    Timer { running: root.shown; interval: 1000; onTriggered: root.looked = true }
     Component.onDestruction: if (counted) {
         Vpn.viewers--;
         Recorder.viewers--;
