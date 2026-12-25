@@ -23,6 +23,10 @@ local function input(d, i)
             d[to] = i[from]
         end
     end
+    -- a name Hyprland does not know crashes it; the Settings page only saves ones the system lists
+    if type(i.layout) == "string" and i.layout:match("^[%w_,-]+$") then
+        d.kbLayout = i.layout
+    end
     if i.accel == "flat" or i.accel == "adaptive" then
         d.mouseAccel = i.accel
     end

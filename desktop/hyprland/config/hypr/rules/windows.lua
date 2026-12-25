@@ -64,10 +64,10 @@ local kinds = {
             "overdrive-prompt", -- terminals the settings window opens, so they sit above it
         },
     },
-    -- games: solid, allowed to tear for latency, and the screen stays awake
+    -- games: solid, allowed to tear for latency, and the screen stays awake while one has focus
     {
         tag = "game",
-        rule = { opaque = true, immediate = true, idle_inhibit = "always" },
+        rule = { opaque = true, immediate = true, idle_inhibit = "focus" },
         class = { "steam_app_[0-9]+", "steam_app_default", "gamescope" },
     },
     -- X11 menus and tooltips arrive as untitled windows; draw them plain
@@ -148,7 +148,7 @@ hl.window_rule({ match = { float = true, xwayland = false }, center = true })
 
 -- picture in picture floats, pinned, near the bottom-right corner; session/events.lua puts it in the corner
 hl.window_rule({
-    match = { title = "Picture(-| )in(-| )[Pp]icture" },
+    match = { title = "^Picture(-| )in(-| )[Pp]icture$" },
     float = true,
     pin = true,
     keep_aspect_ratio = true,

@@ -7,6 +7,7 @@ local function rgba(hex, alpha)
 end
 
 return {
+    kbLayout = "us",
     -- what the app keys open
     terminal = "foot",
     browser = "firefox",

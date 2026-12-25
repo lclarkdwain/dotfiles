@@ -4,7 +4,7 @@ local scratchpads = require("lib.scratchpads")
 
 hl.config({
     input = {
-        kb_layout = "us",
+        kb_layout = d.kbLayout,
         numlock_by_default = false,
         repeat_delay = d.repeatDelay,
         repeat_rate = d.repeatRate,

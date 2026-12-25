@@ -21,7 +21,7 @@ local function on_window(w)
     end
     bitwarden_popup(w)
     -- picture in picture: rules/windows.lua floats and pins it, this puts it in the corner
-    win.fit(w, "Picture[- ]in[- ][Pp]icture", 0, 0, win.corner(w) or {}, false)
+    win.fit(w, "^Picture[- ]in[- ][Pp]icture$", 0, 0, win.corner(w) or {}, false)
 end
 
 hl.on("window.title", on_window)

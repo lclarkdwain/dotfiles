@@ -11,7 +11,6 @@ Page {
     id: root
     loading: readLayout.running || layouts.running
 
-    readonly property string userLua: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/hypr/user/user.lua"
     property string layout: ""
 
     function setZones(text) {
@@ -27,7 +26,7 @@ Page {
 
     Process {
         id: readLayout
-        command: ["sed", "-n", "s/.*kb_layout = \"\\([^\"]*\\)\".*/\\1/p", root.userLua]
+        command: ["sh", "-c", "hyprctl -j getoption input:kb_layout | jq -r .str"]
         stdout: StdioCollector {
             onStreamFinished: {
                 root.layout = text.trim().split("\n")[0];
@@ -44,7 +43,7 @@ Page {
         }
     }
 
-    // show the layout the file really holds
+    // show the layout Hyprland really has
     onActed: readLayout.running = true
 
     // a wrong layout crashes Hyprland, so only accept names the system knows
@@ -57,9 +56,8 @@ Page {
         }
         status = "";
         const l = names.join(",");
-        // sed exits 0 when no line matched, so check the file before reloading
-        act("KEYBOARD LAYOUT " + l.toUpperCase(), ["sh", "-c", 'sed -i --follow-symlinks "$1" "$3" || exit; grep -qF "$2" "$3" || { echo "no kb_layout line in $3" >&2; exit 1; }; hyprctl reload', "sh",
-            `s/\\(kb_layout = \\)"[^"]*"/\\1"${l}"/`, `kb_layout = "${l}"`, userLua]);
+        Config.input.layout = l;
+        act("KEYBOARD LAYOUT " + l.toUpperCase(), ["hyprctl", "eval", `hl.config({ input = { kb_layout = "${l}" } })`]);
     }
 
     SettingsSection {
@@ -67,7 +65,7 @@ Page {
 
         SettingRow {
             label: "LAYOUT"
-            description: "XKB layout name, comma-separated for several (us,de). Written to hypr/user/user.lua and applied at once. Checked against the system list, since a wrong name would crash Hyprland."
+            description: "XKB layout name, comma-separated for several (us,de). Applied at once and kept on this machine. Checked against the system list, since a wrong name would crash Hyprland."
 
             Row {
                 spacing: 8

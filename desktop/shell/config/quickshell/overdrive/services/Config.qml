@@ -132,6 +132,8 @@ Singleton {
 
             // keyboard, mouse and touchpad; Hyprland reads them at load (lib/shell.lua), Settings applies them live
             property JsonObject input: JsonObject {
+                // "" is the config's own
+                property string layout: ""
                 property int repeatDelay: 250
                 property int repeatRate: 35
                 // -1 to 1, 0 is the device's own speed

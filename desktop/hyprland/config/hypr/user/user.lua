@@ -18,8 +18,6 @@ if nvidia then
 end
 
 -- Settings
-hl.config({ input = { kb_layout = "us" } }) -- rewritten by set_kb_layout in prompts.sh
-
 hl.config({ render = { direct_scanout = 2 } }) -- games only
 hl.config({ misc = { vrr = 2 } }) -- fullscreen only; no-op on monitors without VRR
 hl.config({ render = { cm_auto_hdr = 0 } }) -- 34E6UC is HDR400-class; HDR fullscreen looks washed out
@@ -82,7 +80,7 @@ hl.window_rule({
     match = { class = "^(.+\\.x86_64)$" },
     opaque = true,
     immediate = true,
-    idle_inhibit = "always",
+    idle_inhibit = "focus",
 })
 
 -- Tag games as game content
