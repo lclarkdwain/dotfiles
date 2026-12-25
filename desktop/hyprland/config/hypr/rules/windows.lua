@@ -127,6 +127,10 @@ for _, kind in ipairs(kinds) do
     hl.window_rule(rule)
 end
 
+-- Zen asks to be un-maximised as Bitwarden's popup opens, and Hyprland 0.57.2 maximises it instead.
+-- Read only when a window opens, before it has a title, so it covers every Zen window.
+hl.window_rule({ match = { class = "zen.*" }, suppress_event = "maximize" })
+
 -- Settings > Windows, per app: solid, or a lower opacity whenever the app is not fullscreen
 for _, app in ipairs(d.appOverrides) do
     if type(app.class) == "string" and app.class ~= "" then
