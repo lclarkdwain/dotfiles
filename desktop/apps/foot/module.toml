@@ -2,4 +2,4 @@ summary = "foot terminal (the launcher's and btop toggle's terminal)"
 default = true
 
 [packages]
-repo = ["foot"]
+repo = ["foot", "xdg-terminal-exec"] # the second opens terminal apps, such as nvim, from file managers
