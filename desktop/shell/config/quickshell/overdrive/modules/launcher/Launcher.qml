@@ -39,7 +39,18 @@ Scope {
         readonly property var allApps: DesktopEntries.applications.values.filter(e => !e.noDisplay)
 
         function ranked(list, q) {
-            return Commands.rank(list, q);
+            return Commands.rank(list, q, x => x.kind === "app" ? favoured[x.entry.id] ?? 2 : 3);
+        }
+        // app id -> 0 pinned, 1 running: first among equal matches. Taken when the launcher opens, so that
+        // pinning a result or a window opening does not reorder the list under the pick
+        property var favoured: ({})
+        function noteFavoured() {
+            const out = {};
+            for (const id in running)
+                out[id] = 1;
+            for (const e of pinned)
+                out[e.id] = 0;
+            favoured = out;
         }
 
         readonly property var appItems: allApps.map(e => ({ kind: "app", entry: e, name: e.name, words: [e.genericName, e.comment, ...(e.keywords || [])].join(" ") }))
@@ -299,6 +310,7 @@ Scope {
             if (!wanted)
                 return;
             picked = null;
+            noteFavoured();
             input.text = startWith;
             startWith = "";
             sel = 0;

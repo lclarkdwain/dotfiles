@@ -128,12 +128,12 @@ Singleton {
             return 2;
         return bare(words || "").includes(b) ? 3 : -1;
     }
-    // items with a name and words, matching q, best first; apps before commands on a tie
-    function rank(list, q) {
+    // items with a name and words, matching q, best first; on a tie, lower tiers, then names. tier(item) is optional
+    function rank(list, q, tier = x => x.kind === "app" ? 0 : 1) {
         if (q === "")
             return list;
-        return list.map(x => ({ x: x, s: score(x.name, (x.words || "") + " " + (x.sub || ""), q) })).filter(r => r.s >= 0)
-            .sort((a, b) => a.s - b.s || (a.x.kind === "app" ? 0 : 1) - (b.x.kind === "app" ? 0 : 1) || a.x.name.localeCompare(b.x.name)).map(r => r.x);
+        return list.map(x => ({ x: x, s: score(x.name, (x.words || "") + " " + (x.sub || ""), q), t: tier(x) })).filter(r => r.s >= 0)
+            .sort((a, b) => a.s - b.s || a.t - b.t || a.x.name.localeCompare(b.x.name)).map(r => r.x);
     }
 
     // "WALLPAPER & STYLE" reads better as "Wallpaper & Style" in a list of names
