@@ -11,6 +11,7 @@ Scope {
     id: root
 
     required property var modelData
+    readonly property bool signalLights: Config.bar.signalLights && !Toggles.gameMode
 
     PanelWindow {
         id: bar
@@ -42,6 +43,7 @@ Scope {
 
     // clicks pass straight through to the bar
     PanelWindow {
+        visible: root.signalLights
         screen: root.modelData
         anchors.top: true
         anchors.left: true
@@ -57,7 +59,7 @@ Scope {
             anchors.fill: parent
             paths: false
             // nobody sees the lights under a fullscreen window or the lock
-            live: !Session.locked && !(Hyprland.monitorFor(root.modelData)?.activeWorkspace?.hasFullscreen ?? false)
+            live: root.signalLights && !Session.locked && !(Hyprland.monitorFor(root.modelData)?.activeWorkspace?.hasFullscreen ?? false)
             islands: islandBar.islands
             down: Sensors.rxRate
             up: Sensors.txRate

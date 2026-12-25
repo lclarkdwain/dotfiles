@@ -107,6 +107,17 @@ Item {
         }
     }
 
+    // every light moves on this one clock, at 60 a second: following the display would redraw a 144 Hz screen
+    // 144 times a second
+    signal tick(real now)
+    property int moving: 0
+    Timer {
+        interval: 16
+        repeat: true
+        running: root.moving > 0
+        onTriggered: root.tick(Date.now())
+    }
+
     readonly property bool running: live && lights && visible && width > 0
 
     // ms between lights: easing from about 9 s for light traffic to a quarter second at full traffic.

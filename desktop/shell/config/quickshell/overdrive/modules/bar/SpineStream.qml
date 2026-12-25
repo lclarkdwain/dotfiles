@@ -51,6 +51,7 @@ Item {
         id: pool
         model: 8
         SpineLight {
+            spine: stream.spine
             path: stream.path
             reverse: stream.reverse
             color: stream.tint

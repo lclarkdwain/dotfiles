@@ -61,7 +61,7 @@ Singleton {
     }
 
     Process {
-        running: root.viewers > 0 && root.playing
+        running: root.viewers > 0 && root.playing && !Toggles.gameMode
         command: ["cava", "-p", (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/cava/overdrive.conf"]
         stdout: SplitParser {
             onRead: data => root.levels = data.split(";").filter(s => s.length).map(Number)

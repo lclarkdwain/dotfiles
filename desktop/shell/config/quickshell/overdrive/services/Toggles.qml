@@ -1,5 +1,5 @@
 pragma Singleton
-// Quick toggles: do-not-disturb, game mode (no animations, blur, shadows or gaps), keep-awake and redaction
+// Quick toggles: do-not-disturb, game mode (no animations, blur, shadows, gaps, bar lights, music visuals or HUD), keep-awake and redaction
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland

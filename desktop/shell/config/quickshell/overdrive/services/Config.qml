@@ -62,6 +62,8 @@ Singleton {
                 property bool bat: true
                 // island borders pulsing with the bass and the disk lane lit with the volume, while something plays
                 property bool visualiserBorders: true
+                // lights travelling along the bar with network and disk traffic
+                property bool signalLights: true
             }
 
             // colour scheme: a file in ~/.config/overdrive/schemes, or "dynamic" for the wallpaper's colours

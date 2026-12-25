@@ -30,7 +30,7 @@ Singleton {
             state: () => Audio.source && Audio.source.audio ? (Audio.source.audio.muted ? "MUTED" : "LIVE") : "NONE", run: () => { if (Audio.source && Audio.source.audio) Audio.source.audio.muted = !Audio.source.audio.muted; } },
         { id: "dnd", name: "Do Not Disturb", sub: "Hold notifications back", words: "dnd silent notifications quiet", group: "TOGGLE", glyph: "\u{f009b}", stay: true,
             state: () => Toggles.dnd ? "ON" : "OFF", run: () => Toggles.dnd = !Toggles.dnd },
-        { id: "game", name: "Game Mode", sub: "Turn off animations and blur while gaming", words: "game performance", group: "TOGGLE", glyph: "\u{f0297}", stay: true,
+        { id: "game", name: "Game Mode", sub: "Turn off effects, bar lights, music visuals and the HUD", words: "game performance", group: "TOGGLE", glyph: "\u{f0297}", stay: true,
             state: () => Toggles.gameMode ? "ON" : "OFF", run: () => Toggles.gameMode = !Toggles.gameMode },
         { id: "awake", name: "Keep Awake", sub: "Stop the screen from locking or sleeping", words: "caffeine idle inhibit sleep", group: "TOGGLE", glyph: "\u{f0176}", stay: true,
             state: () => Toggles.keepAwake ? "ON" : "OFF", run: () => Toggles.keepAwake = !Toggles.keepAwake },
