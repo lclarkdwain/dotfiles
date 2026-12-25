@@ -36,7 +36,9 @@ Page {
     readonly property bool aur: app !== null && app.source === "aur"
     // unusual facts, never a verdict: malware can have none of them
     readonly property var unusual: aur && info && info.unusual ? info.unusual : []
-    readonly property var facts: !aur || !info || !info.aur ? [] : [["MAINTAINER", info.aur.maintainer || "nobody"], ["PUBLISHED", day(info.aur.submitted)], ["CHANGED", day(info.aur.modified)], ["VOTES", String(info.aur.votes)], ["WEBSITE", host(info.url)]]
+    readonly property var facts: !info ? [] : (!info.aur ? [] : [["MAINTAINER", info.aur.maintainer || "nobody"], ["PUBLISHED", day(info.aur.submitted)], ["CHANGED", day(info.aur.modified)], ["VOTES", String(info.aur.votes)], ["WEBSITE", host(info.url)]])
+        .concat(info.module ? [["MODULE", info.module + (info.module_state === "enabled" ? "" : " (off)")]] : [])
+        .concat(app && app.also ? [["ALSO HAS", app.also.join(", ")]] : [])
     function day(t) { return new Date(t).toLocaleDateString(Qt.locale("en"), "d MMM yyyy"); }
     function host(url) { return (/^https?:\/\/([^\/?#]+)/.exec(url) ?? ["", "none"])[1]; }
     // of the last search: searched, off, no_list or failed
@@ -758,14 +760,15 @@ Page {
             else if (info.from_store && aur)
                 say("From the store, " + new Date(info.since).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + ". " + (managed ? "Updating the system in a terminal shows what changed in its build script and asks. " : info.trust_changed ? "It is also on an AUR trust list, but its maintainer is not the one reviewed there, so no update builds it until that list is reviewed. " : "") + "Remove opens a terminal, where pacman lists what goes and asks.");
             else if (info.from_store)
-                say("From the store, " + new Date(info.since).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + ". " + (info.module_state === "enabled" ? "The module " + info.module + " needs it now, so it stays."
+                say("From the store, " + new Date(info.since).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + ". " + (info.module_state === "enabled" ? "Its module needs it now, so it stays."
                     : "Remove opens a terminal, where pacman lists what goes and asks. Files the app wrote in your home folder stay."));
-            else
-                say("Installed outside the store." + (info.module ? " The module " + info.module + " includes it." : "") + (adoptable ? " No update builds it. Adopting shows its build script, and from then on updating the system includes it." : !aur || info.gone ? "" : info.trust_changed ? " It is on an AUR trust list, but its maintainer is not the one reviewed there, so no update builds it until that list is reviewed." : info.trusted ? " Nothing to adopt: it is on an AUR trust list, so updating the system already includes it." : " No update builds it, because it is on no AUR trust list."));
+            // one that a module installs, and updates cover, has nothing left to explain
+            else if (info.module_state !== "enabled" || aur && !managed)
+                say((info.module_state === "enabled" ? "" : "Installed outside the store.") + (adoptable ? " No update builds it. Adopting shows its build script, and from then on updating the system includes it." : !aur || info.gone ? "" : info.trust_changed ? " It is on an AUR trust list, but its maintainer is not the one reviewed there, so no update builds it until that list is reviewed." : info.trusted ? " Nothing to adopt: it is on an AUR trust list, so updating the system already includes it." : " No update builds it, because it is on no AUR trust list."));
             if (flatpak && info.desktops.length > 0 && !DesktopEntries.applications.values.some(e => info.desktops.includes(e.id + ".desktop")))
                 say("The launcher shows it after your next login. OPEN works now.");
         } else if (info.blocked_by === "module") {
-            say("The module " + info.module + " includes it and is on, but it is not installed. Updating Overdrive installs what a module misses.");
+            say("Its module is on, but it is not installed. Updating Overdrive installs what a module misses.");
         } else if (info.blocked_by === "updates") {
             say("Updates come first: installing it now would leave the system half updated.");
         } else if (info.blocked) {
@@ -776,7 +779,7 @@ Page {
             if (plan && plan.end_of_life)
                 say("It gets no more updates: " + plan.end_of_life, true);
             if (info.module)
-                say("The module " + info.module + " includes it. Turning that on in MODULES installs all of it.");
+                say("Turning its module on in MODULES installs all of it.");
             if (Store.active && !installingThis)
                 say(Store.app.title + " is installing; one at a time.");
         }
