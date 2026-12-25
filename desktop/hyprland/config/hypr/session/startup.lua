@@ -4,9 +4,9 @@ local d = require("defaults")
 
 local startup = {
     "gnome-keyring-daemon --start --components=secrets",
-    -- clipboard history, text and images
-    "wl-paste --type text --watch cliphist store",
-    "wl-paste --type image --watch cliphist store",
+    -- clipboard history, text and images, the last 200 copies
+    "wl-paste --type text --watch cliphist -max-items 200 store",
+    "wl-paste --type image --watch cliphist -max-items 200 store",
     "trash-empty 30", -- days
     "hyprctl setcursor " .. d.cursorTheme .. " " .. d.cursorSize,
     -- GTK apps read the cursor from gsettings, not from Hyprland

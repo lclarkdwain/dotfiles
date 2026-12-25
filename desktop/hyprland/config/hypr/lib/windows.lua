@@ -11,7 +11,7 @@ function M.workspace(action, range, i)
         end
         local target
         if range == "group" then
-            target = (i - 1) * 10 + ws.id % 10
+            target = (i - 1) * 10 + (ws.id - 1) % 10 + 1
         else
             target = math.floor((ws.id - 1) / 10) * 10 + i
         end
