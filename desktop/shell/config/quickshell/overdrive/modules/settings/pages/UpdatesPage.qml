@@ -74,7 +74,7 @@ Page {
 
         SettingRow {
             label: "SYSTEM : " + Updates.system
-            description: Updates.repo + " from the official repos, " + Updates.aur + " from the AUR (trusted maintainers only)." + (Updates.news > 0 ? "\n" + Updates.news + " unread Arch news: shown before anything installs." : "") + (Updates.kernel ? "\nA new kernel: reboot afterwards." : "") + "\nOpens a terminal: it needs your password."
+            description: Updates.repo + " from the official repos, " + Updates.aur + " from the AUR (trusted maintainers only)." + (Updates.news > 0 ? "\n" + Updates.news + " unread Arch news: the terminal shows it and asks before going on." : "") + (Updates.kernel ? "\nA new kernel: reboot afterwards." : "") + "\nOpens a terminal: it needs your password."
 
             Button {
                 text: "UPDATE SYSTEM"

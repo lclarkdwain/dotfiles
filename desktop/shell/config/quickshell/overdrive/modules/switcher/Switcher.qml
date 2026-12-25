@@ -68,12 +68,15 @@ Scope {
                 sel = (sel + d + n) % n;
         }
 
+        property var pointer: null // where PickArea last saw it
+
         name: "switcher"
         frame: grid
         exclusiveKeys: true
         backdrop: Qt.alpha(Theme.crust, 0.8)
 
         onVisibleChanged: {
+            pointer = null;
             if (!visible && picked) {
                 Hypr.focusWindow(picked);
                 picked = null;
@@ -189,11 +192,11 @@ Scope {
                             color: Theme.muted
                         }
 
-                        MouseArea {
+                        PickArea {
                             anchors.fill: parent
-                            hoverEnabled: true
+                            host: win
                             cursorShape: Qt.PointingHandCursor
-                            onEntered: win.sel = card.index
+                            onPointed: win.sel = card.index
                             onClicked: win.go(card.index)
                         }
                     }

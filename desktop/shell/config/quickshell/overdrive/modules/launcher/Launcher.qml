@@ -311,6 +311,8 @@ Scope {
             return String(n).padStart(3, "0");
         }
 
+        property var pointer: null // where PickArea last saw it
+
         name: "launcher"
         exclusiveKeys: true
         backdrop: Qt.alpha(Theme.crust, 0.85)
@@ -318,6 +320,7 @@ Scope {
         onItemsChanged: sel = 0
         onTermChanged: if (Config.style.glitch) scrambleAnim.restart()
         onVisibleChanged: {
+            pointer = null;
             if (visible) {
                 input.text = startWith;
                 startWith = "";
@@ -627,11 +630,11 @@ Scope {
                         }
 
                         // right-click pins or unpins, like Ctrl+P
-                        MouseArea {
+                        PickArea {
                             anchors.fill: plate
-                            hoverEnabled: true
+                            host: win
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onEntered: win.sel = row.index
+                            onPointed: win.sel = row.index
                             onClicked: m => m.button === Qt.RightButton ? (row.isApp && win.togglePin(row.modelData.entry)) : win.launch(row.index)
                         }
                     }

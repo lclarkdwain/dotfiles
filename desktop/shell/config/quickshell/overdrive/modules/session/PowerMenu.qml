@@ -52,12 +52,15 @@ Scope {
             armed = -1;
         }
 
+        property var pointer: null // where PickArea last saw it
+
         name: "power"
         frame: menu
         exclusiveKeys: true
         backdrop: Qt.alpha(Theme.crust, 0.9)
 
         onVisibleChanged: {
+            pointer = null;
             if (visible) {
                 sel = 0;
                 armed = -1;
@@ -159,11 +162,11 @@ Scope {
                             color: cell.ink
                         }
 
-                        MouseArea {
+                        PickArea {
                             anchors.fill: parent
-                            hoverEnabled: true
+                            host: win
                             cursorShape: Qt.PointingHandCursor
-                            onEntered: {
+                            onPointed: {
                                 win.sel = cell.index;
                                 if (win.armed !== cell.index)
                                     win.armed = -1;

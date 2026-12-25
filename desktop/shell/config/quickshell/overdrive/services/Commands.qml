@@ -61,6 +61,9 @@ Singleton {
         { id: "powerMenu", name: "Power Menu", sub: "Lock, log out, suspend, reboot, shut down", words: "session", group: "PANEL", glyph: "⏻",
             state: () => "", run: () => Panels.toggle("power") },
 
+        { id: "clipClear", name: "Clear Clipboard History", sub: "Forget everything copied so far; it cannot be undone", words: "clipboard wipe delete forget password", group: "ACTION", glyph: "\u{f014c}", confirm: true,
+            state: () => "", run: () => { Panels.close(); Jobs.act("Clearing the clipboard history", ["sh", "-c", 'rm -f -- "${XDG_CACHE_HOME:-$HOME/.cache}/cliphist/db"']); } },
+
         // session and power
         { id: "lock", name: "Lock", sub: "Lock the screen", words: "lock screen", group: "POWER", glyph: "\u{f033e}",
             state: () => "", run: () => { Panels.close(); Session.run(Session.lock); } },

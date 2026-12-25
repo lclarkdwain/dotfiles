@@ -1,4 +1,4 @@
-// Volume and brightness pop-up, bottom centre; never takes input
+// Volume, microphone and brightness pop-up, bottom centre; never takes input
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -49,6 +49,7 @@ Scope {
         target: Audio
         function onVolumeChanged() { root.show("VOLUME", Audio.volume, Audio.muted); }
         function onMutedChanged() { root.show("VOLUME", Audio.volume, Audio.muted); }
+        function onMicMutedChanged() { root.show("MIC", Audio.micMuted ? 0 : 100, Audio.micMuted); }
     }
 
     Connections {
@@ -112,7 +113,7 @@ Scope {
             height: Tokens.px(74)
             shown: root.shown
             tvOff: true
-            sign: root.kind === "VOLUME" ? Theme.sign.audio : Theme.sign.power
+            sign: root.kind === "BRIGHTNESS" ? Theme.sign.power : Theme.sign.audio
 
             onLitChanged: {
                 if (shown && !root.muted)
@@ -154,8 +155,8 @@ Scope {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: -Tokens.px(3)
                     role: "value"
-                    font.pixelSize: Tokens.px(root.muted ? 12 : 18)
-                    text: root.muted ? "MUTED" : Math.round(root.level)
+                    font.pixelSize: Tokens.px(root.muted || root.kind === "MIC" ? 12 : 18)
+                    text: root.muted ? "MUTED" : root.kind === "MIC" ? "LIVE" : Math.round(root.level)
                     color: root.muted ? Theme.glitch : Theme.bright
                 }
             }
