@@ -11,7 +11,9 @@ Scope {
 
     property real lockedAt: Date.now()
     // notifications that arrived since locking; the history itself is capped at 50
-    property int held: 0
+    // ids, since an app updating its notification inserts the row again
+    property var heldIds: []
+    readonly property int held: heldIds.length
 
     property bool caps: false
     property string uptime: ""
@@ -26,7 +28,7 @@ Scope {
     function sync() {
         if (active) {
             lockedAt = Date.now();
-            held = 0;
+            heldIds = [];
             keyboard.running = true;
         }
         if (active !== watching) {
@@ -42,9 +44,10 @@ Scope {
 
     Connections {
         target: Notifs.history
-        function onRowsInserted() {
-            if (root.active)
-                root.held++;
+        function onRowsInserted(parent, first) {
+            const uid = Notifs.history.get(first).uid;
+            if (root.active && !root.heldIds.includes(uid))
+                root.heldIds = root.heldIds.concat([uid]);
         }
     }
 

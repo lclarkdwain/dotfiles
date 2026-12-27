@@ -150,7 +150,7 @@ Singleton {
                 if (!watch?.modelData)
                     return;
                 root.record(modelData);
-                if (!Toggles.dnd)
+                if (!Toggles.dnd || modelData.urgency === NotificationUrgency.Critical)
                     root.folded = root.folded.filter(id => id !== modelData.id);
             }
             function onSummaryChanged() { Qt.callLater(again); }
