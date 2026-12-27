@@ -51,24 +51,30 @@ func TestJournal(t *testing.T) {
 }
 
 func TestCoredumps(t *testing.T) {
-	key := fmt.Sprintf("coredumpctl list --no-pager --no-legend -q --since @%d", now.Add(-10*time.Hour).Unix())
-	row := func(age time.Duration) string {
-		return "Thu " + now.Add(-age).Format("2006-01-02 15:04:05") + " PST 1234 1000 1000 SIGSEGV present /usr/bin/qs 1.2M\n"
+	const key = "journalctl -b --no-pager -q -o json --output-fields=COREDUMP_EXE,COREDUMP_COMM,COREDUMP_PID,COREDUMP_SIGNAL_NAME,COREDUMP_USER_UNIT " + coredumpID
+	row := func(age time.Duration, unit string) string {
+		return fmt.Sprintf(`{"__REALTIME_TIMESTAMP":"%d","COREDUMP_EXE":"/usr/bin/qs","COREDUMP_PID":"1234","COREDUMP_SIGNAL_NAME":"SIGSEGV","COREDUMP_USER_UNIT":"%s"}`+"\n", now.Add(-age).UnixMicro(), unit)
 	}
+	const shell, hidden = "overdrive-shell.service", "od-hidden-1.scope"
 	for _, c := range []struct {
-		out  string
-		err  error
-		want Severity
-	}{{"", exitErr("coredumpctl"), OK}, {row(3 * time.Hour), nil, Warn}, {row(time.Minute), nil, Error}} {
+		out    string
+		err    error
+		want   Severity
+		detail string
+	}{
+		{"", exitErr("journalctl"), OK, ""},
+		{row(3*time.Hour, shell), nil, Warn, "qs(1)"},
+		{row(time.Minute, shell), nil, Error, "qs(1)"},
+		{row(time.Minute, hidden) + row(time.Minute, "overdrive-test-oom-1.service"), nil, OK, "2 more in test desktops"},
+		{row(time.Minute, hidden) + row(3*time.Hour, shell), nil, Warn, "qs(1)\n1 more in test desktops"},
+	} {
 		env, fake := booted(t, nil)
-		fake.Paths["coredumpctl"] = true
 		fake.Outputs[key] = c.out
 		if c.err != nil {
 			fake.Errors[key] = c.err
 		}
-		f := one(t, checkCoredumps(env), c.want)
-		if c.want != OK && !strings.Contains(f.Detail, "qs(1)") {
-			t.Errorf("detail %q", f.Detail)
+		if f := one(t, checkCoredumps(env), c.want); !strings.Contains(f.Detail, c.detail) {
+			t.Errorf("detail %q, want %q", f.Detail, c.detail)
 		}
 	}
 }

@@ -34,9 +34,6 @@ func recentSince(env *Env) time.Time {
 	return a
 }
 
-// since formats a time for journalctl and coredumpctl.
-func since(t time.Time) string { return "@" + strconv.FormatInt(t.Unix(), 10) }
-
 // quiet runs a command whose non-zero exit with no output means "nothing found".
 func quiet(env *Env, name string, args ...string) (string, error) {
 	out, err := env.Run.Output(env.Ctx, name, args...)
