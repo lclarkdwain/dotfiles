@@ -183,16 +183,18 @@ func TestNormalGit(t *testing.T) {
 
 func TestEnviron(t *testing.T) {
 	in := []string{"PATH=/bin", "CLAUDE_CONFIG_DIR=/other", "ANTHROPIC_API_KEY=secret", "ANTHROPIC_PROFILE=x", "CLAUDE_CODE_USE_BEDROCK=1",
-		"CLAUDE_CODE_OAUTH_REFRESH_TOKEN=x", "CLAUDE_CODE_PROJECT_DIR_NAME=x", "CLAUDE_EFFORT=high"}
+		"CLAUDE_CODE_OAUTH_REFRESH_TOKEN=x", "CLAUDE_CODE_PROJECT_DIR_NAME=x", "CLAUDE_EFFORT=high", "OVERDRIVE_ACCOUNT=other", "OVERDRIVE_ACCOUNT_COLOR=x"}
 	for folder, want := range map[string]string{
 		"~/.claude": "", "/h/.claude/": "", "/h/.claude": "",
 		"~/.claude-personal": "CLAUDE_CONFIG_DIR=/h/.claude-personal", "/data/x/": "CLAUDE_CONFIG_DIR=/data/x",
 	} {
-		out, removed := Environ(in, folder, "/h")
+		c := &Config{Accounts: map[string]Account{"a": {Claude: folder, Color: "#aabbcc"}}}
+		out, removed := c.Environ(in, "a", "/h")
 		exp := []string{"PATH=/bin", "CLAUDE_EFFORT=high"}
 		if want != "" {
 			exp = append(exp, want)
 		}
+		exp = append(exp, "OVERDRIVE_ACCOUNT=a", "OVERDRIVE_ACCOUNT_COLOR=#aabbcc")
 		if !slices.Equal(out, exp) || len(removed) != 5 || strings.Contains(strings.Join(removed, " "), "secret") {
 			t.Errorf("%s: %v, removed %v", folder, out, removed)
 		}
@@ -230,6 +232,7 @@ func TestLoad(t *testing.T) {
 		"folder twice":       two + "[[folders]]\npath='~/x'\naccount='a'\n[[folders]]\npath='~/x/'\naccount='b'\n",
 		"same folder":        "[accounts.a]\nclaude='~/a'\n[accounts.b]\nclaude='~/a/'\n",
 		"name":               "[accounts.'../a']\nclaude='~/a'\n",
+		"color":              "[accounts.a]\nclaude='~/a'\nbackground='red'\n",
 		"git cannot match":   "[accounts.a]\nclaude='~/a'\ngit=['host:22']\n",
 		"git not normal":     "[accounts.a]\nclaude='~/a'\ngit=['git@Host']\n",
 		"git of two":         "[accounts.a]\nclaude='~/a'\ngit=['h']\n[accounts.b]\nclaude='~/b'\ngit=['h']\n",

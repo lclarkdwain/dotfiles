@@ -1,0 +1,4 @@
+summary = "Claude Code in the terminal: `claude` runs on the account its folder has (overdrive agent), with status lines"
+
+[packages]
+repo = ["jq", "git"]

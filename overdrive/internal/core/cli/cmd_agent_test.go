@@ -175,6 +175,14 @@ func TestAgentRules(t *testing.T) {
 	run(ExitFailed, "which", api) // a new clue against it
 	run(ExitOK, "project", "remove", api)
 
+	run(ExitRefused, "account", "set", "work", "--background", "red")
+	run(ExitUsage, "account", "set", "work")
+	run(ExitOK, "account", "set", "work", "--color", "#ff875f")
+	run(ExitOK, "account", "set", "work", "--background", "#231519")
+	if out := run(ExitOK, "list", "--json"); !strings.Contains(out, "#ff875f") || !strings.Contains(out, "#231519") {
+		t.Errorf("both colors stay: %s", out)
+	}
+
 	run(ExitOK, "account", "add", "third")
 	if fi, err := os.Stat(filepath.Join(home, ".local/share/overdrive/claude/third")); err != nil || fi.Mode().Perm() != 0o700 {
 		t.Errorf("a new account's folder: %v, %v", fi, err)
@@ -191,5 +199,14 @@ func TestAgentRules(t *testing.T) {
 	}
 	if _, out, _ := runCLI(t, "--root", sb, "doctor", "--category", "agent"); !strings.Contains(out, "no longer exist") || strings.Contains(out, "company") {
 		t.Errorf("doctor: %s", out)
+	}
+}
+
+func TestTerminalMark(t *testing.T) {
+	if got := terminalMark("work", "#231519", "WezTerm"); got != "\x1b]11;#231519\a\x1b]1337;SetUserVar=claude_account=d29yaw==\a" {
+		t.Errorf("%q", got)
+	}
+	if got := terminalMark("work", "", "foot"); got != "" {
+		t.Errorf("%q", got)
 	}
 }

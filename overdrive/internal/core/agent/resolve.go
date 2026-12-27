@@ -162,13 +162,14 @@ func overrides(name string) bool {
 		strings.HasPrefix(name, "CLAUDE_CODE_USE_") || strings.HasPrefix(name, "CLAUDE_CODE_OAUTH_")
 }
 
-// Environ is environ for running Claude Code on the account whose folder is given, and the names of
-// the variables it removed.
-func Environ(environ []string, folder, home string) (out, removed []string) {
+// Environ is environ for running Claude Code on the named account, and the names of the variables it
+// removed.
+func (c *Config) Environ(environ []string, name, home string) (out, removed []string) {
+	folder := c.ClaudeFolder(name, home)
 	for _, kv := range environ {
 		k, _, _ := strings.Cut(kv, "=")
 		switch {
-		case k == "CLAUDE_CONFIG_DIR":
+		case k == "CLAUDE_CONFIG_DIR" || strings.HasPrefix(k, "OVERDRIVE_ACCOUNT"):
 		case overrides(k):
 			removed = append(removed, k)
 		default:
@@ -176,7 +177,12 @@ func Environ(environ []string, folder, home string) (out, removed []string) {
 		}
 	}
 	if !IsDefault(folder, home) {
-		out = append(out, "CLAUDE_CONFIG_DIR="+Expand(folder, home))
+		out = append(out, "CLAUDE_CONFIG_DIR="+folder)
+	}
+	// for the status line
+	out = append(out, "OVERDRIVE_ACCOUNT="+name)
+	if color := c.Accounts[name].Color; color != "" {
+		out = append(out, "OVERDRIVE_ACCOUNT_COLOR="+color)
 	}
 	return out, removed
 }

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"cmp"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -264,6 +266,7 @@ var execClaude = func(args, environ []string) error {
 func agentRun(env *Env, args []string) int {
 	fl := env.Flags("agent run")
 	pick := fl.String("account", "", "use this account; asks first when the folder says otherwise")
+	mark := fl.Bool("mark", false, "show the account in the terminal: background and WezTerm tab name; the caller puts them back")
 	if code, ok := Parse(fl, args); !ok {
 		return code
 	}
@@ -332,7 +335,7 @@ func agentRun(env *Env, args []string) int {
 	for _, w := range agent.ProjectOverrides(agent.Real(cwd), place.Top) {
 		o.Note("warning", "%s, which wins over the account's login", w)
 	}
-	environ, removed := agent.Environ(environ, folder, env.Roots.Home)
+	environ, removed := c.Environ(environ, name, env.Roots.Home)
 	if len(removed) > 0 {
 		o.Note("info", "not passed on, they would win over the account: %s", strings.Join(removed, ", "))
 	}
@@ -343,7 +346,22 @@ func agentRun(env *Env, args []string) int {
 			o.Note("warning", "the shared settings are left out: %v", err)
 		}
 	}
+	if *mark && !env.Global.DryRun && isTerminal(env.Stderr) {
+		fmt.Fprint(env.Stderr, terminalMark(name, c.Accounts[name].Background, os.Getenv("TERM_PROGRAM")))
+	}
 	return start(rest, environ)
+}
+
+// terminalMark is the escape codes that tint the terminal and name the account to WezTerm.
+func terminalMark(account, background, terminal string) string {
+	var s string
+	if background != "" {
+		s = "\x1b]11;" + background + "\a"
+	}
+	if terminal == "WezTerm" {
+		s += "\x1b]1337;SetUserVar=claude_account=" + base64.StdEncoding.EncodeToString([]byte(account)) + "\a"
+	}
+	return s
 }
 
 // chooseAccount is the account to run on, asking where the rules leave a choice; "" is a cancel.
@@ -415,16 +433,18 @@ func (l *stringList) String() string     { return strings.Join(*l, ", ") }
 func (l *stringList) Set(s string) error { *l = append(*l, s); return nil }
 
 func agentAccount(env *Env, args []string) int {
-	const usage = "account add NAME [--claude DIR] [--git HOST[/OWNER]]... | account remove NAME"
+	const usage = "account add NAME [--claude DIR] [--git HOST[/OWNER]]... | account set NAME [--color C] [--background C] | account remove NAME"
 	fl := env.Flags("agent account")
 	folder := fl.String("claude", "", "a Claude Code folder that exists; without it a new one is made")
+	color := fl.String("color", "", "the account's color in the status line, #rrggbb")
+	background := fl.String("background", "", "the terminal's background while the account runs, #rrggbb")
 	var git stringList
 	fl.Var(&git, "git", "a git host, SSH alias or host/owner that points to this account (repeatable)")
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
 	}
-	if len(words) != 2 || (words[0] != "add" && words[0] != "remove") {
+	if len(words) != 2 || !slices.Contains([]string{"add", "set", "remove"}, words[0]) {
 		return env.agentUsage(usage)
 	}
 	name := words[1]
@@ -448,6 +468,20 @@ func agentAccount(env *Env, args []string) int {
 			return fmt.Sprintf("forgot %s; its Claude Code folder stays as it is: %s", name, claudeOr(a)), nil
 		})
 	}
+	if words[0] == "set" {
+		if *folder != "" || len(git) > 0 || (*color == "" && *background == "") {
+			return env.agentUsage(usage)
+		}
+		return env.changeAgents(func(c *agent.Config) (string, error) {
+			a, ok := c.Accounts[name]
+			if !ok {
+				return "", fmt.Errorf("no account named %q", name)
+			}
+			a.Color, a.Background = cmp.Or(*color, a.Color), cmp.Or(*background, a.Background)
+			c.Accounts[name] = a
+			return "changed " + name, nil
+		})
+	}
 	return env.changeAgents(func(c *agent.Config) (string, error) {
 		if _, dup := c.Accounts[name]; dup {
 			return "", fmt.Errorf("there is already an account named %s", name)
@@ -455,7 +489,7 @@ func agentAccount(env *Env, args []string) int {
 		if !agent.ValidName(name) {
 			return "", fmt.Errorf("account %q: use lower-case letters, digits, - and _", name)
 		}
-		a := agent.Account{}
+		a := agent.Account{Color: *color, Background: *background}
 		for _, g := range git {
 			n, err := agent.NormalGit(g)
 			if err != nil {

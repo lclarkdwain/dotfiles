@@ -30,6 +30,9 @@ type Account struct {
 	Claude string `toml:"claude,omitempty" json:"claude,omitempty"` // Claude Code's config directory; "" without one
 	// Git are origins that point to this account, as NormalGit writes them.
 	Git []string `toml:"git,omitempty" json:"git,omitempty"`
+	// Color marks the account in the status line, Background tints the terminal; both #rrggbb.
+	Color      string `toml:"color,omitempty" json:"color,omitempty"`
+	Background string `toml:"background,omitempty" json:"background,omitempty"`
 }
 
 // Folder gives everything below Path to an account.
@@ -46,7 +49,10 @@ type Project struct {
 	Accepted []string `toml:"accepted,omitempty" json:"accepted,omitempty"`
 }
 
-var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+var (
+	nameRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	colorRE = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+)
 
 // ValidName reports whether name can be an account's name, which is also a directory name.
 func ValidName(name string) bool { return nameRE.MatchString(name) }
@@ -113,6 +119,12 @@ func (c *Config) Validate(home string) error {
 	for _, n := range c.Names() {
 		if !ValidName(n) {
 			bad("account %q: use lower-case letters, digits, - and _", n)
+		}
+		for _, color := range []string{c.Accounts[n].Color, c.Accounts[n].Background} {
+			// they end up in terminal escape codes
+			if color != "" && !colorRE.MatchString(color) {
+				bad("account %s: the color %q must be #rrggbb", n, color)
+			}
 		}
 		if f := c.Accounts[n].Claude; f != "" {
 			accountFolder(f)
