@@ -1,0 +1,709 @@
+package cli
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+
+	"overdrive/internal/core/agent"
+	"overdrive/internal/core/fsops"
+)
+
+func init() {
+	Register(Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, account, folder, project, settings)", Run: cmdAgent})
+}
+
+func cmdAgent(env *Env, args []string) int {
+	subs := map[string]func(*Env, []string) int{
+		"list": agentList, "which": agentWhich, "run": agentRun,
+		"account": agentAccount, "folder": agentFolder, "project": agentProject, "settings": agentSettings,
+	}
+	if len(args) > 0 {
+		if f, ok := subs[args[0]]; ok {
+			return f(env, args[1:])
+		}
+	}
+	return UnknownSub(env, "agent", args, "list", "which", "run", "account", "folder", "project", "settings")
+}
+
+func (env *Env) agentPath() string {
+	return filepath.Join(env.Roots.Config, "overdrive", "agents.toml")
+}
+
+func (env *Env) agentConfig() (*agent.Config, error) {
+	return agent.Load(env.agentPath(), env.Roots.Home)
+}
+
+// changeAgents edits agents.toml under a lock. An edit that returns an error writes nothing.
+func (env *Env) changeAgents(edit func(c *agent.Config) (done string, err error)) int {
+	o := env.Out
+	fail := func(err error) int {
+		o.Note("error", "%v", err)
+		code := ExitRefused
+		if errors.Is(err, fsops.ErrLocked) {
+			code = ExitLocked
+		}
+		return o.Finish(code, nil)
+	}
+	if err := env.sshWritable(); err != nil {
+		return env.RefuseOrFail(err)
+	}
+	unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "agents.lock"))
+	if err != nil {
+		return fail(err)
+	}
+	defer unlock()
+	c, err := env.agentConfig()
+	if err != nil {
+		return fail(err)
+	}
+	done, err := edit(c)
+	if err == nil {
+		err = c.Validate(env.Roots.Home)
+	}
+	if err != nil {
+		return fail(err)
+	}
+	if env.Global.DryRun {
+		o.Printf("would do: %s\n", done)
+		return o.Finish(ExitOK, c)
+	}
+	data, err := c.Encode()
+	if err != nil {
+		return fail(err)
+	}
+	path := env.agentPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fail(err)
+	}
+	if err := fsops.WriteFile(path, data, 0o600); err != nil {
+		return fail(err)
+	}
+	o.Printf("%s\n", done)
+	return o.Finish(ExitOK, c)
+}
+
+// parseMixed is Parse for commands whose flags may follow their arguments.
+func parseMixed(fs *flag.FlagSet, args []string) (words []string, code int, ok bool) {
+	for {
+		if code, ok := Parse(fs, args); !ok {
+			return nil, code, false
+		}
+		if fs.NArg() == 0 {
+			return words, 0, true
+		}
+		words, args = append(words, fs.Arg(0)), fs.Args()[1:]
+	}
+}
+
+func (env *Env) agentUsage(line string) int {
+	fmt.Fprintf(env.Errw(), "usage: overdrive agent %s\n", line)
+	return ExitUsage
+}
+
+// agentDir turns a directory argument into its real path and the way it is stored.
+func (env *Env) agentDir(arg string) (full, short string, err error) {
+	full = agent.Expand(arg, env.Roots.Home)
+	if full, err = filepath.Abs(full); err != nil {
+		return "", "", err
+	}
+	fi, err := os.Stat(full)
+	if err != nil {
+		return "", "", err
+	}
+	if !fi.IsDir() {
+		return "", "", fmt.Errorf("%s is not a directory", arg)
+	}
+	full = agent.Real(full)
+	return full, agent.Short(full, agent.Real(env.Roots.Home)), nil
+}
+
+func (env *Env) locate(dir string) agent.Place {
+	var clear []string
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_") {
+			clear = append(clear, "-u", k)
+		}
+	}
+	return agent.Locate(func(args ...string) (string, error) {
+		argv := slices.Concat(clear, []string{"HOME=" + env.Roots.Home, "XDG_CONFIG_HOME=" + env.Roots.Config, "git"}, args)
+		return env.Run.Output(env.Ctx, "env", argv...)
+	}, dir)
+}
+
+func (env *Env) warnMissing(c *agent.Config) {
+	for _, m := range c.Missing(env.Roots.Home) {
+		env.Out.Note("warning", "%s no longer exists; if it was renamed, another rule may apply to it now", m)
+	}
+}
+
+func agentList(env *Env, args []string) int {
+	fl := env.Flags("agent list")
+	if code, ok := Parse(fl, args); !ok {
+		return code
+	}
+	if fl.NArg() > 0 {
+		return env.agentUsage("list")
+	}
+	o := env.Out
+	c, err := env.agentConfig()
+	if err != nil {
+		o.Note("error", "%v", err)
+		return o.Finish(ExitFailed, nil)
+	}
+	env.warnMissing(c)
+	if len(c.Accounts) == 0 {
+		o.Printf("no accounts yet: overdrive agent account add NAME --claude DIR\n")
+	}
+	for _, n := range c.Names() {
+		a := c.Accounts[n]
+		o.Printf("%s  %s\n", o.paint(cyan, n), claudeOr(a))
+		for _, g := range a.Git {
+			o.Printf("  git      %s\n", g)
+		}
+		for _, f := range c.Folders {
+			if f.Account == n {
+				o.Printf("  folder   %s\n", f.Path)
+			}
+		}
+		for _, p := range c.Projects {
+			if p.Account == n {
+				o.Printf("  project  %s\n", p.Path)
+			}
+		}
+	}
+	for _, p := range c.Projects {
+		if p.Account == "" {
+			o.Printf("project %s follows its folder\n", p.Path)
+		}
+	}
+	return o.Finish(ExitOK, c)
+}
+
+func claudeOr(a agent.Account) string {
+	if a.Claude == "" {
+		return "no Claude Code login"
+	}
+	return a.Claude
+}
+
+type agentWhichData struct {
+	agent.Answer
+	Dir      string   `json:"dir"`
+	Claude   string   `json:"claude"` // the account's Claude Code folder
+	Warnings []string `json:"warnings"`
+}
+
+// agentWhich says which account a directory uses; it exits 1 when there is none.
+func agentWhich(env *Env, args []string) int {
+	fl := env.Flags("agent which")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	if len(words) > 1 {
+		return env.agentUsage("which [DIR]")
+	}
+	o, dir := env.Out, "."
+	if len(words) == 1 {
+		dir = words[0]
+	}
+	fail := func(err error) int {
+		o.Note("error", "%v", err)
+		return o.Finish(ExitFailed, nil)
+	}
+	full, short, err := env.agentDir(dir)
+	if err != nil {
+		return fail(err)
+	}
+	c, err := env.agentConfig()
+	if err != nil {
+		return fail(err)
+	}
+	place := env.locate(full)
+	d := agentWhichData{Answer: c.Resolve(place, env.Roots.Home), Dir: short, Warnings: agent.ProjectOverrides(full, place.Top)}
+	if d.Warnings == nil {
+		d.Warnings = []string{}
+	}
+	env.warnMissing(c)
+	for _, w := range d.Warnings {
+		o.Note("warning", "%s, which wins over the account's login", w)
+	}
+	if d.Account == "" {
+		o.Printf("%s  %s\n", o.paint(yellow, "no account"), d.Why)
+		for _, cl := range d.Clues {
+			o.Printf("  %s: %s\n", cl.Account, cl.Why)
+		}
+		return o.Finish(ExitFailed, d)
+	}
+	d.Claude = c.Accounts[d.Account].Claude
+	o.Printf("%s  %s\n", o.paint(cyan, d.Account), d.Why)
+	o.Printf("  Claude Code  %s\n", claudeOr(c.Accounts[d.Account]))
+	return o.Finish(ExitOK, d)
+}
+
+// execClaude replaces this process with Claude Code; swapped in tests.
+var execClaude = func(args, environ []string) error {
+	bin, err := exec.LookPath("claude")
+	if err != nil {
+		return errors.New("there is no claude command: install Claude Code first")
+	}
+	return syscall.Exec(bin, append([]string{"claude"}, args...), environ)
+}
+
+// agentRun starts a coding agent on the directory's account. Everything after its name is the
+// agent's own.
+func agentRun(env *Env, args []string) int {
+	fl := env.Flags("agent run")
+	pick := fl.String("account", "", "use this account; asks first when the folder says otherwise")
+	if code, ok := Parse(fl, args); !ok {
+		return code
+	}
+	if fl.NArg() == 0 {
+		return env.agentUsage("run [--account NAME] claude [ARGS]...")
+	}
+	o, rest := env.Out, fl.Args()[1:]
+	fail := func(code int, err error) int {
+		o.Note("error", "%v", err)
+		return o.Finish(code, nil)
+	}
+	if o.JSON() {
+		return fail(ExitUsage, errors.New("agent run has no --json; put the agent's own flags after its name"))
+	}
+	if name := fl.Arg(0); name != "claude" {
+		return fail(ExitUsage, fmt.Errorf("%q: the only agent so far is claude", name))
+	}
+	start := func(args, environ []string) int {
+		if env.Global.DryRun {
+			o.Printf("would run: claude %s\n", strings.Join(args, " "))
+			return ExitOK
+		}
+		if err := execClaude(args, environ); err != nil {
+			return fail(ExitFailed, err)
+		}
+		return ExitOK
+	}
+	environ := os.Environ()
+	if env.Roots.Sandbox {
+		environ = append(slices.DeleteFunc(environ, func(kv string) bool { return strings.HasPrefix(kv, "HOME=") }), "HOME="+env.Roots.Home)
+	}
+	if len(rest) == 1 && slices.Contains([]string{"-v", "--version", "-h", "--help", "update"}, rest[0]) {
+		return start(rest, environ)
+	}
+	c, err := env.agentConfig()
+	if err != nil {
+		return fail(ExitFailed, err)
+	}
+	if len(c.Accounts) == 0 {
+		return fail(ExitRefused, errors.New("no accounts yet: overdrive agent account add NAME --claude DIR"))
+	}
+	if _, ok := c.Accounts[*pick]; *pick != "" && !ok {
+		return fail(ExitUsage, fmt.Errorf("no account named %q (%s)", *pick, strings.Join(c.Names(), ", ")))
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return fail(ExitFailed, err)
+	}
+	place := env.locate(cwd)
+	env.warnMissing(c)
+	name, err := env.chooseAccount(c, c.Resolve(place, env.Roots.Home), *pick)
+	if err != nil {
+		return fail(ExitRefused, err)
+	}
+	if name == "" {
+		o.Note("info", "cancelled")
+		return ExitInterrupted
+	}
+	folder := c.ClaudeFolder(name, env.Roots.Home)
+	if folder == "" {
+		return fail(ExitRefused, fmt.Errorf("the account %s has no Claude Code login", name))
+	}
+	if _, err := os.Stat(folder); err != nil {
+		return fail(ExitRefused, fmt.Errorf("the Claude Code folder of %s: %w", name, err))
+	}
+	for _, w := range agent.ProjectOverrides(agent.Real(cwd), place.Top) {
+		o.Note("warning", "%s, which wins over the account's login", w)
+	}
+	environ, removed := agent.Environ(environ, folder, env.Roots.Home)
+	if len(removed) > 0 {
+		o.Note("info", "not passed on, they would win over the account: %s", strings.Join(removed, ", "))
+	}
+	if s := agent.Expand(c.ClaudeSettings, env.Roots.Home); s != "" {
+		if _, err := os.Stat(s); err == nil {
+			rest = append([]string{"--settings", s}, rest...)
+		} else {
+			o.Note("warning", "the shared settings are left out: %v", err)
+		}
+	}
+	return start(rest, environ)
+}
+
+// chooseAccount is the account to run on, asking where the rules leave a choice; "" is a cancel.
+func (env *Env) chooseAccount(c *agent.Config, a agent.Answer, pick string) (string, error) {
+	if pick == "" && a.Account != "" {
+		return a.Account, nil
+	}
+	against := a.Clues
+	if pick != "" {
+		// a's own account already covers what the user accepted
+		if a.Account == pick {
+			return pick, nil
+		}
+		against = agent.Disagreeing(a.Clues, pick, nil)
+		if len(against) == 0 && !a.Unread {
+			return pick, nil
+		}
+	}
+	noTerminal := func(err error) error {
+		if errors.Is(err, errNoAnswer) {
+			return fmt.Errorf("%s, and there is no terminal to ask on", a.Why)
+		}
+		return err
+	}
+	if !IsTTY(env.Stdin) {
+		if pick != "" && len(against) > 0 {
+			return "", fmt.Errorf("this belongs to %s (%s), not %s, and there is no terminal to ask on", against[0].Account, against[0].Why, pick)
+		}
+		return "", noTerminal(errNoAnswer)
+	}
+	if a.Account == "" {
+		fmt.Fprintf(env.Stderr, "%s\n", a.Why)
+	}
+	for _, cl := range against {
+		fmt.Fprintf(env.Stderr, "  %s: %s\n", cl.Account, cl.Why)
+	}
+	if pick != "" {
+		// never answered by --yes: this is the one question that keeps the accounts apart
+		s, err := env.ask(question{ID: "account", Prompt: "Use " + pick + " this time?", Choices: []string{"y", "n"}, Default: "n"})
+		if err != nil || s != "y" {
+			return "", noTerminal(err)
+		}
+		return pick, nil
+	}
+	for {
+		s, err := env.ask(question{ID: "account", Prompt: "Account for this time (" + strings.Join(c.Names(), ", ") + "; Enter cancels):"})
+		if err != nil || s == "" {
+			return "", noTerminal(err)
+		}
+		var match []string
+		for _, n := range c.Names() {
+			if n == s {
+				return n, nil
+			}
+			if strings.HasPrefix(n, strings.ToLower(s)) {
+				match = append(match, n)
+			}
+		}
+		if len(match) == 1 {
+			return match[0], nil
+		}
+		fmt.Fprintf(env.Stderr, "no single account starts with %q\n", s)
+	}
+}
+
+type stringList []string
+
+func (l *stringList) String() string     { return strings.Join(*l, ", ") }
+func (l *stringList) Set(s string) error { *l = append(*l, s); return nil }
+
+func agentAccount(env *Env, args []string) int {
+	const usage = "account add NAME [--claude DIR] [--git HOST[/OWNER]]... | account remove NAME"
+	fl := env.Flags("agent account")
+	folder := fl.String("claude", "", "a Claude Code folder that exists; without it a new one is made")
+	var git stringList
+	fl.Var(&git, "git", "a git host, SSH alias or host/owner that points to this account (repeatable)")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	if len(words) != 2 || (words[0] != "add" && words[0] != "remove") {
+		return env.agentUsage(usage)
+	}
+	name := words[1]
+	if words[0] == "remove" {
+		return env.changeAgents(func(c *agent.Config) (string, error) {
+			a, ok := c.Accounts[name]
+			if !ok {
+				return "", fmt.Errorf("no account named %q", name)
+			}
+			for _, f := range c.Folders {
+				if f.Account == name {
+					return "", fmt.Errorf("the folder %s still uses %s", f.Path, name)
+				}
+			}
+			for _, p := range c.Projects {
+				if p.Account == name {
+					return "", fmt.Errorf("the project %s still uses %s", p.Path, name)
+				}
+			}
+			delete(c.Accounts, name)
+			return fmt.Sprintf("forgot %s; its Claude Code folder stays as it is: %s", name, claudeOr(a)), nil
+		})
+	}
+	return env.changeAgents(func(c *agent.Config) (string, error) {
+		if _, dup := c.Accounts[name]; dup {
+			return "", fmt.Errorf("there is already an account named %s", name)
+		}
+		if !agent.ValidName(name) {
+			return "", fmt.Errorf("account %q: use lower-case letters, digits, - and _", name)
+		}
+		a := agent.Account{}
+		for _, g := range git {
+			n, err := agent.NormalGit(g)
+			if err != nil {
+				return "", err
+			}
+			a.Git = append(a.Git, n)
+		}
+		done := "added " + name
+		if *folder != "" {
+			full, err := filepath.Abs(agent.Expand(*folder, env.Roots.Home))
+			if err != nil {
+				return "", err
+			}
+			if fi, err := os.Stat(full); err != nil {
+				return "", err
+			} else if !fi.IsDir() {
+				return "", fmt.Errorf("%s is not a directory", *folder)
+			}
+			// not resolved: Claude Code treats ~/.claude itself as special, also when it is a link
+			a.Claude = agent.Short(full, env.Roots.Home)
+		} else {
+			full := filepath.Join(env.Roots.Data, "overdrive", "claude", name)
+			a.Claude = agent.Short(full, env.Roots.Home)
+			done += "; sign in with: overdrive agent run --account " + name + " claude"
+		}
+		c.Accounts[name] = a
+		if err := c.Validate(env.Roots.Home); err != nil {
+			return "", err
+		}
+		if *folder == "" && !env.Global.DryRun {
+			full := c.ClaudeFolder(name, env.Roots.Home)
+			if _, err := os.Lstat(full); !errors.Is(err, fs.ErrNotExist) {
+				return "", fmt.Errorf("%s is already there; to use it: --claude %s", a.Claude, a.Claude)
+			}
+			if err := os.MkdirAll(full, 0o700); err != nil {
+				return "", err
+			}
+		}
+		return done, nil
+	})
+}
+
+func agentFolder(env *Env, args []string) int {
+	fl := env.Flags("agent folder")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	home := env.Roots.Home
+	switch {
+	case len(words) == 3 && words[0] == "add":
+		return env.changeAgents(func(c *agent.Config) (string, error) {
+			full, short, err := env.agentDir(words[1])
+			if err != nil {
+				return "", err
+			}
+			account := words[2]
+			if _, ok := c.Accounts[account]; !ok {
+				return "", fmt.Errorf("no account named %q (%s)", account, strings.Join(c.Names(), ", "))
+			}
+			before := env.followers(c)
+			i := slices.IndexFunc(c.Folders, func(f agent.Folder) bool { return agent.Real(agent.Expand(f.Path, home)) == full })
+			if i >= 0 {
+				c.Folders[i].Account = account
+			} else {
+				c.Folders = append(c.Folders, agent.Folder{Path: short, Account: account})
+			}
+			for _, f := range c.Folders {
+				if f.Account != account && agent.Within(agent.Real(agent.Expand(f.Path, home)), full) {
+					env.Out.Note("warning", "%s belongs to %s inside it: a folder renamed there would become %s", f.Path, f.Account, account)
+				}
+			}
+			if err := env.confirmMoves(before, env.followers(c)); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("%s and everything in it uses %s", short, account), nil
+		})
+	case len(words) == 2 && words[0] == "remove":
+		return env.changeAgents(func(c *agent.Config) (string, error) {
+			i := slices.IndexFunc(c.Folders, func(f agent.Folder) bool { return env.samePath(f.Path, words[1]) })
+			if i < 0 {
+				return "", fmt.Errorf("no rule for the folder %s", words[1])
+			}
+			before, gone := env.followers(c), c.Folders[i]
+			c.Folders = slices.Delete(c.Folders, i, i+1)
+			if err := env.confirmMoves(before, env.followers(c)); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("%s no longer belongs to %s", gone.Path, gone.Account), nil
+		})
+	}
+	return env.agentUsage("folder add DIR ACCOUNT | folder remove DIR")
+}
+
+// samePath compares a stored path with an argument; the directory may be gone.
+func (env *Env) samePath(stored, arg string) bool {
+	full, err := filepath.Abs(agent.Expand(arg, env.Roots.Home))
+	return err == nil && agent.Real(agent.Expand(stored, env.Roots.Home)) == agent.Real(full)
+}
+
+// followers are the projects that take their account from a folder, and which one that is.
+func (env *Env) followers(c *agent.Config) map[string]string {
+	out := map[string]string{}
+	for _, p := range c.Projects {
+		if p.Account == "" {
+			f, _ := c.FolderOf(agent.Real(agent.Expand(p.Path, env.Roots.Home)), env.Roots.Home)
+			out[p.Path] = f.Account
+		}
+	}
+	return out
+}
+
+func (env *Env) confirmMoves(before, after map[string]string) error {
+	moved := false
+	for _, p := range slices.Sorted(maps.Keys(before)) {
+		if before[p] != after[p] {
+			moved = true
+			env.Out.Note("warning", "the project %s goes from %s to %s; its chats stay with %s", p, accountOr(before[p]), accountOr(after[p]), accountOr(before[p]))
+		}
+	}
+	if !moved {
+		return nil
+	}
+	if ok, err := env.askYes("move", "Change them?", false); err != nil {
+		return err
+	} else if !ok {
+		return errors.New("nothing changed")
+	}
+	return nil
+}
+
+func accountOr(account string) string {
+	if account == "" {
+		return "no account"
+	}
+	return account
+}
+
+func agentProject(env *Env, args []string) int {
+	fl := env.Flags("agent project")
+	account := fl.String("account", "", "use this account instead of the folder's")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	home := env.Roots.Home
+	switch {
+	case len(words) == 2 && words[0] == "add":
+		return env.changeAgents(func(c *agent.Config) (string, error) {
+			full, _, err := env.agentDir(words[1])
+			if err != nil {
+				return "", err
+			}
+			place := env.locate(full)
+			if place.Problem != "" {
+				return "", errors.New(place.Problem)
+			}
+			if place.Repo == "" {
+				return "", fmt.Errorf("%s is not in a git repository", words[1])
+			}
+			// the rules look at the repository's root, wherever in it the argument points
+			place.Dir = place.Repo
+			short := agent.Short(place.Repo, agent.Real(home))
+			i := slices.IndexFunc(c.Projects, func(p agent.Project) bool { return agent.Real(agent.Expand(p.Path, home)) == place.Repo })
+			if i >= 0 && *account == "" {
+				return "", fmt.Errorf("%s is already added; to change its account: --account NAME", c.Projects[i].Path)
+			}
+			if i < 0 {
+				c.Projects = append(c.Projects, agent.Project{Path: short})
+				i = len(c.Projects) - 1
+			}
+			p := &c.Projects[i]
+			old := c.Resolve(place, home).Account
+			p.Account, p.Accepted = *account, nil
+			if *account != "" {
+				if _, ok := c.Accounts[*account]; !ok {
+					return "", fmt.Errorf("no account named %q (%s)", *account, strings.Join(c.Names(), ", "))
+				}
+				against := agent.Disagreeing(c.Resolve(place, home).Clues, *account, nil)
+				for _, cl := range against {
+					env.Out.Note("warning", "%s: %s", cl.Account, cl.Why)
+					p.Accepted = append(p.Accepted, cl.Key)
+				}
+				if len(against) > 0 {
+					if ok, err := env.askYes("mismatch", "Use "+*account+" for "+short+" all the same?", false); err != nil {
+						return "", err
+					} else if !ok {
+						return "", errors.New("nothing changed")
+					}
+				}
+			}
+			a := c.Resolve(place, home)
+			if a.Account == "" {
+				var why []string
+				for _, cl := range a.Clues {
+					why = append(why, cl.Account+": "+cl.Why)
+				}
+				msg := a.Why
+				if len(why) > 0 {
+					msg += " (" + strings.Join(why, "; ") + ")"
+				}
+				return "", fmt.Errorf("%s; choose with --account NAME", msg)
+			}
+			if old != "" && old != a.Account {
+				env.Out.Note("warning", "open sessions and old chats stay with %s", old)
+			}
+			return fmt.Sprintf("%s uses %s, %s", short, a.Account, a.Why), nil
+		})
+	case len(words) == 2 && words[0] == "remove" && *account == "":
+		return env.changeAgents(func(c *agent.Config) (string, error) {
+			i := slices.IndexFunc(c.Projects, func(p agent.Project) bool { return env.samePath(p.Path, words[1]) })
+			if i < 0 {
+				return "", fmt.Errorf("no project %s", words[1])
+			}
+			gone := c.Projects[i]
+			c.Projects = slices.Delete(c.Projects, i, i+1)
+			return fmt.Sprintf("forgot the project %s; its files stay, and it follows its folder again", gone.Path), nil
+		})
+	}
+	return env.agentUsage("project add DIR [--account NAME] | project remove DIR")
+}
+
+// agentSettings names the Claude Code settings file every account gets on top of its own.
+func agentSettings(env *Env, args []string) int {
+	fl := env.Flags("agent settings")
+	none := fl.Bool("none", false, "stop using a shared file")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	if len(words) == 0 || words[0] != "claude" || len(words) > 2 || (len(words) == 1) != *none {
+		return env.agentUsage("settings claude FILE | settings claude --none")
+	}
+	return env.changeAgents(func(c *agent.Config) (string, error) {
+		if *none {
+			c.ClaudeSettings = ""
+			return "accounts use only their own settings", nil
+		}
+		full, err := filepath.Abs(agent.Expand(words[1], env.Roots.Home))
+		if err != nil {
+			return "", err
+		}
+		if fi, err := os.Stat(full); err != nil {
+			return "", err
+		} else if !fi.Mode().IsRegular() {
+			return "", fmt.Errorf("%s is not a file", words[1])
+		}
+		c.ClaudeSettings = agent.Short(full, env.Roots.Home)
+		return "every account also gets " + c.ClaudeSettings, nil
+	})
+}

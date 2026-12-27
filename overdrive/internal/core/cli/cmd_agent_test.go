@@ -1,0 +1,195 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+type agentStart struct{ args, env []string }
+
+// agentBox is a sandbox with two accounts, a folder for each and Claude Code replaced.
+func agentBox(t *testing.T) (sb string, started *[]agentStart) {
+	t.Helper()
+	sb = t.TempDir()
+	for _, d := range []string{".claude", ".claude-personal", "company/api", "me", "loose"} {
+		os.MkdirAll(filepath.Join(sb, "home", d), 0o755)
+	}
+	started = &[]agentStart{}
+	prev := execClaude
+	execClaude = func(args, env []string) error {
+		*started = append(*started, agentStart{args, env})
+		return nil
+	}
+	t.Cleanup(func() { execClaude = prev })
+	for _, a := range [][]string{
+		{"account", "add", "work", "--claude", "~/.claude", "--git", "git@github.com-work"},
+		{"account", "add", "personal", "--claude", "~/.claude-personal"},
+		{"folder", "add", "~/company", "work"},
+		{"folder", "add", "~/me", "personal"},
+	} {
+		if code, _, errOut := runCLI(t, append([]string{"--root", sb, "agent"}, a...)...); code != ExitOK {
+			t.Fatalf("%v: exit %d: %s", a, code, errOut)
+		}
+	}
+	return sb, started
+}
+
+// typed runs the CLI as if in a terminal where the user types text.
+func typed(t *testing.T, text string, args ...string) (int, string) {
+	t.Helper()
+	prev := IsTTY
+	IsTTY = func(any) bool { return true }
+	defer func() { IsTTY = prev }()
+	var out bytes.Buffer
+	return Main(args, strings.NewReader(text), &out, &out), out.String()
+}
+
+func configDir(s agentStart) string {
+	for _, kv := range s.env {
+		if v, ok := strings.CutPrefix(kv, "CLAUDE_CONFIG_DIR="); ok {
+			return filepath.Base(v)
+		}
+	}
+	return ""
+}
+
+func TestAgentRun(t *testing.T) {
+	sb, started := agentBox(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", "/wrong")
+	t.Setenv("ANTHROPIC_API_KEY", "secret-value")
+	last := func() agentStart { return (*started)[len(*started)-1] }
+	home := filepath.Join(sb, "home")
+
+	t.Chdir(filepath.Join(home, "me"))
+	code, _, errOut := runCLI(t, "--root", sb, "agent", "run", "claude", "-p", "hi", "--json")
+	if code != ExitOK || configDir(last()) != ".claude-personal" || !slices.Equal(last().args, []string{"-p", "hi", "--json"}) {
+		t.Fatalf("personal: exit %d, %+v: %s", code, *started, errOut)
+	}
+	if !strings.Contains(errOut, "ANTHROPIC_API_KEY") || strings.Contains(errOut, "secret-value") || strings.Contains(strings.Join(last().env, " "), "secret-value") {
+		t.Errorf("the key: %s", errOut)
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(last().env), func(s string) bool { return !strings.HasPrefix(s, "HOME=") })); n != 1 {
+		t.Errorf("HOME is set %d times", n)
+	}
+	t.Chdir(filepath.Join(home, "company/api"))
+	if code, _, errOut := runCLI(t, "--root", sb, "agent", "run", "claude"); code != ExitOK || configDir(last()) != "" {
+		t.Errorf("work uses the default folder: exit %d, %q: %s", code, configDir(last()), errOut)
+	}
+
+	// refused without a terminal, and --yes does not answer
+	n := len(*started)
+	for _, a := range [][]string{{"--account", "personal", "claude"}, {"--yes", "--account", "personal", "claude"}, {"--account", "nobody", "claude"}, {"--json", "claude"}, {"codex"}, {}} {
+		if code, _, _ := runCLI(t, append([]string{"--root", sb, "agent", "run"}, a...)...); code == ExitOK {
+			t.Errorf("%v was not refused", a)
+		}
+	}
+	if code, out := typed(t, "\n", "--root", sb, "agent", "run", "--yes", "--account", "personal", "claude"); code != ExitInterrupted {
+		t.Errorf("declined: exit %d: %s", code, out)
+	}
+	t.Chdir(filepath.Join(home, "loose"))
+	if code, _, errOut := runCLI(t, "--root", sb, "agent", "run", "claude"); code != ExitRefused || !strings.Contains(errOut, "no terminal") {
+		t.Errorf("no rule: exit %d: %s", code, errOut)
+	}
+	if code, out := typed(t, "\n", "--root", sb, "agent", "run", "claude"); code != ExitInterrupted {
+		t.Errorf("cancelled: exit %d: %s", code, out)
+	}
+	if len(*started) != n {
+		t.Fatalf("started all the same: %+v", (*started)[n:])
+	}
+	if code, out := typed(t, "x\np\n", "--root", sb, "agent", "run", "claude"); code != ExitOK || configDir(last()) != ".claude-personal" {
+		t.Errorf("picked by its first letter: exit %d: %s", code, out)
+	}
+	if code, _, errOut := runCLI(t, "--root", sb, "agent", "run", "--account", "personal", "claude"); code != ExitOK {
+		t.Errorf("an account by hand where nothing disagrees: exit %d: %s", code, errOut)
+	}
+	if code, _, _ := runCLI(t, "--root", sb, "agent", "run", "claude", "--version"); code != ExitOK || !slices.Equal(last().args, []string{"--version"}) {
+		t.Errorf("--version needs no account: exit %d", code)
+	}
+
+	os.WriteFile(filepath.Join(home, "shared.json"), []byte("{}"), 0o644)
+	runCLI(t, "--root", sb, "agent", "settings", "claude", "~/shared.json")
+	t.Chdir(filepath.Join(home, "me"))
+	runCLI(t, "--root", sb, "agent", "run", "claude", "hi")
+	if !slices.Equal(last().args, []string{"--settings", filepath.Join(home, "shared.json"), "hi"}) {
+		t.Errorf("shared settings: %v", last().args)
+	}
+}
+
+func TestAgentRules(t *testing.T) {
+	sb, _ := agentBox(t)
+	home := filepath.Join(sb, "home")
+	run := func(want int, args ...string) string {
+		t.Helper()
+		code, out, errOut := runCLI(t, append([]string{"--root", sb, "agent"}, args...)...)
+		if code != want {
+			t.Errorf("%v: exit %d, want %d: %s%s", args, code, want, out, errOut)
+		}
+		return out + errOut
+	}
+	file := filepath.Join(home, ".config/overdrive/agents.toml")
+	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("agents.toml: %v, %v", fi, err)
+	}
+	api, loose := filepath.Join(home, "company/api"), filepath.Join(home, "loose")
+	for _, d := range []string{api, loose} {
+		if out, err := exec.Command("git", "init", "-q", d).CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v %s", err, out)
+		}
+	}
+	// GIT_DIR must not answer for another repository
+	t.Setenv("GIT_DIR", filepath.Join(loose, ".git"))
+	run(ExitOK, "project", "add", api)
+	if out := run(ExitOK, "which", api, "--json"); !strings.Contains(out, `"project": "~/company/api"`) || !strings.Contains(out, `"account": "work"`) {
+		t.Errorf("which: %s", out)
+	}
+	run(ExitFailed, "which", loose)
+	run(ExitRefused, "project", "add", loose)           // no account to give it
+	run(ExitRefused, "project", "add", home+"/me")      // not a repository
+	run(ExitRefused, "project", "add", api)             // already there
+	run(ExitRefused, "account", "remove", "work")       // in use
+	run(ExitRefused, "account", "add", "work")          // a second one
+	run(ExitRefused, "account", "add", "../x")          // not a name
+	run(ExitRefused, "folder", "add", "~/me", "nobody") // no such account
+	run(ExitRefused, "folder", "add", "~/nowhere", "work")
+	run(ExitUsage, "folder", "add", "~/me")
+
+	// a mismatch and a move of projects both need a yes
+	before, _ := os.ReadFile(file)
+	run(ExitRefused, "project", "add", api, "--account", "personal")
+	run(ExitRefused, "folder", "add", "~/company", "personal")
+	run(ExitRefused, "folder", "remove", "~/company")
+	run(ExitOK, "project", "add", api, "--account", "personal", "--yes", "--dry-run")
+	if after, _ := os.ReadFile(file); !bytes.Equal(before, after) {
+		t.Errorf("changed without a yes:\n%s", after)
+	}
+	run(ExitOK, "project", "add", api, "--account", "personal", "--yes")
+	if out := run(ExitOK, "which", api); !strings.Contains(out, "personal") {
+		t.Errorf("chosen by hand: %s", out)
+	}
+	run(ExitOK, "folder", "add", api, "work")
+	run(ExitFailed, "which", api) // a new clue against it
+	run(ExitOK, "project", "remove", api)
+
+	run(ExitOK, "account", "add", "third")
+	if fi, err := os.Stat(filepath.Join(home, ".local/share/overdrive/claude/third")); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("a new account's folder: %v, %v", fi, err)
+	}
+	run(ExitOK, "account", "remove", "third")
+	run(ExitRefused, "account", "add", "third") // its folder is still there
+
+	os.Rename(filepath.Join(home, "company"), filepath.Join(home, "firm"))
+	if out := run(ExitOK, "list"); !strings.Contains(out, "folder ~/company no longer exists") {
+		t.Errorf("a renamed folder: %s", out)
+	}
+	if out := run(ExitOK, "folder", "remove", "~/company"); !strings.Contains(out, "no longer belongs") {
+		t.Errorf("removing a rule whose folder is gone: %s", out)
+	}
+	if _, out, _ := runCLI(t, "--root", sb, "doctor", "--category", "agent"); !strings.Contains(out, "no longer exist") || strings.Contains(out, "company") {
+		t.Errorf("doctor: %s", out)
+	}
+}
