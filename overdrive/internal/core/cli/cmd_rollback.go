@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "rollback", Summary: "undo the last update (--system: restore its pre snapshot)", Run: cmdRollback})
+	Register(Command{Name: "rollback", Summary: "go back to the previous release (--system: restore the last Arch update's pre snapshot)", Run: cmdRollback})
 }
 
 func cmdRollback(env *Env, args []string) int {
@@ -38,7 +38,7 @@ func cmdRollback(env *Env, args []string) int {
 		return rollbackSystem(env, j, p)
 	}
 	if s.host.Mode == "dev" {
-		env.Out.Note("error", "dev mode: git owns this history; check out the commit you want and run overdrive apply")
+		env.Out.Note("error", "dev mode has no earlier release to go back to: undo the commit with git revert, then run overdrive update and overdrive apply (an Arch update: overdrive rollback --system)")
 		return env.Out.Finish(ExitRefused, nil)
 	}
 	return rollbackRelease(env, s, j, p)

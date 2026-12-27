@@ -79,7 +79,7 @@ Opt-in modules live in `system/optional/` (docker, gaming, sshd, rust and others
 overdrive status           # mode, host, hardware and the shell
 overdrive doctor           # health checks (read-only)
 overdrive update           # pull and redeploy Overdrive; --system updates Arch too
-overdrive rollback         # undo the last update
+overdrive rollback --system  # restore the snapshot from before the last Arch update
 overdrive module list      # what is enabled; module enable/disable to change it
 overdrive theme list       # colour schemes; theme set NAME to switch
 overdrive recover          # step-by-step repair from a TTY, see docs/recovery.md
