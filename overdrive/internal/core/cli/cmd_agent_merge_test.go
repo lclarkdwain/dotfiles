@@ -497,6 +497,18 @@ func mergeCheckSubmodule(t *testing.T, ignore string) {
 			t.Error("the submodule's new file was not kept")
 		}
 	}
+	if ignore == "all" {
+		// git status tells of none of these
+		for _, does := range []string{"rm -r sub", "git -C sub checkout -q HEAD^", "git -C sub checkout -q HEAD^; git add -f sub"} {
+			b.do(ExitOK, "project", "check", b.api, "test -e sub/second || echo old; "+does+"; exit 1")
+			for range 2 {
+				if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); strings.Contains(out, "old\n") || strings.Contains(out, "could not all be moved") {
+					t.Errorf("%s: %s", does, out)
+				}
+				clean()
+			}
+		}
+	}
 	if left, _ := os.ReadDir(filepath.Join(at, "unused")); len(left) > 0 {
 		t.Error("cloned a submodule the worktree did not have")
 	}
@@ -504,5 +516,34 @@ func mergeCheckSubmodule(t *testing.T, ignore string) {
 	b.do(ExitOK, "task", "merge", "one", "--yes")
 	if b.git("-C", b.api, "rev-parse", "main:sub") != b.git("-C", lib, "rev-parse", "HEAD") {
 		t.Error("the submodule's update was undone")
+	}
+	if ignore != "all" {
+		return
+	}
+
+	// one that is elsewhere on purpose stays there, whether main moves it or not
+	sub := filepath.Join(at, "sub")
+	b.git("-C", sub, "checkout", "-q", "-b", "mine")
+	news(sub, "mine")
+	mine := b.git("-C", sub, "rev-parse", "HEAD")
+	for _, moves := range []bool{false, true} {
+		if moves {
+			news(lib, "third")
+			b.git("-C", filepath.Join(b.api, "sub"), "-c", "protocol.file.allow=always", "pull", "-q")
+			b.git("-C", b.api, "add", "-f", "sub")
+			b.git("-C", b.api, "commit", "-qm", "newest sub")
+			b.git("-C", b.api, "push", "-q", "origin", "main")
+		}
+		b.git("-C", at, "commit", "-q", "--allow-empty", "-m", "more")
+		out := b.do(ExitOK, "task", "merge", "one", "--yes")
+		if strings.Contains(out, "runs with sub at another commit") != moves {
+			t.Errorf("main moves it: %v: %s", moves, out)
+		}
+		if b.git("-C", sub, "rev-parse", "HEAD") != mine || b.git("-C", sub, "branch", "--show-current") != "mine" {
+			t.Error("the submodule was taken off its branch")
+		}
+		if b.git("-C", b.api, "rev-parse", "main:sub") != b.git("-C", lib, "rev-parse", "HEAD") {
+			t.Error("the submodule's own commit was merged")
+		}
 	}
 }

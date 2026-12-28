@@ -160,6 +160,13 @@ func (env *Env) checkCombined(t *task.Task, command, head string) error {
 	} else if out != "" {
 		return fmt.Errorf("the worktree has changes that are not committed, so the check did not run:\n%s", lastLines(out, 5))
 	}
+	held, err := env.offSubmodules(t.Worktree)
+	if err != nil {
+		return err
+	}
+	if len(held) > 0 {
+		env.Out.Note("warning", "the check runs with %s at another commit than the one that is merged", strings.Join(held, ", "))
+	}
 	// Ctrl-C ends the check, not the tidying up after it
 	ctx, stop := signal.NotifyContext(env.Ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
@@ -182,25 +189,20 @@ func (env *Env) checkCombined(t *task.Task, command, head string) error {
 	if err != nil || strings.TrimSpace(now) != head || strings.TrimSpace(on) != t.Branch {
 		return errors.Join(failed, fmt.Errorf("the worktree's branch or commit changed while the check ran, so nothing was merged; look at %s and try again", agent.Short(t.Worktree, env.Roots.Home)))
 	}
-	if err := env.moveChanges(t, head); err != nil {
+	if err := env.moveChanges(t, head, held); err != nil {
 		env.Out.Note("warning", "what changed in the worktree while the check ran could not all be moved away: %v", err)
 	}
 	return failed
 }
 
 // moveChanges brings the worktree back to head. Changed and new files go to a folder of the task's, as
-// the owner may have made some of them.
-func (env *Env) moveChanges(t *task.Task, head string) error {
-	status := []string{"-C", t.Worktree, "status", "--porcelain", "-z", "--untracked-files=all"}
-	out, err := env.slowGit(status...)
-	if err != nil || out == "" {
-		return err
-	}
+// the owner may have made some of them. The submodules in held were elsewhere before, and stay.
+func (env *Env) moveChanges(t *task.Task, head string, held []string) error {
 	to, err := os.MkdirTemp(env.tasks().Dir(t.ID), "after-check-"+time.Now().Format("20060102-150405")+"-")
 	if err != nil {
 		return err
 	}
-	moved, err := env.moveFrom(t.Worktree, to, head)
+	moved, err := env.moveFrom(t.Worktree, to, head, held)
 	if moved > 0 {
 		env.Out.Note("warning", "%s changed in the worktree while the check ran, moved to %s", count(moved, "file"), agent.Short(to, env.Roots.Home))
 	} else {
@@ -209,27 +211,33 @@ func (env *Env) moveChanges(t *task.Task, head string) error {
 	if err != nil {
 		return err
 	}
-	if out, err = env.slowGit(status...); err == nil && out != "" {
-		err = errors.New(lastLines(strings.ReplaceAll(out, "\x00", "\n"), 5))
+	out, err := env.slowGit("-C", t.Worktree, "status", "--porcelain", "--untracked-files=all")
+	if err == nil && out != "" {
+		err = errors.New(lastLines(out, 5))
 	}
 	return err
 }
 
 // moveFrom is moveChanges for one repository: the worktree, or a submodule in it.
-func (env *Env) moveFrom(dir, to, head string) (moved int, err error) {
+func (env *Env) moveFrom(dir, to, head string, held []string) (moved int, err error) {
 	out, err := env.slowGit("-C", dir, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames")
 	if err != nil {
 		return 0, err
 	}
-	var tracked []string
+	// before the reset, after which a deleted one looks like one that was never there
+	off, err := env.offSubmodules(dir)
+	if err != nil {
+		return 0, err
+	}
+	off = without(off, held)
+	if out == "" && len(off) == 0 {
+		return 0, nil
+	}
 	for _, l := range strings.Split(out, "\x00") {
 		if l == "" {
 			continue
 		}
 		name := filepath.Clean(l[3:])
-		if l[0] != '?' && l[0] != 'A' {
-			tracked = append(tracked, name)
-		}
 		if strings.Contains(l[:2], "D") {
 			continue // the reset takes it back; its path may now lead through a link to something else
 		}
@@ -241,7 +249,7 @@ func (env *Env) moveFrom(dir, to, head string) (moved int, err error) {
 			return moved, err
 		}
 		if fi.IsDir() && l[0] != '?' && l[0] != 'A' {
-			n, err := env.moveFrom(from, dest, "HEAD")
+			n, err := env.moveFrom(from, dest, "HEAD", nil)
 			if moved += n; err != nil {
 				return moved, err
 			}
@@ -261,20 +269,37 @@ func (env *Env) moveFrom(dir, to, head string) (moved int, err error) {
 	if _, err := env.slowGit("-C", dir, "reset", "--quiet", "--hard", head); err != nil {
 		return moved, err
 	}
-	return moved, env.updateSubmodules(dir, tracked)
+	return moved, env.updateSubmodules(dir, off)
 }
 
-// updateSubmodules puts those of the tracked paths that are submodules at the commit dir has for them.
-// Without paths git would also clone the ones that only another worktree has.
-func (env *Env) updateSubmodules(dir string, paths []string) error {
-	paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool {
-		fi, err := os.Lstat(filepath.Join(dir, p))
-		return p == "" || err != nil || !fi.IsDir()
-	})
-	if len(paths) == 0 {
+// offSubmodules are the submodules in dir that are not at the commit it has for them, or are gone. It
+// also finds those that git status is set to ignore.
+func (env *Env) offSubmodules(dir string) ([]string, error) {
+	out, err := env.slowGit("-C", dir, "diff", "--raw", "-z", "--no-color", "--no-renames", "--ignore-submodules=dirty", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	var off []string
+	f := strings.Split(out, "\x00") // ":oldmode newmode …" and the path, in turn
+	for i := 0; i+1 < len(f); i += 2 {
+		if strings.HasPrefix(f[i], ":160000 ") {
+			off = append(off, f[i+1])
+		}
+	}
+	return off, nil
+}
+
+func without(all, some []string) []string {
+	return slices.DeleteFunc(slices.Clone(all), func(s string) bool { return slices.Contains(some, s) })
+}
+
+// updateSubmodules puts them at the commit dir has for them. Only those that are named: git would also
+// clone the ones that only another worktree has.
+func (env *Env) updateSubmodules(dir string, names []string) error {
+	if len(names) == 0 {
 		return nil
 	}
-	_, err := env.slowGit(append([]string{"-C", dir, "submodule", "--quiet", "update", "--checkout", "--recursive", "--"}, paths...)...)
+	_, err := env.slowGit(append([]string{"-C", dir, "submodule", "--quiet", "update", "--checkout", "--recursive", "--"}, names...)...)
 	return err
 }
 
@@ -333,6 +358,11 @@ func taskMerge(env *Env, args []string) int {
 		if err != nil {
 			return ExitFailed, err
 		}
+		// one that is ignored may be elsewhere on purpose
+		held, err := env.offSubmodules(t.Worktree)
+		if err != nil {
+			return ExitFailed, err
+		}
 		if _, err := in("merge-base", "--is-ancestor", m.at, "HEAD"); err != nil {
 			t.Untested = true
 			if err := env.tasks().Save(*t); err != nil {
@@ -371,11 +401,9 @@ func taskMerge(env *Env, args []string) int {
 		}
 		checks := t.Untested && !hook && check != ""
 		// a merge leaves the submodules where they were, which looks like a change of the task's
-		// also one that is set to be ignored, which would be checked at its old commit without a word
-		if out, err := in("diff", "--name-only", "-z", "--ignore-submodules=dirty"); err != nil {
+		if off, err := env.offSubmodules(t.Worktree); err != nil {
 			return ExitFailed, err
-		} else if out != "" {
-			stale := strings.Split(out, "\x00")
+		} else if stale := without(off, held); len(stale) > 0 {
 			if err := env.updateSubmodules(t.Worktree, stale); err != nil && !checks {
 				o.Note("warning", "the submodules in the worktree could not follow %s: %v", t.Base, err)
 			} else if err != nil {
