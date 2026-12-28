@@ -168,9 +168,7 @@ func (env *Env) checkCombined(t *task.Task, command, head string) error {
 	if errors.Is(failed, exec.ErrWaitDelay) {
 		failed = nil // it passed, and a program it started is still running
 	}
-	if ctx.Err() != nil {
-		failed = fmt.Errorf("%s was not changed: the check was interrupted: %w", t.Base, ctx.Err())
-	} else if failed != nil {
+	if failed != nil && ctx.Err() == nil {
 		why := "its newest work and this task's do not pass the check together"
 		if exit := (*run.ExitError)(nil); errors.As(failed, &exit) && exit.Limit > 0 {
 			why = "the check did not finish"
@@ -184,6 +182,10 @@ func (env *Env) checkCombined(t *task.Task, command, head string) error {
 	}
 	if err := env.moveChanges(t, head); err != nil {
 		env.Out.Note("warning", "what changed in the worktree while the check ran could not all be moved away: %v", err)
+	}
+	// also when it came while tidying up after a check that passed
+	if ctx.Err() != nil {
+		return fmt.Errorf("%s was not changed: the check was interrupted: %w", t.Base, ctx.Err())
 	}
 	return failed
 }
@@ -332,7 +334,11 @@ func taskMerge(env *Env, args []string) int {
 		if i := env.projectAt(c, t.Repo); i >= 0 {
 			check = c.Projects[i].Check
 		}
-		if t.Untested && !hook && check != "" {
+		// git leaves submodules behind in a merge, so a check would not see what is merged
+		_, was := in("cat-file", "-e", own+":.gitmodules")
+		_, is := in("cat-file", "-e", head+":.gitmodules")
+		submodules := was == nil || is == nil
+		if t.Untested && !hook && check != "" && !submodules {
 			env.event("check", "Running the project's check on the newest %s and this work together", t.Base)
 			if err := env.checkCombined(t, check, head); errors.Is(err, context.Canceled) {
 				return ExitInterrupted, err
@@ -362,7 +368,9 @@ func taskMerge(env *Env, args []string) int {
 		}, "-C", t.Worktree, "push", "--quiet"); err != nil {
 			return ExitFailed, err
 		}
-		if untested {
+		if untested && submodules {
+			o.Note("warning", "%s had moved on, and its new work and this task's were not checked together: a check command does not run in a project with submodules", t.Base)
+		} else if untested {
 			o.Note("warning", "%s had moved on, and its new work and this task's were not checked together; to have that done from now on: overdrive agent project check %s COMMAND", t.Base, agent.Short(t.Repo, env.Roots.Home))
 		}
 		o.Printf("merged into %s; to take it out again: overdrive agent task undo %s\n", t.Base, t.ID)

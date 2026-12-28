@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -274,6 +277,16 @@ func TestTaskMergeCheck(t *testing.T) {
 			}
 			clean()
 			runs()
+			// Ctrl-C while tidying up after a check that passed
+			slowRunner = func() run.Runner { return interruptReset{prev()} }
+			check("echo new > junk")
+			out = b.do(ExitInterrupted, "task", "merge", "one", "--yes")
+			slowRunner = prev
+			if !strings.Contains(out, "interrupted") || tip() != start {
+				t.Error(out)
+			}
+			clean()
+			runs()
 			// folders that became links, and files that became folders
 			os.MkdirAll(filepath.Join(at, "dir"), 0o755)
 			os.WriteFile(filepath.Join(at, "dir", "a"), []byte("a\n"), 0o644)
@@ -410,5 +423,38 @@ func TestTaskMergeCheckMeanwhile(t *testing.T) {
 				t.Error("main moved under another worktree: " + out)
 			}
 		})
+	}
+}
+
+// interruptReset is Ctrl-C at git reset.
+type interruptReset struct{ run.Runner }
+
+func (r interruptReset) Output(ctx context.Context, name string, args ...string) (string, error) {
+	if slices.Contains(args, "reset") {
+		syscall.Kill(os.Getpid(), syscall.SIGINT)
+		time.Sleep(200 * time.Millisecond)
+	}
+	return r.Runner.Output(ctx, name, args...)
+}
+
+// with submodules the check does not run, and that is told
+func TestTaskMergeSubmodules(t *testing.T) {
+	b := newTaskBox(t)
+	b.git("-C", b.api, "remote", "remove", "origin")
+	lib := filepath.Join(b.sb, "lib")
+	b.git("init", "-q", "-b", "main", lib)
+	b.git("-C", lib, "commit", "-q", "--allow-empty", "-m", "1")
+	b.git("-C", b.api, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib, "sub")
+	b.git("-C", b.api, "commit", "-qm", "sub")
+	b.do(ExitOK, "project", "merge", b.api, "on")
+	b.do(ExitOK, "project", "check", b.api, "exit 1")
+	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	b.git("-C", filepath.Join(b.sb, "home/company/.worktrees/api/one"), "commit", "-q", "--allow-empty", "-m", "one")
+	b.signal("one", "STATUS: done")
+	b.write("later", "x")
+	b.git("-C", b.api, "add", "later")
+	b.git("-C", b.api, "commit", "-qm", "later")
+	if out := b.do(ExitOK, "task", "merge", "one", "--yes"); !strings.Contains(out, "not checked together: a check command does not run in a project with submodules") {
+		t.Error(out)
 	}
 }
