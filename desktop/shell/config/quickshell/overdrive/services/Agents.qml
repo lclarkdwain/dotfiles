@@ -52,7 +52,6 @@ Singleton {
     function show(id: string): void {
         if (id || !open)
             page = id || "new";
-        leaving = false;
         load();
         Tasks.load(true);
         Panels.open = "";
@@ -64,27 +63,17 @@ Singleton {
     }
     // the special workspace the window and the chats open in (hypr/rules/windows.lua)
     readonly property bool showing: Hypr.special[Hyprland.focusedMonitor?.name ?? ""] === "agents"
+    // hides the window and the chats, and keeps them
     function toggle(): void {
         if (open && showing)
-            leave();
+            Hypr.toggleSpecial("agents");
         else
             show("");
-    }
-    // The window closes once its workspace is hidden: closed first, Hyprland could hide the then empty
-    // workspace by itself, and the toggle would show it again.
-    property bool leaving: false
-    function leave(): void {
-        leaving = true;
-        Hypr.toggleSpecial("agents");
-    }
-    onShowingChanged: if (!showing && leaving) {
-        leaving = false;
-        open = false;
     }
     // for the user's own work: a window opened now would land in the special workspace
     function outside(run: var): void {
         if (showing)
-            leave();
+            Hypr.toggleSpecial("agents");
         run();
     }
 

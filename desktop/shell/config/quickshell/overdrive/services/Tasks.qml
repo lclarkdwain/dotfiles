@@ -103,7 +103,7 @@ Singleton {
         list = env.data.sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
         known = true;
         for (const t of news)
-            if (!(Agents.open && Agents.page === "task:" + t.id))
+            if (!(Agents.open && Agents.showing && Agents.page === "task:" + t.id))
                 Quickshell.execDetached(["sh", "-c", '[ "$(notify-send -a overdrive -A open=Open -- "$1" "$2")" = open ] && exec qs -c overdrive ipc call agents show "task:$3"', "sh",
                     t.title, say(t).charAt(0) + say(t).slice(1).toLowerCase(), t.id]);
     }
@@ -121,7 +121,7 @@ Singleton {
     }
     // a hook runs while its session still counts as busy
     Timer { id: settle; interval: 3000; onTriggered: root.load(false) }
-    Timer { interval: Agents.open ? 10000 : 30000; repeat: true; running: root.moving; onTriggered: root.load(false) }
+    Timer { interval: Agents.open && Agents.showing ? 10000 : 30000; repeat: true; running: root.moving; onTriggered: root.load(false) }
     Timer { interval: 600000; repeat: true; running: root.open.some(t => t.state === "pull request"); onTriggered: root.load(true) }
     Component.onCompleted: load(false)
 
