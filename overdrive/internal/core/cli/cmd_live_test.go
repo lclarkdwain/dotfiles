@@ -120,11 +120,70 @@ func TestLiveUpdateOverdriveLane(t *testing.T) {
 	withNews(t, nil, nil)
 	installAsBuilt(t, f, "overdrive")
 
+	// the first one writes desktop.json
+	if code, out, errOut := runCLI(t, "--yes", "update"); code != ExitOK {
+		t.Errorf("the first live update: exit %d: %s%s", code, out, errOut)
+	}
 	if code, out, errOut := runCLI(t, "update"); code != ExitOK || !strings.Contains(out, "already up to date") {
 		t.Errorf("live update with a host file: exit %d: %s%s", code, out, errOut)
 	}
 	if code, _, _ := runCLI(t, "update", "--system"); code != ExitRefused {
 		t.Errorf("live update --system: exit %d, want refused", code)
+	}
+}
+
+// a commit made on this machine leaves nothing to pull or build, but maybe something to deploy
+func TestLiveUpdateAppliesLocalCommit(t *testing.T) {
+	home := fakeLiveHome(t)
+	co := filepath.Join(home, ".dotfiles")
+	put := func(p, c string) {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(c), 0o644)
+	}
+	put(".config/overdrive/host.toml", "schema = 1\nprofile = \"p\"\nmode = \"dev\"\ncheckout = \"~/.dotfiles\"\nenable = [\"desktop/x\"]\n")
+	put(".dotfiles/profiles/p.toml", "modules = []\n")
+	put(".dotfiles/desktop/x/module.toml", "summary = \"x\"\n")
+	put(".dotfiles/desktop/x/config/x/one", "1")
+	f := laneFake(co, "profiles/p.toml", "desktop/x/module.toml", "desktop/x/config/x/one")
+	withFake(t, f)
+	withSteps(t)
+	installAsBuilt(t, f, "overdrive")
+	link := filepath.Join(home, ".config/x/one")
+	there := func() bool { _, err := os.Lstat(link); return err == nil }
+	run := func(want int, says string, args ...string) {
+		t.Helper()
+		code, out, errOut := runCLI(t, args...)
+		if code != want || !strings.Contains(out+errOut, says) {
+			t.Errorf("%v: exit %d, want %d: %s%s", args, code, want, out, errOut)
+		}
+	}
+
+	run(ExitOK, "$XDG_CONFIG_HOME/x/one", "--dry-run", "update")
+	run(ExitRefused, "not confirmed", "update") // nobody to ask
+	if there() {
+		t.Fatal("deployed without a yes")
+	}
+	run(ExitOK, "applied 1 of 1 changes", "--yes", "update")
+	if !there() {
+		t.Fatal("a new file was not deployed")
+	}
+	run(ExitOK, "already up to date", "update")
+
+	os.Remove(filepath.Join(co, "desktop/x/config/x/one"))
+	run(ExitOK, "applied 1 of 1 changes", "--yes", "update")
+	if there() {
+		t.Error("the link to a deleted file stayed")
+	}
+	run(ExitOK, "already up to date", "update")
+
+	// a file of the user's own in the way
+	put(".dotfiles/desktop/x/config/x/one", "1")
+	os.MkdirAll(link, 0o755)
+	put(".config/x/one/mine", "mine")
+	run(ExitErrors, "a directory is in the way", "--yes", "update")
+	if b, _ := os.ReadFile(filepath.Join(link, "mine")); string(b) != "mine" {
+		t.Error("the user's own files are gone")
 	}
 }
 

@@ -176,15 +176,9 @@ func cmdUninstall(env *Env, args []string) int {
 	return env.deploy(s, &data, preview)
 }
 
-// deploy prints a plan, then applies it unless previewing.
-func (env *Env) deploy(s *setup, data *applyData, preview bool) int {
-	o, p := env.Out, data.Plan
-	for _, f := range data.Filtered {
-		if env.Global.Verbose > 0 {
-			o.Printf("%s %s (%s)\n", o.paint(dim, "skip   "), f.Module, f.Reason)
-		}
-	}
-	keep := 0
+// printActions prints what a plan changes, and counts what stays as it is.
+func (env *Env) printActions(p *engine.Plan) (keep int) {
+	o := env.Out
 	for _, a := range p.Actions {
 		if a.Op == engine.OpKeep {
 			keep++
@@ -197,6 +191,18 @@ func (env *Env) deploy(s *setup, data *applyData, preview bool) int {
 			o.Printf("%s\n", indent(o.paint(dim, a.Reason)))
 		}
 	}
+	return keep
+}
+
+// deploy prints a plan, then applies it unless previewing.
+func (env *Env) deploy(s *setup, data *applyData, preview bool) int {
+	o, p := env.Out, data.Plan
+	for _, f := range data.Filtered {
+		if env.Global.Verbose > 0 {
+			o.Printf("%s %s (%s)\n", o.paint(dim, "skip   "), f.Module, f.Reason)
+		}
+	}
+	keep := env.printActions(p)
 	changes, blocked := p.Changes()+len(data.Also), len(p.Blocked())
 	o.Printf("%d to change, %d blocked, %d unchanged\n", changes, blocked, keep)
 

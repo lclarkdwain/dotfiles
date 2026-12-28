@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"overdrive/internal/core/doctor"
+	"overdrive/internal/core/engine"
 	"overdrive/internal/core/hw"
 	"overdrive/internal/core/manifest"
 	"overdrive/internal/core/pkgbuild"
@@ -639,7 +640,7 @@ func updateOverdrive(env *Env, s *setup, all, review bool) int {
 		return u.finish(ExitRefused, "uncommitted changes in the way")
 	}
 	if len(pulls) == 0 {
-		outdated, err := env.outdatedPackages(s, all)
+		data, outdated, err := env.outdatedPackages(s, all)
 		if err != nil {
 			return u.finish(ExitFailed, err.Error())
 		}
@@ -650,8 +651,7 @@ func updateOverdrive(env *Env, s *setup, all, review bool) int {
 		case len(missing) > 0:
 			o.Printf("enabled modules need packages that are not installed: %s\n", strings.Join(missing, " "))
 		default:
-			o.Printf("already up to date\n")
-			return o.Finish(ExitOK, nil)
+			return env.applyPending(s, data)
 		}
 		if env.Global.DryRun {
 			return o.Finish(ExitOK, nil)
@@ -753,17 +753,51 @@ func updateRelease(env *Env, s *setup, all bool) int {
 	return env.buildInstallApply(s, u, all)
 }
 
-// outdatedPackages lists the enabled packages not installed at their version (all with all).
-func (env *Env) outdatedPackages(s *setup, all bool) ([]string, error) {
+// applyPending deploys what the modules changed without a commit to pull or a package to build, as
+// after a commit made on this machine. Like apply, it changes nothing a snapshot would cover.
+func (env *Env) applyPending(s *setup, data resolved) int {
+	o, p := env.Out, data.Plan
+	desktop, templates := env.desktopChanged(data.desktop), env.newTemplates(data.res)
+	if p.Changes() == 0 && len(p.Blocked()) == 0 && !desktop && len(templates) == 0 {
+		o.Printf("already up to date\n")
+		return o.Finish(ExitOK, nil)
+	}
+	o.Printf("nothing to pull or build, but not everything is deployed:\n")
+	env.printActions(p)
+	if desktop {
+		o.Printf("%s %s\n", o.paint(opColor(engine.OpUpdate), "update "), env.Roots.ContractVars(env.desktopPath()))
+	}
+	for _, t := range templates {
+		o.Printf("%s %s %s\n", o.paint(opColor(engine.OpCreate), "render "), env.Roots.ContractVars(t.Dest), o.paint(dim, t.module))
+	}
+	if env.Global.DryRun {
+		return o.Finish(ExitOK, data.applyData)
+	}
+	if len(p.Blocked()) == 0 && !env.confirm("Apply it?") {
+		o.Note("error", "not confirmed")
+		return o.Finish(ExitRefused, data.applyData)
+	}
+	if code := env.deployQuiet(s, data.applyData); code != ExitOK {
+		return o.Finish(code, data.applyData)
+	}
+	env.writeDesktop(data.desktop)
+	env.renderNewTemplates(data.res)
+	env.noteReboot()
+	return o.Finish(ExitOK, data.applyData)
+}
+
+// outdatedPackages lists the enabled packages not installed at their version (all with all), and gives
+// the plan it read them from.
+func (env *Env) outdatedPackages(s *setup, all bool) (resolved, []string, error) {
 	data, err := env.resolvePlan(s)
 	if err != nil {
-		return nil, err
+		return data, nil, err
 	}
 	bp, err := env.planBuild(s, data.res, all)
 	if err != nil {
-		return nil, err
+		return data, nil, err
 	}
-	return bp.build, nil
+	return data, bp.build, nil
 }
 
 // wantedPackages lists what the enabled modules install: each system module's overdrive-*
