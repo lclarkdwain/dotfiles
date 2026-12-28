@@ -126,6 +126,12 @@ func TestAgentChat(t *testing.T) {
 	if !strings.Contains(last(), "--resume g-1") {
 		t.Error(last())
 	}
+	for named, want := range map[string]string{"PROJECT: ~/company/api\n": "~/company/api", "**PROJECT:** `" + b.api + "/src`\n": "~/company/api", "PROJECT: ~/company\n": "", "": ""} {
+		b.chatHook("chat", map[string]string{"hook_event_name": "Stop", "session_id": "g-1", "last_assistant_message": "TASK: Notes\n" + named + "One page."})
+		if v := b.chatList(); v[0].For != want || v[0].Task != "Notes\n\nOne page." {
+			t.Errorf("%q: %+v", named, v[0])
+		}
+	}
 	b.do(ExitUsage, "chat", "new", "--account", "nobody")
 	b.do(ExitUsage, "chat", "new", "--account", "work", "--project", b.api)
 

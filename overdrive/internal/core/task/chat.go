@@ -32,6 +32,7 @@ type ChatSignal struct {
 	Session  string    `json:"session"`
 	Question string    `json:"question"`       // the first line of the first one, which names the chat
 	Task     string    `json:"task,omitempty"` // the last one it wrote, title first
+	For      string    `json:"for,omitempty"`  // the folder of the project it is for, when the chat has none and named one
 }
 
 // Started is a task that came from a chat, with the text the chat wrote for it. The owner may have
@@ -156,13 +157,19 @@ func (s Chats) Start(id string, st Started) error {
 
 var taskRE = regexp.MustCompile(`(?m)^[#* ]*TASK:[* ]*(\S.*?)[* ]*$`)
 
-// drafted takes the task off the end of a message.
-func drafted(message string) string {
+var projectRE = regexp.MustCompile(`^[#* ]*PROJECT:[*` + "`" + ` ]*(.*?)[*` + "`" + ` ]*(?:\n|$)`)
+
+// drafted takes the task off the end of a message, and the project it is for out of the task.
+func drafted(message string) (text, project string) {
 	at := taskRE.FindStringSubmatchIndex(message)
 	if at == nil {
-		return ""
+		return "", ""
 	}
-	return strings.TrimSpace(message[at[2]:at[3]] + "\n\n" + strings.TrimSpace(message[at[1]:]))
+	rest := strings.TrimSpace(message[at[1]:])
+	if m := projectRE.FindStringSubmatch(rest); m != nil {
+		rest, project = strings.TrimSpace(rest[len(m[0]):]), m[1]
+	}
+	return strings.TrimSpace(message[at[2]:at[3]] + "\n\n" + rest), project
 }
 
 // RecordChat writes a hook's event into the chat's folder.
@@ -187,8 +194,8 @@ func RecordChat(dir string, hook []byte, now time.Time) error {
 		sig.Question, _, _ = strings.Cut(strings.TrimSpace(h.Prompt), "\n")
 	}
 	if h.Event == "Stop" {
-		if t := drafted(h.Last); t != "" {
-			sig.Task = t
+		if t, project := drafted(h.Last); t != "" {
+			sig.Task, sig.For = t, project
 		}
 	}
 	b, err := json.Marshal(sig)

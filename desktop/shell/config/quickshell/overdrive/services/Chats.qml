@@ -85,8 +85,8 @@ Singleton {
             Tasks.goal = c.task + (Tasks.goal.trim() ? "\n\n" + Tasks.goal : "");
         Tasks.chatId = c.id;
         Tasks.chatDraft = c.task;
-        // without a project, the form asks for one
-        Tasks.project = c.project;
+        // without one, the form asks
+        Tasks.project = c.project || c.for || "";
         Tasks.worktree = "";
         Tasks.after = "";
         Agents.page = "new";

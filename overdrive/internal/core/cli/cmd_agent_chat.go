@@ -40,6 +40,7 @@ type chatView struct {
 	Used    time.Time `json:"used"`
 	Open    bool      `json:"open"` // in a terminal now
 	Task    string    `json:"task,omitempty"`
+	For     string    `json:"for,omitempty"`     // the project Task is for, when the chat has none
 	Started string    `json:"started,omitempty"` // the task that was started from Task
 }
 
@@ -71,6 +72,9 @@ func chatList(env *Env, args []string) int {
 		if i := env.projectAt(c, ch.Repo); ch.Repo != "" && i >= 0 {
 			v.Project = c.Projects[i].Path
 		}
+		if ch.Repo == "" && sig.For != "" {
+			v.For = env.projectOf(c, sig.For)
+		}
 		views = append(views, v)
 	}
 	slices.SortStableFunc(views, func(a, b chatView) int { return b.Used.Compare(a.Used) })
@@ -85,6 +89,18 @@ func chatList(env *Env, args []string) int {
 		o.Printf("no chats\n")
 	}
 	return o.Finish(ExitOK, views)
+}
+
+// projectOf is the known project a folder is in, "" when there is none.
+func (env *Env) projectOf(c *agent.Config, dir string) string {
+	home, path, longest := env.Roots.Home, "", ""
+	dir = agent.Real(filepath.Clean(agent.Expand(dir, home)))
+	for _, p := range c.Projects {
+		if full := agent.Real(agent.Expand(p.Path, home)); agent.Within(dir, full) && len(full) > len(longest) {
+			path, longest = p.Path, full
+		}
+	}
+	return path
 }
 
 // startedFrom is the task started from what a chat wrote, "" when there is none or it was discarded.

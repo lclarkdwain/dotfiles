@@ -56,7 +56,7 @@ Page {
             spacing: Tokens.s4
             Button { visible: root.started !== null; text: "OPEN TASK"; primary: true; onClicked: Agents.page = "task:" + root.started.id }
             Button { visible: root.started === null; text: "MAKE IT A TASK…"; primary: true; enabled: root.can === "" || !!root.chat.project; onClicked: Chats.makeTask(root.chat) }
-            Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.started ? Tasks.say(root.started) : root.can === "" ? "YOU PICK THE PROJECT, AND CAN CHANGE THE TEXT BEFORE IT STARTS" : root.chat.project ? "YOU CAN CHANGE IT BEFORE IT STARTS" : "ITS PROJECT IS NOT IN OVERDRIVE ANY MORE" }
+            Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.started ? Tasks.say(root.started) : root.can === "" ? (root.chat?.for ? "FOR " + Redact.mask(root.chat.for.split("/").pop().toUpperCase()) + ". YOU CAN STILL CHANGE IT" : "YOU PICK ITS PROJECT NEXT") : root.chat.project ? "YOU CAN CHANGE IT BEFORE IT STARTS" : "ITS PROJECT IS NOT IN OVERDRIVE ANY MORE" }
         }
     }
 }
