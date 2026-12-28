@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -153,19 +155,12 @@ func taskReview(env *Env, args []string) int {
 		if err != nil {
 			return ExitFailed, err
 		}
-		name := "overdrive " + t.ID + " reviewer"
 		sessions, err := env.claudeSessions(c, t.Account)
 		if err != nil {
 			return ExitFailed, fmt.Errorf("the Claude sessions could not be listed: %w", err)
 		}
 		// an earlier one, also from just before a crash
-		var old []string
-		for _, s := range sessions {
-			if s.Kind == "background" && s.Name == name && agent.Real(s.CWD) == t.Worktree {
-				old = append(old, s.ID)
-			}
-		}
-		if err := env.stopSessions(c, t.Account, old...); err != nil {
+		if err := env.stopSessions(c, t.Account, reviewersOf(t, sessions)...); err != nil {
 			return ExitFailed, err
 		}
 
@@ -182,7 +177,7 @@ func taskReview(env *Env, args []string) int {
 			return ExitFailed, err
 		}
 		if err = env.writeReviewerSettings(c, t); err == nil {
-			t.Review.Session, err = env.launchBot(c, t, claude.Start{Name: name, Settings: env.tasks().ReviewerSettings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt, Alone: true})
+			t.Review.Session, err = env.launchBot(c, t, claude.Start{Name: reviewerName(t), Settings: env.tasks().ReviewerSettings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt, Alone: true})
 		}
 		if err != nil {
 			t.Review = nil
@@ -194,6 +189,37 @@ func taskReview(env *Env, args []string) int {
 		o.Printf("a reviewer is looking at %s\n  its chat: overdrive agent task chat --reviewer %s\n", t.Branch, t.ID)
 		return ExitOK, nil
 	})
+}
+
+func reviewerName(t *task.Task) string { return "overdrive " + t.ID + " reviewer" }
+
+// reviewersOf are the ids of every reviewer the task had; the task itself only remembers the latest.
+func reviewersOf(t *task.Task, sessions []claude.Session) []string {
+	var ids []string
+	for _, s := range sessions {
+		if s.ID != "" && s.Kind == "background" && s.Name == reviewerName(t) && agent.Real(s.CWD) == t.Worktree {
+			ids = append(ids, s.ID)
+		}
+	}
+	return ids
+}
+
+// forgetReviewers takes the reviewers of a task that was put away out of Claude Code's list, which keeps
+// their chats. `claude rm` can delete a session's worktree too, so it waits until the folder is gone.
+func (env *Env) forgetReviewers(c *agent.Config, t *task.Task) {
+	if _, err := os.Lstat(t.Worktree); t.Adopted || !errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	sessions, err := env.claudeSessions(c, t.Account)
+	if err != nil {
+		env.Out.Note("warning", "its reviewers may still be in Claude Code's list, which could not be read: %v", err)
+		return
+	}
+	for _, id := range reviewersOf(t, sessions) {
+		if _, err := env.Run.Output(env.Ctx, "env", append(env.claudeEnv(c, t.Account, "/"), "claude", "rm", id)...); err != nil {
+			env.Out.Note("warning", "its reviewer %s stays in Claude Code's list: %v", id, err)
+		}
+	}
 }
 
 // reviewPrompt has what was asked and what the builder says of it, never the builder's chat.

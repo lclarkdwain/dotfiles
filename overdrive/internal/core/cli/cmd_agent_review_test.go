@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"overdrive/internal/core/task"
 )
 
 // reviewerSays is the end of the reviewer's turn.
@@ -133,7 +135,131 @@ func TestTaskReview(t *testing.T) {
 
 	// a second round is told what was asked for, and only one reviewer runs
 	b.do(ExitOK, "task", "review", "one", "--yes")
-	if c := b.calls(); !strings.Contains(c, "Check that it is done:") || !strings.Contains(c, "stop def67890") {
+	if c := b.calls(); !strings.Contains(c, "Check that it is done:") || !strings.Contains(c, "stop def67890") || strings.Contains(c, "|rm ") {
 		t.Error(c)
+	}
+}
+
+func TestTaskForgetsReviewers(t *testing.T) {
+	prev := stopWait
+	stopWait = 0
+	defer func() { stopWait = prev }()
+	const (
+		all    = "abc12345 aaa1 aaa2 aaa3 bbb1 bbb2 bbb3 bbb4"
+		others = "abc12345 bbb1 bbb2 bbb3 bbb4"
+	)
+	for name, c := range map[string]struct {
+		args    string
+		adopted bool
+		gone    bool   // the folder was removed by hand before
+		stuck   string // the session that cannot be removed
+		oops    bool   // the list cannot be read
+		left    string
+	}{
+		"clean":           {args: "finish one --clean", left: others},
+		"clean, gone":     {args: "finish one --clean", gone: true, left: others},
+		"clean, stuck":    {args: "finish one --clean", stuck: "aaa2", left: "abc12345 aaa2 bbb1 bbb2 bbb3 bbb4"},
+		"discard":         {args: "discard one", left: others},
+		"discard, gone":   {args: "discard one", gone: true, left: others},
+		"discard, stuck":  {args: "discard one", stuck: "aaa1", left: "abc12345 aaa1 bbb1 bbb2 bbb3 bbb4"},
+		"discard, oops":   {args: "discard one", oops: true},
+		"plain finish":    {args: "finish one", left: all},
+		"adopted finish":  {args: "finish one", adopted: true, left: all},
+		"adopted discard": {args: "discard one", adopted: true, left: all},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newTaskBox(t)
+			finish := strings.HasPrefix(c.args, "finish")
+			at, branch := filepath.Join(b.sb, "home/company/.worktrees/api/one"), "task/one"
+			if c.adopted {
+				at, branch = filepath.Join(b.sb, "home/company/mine"), "mine"
+				b.git("-C", b.api, "worktree", "add", "-q", "-b", branch, at)
+				b.do(ExitOK, "task", "new", "--worktree", at, "One")
+			} else {
+				b.do(ExitOK, "task", "new", "--project", b.api, "One")
+			}
+			os.WriteFile(filepath.Join(at, "one"), nil, 0o644)
+			b.git("-C", at, "add", "-A")
+			b.git("-C", at, "commit", "-qm", "one")
+			b.signal("one", "STATUS: done")
+			if finish {
+				b.do(ExitOK, "task", "pr", "one", "--yes")
+				os.WriteFile(filepath.Join(b.bin, "head"), []byte(b.git("-C", at, "rev-parse", "HEAD")), 0o644)
+			}
+
+			chat := "interactive"
+			if finish {
+				chat = "background" // an open chat keeps the folder
+			}
+			var list []string
+			for _, s := range [][4]string{
+				{"abc12345", "background", at, "overdrive one"},
+				{"aaa1", "background", at, "overdrive one reviewer"},
+				{"aaa2", "background", at, "overdrive one reviewer"},
+				{"aaa3", "background", at, "overdrive one reviewer"},
+				{"bbb1", "background", filepath.Join(filepath.Dir(at), "two"), "overdrive two reviewer"},
+				{"bbb2", "background", b.api, "overdrive one reviewer"},
+				{"bbb3", chat, at, "overdrive one" + map[bool]string{false: " reviewer"}[finish]},
+				{"bbb4", "background", at, "my own"},
+			} {
+				list = append(list, `{"id":"`+s[0]+`","kind":"`+s[1]+`","cwd":"`+s[2]+`","name":"`+s[3]+`","status":"idle"}`)
+			}
+			b.sessions("[" + strings.Join(list, ",") + "]")
+			os.WriteFile(filepath.Join(b.bin, "folder"), []byte(at), 0o644)
+			os.WriteFile(filepath.Join(b.bin, "stuck"), []byte(c.stuck), 0o644)
+			if c.gone {
+				b.git("-C", b.api, "worktree", "remove", at)
+			}
+			if c.oops {
+				// a task without a session needs no list to stop it
+				store := task.Store(filepath.Dir(b.dir("one")))
+				one, err := store.Load("one")
+				if err != nil {
+					t.Fatal(err)
+				}
+				one.Session = ""
+				if err := store.Save(one); err != nil {
+					t.Fatal(err)
+				}
+				b.sessions("oops")
+			}
+			b.calls()
+
+			out := b.do(ExitOK, append(append([]string{"task"}, strings.Fields(c.args)...), "--yes")...)
+			if warned := strings.Contains(out, "in Claude Code's list"); warned != (c.stuck != "" || c.oops) {
+				t.Errorf("warned: %v: %s", warned, out)
+			}
+			if calls := b.calls(); strings.Contains(calls, "before the folder was gone") {
+				t.Error("a session was removed while its folder was there: " + calls)
+			}
+			if !c.oops {
+				var sessions []struct{ ID string }
+				s, _ := os.ReadFile(filepath.Join(b.bin, "sessions"))
+				if err := json.Unmarshal(s, &sessions); err != nil {
+					t.Fatalf("%v: %s", err, s)
+				}
+				var left []string
+				for _, s := range sessions {
+					left = append(left, s.ID)
+				}
+				if got := strings.Join(left, " "); got != c.left {
+					t.Errorf("sessions left: %s, want %s", got, c.left)
+				}
+			}
+			stays := c.left == all
+			if _, err := os.Stat(at); (err == nil) != stays {
+				t.Errorf("the folder: %v", err)
+			}
+			if there := b.git("-C", b.api, "branch", "--list", branch) != ""; there != (stays || !finish) {
+				t.Errorf("the branch is there: %v", there)
+			}
+			want := "discarded"
+			if finish {
+				want = "finished"
+			}
+			if s := b.state("one"); s != want {
+				t.Error("not put away: " + s)
+			}
+		})
 	}
 }
