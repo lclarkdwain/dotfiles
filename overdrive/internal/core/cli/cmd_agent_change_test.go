@@ -28,7 +28,8 @@ func TestTaskChange(t *testing.T) {
 		t.Errorf("%+v", v)
 	}
 
-	// a working builder is stopped, and goes on in the same chat
+	// a working builder is stopped, and goes on in the same chat, also when Claude Code made a copy first
+	os.WriteFile(filepath.Join(b.bin, "early"), nil, 0o644)
 	b.calls()
 	b.do(ExitOK, "task", "change", "one", "--note", "In the bar", "--yes")
 	c := b.calls()
@@ -36,6 +37,9 @@ func TestTaskChange(t *testing.T) {
 		if !strings.Contains(c, want) {
 			t.Errorf("no %q: %s", want, c)
 		}
+	}
+	if strings.Count(c, "--bg --resume abc12345-1") != 2 {
+		t.Error("not tried again: " + c)
 	}
 	if v := b.view("one"); v.State != "working" || len(v.Changes) != 1 || v.Untold {
 		t.Errorf("%+v", v)
