@@ -23,6 +23,8 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           git clone --quiet "$REPO" src
+          # a pull request is tested as merged into main, a commit on no branch
+          git -C src fetch --quiet origin "$SHA"
           git -C src checkout --quiet "$SHA"
           git config --global --add safe.directory "$PWD/src"
 
