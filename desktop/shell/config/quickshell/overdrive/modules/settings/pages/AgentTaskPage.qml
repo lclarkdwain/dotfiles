@@ -136,7 +136,7 @@ Page {
             Button {
                 visible: root.files.length > 0
                 text: "VIEW CHANGES"
-                onClicked: Jobs.openApart("the changes", [...Config.agentTerminal, "git", "-C", root.task.repo, "-c", "core.pager=less -R", "diff", root.task.from, "refs/heads/" + root.task.branch])
+                onClicked: Jobs.openApart("the changes", [...Config.agentTerminal, "git", "-C", root.task.repo, "-c", "core.pager=less -R", "diff", root.detail.since_commit || root.task.from, "refs/heads/" + root.task.branch])
             }
         }
         Txt { visible: root.files.length === 0 && root.loose.length === 0; text: "Nothing yet." }

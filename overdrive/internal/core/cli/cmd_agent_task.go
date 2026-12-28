@@ -18,6 +18,8 @@ import (
 	"overdrive/internal/core/agent"
 	"overdrive/internal/core/claude"
 	"overdrive/internal/core/fsops"
+	"overdrive/internal/core/run"
+	"overdrive/internal/core/ssh"
 	"overdrive/internal/core/task"
 )
 
@@ -634,8 +636,9 @@ func taskList(env *Env, args []string) int {
 type taskDetail struct {
 	taskView
 	Uncommitted []string   `json:"uncommitted"`
-	Commits     []string   `json:"commits"` // since it started, newest first
-	Files       []taskFile `json:"files"`   // what they change
+	Commits     []string   `json:"commits"`      // its own, newest first
+	Files       []taskFile `json:"files"`        // what they change
+	Since       string     `json:"since_commit"` // the commit they are compared with
 	MainMoved   bool       `json:"main_moved"`
 }
 
@@ -653,10 +656,18 @@ func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
 	if out, err := env.cleanGit("-C", t.Worktree, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all"); err == nil {
 		d.Uncommitted = append(d.Uncommitted, lines(out)...)
 	}
-	if out, err := env.cleanGit("-C", t.Repo, "log", "--format=%h %s", t.From+"..refs/heads/"+t.Branch, "--"); err == nil {
+	// where main was last merged in, so its own changes are not counted
+	d.Since = t.From
+	for _, base := range []string{"refs/remotes/origin/" + t.Base, "refs/heads/" + t.Base} {
+		if at, err := env.cleanGit("-C", t.Repo, "merge-base", base, "refs/heads/"+t.Branch); err == nil {
+			d.Since = strings.TrimSpace(at)
+			break
+		}
+	}
+	if out, err := env.cleanGit("-C", t.Repo, "log", "--no-merges", "--format=%h %s", d.Since+"..refs/heads/"+t.Branch, "--"); err == nil {
 		d.Commits = append(d.Commits, lines(out)...)
 	}
-	if out, err := env.cleanGit("-C", t.Repo, "diff", "--numstat", "--no-renames", "-z", t.From, "refs/heads/"+t.Branch, "--"); err == nil {
+	if out, err := env.cleanGit("-C", t.Repo, "diff", "--numstat", "--no-renames", "-z", d.Since, "refs/heads/"+t.Branch, "--"); err == nil {
 		for _, l := range strings.Split(out, "\x00") {
 			if f := strings.SplitN(l, "\t", 3); len(f) == 3 {
 				one := taskFile{f[2], -1, -1}
@@ -761,9 +772,60 @@ func taskChat(env *Env, args []string) int {
 
 // ---- finishing
 
-func (env *Env) gh(t *task.Task, args ...string) (string, error) {
-	argv := slices.Concat([]string{"-C", t.Repo}, env.cleanEnv(), []string{"GH_PROMPT_DISABLED=1", "gh"}, args)
-	return env.Run.Output(env.Ctx, "env", argv...)
+// ghIn runs gh in a repository, as the account that git pushes there as: with several, gh's active
+// one may be another.
+func (env *Env) ghIn(repo string, args ...string) (string, error) {
+	login, err := env.pushesAs(repo)
+	if err != nil {
+		return "", err
+	}
+	argv := slices.Concat([]string{"-C", repo}, env.cleanEnv(), []string{"GH_PROMPT_DISABLED=1", "gh"}, args)
+	if login == "" {
+		return env.Run.Output(env.Ctx, "env", argv...)
+	}
+	token, err := env.Run.Output(env.Ctx, "gh", "auth", "token", "--hostname", "github.com", "--user", login)
+	wr, ok := env.Run.(run.WithEnv)
+	if err != nil || strings.TrimSpace(token) == "" || !ok {
+		return "", fmt.Errorf("no gh token for %s", login)
+	}
+	return wr.OutputEnv(env.Ctx, []string{"GH_TOKEN=" + strings.TrimSpace(token)}, "env", argv...)
+}
+
+var sshRemote = regexp.MustCompile(`^(?:ssh://)?([^/@:]+@[^/@:]+)(?::([0-9]+)/)?`)
+
+// pushesAs is the GitHub account to use for a repository, "" for gh's active one: the only one, or
+// the repository's address does not tell.
+func (env *Env) pushesAs(repo string) (string, error) {
+	if login, ok := env.pushLogins[repo]; ok {
+		return login, nil
+	}
+	login := ""
+	if accounts := env.ghAccounts(); len(accounts) > 1 {
+		url, _ := env.cleanGit("-C", repo, "remote", "get-url", "--push", "origin")
+		if m := sshRemote.FindStringSubmatch(strings.TrimSpace(url)); m != nil {
+			args := []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"}
+			if m[2] != "" {
+				args = append(args, "-p", m[2])
+			}
+			out, err := env.Run.Output(env.Ctx, "ssh", append(args, m[1])...)
+			if ee := (*run.ExitError)(nil); errors.As(err, &ee) {
+				out += "\n" + ee.Stderr
+			}
+			ok, who := ssh.Judge(out)
+			if !ok {
+				return "", fmt.Errorf("gh has %d GitHub accounts, and %s did not say which one this project pushes as", len(accounts), m[1])
+			}
+			if !slices.ContainsFunc(accounts, func(a ghAccount) bool { return a.Login == who }) {
+				return "", fmt.Errorf("this project pushes as %s, and gh is not signed in to that account: gh auth login", who)
+			}
+			login = who
+		}
+	}
+	if env.pushLogins == nil {
+		env.pushLogins = map[string]string{}
+	}
+	env.pushLogins[repo] = login
+	return login, nil
 }
 
 type pullRequest struct {
@@ -777,7 +839,7 @@ func (env *Env) refreshPR(t *task.Task) {
 	if t.PR == 0 || t.PRState == "merged" || t.Closed != "" {
 		return
 	}
-	out, err := env.gh(t, "pr", "view", strconv.Itoa(t.PR), "--json", "number,url,state")
+	out, err := env.ghIn(t.Repo, "pr", "view", strconv.Itoa(t.PR), "--json", "number,url,state")
 	var pr pullRequest
 	if err == nil {
 		err = json.Unmarshal([]byte(out), &pr)
@@ -842,16 +904,23 @@ func taskPR(env *Env, args []string) int {
 		} else if !ok {
 			return ExitInterrupted, errors.New("nothing was sent")
 		}
-		if _, err := env.slowGit("-C", t.Worktree, "push", "--quiet", "origin", "refs/heads/"+t.Branch+":refs/heads/"+t.Branch); err != nil {
+		if _, err := env.pushesAs(t.Repo); err != nil {
+			return ExitRefused, err
+		}
+		if out, err := env.slowGit("-C", t.Worktree, "push", "--quiet", "origin", "refs/heads/"+t.Branch+":refs/heads/"+t.Branch); err != nil {
+			// a check of the project's own that runs before a push says why on stdout
+			if why := lastLines(out, 12); why != "" {
+				err = fmt.Errorf("%w\n%s", err, why)
+			}
 			return ExitFailed, err
 		}
 		// opened before a crash
 		var open []pullRequest
-		if out, err := env.gh(t, "pr", "list", "--head", t.Branch, "--state", "open", "--json", "number,url,state"); err == nil {
+		if out, err := env.ghIn(t.Repo, "pr", "list", "--head", t.Branch, "--state", "open", "--json", "number,url,state"); err == nil {
 			_ = json.Unmarshal([]byte(out), &open)
 		}
 		if len(open) == 0 {
-			out, err := env.gh(t, "pr", "create", "--head", t.Branch, "--base", t.Base, "--title", name, "--body", text)
+			out, err := env.ghIn(t.Repo, "pr", "create", "--head", t.Branch, "--base", t.Base, "--title", name, "--body", text)
 			if err != nil {
 				return ExitFailed, fmt.Errorf("the branch was pushed, but the pull request was not opened: %w", err)
 			}

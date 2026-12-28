@@ -14,7 +14,8 @@ import (
 // a stand-in for claude and gh that keeps its sessions and calls in files
 const fakeTools = `#!/bin/sh
 D='DIR'; me=$(basename "$0")
-printf '%s|%s|%s\n' "$me" "$CLAUDE_CONFIG_DIR" "$*" >> "$D/calls"
+printf '%s|%s|%s\n' "$me" "$CLAUDE_CONFIG_DIR$GH_TOKEN" "$*" >> "$D/calls"
+case "$me $*" in "ssh "*git-receive-pack*) exec git-receive-pack 'REMOTE' ;; esac
 case "$me $1 $2" in
 "claude agents "*) cat "$D/sessions" ;;
 "claude --bg "*)
@@ -22,6 +23,9 @@ case "$me $1 $2" in
   printf '[{"id":"abc12345","pid":7,"kind":"background","cwd":"%s","name":"%s","status":"busy"}]' "$PWD" "$3" > "$D/sessions"
   echo "backgrounded · abc12345 · x" ;;
 "claude stop "*) sed -i 's/"pid":7,//' "$D/sessions" ;;
+"gh auth status") [ -f "$D/two" ] && echo '{"hosts":{"github.com":[{"login":"other","active":true},{"login":"me"}]}}' ;;
+"gh auth token") echo "token-of-$6" ;;
+"ssh -T "*) echo "Hi $(cat "$D/two")! You've successfully authenticated, but" >&2; exit 1 ;;
 "gh pr list") echo '[]' ;;
 "gh pr create") echo https://github.com/a/b/pull/12 ;;
 "gh pr view") echo '{"number":12,"url":"u","state":"MERGED"}' ;;
@@ -44,8 +48,8 @@ func newTaskBox(t *testing.T) *taskBox {
 		t.Setenv(k, v)
 	}
 	os.WriteFile(filepath.Join(sb, "home/.gitconfig"), []byte("[user]\nname=t\nemail=t@example.org\n"), 0o644)
-	for _, n := range []string{"claude", "gh"} {
-		os.WriteFile(filepath.Join(b.bin, n), []byte(strings.Replace(fakeTools, "DIR", b.bin, 1)), 0o755)
+	for _, n := range []string{"claude", "gh", "ssh"} {
+		os.WriteFile(filepath.Join(b.bin, n), []byte(strings.NewReplacer("'DIR'", b.bin, "REMOTE", filepath.Join(sb, "remote.git")).Replace(fakeTools)), 0o755)
 	}
 	b.sessions("[]")
 	t.Setenv("PATH", b.bin+":"+os.Getenv("PATH"))
@@ -255,6 +259,43 @@ func TestTaskAccountAndRetry(t *testing.T) {
 	b.do(ExitOK, "task", "new", "--project", b.api, "Again")
 	if c := b.calls(); !strings.Contains(c, "/.claude-personal|--bg") || strings.Contains(c, "claude||") {
 		t.Error(c)
+	}
+}
+
+// gh's active account is not the one git pushes as.
+func TestTaskPullRequestAccount(t *testing.T) {
+	b := newTaskBox(t)
+	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
+	os.WriteFile(filepath.Join(at, "one"), nil, 0o644)
+	b.git("-C", at, "add", "-A")
+	b.git("-C", at, "commit", "-qm", "one")
+	b.signal("one", "STATUS: done")
+	// main moves on, and is merged in
+	b.write("theirs", "x")
+	b.git("-C", b.api, "add", "-A")
+	b.git("-C", b.api, "commit", "-qm", "theirs")
+	b.git("-C", b.api, "push", "-q", "origin", "main")
+	b.git("-C", at, "merge", "-q", "--no-edit", "main")
+	if out := b.do(ExitOK, "task", "show", "one"); strings.Contains(out, "theirs") {
+		t.Error("main's own work is shown as the task's: " + out)
+	}
+
+	remote := filepath.Join(b.sb, "remote.git")
+	b.git("-C", b.api, "remote", "set-url", "origin", "git@github.com-me:me/api.git")
+	who := func(login string) { os.WriteFile(filepath.Join(b.bin, "two"), []byte(login), 0o644) }
+	who("stranger")
+	if out := b.do(ExitRefused, "task", "pr", "one", "--yes"); !strings.Contains(out, "pushes as stranger") {
+		t.Error(out)
+	}
+	who("me")
+	b.calls()
+	b.do(ExitOK, "task", "pr", "one", "--yes")
+	if c := b.calls(); !strings.Contains(c, "token-of-me|pr create") {
+		t.Error("not opened as the account that pushed: " + c)
+	}
+	if b.git("-C", remote, "rev-parse", "task/one") != b.git("-C", at, "rev-parse", "HEAD") {
+		t.Error("the branch was not pushed")
 	}
 }
 

@@ -373,10 +373,8 @@ func (env *Env) mergedPRs(place agent.Place, base string, commits []string) (map
 			fmt.Fprintf(&q, "c%d:object(oid:%q){...on Commit{associatedPullRequests(first:20){nodes{number merged baseRefName headRefOid}}}}", i, c)
 		}
 		q.WriteString("}}")
-		// -C: gh fills in {owner} and {repo} from the repository it runs in
-		argv := slices.Concat([]string{"-C", place.Repo}, env.cleanEnv(), []string{"GH_PROMPT_DISABLED=1", "gh", "api", "graphql",
-			"-F", "owner={owner}", "-F", "name={repo}", "-f", "query=" + q.String()})
-		out, err := env.Run.Output(env.Ctx, "env", argv...)
+		// gh fills in {owner} and {repo} from the repository it runs in
+		out, err := env.ghIn(place.Repo, "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", "query="+q.String())
 		if err != nil {
 			return nil, err
 		}
