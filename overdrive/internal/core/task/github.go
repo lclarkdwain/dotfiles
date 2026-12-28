@@ -102,6 +102,7 @@ type talkComment struct {
 	ID        int64
 	Who, Text string
 	URL       string
+	At        time.Time
 	Bot, Me   bool
 }
 type talkThread struct {
@@ -119,6 +120,38 @@ type Discussion struct {
 	Comments []talkComment
 }
 
+// answered are the keys of what others wrote before the owner's own latest words. An answer in a thread of the code
+// is only about that thread, so it does not count here.
+func (d Discussion) answered() (keys []string) {
+	var last time.Time
+	type entry struct {
+		key string
+		talkComment
+	}
+	var all []entry
+	for n, r := range d.Reviews {
+		if state := d.States[n]; r.Text != "" && state != "PENDING" && (r.Me || !r.Bot || state == "CHANGES_REQUESTED") {
+			all = append(all, entry{fmt.Sprintf("review:%d", r.ID), r})
+		}
+	}
+	for _, c := range d.Comments {
+		if c.Text != "" && !c.Bot {
+			all = append(all, entry{fmt.Sprintf("comment:%d", c.ID), c})
+		}
+	}
+	for _, e := range all {
+		if e.Me && e.At.After(last) {
+			last = e.At
+		}
+	}
+	for _, e := range all {
+		if !e.Me && e.At.Before(last) {
+			keys = append(keys, e.key)
+		}
+	}
+	return keys
+}
+
 const comment = `databaseId url body author{login __typename}`
 
 // PRQuery asks GitHub for everything at once.
@@ -128,7 +161,7 @@ func PRQuery(owner, repo string, number int) string {
 		`latestOpinionatedReviews(first:50){nodes{state author{login __typename}}} `+
 		`reviewRequests(first:50){nodes{requestedReviewer{... on User{login} ... on Bot{login} ... on Mannequin{login} ... on Team{name}}}} `+
 		`reviewThreads(last:100){nodes{id isResolved path line originalLine comments(last:50){nodes{`+comment+`}}}} `+
-		`reviews(last:50){nodes{state `+comment+`}} comments(last:50){nodes{isMinimized `+comment+`}} `+
+		`reviews(last:50){nodes{state submittedAt `+comment+`}} comments(last:50){nodes{isMinimized createdAt `+comment+`}} `+
 		`commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename `+
 		`... on CheckRun{name status conclusion detailsUrl startedAt completedAt checkSuite{workflowRun{workflow{name}}}} `+
 		`... on StatusContext{context state targetUrl createdAt}}}}}}}`+
@@ -161,6 +194,8 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 		DatabaseID  int64 `json:"databaseId"`
 		URL, Body   string
 		Author      *author
+		SubmittedAt time.Time // of a review
+		CreatedAt   time.Time // of a comment
 	}
 	var a struct {
 		Data struct {
@@ -213,7 +248,10 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 	}
 	me := a.Data.Viewer.Login
 	one := func(s said) talkComment {
-		c := talkComment{ID: s.DatabaseID, Who: "somebody", Text: visible(s.Body), URL: s.URL}
+		c := talkComment{ID: s.DatabaseID, Who: "somebody", Text: visible(s.Body), URL: s.URL, At: s.CreatedAt}
+		if c.At.IsZero() {
+			c.At = s.SubmittedAt
+		}
 		if s.Author != nil {
 			c.Who, c.Bot, c.Me = s.Author.Login, s.Author.Type == "Bot", s.Author.Login == me
 		}
@@ -403,6 +441,14 @@ func (w *Work) TakeGitHub(url string, g GitHub, talk Discussion, known bool, now
 		}
 		w.Heard = append(w.Heard, key)
 		return false
+	}
+	if w.CatchUp {
+		w.CatchUp, w.Skipped = false, 0
+		for _, key := range talk.answered() {
+			if !heard(key) {
+				w.Skipped++
+			}
+		}
 	}
 	for n, r := range talk.Reviews {
 		key, state := fmt.Sprintf("review:%d", r.ID), talk.States[n]

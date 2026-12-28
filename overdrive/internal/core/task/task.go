@@ -87,6 +87,7 @@ type Review struct {
 	Sent    string    `toml:"sent,omitempty"`           // what went back to the builder
 	Changes int       `toml:"changes,omitempty"`        // how many of the owner's it knows
 	Goal    string    `toml:"goal,omitempty,multiline"` // a work's, as the reviewer got it
+	Past    bool      `toml:"past,omitempty"`           // from before the task was a work's, whose agent does not hear of it
 }
 
 // End notes the time, once.

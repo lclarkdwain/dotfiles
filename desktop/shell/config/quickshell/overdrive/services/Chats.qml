@@ -181,8 +181,9 @@ Singleton {
     function putAway(id: string): void {
         Jobs.act("Putting the chat away", ["overdrive", "agent", "chat", "away", id]);
     }
+    // take: the open task it started that comes along
     // the chat goes on as a piece of work; one without a project starts it in project, with exactly text
-    function makeWork(c: var, project: string, text: string): void {
-        Tasks.run("chat:" + c.id, "Making it work", ["work", ...(c.repo ? [] : ["--project", Agents.project(project).path]), "--", c.id, ...(c.repo ? [] : [text])], "chat");
+    function makeWork(c: var, project: string, text: string, take = ""): void {
+        Tasks.run("chat:" + c.id, "Making it work", ["work", ...(take ? ["--take", take] : []), ...(c.repo ? [] : ["--project", Agents.project(project).path]), "--", c.id, ...(c.repo ? [] : [text])], "chat");
     }
 }
