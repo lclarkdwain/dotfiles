@@ -106,6 +106,29 @@ func TestAgentChat(t *testing.T) {
 		t.Errorf("%+v %v", all, bad)
 	}
 
+	// without a project: Claude as usual, on the account that is named
+	b.do(ExitOK, "chat", "new", "--account", "personal")
+	if d := configDir((*b.started)[len(*b.started)-1]); d != ".claude-personal" || strings.Contains(last(), "--permission-mode") || strings.Contains(last(), "--setting-sources") || !strings.Contains(last(), "--name overdrive chat ") {
+		t.Error(d, last())
+	}
+	if wd, _ := os.Getwd(); !strings.HasSuffix(wd, "/overdrive/chats/personal") {
+		t.Error(wd)
+	}
+	raw, _ = os.ReadFile(filepath.Join(chats, "chat/settings.json"))
+	if s := string(raw); !strings.Contains(s, "agent hook chat") || strings.Contains(s, "sandbox") || strings.Contains(s, "deny") || strings.Contains(s, "hook guard") || strings.Contains(s, "GIT_CONFIG") {
+		t.Error(s)
+	}
+	b.chatHook("chat", map[string]string{"hook_event_name": "UserPromptSubmit", "session_id": "g-1", "prompt": "What is a monad?"})
+	if v := b.chatList(); v[0].Title != "What is a monad?" || v[0].Project != "" || v[0].Repo != "" || v[0].Account != "personal" {
+		t.Errorf("%+v", v[0])
+	}
+	b.do(ExitOK, "chat", "open", "chat")
+	if !strings.Contains(last(), "--resume g-1") {
+		t.Error(last())
+	}
+	b.do(ExitUsage, "chat", "new", "--account", "nobody")
+	b.do(ExitUsage, "chat", "new", "--account", "work", "--project", b.api)
+
 	b.do(ExitFailed, "chat", "new", "--project", filepath.Join(b.sb, "home"))
 	b.write(".claude/settings.json", `{"sandbox":{"excludedCommands":["git"]}}`)
 	b.do(ExitRefused, "chat", "new", "--project", b.api)

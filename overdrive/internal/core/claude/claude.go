@@ -91,26 +91,12 @@ type Rules struct {
 // Settings is the bot's whole settings file. The shared file is merged in, as what Claude Code does
 // with --settings given twice is not documented.
 func Settings(r Rules) ([]byte, error) {
-	all := map[string]any{}
-	if r.Shared != "" {
-		b, err := os.ReadFile(r.Shared)
-		if err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(b, &all); err != nil {
-			return nil, fmt.Errorf("%s: %w", r.Shared, err)
-		}
-	}
-	hook := func(command string) map[string]any {
-		return map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command}}}
-	}
-	hooks := map[string]any{}
-	for _, s := range signals {
-		hooks[s] = []any{hook(r.Signal)}
+	all, err := listen(r)
+	if err != nil {
+		return nil, err
 	}
 	guard := hook(r.Guard)
 	guard["matcher"] = "Bash"
-	hooks["PreToolUse"] = []any{guard}
 
 	// rules match a command's text, and RTK rewrites it first: the guard and the push setting are
 	// what holds
@@ -122,7 +108,7 @@ func Settings(r Rules) ([]byte, error) {
 		deny = append(deny, d)
 	}
 	merge(all, map[string]any{
-		"hooks":       hooks,
+		"hooks":       map[string]any{"PreToolUse": []any{guard}},
 		"permissions": map[string]any{"deny": deny},
 		// every push goes to an address that does not exist
 		"env": map[string]any{
@@ -140,14 +126,46 @@ func Settings(r Rules) ([]byte, error) {
 	if len(r.Allow) > 0 {
 		merge(all, map[string]any{"permissions": map[string]any{"allow": r.Allow}})
 	}
+	return json.MarshalIndent(all, "", "  ")
+}
+
+// Listening is the settings of a chat that is held back in nothing: only Shared, Signal and Hello count.
+func Listening(r Rules) ([]byte, error) {
+	all, err := listen(r)
+	if err != nil {
+		return nil, err
+	}
+	return json.MarshalIndent(all, "", "  ")
+}
+
+func hook(command string) map[string]any {
+	return map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command}}}
+}
+
+func listen(r Rules) (map[string]any, error) {
+	all := map[string]any{}
+	if r.Shared != "" {
+		b, err := os.ReadFile(r.Shared)
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(b, &all); err != nil {
+			return nil, fmt.Errorf("%s: %w", r.Shared, err)
+		}
+	}
+	hooks := map[string]any{}
+	for _, s := range signals {
+		hooks[s] = []any{hook(r.Signal)}
+	}
 	if r.Hello != "" {
 		say, err := json.Marshal(map[string]string{"systemMessage": r.Hello})
 		if err != nil {
 			return nil, err
 		}
-		merge(all, map[string]any{"hooks": map[string]any{"SessionStart": []any{hook("printf %s '" + strings.ReplaceAll(string(say), "'", `'\''`) + "'")}}})
+		hooks["SessionStart"] = []any{hook("printf %s '" + strings.ReplaceAll(string(say), "'", `'\''`) + "'")}
 	}
-	return json.MarshalIndent(all, "", "  ")
+	merge(all, map[string]any{"hooks": hooks})
+	return all, nil
 }
 
 // WayOut names the commands a project's own settings let out of the sandbox: lists from several

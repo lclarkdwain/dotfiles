@@ -4,15 +4,18 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"overdrive/internal/core/agent"
 	"overdrive/internal/core/claude"
+	"overdrive/internal/core/fsops"
 	"overdrive/internal/core/task"
 )
 
@@ -33,7 +36,7 @@ func (env *Env) chats() task.Chats {
 type chatView struct {
 	task.Chat
 	Title   string    `json:"title"`
-	Project string    `json:"project"` // its path as in agents.toml; "" when that is gone
+	Project string    `json:"project"` // its path as in agents.toml; "" without one, or when that is gone
 	Used    time.Time `json:"used"`
 	Open    bool      `json:"open"` // in a terminal now
 	Task    string    `json:"task,omitempty"`
@@ -61,14 +64,18 @@ func chatList(env *Env, args []string) int {
 			continue
 		}
 		v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Open: env.isOpen(env.chats().Settings(ch.ID))}
-		if i := env.projectAt(c, ch.Repo); i >= 0 {
+		if i := env.projectAt(c, ch.Repo); ch.Repo != "" && i >= 0 {
 			v.Project = c.Projects[i].Path
 		}
 		views = append(views, v)
 	}
 	slices.SortStableFunc(views, func(a, b chatView) int { return b.Used.Compare(a.Used) })
 	for _, v := range views {
-		o.Printf("%s\n  %s\n", v.Title, o.paint(dim, v.ID+"  "+filepath.Base(v.Repo)+"  "+v.Account))
+		where := "no project"
+		if v.Repo != "" {
+			where = filepath.Base(v.Repo)
+		}
+		o.Printf("%s\n  %s\n", v.Title, o.paint(dim, v.ID+"  "+where+"  "+v.Account))
 	}
 	if len(views) == 0 {
 		o.Printf("no chats\n")
@@ -93,14 +100,27 @@ func chatNew(env *Env, args []string) int {
 	fl := env.Flags("agent chat new")
 	mark := fl.Bool("mark", false, "show the account in the terminal, as agent run does")
 	dir := fl.String("project", ".", "a folder in the project")
+	account := fl.String("account", "", "a chat without a project, on this account")
 	if code, ok := Parse(fl, args); !ok {
 		return code
 	}
-	if fl.NArg() > 0 || env.Out.JSON() {
-		return env.agentUsage("chat new [--project DIR]")
+	given := map[string]bool{}
+	fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if fl.NArg() > 0 || env.Out.JSON() || given["project"] && given["account"] {
+		return env.agentUsage("chat new [--project DIR | --account NAME]")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
+	}
+	if given["account"] {
+		c, err := env.agentConfig()
+		if err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+		if _, ok := c.Accounts[*account]; !ok {
+			return env.taskFail(ExitUsage, fmt.Errorf("no account named %q (%s)", *account, strings.Join(c.Names(), ", ")))
+		}
+		return env.startChat(c, task.Chat{Account: *account}, *mark)
 	}
 	c, place, err := env.repoAt(*dir)
 	if err != nil {
@@ -113,11 +133,15 @@ func chatNew(env *Env, args []string) int {
 	if a.Account == "" {
 		return env.taskFail(ExitRefused, fmt.Errorf("no account for this project: %s", a.Why))
 	}
-	ch := task.Chat{Repo: place.Repo, Account: a.Account, Created: time.Now().Truncate(time.Second)}
+	return env.startChat(c, task.Chat{Repo: place.Repo, Account: a.Account}, *mark)
+}
+
+func (env *Env) startChat(c *agent.Config, ch task.Chat, mark bool) int {
+	ch.Created = time.Now().Truncate(time.Second)
 	if err := env.chats().New(&ch); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	return env.openChat(c, ch, *mark)
+	return env.openChat(c, ch, mark)
 }
 
 func chatOpen(env *Env, args []string) int {
@@ -161,21 +185,34 @@ func (env *Env) openChat(c *agent.Config, ch task.Chat, mark bool) int {
 		return env.taskFail(ExitFailed, err)
 	}
 	r.Signal = shellQuote(self) + " agent hook chat " + shellQuote(env.chats().Dir(ch.ID))
+	sig, _ := env.chats().Signal(ch.ID)
+	settings, name := env.chats().Settings(ch.ID), "overdrive "+ch.ID
+	if ch.Repo == "" {
+		return env.openTalk(c, ch.Account, r, settings, sig.Session, mark, name)
+	}
 	r.Hello = fmt.Sprintf("Ask anything about %s. This chat can't change files. To build something, say: make it a task.", filepath.Base(ch.Repo))
 	r.Allow = []any{"WebSearch", "WebFetch"}
 	env.readOnly(&r, ch.Repo)
-	sig, _ := env.chats().Signal(ch.ID)
-	return env.openReader(c, at, "chat", r, env.chats().Settings(ch.ID), sig.Session, mark, "--name", "overdrive "+ch.ID)
+	return env.openReader(c, at, "chat", r, settings, sig.Session, mark, "--name", name)
+}
+
+// openTalk becomes Claude Code as it is on the account. All such chats share a folder, as Claude Code asks
+// about every new one whether it is trusted; not across accounts, as the files are not for the other.
+func (env *Env) openTalk(c *agent.Config, account string, r claude.Rules, settings, session string, mark bool, name string) int {
+	r.Hello = "Ask anything. This is Claude as usual, on the account " + account + ". To build something in a project, say: make it a task."
+	dir := filepath.Join(env.Roots.Data, "overdrive", "chats", account)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	b, err := claude.Listening(r)
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	return env.becomeChat(c, account, dir, settings, b, session, mark, "--name", name, "--append-system-prompt", task.Talk())
 }
 
 // openReader becomes a chat that can change nothing, in the task's main folder. It runs only while its terminal is open.
 func (env *Env) openReader(c *agent.Config, t *task.Task, role string, r claude.Rules, settings, session string, mark bool, argv ...string) int {
-	if c.ClaudeFolder(t.Account, env.Roots.Home) == "" {
-		return env.taskFail(ExitRefused, fmt.Errorf("the account %s has no Claude Code login", t.Account))
-	}
-	if env.isOpen(settings) {
-		return env.taskFail(ExitRefused, errors.New("this chat is open in another terminal"))
-	}
 	if err := noWayOut(t); err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
@@ -183,22 +220,38 @@ func (env *Env) openReader(c *agent.Config, t *task.Task, role string, r claude.
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	if err := writeRules(r, settings); err != nil {
+	b, err := claude.Settings(r)
+	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	argv = append(argv, "--settings", settings, "--setting-sources", "project,local", "--permission-mode", bot.Mode, "--append-system-prompt", bot.Role)
+	argv = append(argv, "--setting-sources", "project,local", "--permission-mode", bot.Mode, "--append-system-prompt", bot.Role)
 	if bot.Model != "" {
 		argv = append(argv, "--model", bot.Model)
 	}
+	return env.becomeChat(c, t.Account, t.Repo, settings, b, session, mark, argv...)
+}
+
+// becomeChat replaces this process with a chat that is not open yet: session, or a new one.
+func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules []byte, session string, mark bool, argv ...string) int {
+	if c.ClaudeFolder(account, env.Roots.Home) == "" {
+		return env.taskFail(ExitRefused, fmt.Errorf("the account %s has no Claude Code login", account))
+	}
+	if env.isOpen(settings) {
+		return env.taskFail(ExitRefused, errors.New("this chat is open in another terminal"))
+	}
+	if err := fsops.WriteFile(settings, rules, 0o600); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	argv = append(argv, "--settings", settings)
 	if session != "" {
 		argv = append(argv, "--resume", session)
 	}
-	environ, _ := c.Environ(os.Environ(), t.Account, env.Roots.Home)
+	environ, _ := c.Environ(os.Environ(), account, env.Roots.Home)
 	if mark && isTerminal(env.Stderr) {
-		fmt.Fprint(env.Stderr, terminalMark(t.Account, c.Accounts[t.Account].Background, os.Getenv("TERM_PROGRAM")))
+		fmt.Fprint(env.Stderr, terminalMark(account, c.Accounts[account].Background, os.Getenv("TERM_PROGRAM")))
 	}
 	// Claude Code finds a chat again only from the folder it was in
-	if err := os.Chdir(t.Repo); err != nil {
+	if err := os.Chdir(dir); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
 	if err := execClaude(argv, environ); err != nil {

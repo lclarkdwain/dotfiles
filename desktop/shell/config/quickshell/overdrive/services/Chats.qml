@@ -1,5 +1,5 @@
 pragma Singleton
-// Chats about a project in which nothing is built (ADR 0026). Reads and writes only through `overdrive agent chat`
+// Chats about a project in which nothing is built, and those without one (ADR 0026). Reads and writes only through `overdrive agent chat`
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -61,6 +61,9 @@ Singleton {
     function start(project: string): void {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", "--project", Agents.project(project).path]);
     }
+    function startOn(account: string): void {
+        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", "--account", account]);
+    }
     function resume(id: string): void {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "open", "--mark", id]);
     }
@@ -71,6 +74,7 @@ Singleton {
     function makeTask(c: var): void {
         if (!Tasks.goal.includes(c.task))
             Tasks.goal = c.task + (Tasks.goal.trim() ? "\n\n" + Tasks.goal : "");
+        // without a project, the form asks for one
         Tasks.project = c.project;
         Tasks.worktree = "";
         Tasks.after = "";

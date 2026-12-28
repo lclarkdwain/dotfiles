@@ -11,7 +11,7 @@ Singleton {
     id: root
 
     property bool open: false
-    // "accounts", "add", "new", "project:" and its path, "task:" and its id, or "chat:" and its id
+    // "accounts", "add", "new", "newchat", "project:" and its path, "task:" and its id, or "chat:" and its id
     property string page: "new"
 
     // what `agent list` says: { accounts, folders, projects, uses }
@@ -34,12 +34,15 @@ Singleton {
     readonly property var calm: Tasks.list.filter(t => t.closed ? "task:" + t.id === closedOne : !t.needs_you)
 
     function chatPage(c: var): var {
-        return { id: "chat:" + c.id, file: "AgentChatPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: c.repo ? Redact.mask(c.repo.split("/").pop().toUpperCase()) : "", tone: c.open ? Theme.accent : Theme.muted,
-            sub: Redact.mask((c.repo ?? "").split("/").pop() + " / chat"), words: "" };
+        return { id: "chat:" + c.id, file: "AgentChatPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: c.task ? "WROTE A TASK" : c.repo ? Redact.mask(c.repo.split("/").pop().toUpperCase()) : c.account.toUpperCase(), tone: c.open ? Theme.accent : Theme.muted,
+            sub: Redact.mask((c.repo.split("/").pop() || c.account + " account") + " / chat"), words: "" };
     }
 
     readonly property var groups: [
-        { name: "", pages: projects.length ? [{ id: "new", file: "AgentNewPage", name: "NEW TASK", code: "+", sub: "", words: "start bot builder" }] : [] },
+        { name: "", pages: [
+            ...(projects.length ? [{ id: "new", file: "AgentNewPage", name: "NEW TASK", code: "+", sub: "", words: "start bot builder" }] : []),
+            ...(accounts.length ? [{ id: "newchat", file: "AgentNewChatPage", name: "NEW CHAT", code: "+", sub: "", words: "ask question claude" }] : [])
+        ] },
         { name: "NEEDS YOU", tone: Theme.head, pages: Tasks.waiting.map(taskPage) },
         { name: "PROJECTS", pages: projects.reduce((all, p, i) => all.concat([{
             id: "project:" + p.path, file: "AgentProjectPage", name: Redact.mask(p.name.toUpperCase()), code: String(i + 1).padStart(2, "0"),

@@ -1,4 +1,4 @@
-// One chat about a project: open it again, make a task of what it settled, or put it away
+// One chat: open it again, make a task of what it settled, or put it away
 import QtQuick
 import qs.components
 import qs.services
@@ -10,6 +10,7 @@ Page {
 
     readonly property var chat: Chats.find(Agents.page.replace(/^chat:/, ""))
     readonly property string task: chat?.task ?? ""
+    readonly property string can: chat?.repo ? " It can read the project, but not change it." : ""
     toast: Chats.error
     toastBad: true
     Component.onCompleted: Chats.load()
@@ -21,7 +22,7 @@ Page {
         Txt {
             width: parent.width
             wrapMode: Text.Wrap
-            text: root.chat?.open ? "Go on in its terminal. It can read the project, but not change it." : "It goes on where you left it. It can read the project, but not change it."
+            text: root.chat?.open ? "Go on in its terminal." + root.can : "It goes on where you left it." + root.can
         }
         Flow {
             width: parent.width
@@ -34,7 +35,7 @@ Page {
                 onClicked: {
                     const to = root.chat.project;
                     Chats.putAway(root.chat.id);
-                    Agents.page = to ? "project:" + to : "new";
+                    Agents.page = to ? "project:" + to : "newchat";
                 }
             }
         }
@@ -52,8 +53,8 @@ Page {
             visible: root.task !== ""
             topPadding: Tokens.s3
             spacing: Tokens.s4
-            Button { text: "MAKE IT A TASK…"; primary: true; enabled: !!root.chat?.project; onClicked: Chats.makeTask(root.chat) }
-            Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.chat?.project ? "YOU CAN CHANGE IT BEFORE IT STARTS" : "ITS PROJECT IS NOT IN OVERDRIVE ANY MORE" }
+            Button { text: "MAKE IT A TASK…"; primary: true; enabled: root.can === "" || !!root.chat.project; onClicked: Chats.makeTask(root.chat) }
+            Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.can === "" ? "YOU PICK THE PROJECT, AND CAN CHANGE THE TEXT BEFORE IT STARTS" : root.chat.project ? "YOU CAN CHANGE IT BEFORE IT STARTS" : "ITS PROJECT IS NOT IN OVERDRIVE ANY MORE" }
         }
     }
 }
