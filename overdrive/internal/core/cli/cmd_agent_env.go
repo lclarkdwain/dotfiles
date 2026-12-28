@@ -79,7 +79,7 @@ func (env *Env) loadEnv(ctx context.Context, c *agent.Config, t *task.Task) (e p
 	}
 	if i := env.projectAt(c, t.Repo); i >= 0 && c.Projects[i].Env != "" && ctx.Err() == nil {
 		if got, err := read(envLimit, "sh", "-c", c.Projects[i].Env+` "$@"`, "sh", "/bin/sh", "-c", printEnv); err != nil {
-			problems = append(problems, fmt.Errorf("the project's env command %w", err))
+			problems = append(problems, fmt.Errorf("the project's env command %w (to see why, run it in %s with the word true after it)", err, agent.Short(t.Worktree, env.Roots.Home)))
 		} else {
 			e.vars = nil
 			for k, v := range got {
@@ -274,8 +274,10 @@ func (env *Env) checkTools(c *agent.Config, t *task.Task, warned bool) error {
 var (
 	commandWord = regexp.MustCompile(`^[A-Za-z0-9][\w.+-]*$`)
 	assignment  = regexp.MustCompile("^[A-Za-z_]\\w*=[^\\s\"'$`(]*\\s+")
-	function    = regexp.MustCompile(`^(?:function\s+)?([\w-]+)\s*\(\)`)
-	blockEnds   = map[string]string{"if": "fi", "case": "esac", "for": "done", "while": "done", "until": "done"}
+	// what a sourced file or eval brings, such as nvm's function, cannot be known
+	brings    = regexp.MustCompile(`(?:^|[;&|{(]\s*|\b(?:then|do|else)\s+)\\?(?:\.|source|eval)\s`)
+	function  = regexp.MustCompile(`^(?:function\s+)?([\w-]+)\s*\(\)`)
+	blockEnds = map[string]string{"if": "fi", "case": "esac", "for": "done", "while": "done", "until": "done"}
 	// builtins that never need a program, and words that only shape a script
 	builtins = strings.Fields("alias bg break builtin cd command continue declare echo else eval exit export false fg getopts hash jobs let local popd printf pushd pwd read readonly return set shift shopt source test then time times trap true type typeset ulimit umask unalias unset wait")
 )
@@ -304,6 +306,10 @@ func hookCommands(script string) (names []string) {
 	own, until, goesOn := []string{}, "", false
 	for _, raw := range lines {
 		l := strings.TrimSpace(raw)
+		// the old husky's own file brings no commands
+		if !strings.HasPrefix(l, "#") && (strings.Contains(l, "PATH=") || brings.MatchString(l) && !strings.Contains(l, "husky.sh")) {
+			return names
+		}
 		if until != "" {
 			if raw == until || strings.HasPrefix(raw, until+" ") || strings.HasPrefix(raw, until+";") {
 				until = ""
@@ -329,8 +335,8 @@ func hookCommands(script string) (names []string) {
 			}
 			continue
 		}
-		// from here on the lines may be text, or run with another PATH
-		if strings.Contains(l, "<<") || strings.Contains(l, "PATH=") || strings.Count(l, `"`)%2 != 0 || strings.Count(l, "'")%2 != 0 || l[0] == '{' || l[0] == '(' {
+		// from here on the lines may be text
+		if strings.Contains(l, "<<") || strings.Count(l, `"`)%2 != 0 || strings.Count(l, "'")%2 != 0 || l[0] == '{' || l[0] == '(' {
 			return names
 		}
 		if _, or, ok := strings.Cut(l, "||"); ok {

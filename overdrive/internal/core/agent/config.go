@@ -56,7 +56,8 @@ type Project struct {
 	// Setup is a shell command a task's new worktree starts with, such as an install.
 	Setup string `toml:"setup,omitempty" json:"setup,omitempty"`
 	// Env is a command that runs the command after it in the project's environment, such as
-	// `direnv exec .`, for what the owner's shell does not put on PATH.
+	// `direnv allow . && direnv exec .`, for what the owner's shell does not put on PATH. Every task has
+	// a new folder, which direnv does not know yet.
 	Env string `toml:"env,omitempty" json:"env,omitempty"`
 	// Check is a shell command that tests a task's work together with a newer main branch, before a merge
 	// without a pull request.

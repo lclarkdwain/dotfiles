@@ -886,7 +886,7 @@ func agentProject(env *Env, args []string) int {
 			return fmt.Sprintf("forgot the project %s; its files stay, and it follows its folder again", gone.Path), nil
 		})
 	}
-	return env.agentUsage("project add DIR [--account NAME] | project setup DIR COMMAND | project check DIR COMMAND | project env DIR COMMAND (one that runs another, such as `direnv exec .`) | project merge DIR on|off | project remove DIR")
+	return env.agentUsage("project add DIR [--account NAME] | project setup DIR COMMAND | project check DIR COMMAND | project env DIR COMMAND (one that runs another, such as `direnv allow . && direnv exec .`) | project merge DIR on|off | project remove DIR")
 }
 
 // agentSettings names the Claude Code settings file every account gets on top of its own.

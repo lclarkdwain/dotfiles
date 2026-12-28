@@ -171,11 +171,12 @@ func TestEnvCommand(t *testing.T) {
 	b.do(ExitOK, "project", "env", b.api, wrap)
 	os.WriteFile(filepath.Join(b.bin, "blocked"), nil, 0o644)
 	out := b.do(ExitFailed, "task", "pr", "one", "--yes")
-	contains(t, out, "warning: the project's environment did not load", "env command stopped with exit code 1", "needs mytool")
+	contains(t, out, "warning: the project's environment did not load", "env command stopped with exit code 1", "to see why, run it in ~/company/.worktrees/api/one", "needs mytool")
 	if strings.Contains(out, "hush-hush") || b.sent() {
 		t.Error(out)
 	}
-	os.Remove(filepath.Join(b.bin, "blocked"))
+	// as with direnv, which has to be allowed in every new folder
+	b.do(ExitOK, "project", "env", b.api, "rm '"+b.bin+"/blocked' && "+wrap)
 	if out := b.do(ExitOK, "task", "pr", "one", "--yes"); strings.Contains(out, "warning") || !b.sent() {
 		t.Error(out)
 	}
@@ -251,20 +252,26 @@ func TestHuskyHook(t *testing.T) {
 func TestHookCommands(t *testing.T) {
 	for script, want := range map[string]string{
 		"#!/bin/sh\nset -eu\ncd \"$(git rev-parse --show-toplevel)\"\nunset $(x)\ngo vet ./...\nexec tool a": "go tool",
-		"pnpm exec lint-staged\n":                              "pnpm",
-		"#!/usr/bin/env node\nrun it":                          "node",
-		"#!/usr/bin/env bash\nA=1 B=x tool && other":           "bash tool",
-		"#!/usr/bin/python\nimport os":                         "",
-		"if has a; then\n  a\nfi\nb":                           "b",
-		"if a; then b; fi\nc":                                  "c",
-		"f() {\n  x\n}\ng() { y; }\nf\ng\nz":                   "z",
-		"a || true\nb || exit 1\nc || {\n  echo no\n}\nd |\ne": "b c d",
-		"a \\\n  b\nc":                                         "a c",
-		"a\nPATH=/x:$PATH\nb":                                  "a",
-		"a\ncat <<X\nb\nX":                                     "a",
-		"echo 'one\ntwo three'":                                "",
-		"[ -n \"$CI\" ] && exit 0\n./x\n$TOOL y\n. ./h\nq":     "q",
-		"\x7fELF\x00\nx":                                       "",
+		"pnpm exec lint-staged\n":                                           "pnpm",
+		"#!/usr/bin/env node\nrun it":                                       "node",
+		"#!/usr/bin/env bash\nA=1 B=x tool && other":                        "bash tool",
+		"#!/usr/bin/python\nimport os":                                      "",
+		"if has a; then\n  a\nfi\nb":                                        "b",
+		"if a; then b; fi\nc":                                               "c",
+		"f() {\n  x\n}\ng() { y; }\nf\ng\nz":                                "z",
+		"a || true\nb || exit 1\nc || {\n  echo no\n}\nd |\ne":              "b c d",
+		"a \\\n  b\nc":                                                      "a c",
+		"a\nPATH=/x:$PATH\nb":                                               "a",
+		"a\ncat <<X\nb\nX":                                                  "a",
+		"echo 'one\ntwo three'":                                             "",
+		"[ -n \"$CI\" ] && exit 0\n./x\n$TOOL y\nq":                         "q",
+		"a\n. \"$NVM_DIR/nvm.sh\"\nnvm use\nb":                              "a",
+		"a\n[ -s \"$NVM_DIR/nvm.sh\" ] && \\. \"$NVM_DIR/nvm.sh\"\nnvm use": "a",
+		"if [ -s x ]; then\n  . x\nfi\nnvm use":                             "",
+		"a\neval \"$(fnm env)\"\nb":                                         "a",
+		"git add . && x\nb":                                                 "git b",
+		". \"$(dirname -- \"$0\")/_/husky.sh\"\n\npnpm test":                "pnpm",
+		"\x7fELF\x00\nx":                                                    "",
 	} {
 		if got := strings.Join(hookCommands(script), " "); got != want {
 			t.Errorf("%q: %q, want %q", script, got, want)
