@@ -604,7 +604,7 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 		if now := t.WithReview(v.State, v.Review.State, sig, rs); now != v.State {
 			v.State, v.Since = now, cmp.Or(rs.Time, t.Review.Started)
 		}
-		if t.Work {
+		if t.Work && !t.Review.Past {
 			w, _ := env.chats().Work(t.Chat)
 			v.State = task.Handing(v.State, w, sig, rs, time.Now())
 		}

@@ -497,6 +497,7 @@ Page {
                 Fact { visible: root.hub?.clash === true; name: "MERGE"; text: "Clashes with " + (root.task?.base ?? ""); warns: true }
                 Fact { visible: root.hub?.draft === true; name: "STATE"; text: "Draft" }
                 Fact { visible: root.unsent.length > 0; name: "ONLY HERE"; text: root.unsent.join(", "); warns: true }
+                Txt { visible: (root.report.skipped ?? 0) > 0; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.report.skipped === 1 ? "One earlier comment counts as answered, as you wrote after it" : root.report.skipped + " earlier comments count as answered, as you wrote after them" }
                 Txt { role: "caption"; text: root.hub ? "LAST LOOK: " + Agents.ago(root.hub.read) : "" }
             }
             SettingsSection {

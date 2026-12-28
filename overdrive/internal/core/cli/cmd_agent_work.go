@@ -252,6 +252,10 @@ func (env *Env) workPlace(chat string) string {
 	case t.Step != task.Ready:
 		return "Your task is not set up yet: overdrive agent work task again."
 	}
+	return placeOf(t)
+}
+
+func placeOf(t *task.Task) string {
 	place := "Your task's folder: " + t.Worktree + "\nIts branch: " + t.Branch + ", which goes into " + t.Base
 	if t.PR > 0 {
 		place += "\nIts pull request is " + t.PRState + ": " + t.URL

@@ -39,8 +39,11 @@ type Work struct {
 	Wants     []Want     `json:"wants,omitempty"`   // separate agents it suggests
 	Start     string     `json:"start,omitempty"`   // the first message of an agent that was not started yet
 	Adopt     string     `json:"adopt,omitempty"`   // the worktree its first task goes on in
-	Woken     time.Time  `json:"woken,omitzero"`    // when Overdrive last told it to go on
-	Unheard   bool       `json:"unheard,omitempty"` // it could not be told, as its chat was open in a terminal
+	// it took over a pull request that was there before: the first look tells what is new, and how much was answered already
+	CatchUp bool      `json:"catch_up,omitempty"`
+	Skipped int       `json:"skipped,omitempty"`
+	Woken   time.Time `json:"woken,omitzero"`    // when Overdrive last told it to go on
+	Unheard bool      `json:"unheard,omitempty"` // it could not be told, as its chat was open in a terminal
 	// Waits says that Overdrive starts it later: Queued until fewer others work, Limited until the plan has room again
 	Waits State     `json:"waits,omitempty"`
 	Since time.Time `json:"waits_since,omitzero"`
