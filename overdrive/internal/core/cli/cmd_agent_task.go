@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -266,6 +267,11 @@ func taskNew(env *Env, args []string) int {
 	if env.Out.JSON() {
 		env.event("created", "%s", t.ID)
 	}
+	if *in != "" {
+		if err := env.checkTools(c, &t, false); err != nil {
+			return env.taskFail(ExitInterrupted, err)
+		}
+	}
 	return env.finishStart(c, &t)
 }
 
@@ -455,13 +461,23 @@ func (env *Env) copyIncluded(t *task.Task) error {
 func (env *Env) setupWorktree(c *agent.Config, t *task.Task) error {
 	i := env.projectAt(c, t.Repo)
 	if i < 0 || c.Projects[i].Setup == "" {
-		return nil
+		return env.checkTools(c, t, false)
 	}
+	e, err := env.interruptible(c, t)
+	if err != nil {
+		return err
+	}
+	env.warnEnv(e, "the setup")
 	argv := slices.Concat([]string{"-C", t.Worktree}, env.cleanEnv(), []string{"sh", "-c", c.Projects[i].Setup})
-	if out, err := slowRunner().Output(env.Ctx, "env", argv...); err != nil {
-		return fmt.Errorf("%s: %w\n%s", c.Projects[i].Setup, err, lastLines(out, 5))
+	if out, err := e.output(env.Ctx, argv...); err != nil {
+		err = fmt.Errorf("%s: %w\n%s", c.Projects[i].Setup, err, lastLines(out, 5))
+		if e.problem != nil {
+			err = fmt.Errorf("%w\nthe project's environment did not load: %s", err, e.why())
+		}
+		return err
 	}
-	return nil
+	// read again, as the setup may have changed it or put the hook there
+	return env.checkTools(c, t, e.problem != nil)
 }
 
 func count(n int, what string) string {
@@ -1060,20 +1076,19 @@ func resting(d taskDetail) (int, error) {
 var urlNumber = regexp.MustCompile(`https?://\S+/pull/([0-9]+)`)
 
 // pushBranch brings the task's branch to the remote as it is here.
-func (env *Env) pushBranch(t *task.Task) (int, error) {
+func (env *Env) pushBranch(c *agent.Config, t *task.Task) (int, error) {
 	if _, err := env.pushesAs(t.Repo); err != nil {
 		return ExitRefused, err
 	}
-	out, err := env.slowGit("-C", t.Worktree, "push", "--quiet", "origin", "refs/heads/"+t.Branch+":refs/heads/"+t.Branch)
-	// a check of the project's own that runs before a push says why on stdout
-	if why := lastLines(out, 12); err != nil && why != "" {
-		err = fmt.Errorf("%w\n%s", err, why)
+	err := env.pushWorktree(c, t, "refs/heads/"+t.Branch+":refs/heads/"+t.Branch)
+	if errors.Is(err, context.Canceled) {
+		return ExitInterrupted, err
 	}
 	return ExitFailed, err
 }
 
 // sendMore brings later commits to the pull request that is open.
-func (env *Env) sendMore(t *task.Task, d taskDetail) (int, error) {
+func (env *Env) sendMore(c *agent.Config, t *task.Task, d taskDetail) (int, error) {
 	if code, err := resting(d); err != nil {
 		return code, err
 	}
@@ -1094,7 +1109,7 @@ func (env *Env) sendMore(t *task.Task, d taskDetail) (int, error) {
 	} else if !ok {
 		return ExitInterrupted, errors.New("nothing was sent")
 	}
-	if code, err := env.pushBranch(t); err != nil {
+	if code, err := env.pushBranch(c, t); err != nil {
 		return code, err
 	}
 	o.Printf("pushed %s to %s\n", what, t.URL)
@@ -1121,7 +1136,7 @@ func taskPR(env *Env, args []string) int {
 			if *title != "" || *body != "" {
 				return ExitRefused, fmt.Errorf("it has a pull request already; change its title and text there: %s", t.URL)
 			}
-			return env.sendMore(t, d)
+			return env.sendMore(c, t, d)
 		}
 		if code, err := unready(d); err != nil {
 			return code, err
@@ -1145,7 +1160,7 @@ func taskPR(env *Env, args []string) int {
 		} else if !ok {
 			return ExitInterrupted, errors.New("nothing was sent")
 		}
-		if code, err := env.pushBranch(t); err != nil {
+		if code, err := env.pushBranch(c, t); err != nil {
 			return code, err
 		}
 		// opened before a crash

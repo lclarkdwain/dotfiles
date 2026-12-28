@@ -75,6 +75,9 @@ func newTaskBox(t *testing.T) *taskBox {
 	lookPath = func(name string) (string, error) { return name, nil } // the sandbox's programs
 	t.Cleanup(func() { stopRest, lookPath = rest, look })
 	t.Setenv("PATH", b.bin+":"+os.Getenv("PATH"))
+	// the owner's shell: a test says what it does in rc
+	os.WriteFile(filepath.Join(b.bin, "myshell"), []byte("#!/bin/sh\necho x >> '"+b.bin+"/shells'\n[ -f '"+b.bin+"/rc' ] && . '"+b.bin+"/rc'\neval \"$2\"\n"), 0o755)
+	t.Setenv("SHELL", filepath.Join(b.bin, "myshell"))
 	remote := filepath.Join(sb, "remote.git")
 	b.git("init", "-q", "--bare", "-b", "main", remote)
 	b.git("init", "-q", "-b", "main", b.api)

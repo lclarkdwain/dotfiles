@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -48,6 +49,9 @@ func (e *ExitError) Error() string {
 // Exec runs real commands, each bounded by Timeout.
 type Exec struct {
 	Timeout time.Duration
+	// Session runs the command away from the terminal, which an interactive shell would take over, and
+	// stops everything it started when its time is up.
+	Session bool
 }
 
 func (e Exec) Output(ctx context.Context, name string, args ...string) (string, error) {
@@ -64,6 +68,10 @@ func (e Exec) OutputEnv(ctx context.Context, env []string, name string, args ...
 	cmd := exec.CommandContext(ctx, name, args...)
 	if env != nil {
 		cmd.Env = append(os.Environ(), env...)
+	}
+	if e.Session {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	}
 	// a child left holding the output pipes must not keep Output waiting past the timeout
 	cmd.WaitDelay = 2 * time.Second
