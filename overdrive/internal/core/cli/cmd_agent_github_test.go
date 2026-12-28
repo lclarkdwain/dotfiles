@@ -227,7 +227,7 @@ func TestPullRequestFeedback(t *testing.T) {
 	w.is("approved", true)
 	h.state = "MERGED"
 	h.look()
-	w.is("merged", true)
+	w.is("merged", false)
 	if out := h.told(); !strings.Contains(out, "was merged") {
 		t.Error(out)
 	}

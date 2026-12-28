@@ -22,7 +22,13 @@ Singleton {
     function find(id: string): var {
         return list.find(t => t.id === id) ?? null;
     }
+    function merged(t: var): bool {
+        return !!t.merge_commit && !t.undo_commit || t.pull_request_state === "merged";
+    }
     function say(t: var): string {
+        // a work's: it is done with, and only its folder and branch may be left
+        if (t.work && merged(t) && ["merged", "finished"].includes(t.state))
+            return t.closed ? "MERGED" : t.adopted ? "MERGED, STILL OPEN" : "MERGED, NOT CLEANED UP";
         const who = t.work ? "AGENT" : "BUILDER";
         return ({
             "working": who + " WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
@@ -45,7 +51,7 @@ Singleton {
         }).join("\n");
     }
     function tone(t: var): color {
-        return t.needs_you ? Theme.head : ["working", "starting", "in review", "pull request"].includes(t.state) ? Theme.accent : Theme.muted;
+        return t.work && merged(t) ? Theme.muted : t.needs_you ? Theme.head : ["working", "starting", "in review", "pull request"].includes(t.state) ? Theme.accent : Theme.muted;
     }
 
     // ---- reading

@@ -15,11 +15,12 @@ Page {
     readonly property bool working: state_ === "working"
     readonly property var goal: report.goal ?? []
     readonly property var wish: report.suggested ?? null
-    // its latest task; one that was put away or discarded is history
-    readonly property var task: {
-        const t = chat?.tasks?.length ? Tasks.find(chat.tasks[0]) : null;
-        return t && !t.closed ? t : null;
-    }
+    // newest first
+    readonly property var tasks: (chat?.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work)
+    // the latest; one that was cleaned up or discarded is history
+    readonly property var task: tasks.find(t => !t.closed) ?? null
+    readonly property var unmerged: tasks.filter(t => !t.closed && t.state !== "merged" && !Tasks.merged(t))
+    readonly property var cleanable: tasks.filter(t => !t.closed && Tasks.merged(t) && !t.adopted)
     readonly property var detail: task ? Tasks.details[task.id] ?? null : null
     readonly property var files: detail?.files ?? []
     readonly property var loose: detail?.uncommitted ?? []
@@ -60,7 +61,7 @@ Page {
     readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "in review", "merged", "pull request"].includes(state_)
     readonly property string busy: Tasks.busy[Agents.page] ?? ""
     onBusyChanged: if (busy === "" && form === "send" && !Tasks.ended[Agents.page]?.bad) form = ""
-    // "goal": reading what it suggests; "send": what goes to GitHub
+    // "goal": reading what it suggests; "send": what goes to GitHub; "away": what goes with the work
     property string form: ""
     property bool menu: false
 
@@ -114,6 +115,8 @@ Page {
     // ---- what is next
     readonly property var next: {
         const said = start(chat?.message), t = task;
+        if (chat?.away)
+            return { head: "PUT AWAY", text: "Its chat is closed. Open it to go on where you left it.", calm: true };
         switch (state_) {
         case "working":
             return { head: "WORKING. NOTHING NEEDS YOU", text: report.now || "It has not said yet what it is doing.", calm: true };
@@ -136,7 +139,7 @@ Page {
         case "reviewed":
             return { head: "THE REVIEW IS THERE", text: chat?.open ? "The agent has not read it yet. Tell it in its chat to go on." : "The agent has not read it yet. Open its chat and tell it to go on." };
         case "merged":
-            return { head: "MERGED INTO " + (t?.base ?? "").toUpperCase(), text: !t?.after_merging || /^nothing\W*$/i.test(t.after_merging) ? "It is done. Put it away when you like." : "What you still have to do: " + Tasks.plain(t.after_merging) };
+            return { head: "MERGED INTO " + (t?.base ?? "").toUpperCase(), calm: !chat.needs_you, text: (chat.needs_you ? "What you still have to do: " + Tasks.plain(t?.after_merging ?? "") + "\n" : "") + "Say in its chat what is next, or leave it." };
         case "pull request":
             return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: hub?.asked?.length ? "It waits for a review by " + hub.asked.join(" and ") + "." : hub?.ci === "running" ? "Its checks are running." : hub?.ci === "cut off" ? "A check was cut off, which says nothing about the code. You can run it again on GitHub." : "It waits for others.", calm: true };
         case "ready to send":
@@ -187,7 +190,7 @@ Page {
                 y: Tokens.px(34)
                 width: parent.width - buttons.width - Tokens.px(48)
                 wrapMode: Text.Wrap
-                maximumLineCount: 5
+                maximumLineCount: 7
                 font.pixelSize: Tokens.row
                 color: Theme.bright
                 text: root.busy ? root.busy + "…" : Redact.mask(root.next.text)
@@ -199,25 +202,32 @@ Page {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.busy === ""
                 spacing: Tokens.s4
-                Button { visible: root.working; text: "STOP"; confirm: true; onClicked: root.tellIt("Stopping it", ["stop", root.ident]) }
-                Button { visible: root.state_ === "goal suggested"; text: "READ IT"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "goal"; } }
-                Button {
-                    visible: !root.chat?.open && ["needs permission", "question", "stopped", "interrupted", "not started", "reviewed", "pull request closed"].includes(root.state_)
-                    text: ["needs permission", "question"].includes(root.state_) ? "ANSWER" : "OPEN CHAT"
-                    primary: true
-                    onClicked: Chats.resume(root.ident)
+                Button { visible: root.chat?.away === true && !root.chat.open; text: "OPEN CHAT"; primary: true; onClicked: Chats.resume(root.ident) }
+                // what is next has to wait until the chat is there again
+                Row {
+                    visible: !root.chat?.away
+                    spacing: Tokens.s4
+                    Button { visible: root.working; text: "STOP"; confirm: true; onClicked: root.tellIt("Stopping it", ["stop", root.ident]) }
+                    Button { visible: root.state_ === "goal suggested"; text: "READ IT"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "goal"; } }
+                    Button {
+                        visible: !root.chat?.open && ["needs permission", "question", "stopped", "interrupted", "not started", "reviewed", "pull request closed"].includes(root.state_)
+                        text: ["needs permission", "question"].includes(root.state_) ? "ANSWER" : "OPEN CHAT"
+                        primary: true
+                        onClicked: Chats.resume(root.ident)
+                    }
+                    Button {
+                        visible: root.sendable && root.state_ === "done"
+                        text: root.task?.merge ? "LOOK AND MERGE" : "LOOK AND SEND"
+                        primary: true
+                        onClicked: root.openTask(root.task.merge ? "merge" : "pr")
+                    }
+                    Button { visible: root.state_ === "ready to send"; text: "LOOK AND SEND"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "send"; } }
+                    Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }
+                    Button { visible: ["waits its turn", "waits for the plan"].includes(root.state_); text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
+                    Button { visible: ["pull request", "approved"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Qt.openUrlExternally(root.task.url) }
+                    Button { visible: root.state_ === "merged" && root.task !== null; text: root.cleanable.includes(root.task) ? "CLEAN UP…" : "DONE WITH IT…"; onClicked: root.openTask("finish") }
+                    Button { visible: root.state_ === "done" && root.task === null; text: "PUT AWAY…"; onClicked: root.form = "away" }
                 }
-                Button {
-                    visible: root.sendable && root.state_ === "done"
-                    text: root.task?.merge ? "LOOK AND MERGE" : "LOOK AND SEND"
-                    primary: true
-                    onClicked: root.openTask(root.task.merge ? "merge" : "pr")
-                }
-                Button { visible: root.state_ === "ready to send"; text: "LOOK AND SEND"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "send"; } }
-                Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }
-                Button { visible: ["waits its turn", "waits for the plan"].includes(root.state_); text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
-                Button { visible: ["pull request", "approved"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Qt.openUrlExternally(root.task.url) }
-                Button { visible: root.state_ === "merged" || root.state_ === "done" && root.task === null; text: "PUT AWAY"; primary: true; onClicked: root.away() }
             }
         }
     }
@@ -225,14 +235,31 @@ Page {
         form = "";
         Tasks.run(Agents.page, what, args, "work");
     }
-    function away() {
-        if (task) {
-            openTask("finish");
-            return;
+    function away(clean) {
+        form = "";
+        Tasks.run(Agents.page, "Putting it away", ["away", ...(clean ? ["--clean"] : []), ident], "chat");
+    }
+
+    // ---- the whole work, which is more than a task
+    SettingsSection {
+        visible: root.form === "away"
+        sign: Theme.head
+        title: "PUT THIS WORK AWAY?"
+        Repeater {
+            model: root.form !== "away" ? [] : [
+                "Its chat is closed. To go on with it, open it again on the project's page, under PUT AWAY. Nothing you said is lost",
+                ...(root.cleanable.length ? [(root.cleanable.length === 1 ? "A merged task still has its folder and branch" : root.cleanable.length + " merged tasks still have their folders and branches") + ". Cleaning up removes them, unless something in them would be lost"] : []),
+                ...root.unmerged.map(t => Redact.mask(t.title) + " is not merged. It stays as it is, and you go on with it when you open the chat again" + (t.pull_request_state === "open" ? ". Its pull request stays open, but its agent does not react to news until then" : ""))
+            ]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
         }
-        const to = chat.project;
-        Chats.putAway(ident);
-        Agents.page = to ? "project:" + to : "newwork";
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: "GO BACK"; primary: true; onClicked: root.form = "" }
+            Button { visible: root.cleanable.length > 0; text: "PUT AWAY AND CLEAN UP"; onClicked: root.away(true) }
+            Button { text: root.cleanable.length ? "PUT AWAY, KEEP FOLDERS" : "PUT AWAY"; onClicked: root.away(false) }
+        }
     }
 
     // ---- another agent, when it suggests one
@@ -303,6 +330,16 @@ Page {
                 title: "WHAT YOU ASKED FOR"
                 Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(root.chat?.asked ?? "") }
                 Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.wish ? "A goal is suggested." : "There is no goal. Ask for one in the chat when you want to agree on what counts as done." }
+            }
+            SettingsSection {
+                id: jobs
+                property bool all: false
+                visible: root.tasks.length > 0
+                title: "TASKS"
+                spacing: 0
+                headerRight: Txt { role: "caption"; text: String(root.tasks.length) }
+                Repeater { model: jobs.all ? root.tasks : root.tasks.slice(0, 5); TaskRow {} }
+                Go { visible: root.tasks.length > 5; text: jobs.all ? "SHOW FEWER" : "AND " + (root.tasks.length - 5) + " MORE"; onClicked: jobs.all = !jobs.all }
             }
             SettingsSection {
                 id: points
@@ -590,8 +627,8 @@ Page {
             Entry { shown: root.canReview; text: root.review ? "Have it reviewed again" : "Have it reviewed"; onPicked: Tasks.run(Agents.page, "Starting a reviewer", ["review", root.task.id]) }
             Entry { shown: root.task !== null; text: "Show its task"; onPicked: root.openTask("") }
             Rectangle { width: parent.width; height: 1; color: Theme.line }
-            Entry { shown: !root.working && root.state_ !== "needs permission"; text: "Put away" + (root.task ? "…" : ""); onPicked: root.away() }
-            Entry { shown: root.task !== null && !root.working; text: "Discard its task…"; tone: Theme.alert; onPicked: root.openTask("discard") }
+            Entry { shown: !root.chat?.away && !root.working && root.state_ !== "needs permission"; text: "Put the work away…"; onPicked: { root.contentY = -root.topMargin; root.form = "away"; } }
+            Entry { shown: root.unmerged.length > 0 && !root.working; text: "Discard its task…"; tone: Theme.alert; onPicked: root.openTask("discard") }
         }
     }
 

@@ -72,6 +72,8 @@ type Task struct {
 	Landed  string  `toml:"merge_commit,omitempty" json:"merge_commit,omitempty"`             // it went into Base without a pull request
 	Undone  string  `toml:"undo_commit,omitempty" json:"undo_commit,omitempty"`               // took Landed's work out again
 	Closed  string  `toml:"closed,omitempty" json:"closed,omitempty"`                         // finished, discarded
+	// Ended is when it was merged, else closed. Not known of older tasks
+	Ended *time.Time `toml:"ended,omitempty" json:"-"`
 
 	// Untested: a newer Base was merged into Branch, and no check has passed on the two together yet
 	Untested bool `toml:"untested,omitempty" json:"-"`
@@ -85,6 +87,14 @@ type Review struct {
 	Sent    string    `toml:"sent,omitempty"`           // what went back to the builder
 	Changes int       `toml:"changes,omitempty"`        // how many of the owner's it knows
 	Goal    string    `toml:"goal,omitempty,multiline"` // a work's, as the reviewer got it
+}
+
+// End notes the time, once.
+func (t *Task) End() {
+	if t.Ended == nil {
+		now := time.Now()
+		t.Ended = &now
+	}
 }
 
 // Merged reports whether the work reached the branch it is for.

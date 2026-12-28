@@ -100,6 +100,9 @@ func (env *Env) hasCommit(t *task.Task, commit string) bool {
 // prState notes that a pull request was merged, closed or opened again.
 func (env *Env) prState(t *task.Task, state string) error {
 	t.PRState = state
+	if state == "merged" {
+		t.End()
+	}
 	if t.Work && state != "open" {
 		env.workNews(t, "Your pull request was "+state+": "+t.URL)
 	}

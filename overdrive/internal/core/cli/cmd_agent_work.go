@@ -640,6 +640,13 @@ func (env *Env) signalOf(t task.Task) (task.Signal, bool) {
 	if !t.Work {
 		return sig, ok
 	}
+	if t.Merged() || t.Closed != "" { // the chat speaks of something else by now
+		sig.Time, sig.Event = t.Created, "Stop"
+		if t.Ended != nil {
+			sig.Time = *t.Ended
+		}
+		return sig, true
+	}
 	ch, _ := env.chats().Signal(t.Chat)
 	w, _ := env.chats().Work(t.Chat)
 	sig.Time, sig.Event, sig.Message = ch.Time, ch.Event, cmp.Or(w.Asks, w.Finished, ch.Message)
@@ -664,7 +671,8 @@ const (
 )
 
 // workState is how a work stands. running is what its session does, "" at rest; t its latest task.
-func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *taskView) task.State {
+// over says that its last task is merged and put away, so nothing of it waits for the owner.
+func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *taskView, over bool) task.State {
 	open := t != nil && t.Closed == ""
 	switch {
 	case running != "":
@@ -691,6 +699,8 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return task.Declined
 	case open && t.PR > 0:
 		return prStateOf(w, t, time.Now())
+	case over:
+		return yourTurn
 	case w.Finished != "":
 		return task.Done
 	case open || slices.ContainsFunc(w.Goal, func(i task.Item) bool { return !i.Done }):
