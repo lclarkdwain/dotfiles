@@ -192,7 +192,19 @@ func agentList(env *Env, args []string) int {
 			o.Printf("project %s follows its folder\n", p.Path)
 		}
 	}
-	return o.Finish(ExitOK, c)
+	uses := env.followers(c)
+	for _, p := range c.Projects {
+		if p.Account != "" {
+			uses[p.Path] = p.Account
+		}
+	}
+	return o.Finish(ExitOK, agentListData{c, uses})
+}
+
+type agentListData struct {
+	*agent.Config
+	// Uses is the account of every project, also of those that follow their folder.
+	Uses map[string]string `json:"uses"`
 }
 
 func claudeOr(a agent.Account) string {

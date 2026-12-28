@@ -176,3 +176,28 @@ func TestWorktreeRemove(t *testing.T) {
 		git("-C", api, "rev-parse", "--verify", "refs/heads/"+n)
 	}
 }
+
+// what the AGENTS window reads
+func TestAgentWindowData(t *testing.T) {
+	sb, _ := agentBox(t)
+	api := filepath.Join(sb, "home/company/api")
+	if out, err := (run.Exec{}).Output(t.Context(), "git", "init", "-q", "-b", "main", api); err != nil {
+		t.Fatal(out, err)
+	}
+	do := func(args ...string) string {
+		t.Helper()
+		code, out, errOut := runCLI(t, append([]string{"--root", sb, "--json", "agent"}, args...)...)
+		if code != ExitOK {
+			t.Fatalf("%v: exit %d: %s%s", args, code, out, errOut)
+		}
+		return strings.Join(strings.Fields(out), "")
+	}
+	do("project", "add", api)
+	if out := do("list"); !strings.Contains(out, `"uses":{"~/company/api":"work"}`) {
+		t.Errorf("list: %s", out)
+	}
+	do("worktree", "disposable", api, "node_modules")
+	if out := do("worktree", "disposable", api, "--none"); strings.Contains(out, "node_modules") {
+		t.Errorf("--none: %s", out)
+	}
+}

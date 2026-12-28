@@ -118,7 +118,13 @@ func agentWorktreeList(env *Env, args []string) int {
 		o.Printf("\nIgnored files keep some from being safe. If these can always be made again, say so once:\n")
 		o.Printf("  overdrive agent worktree disposable %s %s\n", agent.Short(place.Repo, env.Roots.Home), strings.Join(quoted, " "))
 	}
-	return o.Finish(ExitOK, r)
+	return o.Finish(ExitOK, worktreeListData{r, r.Leftovers()})
+}
+
+type worktreeListData struct {
+	worktree.Report
+	// Suggested are the ignored files the user could call disposable
+	Suggested []string `json:"suggested"`
 }
 
 func (env *Env) worktreeOptions(c *agent.Config, place agent.Place) worktree.Options {
@@ -420,12 +426,13 @@ func (env *Env) measure(trees []worktree.Tree, workers int) {
 // agentWorktreeDisposable sets which ignored files a project's worktrees may lose.
 func agentWorktreeDisposable(env *Env, args []string) int {
 	fl := env.Flags("agent worktree disposable")
+	none := fl.Bool("none", false, "nothing may be lost")
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
 	}
-	if len(words) < 2 {
-		return env.agentUsage("worktree disposable DIR NAME...")
+	if len(words) == 0 || (len(words) == 1) != *none {
+		return env.agentUsage("worktree disposable DIR NAME... | worktree disposable DIR --none")
 	}
 	return env.changeAgents(func(c *agent.Config) (string, error) {
 		full, _, err := env.agentDir(words[0])
@@ -444,6 +451,9 @@ func agentWorktreeDisposable(env *Env, args []string) int {
 			}
 		}
 		c.Projects[i].Disposable = names
+		if len(names) == 0 {
+			return fmt.Sprintf("worktrees of %s may lose nothing", c.Projects[i].Path), nil
+		}
 		return fmt.Sprintf("worktrees of %s may lose: %s", c.Projects[i].Path, strings.Join(names, ", ")), nil
 	})
 }
