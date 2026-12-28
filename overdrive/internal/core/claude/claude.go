@@ -88,6 +88,10 @@ type Rules struct {
 	Caches   []string
 	Allow    []any  // what it may use without asking
 	Hello    string // shown to the owner when the chat opens
+	// Work is for the agent of a piece of work: it may use subagents, reports more, and is held out of the project's
+	// main folder by the guard. Folders are the ones it may use besides the one it was started in.
+	Work    bool
+	Folders []string
 }
 
 // Settings is the bot's whole settings file. The shared file is merged in, as what Claude Code does
@@ -99,10 +103,16 @@ func Settings(r Rules) ([]byte, error) {
 	}
 	guard := hook(r.Guard)
 	guard["matcher"] = "Bash"
+	if r.Work {
+		guard["matcher"] = "Bash|Edit|Write|NotebookEdit"
+	}
 
 	// rules match a command's text, and RTK rewrites it first: the guard and the push setting are
 	// what holds
-	deny := []any{"Bash(git push:*)", "Bash(rtk git push:*)", "Bash(claude:*)", "Agent", "Workflow", "SendMessage"}
+	deny := []any{"Bash(git push:*)", "Bash(rtk git push:*)", "Bash(claude:*)", "Workflow", "SendMessage"}
+	if !r.Work {
+		deny = append(deny, "Agent")
+	}
 	for _, d := range r.Outside {
 		deny = append(deny, "Cd(/"+d+")", "Cd(/"+d+"/**)")
 	}
@@ -121,6 +131,9 @@ func Settings(r Rules) ([]byte, error) {
 			"network":    map[string]any{"strictAllowlist": true},
 		}
 		merge(all, map[string]any{"permissions": map[string]any{"deny": []any{"Edit", "Write", "NotebookEdit"}}})
+	}
+	if len(r.Folders) > 0 {
+		merge(all, map[string]any{"permissions": map[string]any{"additionalDirectories": r.Folders}})
 	}
 	if len(r.Allow) > 0 {
 		merge(all, map[string]any{"permissions": map[string]any{"allow": r.Allow}})
@@ -179,6 +192,11 @@ func listen(r Rules) (map[string]any, error) {
 			return nil, err
 		}
 		hooks["SessionStart"] = []any{hook("printf %s '" + strings.ReplaceAll(string(say), "'", `'\''`) + "'")}
+	}
+	if r.Work {
+		hooks["SubagentStart"], hooks["SubagentStop"] = []any{hook(r.Signal)}, []any{hook(r.Signal)}
+		start, _ := hooks["SessionStart"].([]any)
+		hooks["SessionStart"] = append(start, hook(r.Signal))
 	}
 	merge(all, map[string]any{"hooks": hooks})
 	return all, nil

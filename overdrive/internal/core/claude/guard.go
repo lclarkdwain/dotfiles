@@ -2,13 +2,17 @@ package claude
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
 
 // Refuse says why a bot may not run a shell command, "" when it may. It reads the command as the bot
 // wrote it. A guard rail against mistakes, not a wall: a shell has other ways to say the same.
-func Refuse(command string) string { return refuse(command, 0) }
+func Refuse(command string) string { return refuse(reportRE.ReplaceAllString(command, ""), 0) }
+
+// reportRE is a report to Overdrive with its text in a quoted heredoc: words for the owner, which no shell runs.
+var reportRE = regexp.MustCompile("(?ms)^overdrive agent work [^|;&`$()\n]*<<'EOF'\n.*?^EOF$")
 
 func refuse(command string, depth int) string {
 	if depth > 4 {
@@ -80,15 +84,21 @@ func refuseGH(words []string) string {
 
 // program is the command a line really runs, behind the wrappers in front of it.
 func program(words []string) string {
-	for _, w := range words {
+	name, _ := command(words)
+	return name
+}
+
+// command is that program and what it gets.
+func command(words []string) (string, []string) {
+	for i, w := range words {
 		if name, _, ok := strings.Cut(w, "="); ok && !strings.ContainsAny(name, "/-") {
 			continue
 		}
 		if b := path.Base(w); !strings.HasPrefix(w, "-") && !slices.Contains([]string{"rtk", "proxy", "env", "command", "exec", "nohup", "sudo", "time", "setsid", "then", "do", "else", "!", "{"}, b) {
-			return b
+			return b, words[i+1:]
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // split cuts a shell line into its commands and those into words, without quotes. A substitution

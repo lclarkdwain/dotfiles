@@ -25,6 +25,9 @@ var helper string
 //go:embed chat.md
 var chat string
 
+//go:embed work.md
+var work string
+
 //go:embed talk.md
 var talk string
 
@@ -46,7 +49,7 @@ type Bot struct {
 
 // LoadBot reads the user's own file from dir, else the one that comes with Overdrive.
 func LoadBot(dir, name string) (Bot, error) {
-	text, from := map[string]string{"builder": builder, "reviewer": reviewer, "planner": planner, "helper": helper, "chat": chat}[name], "overdrive's "+name
+	text, from := map[string]string{"builder": builder, "reviewer": reviewer, "planner": planner, "helper": helper, "chat": chat, "work": work}[name], "overdrive's "+name
 	b, err := os.ReadFile(filepath.Join(dir, name+".md"))
 	if err == nil {
 		text, from = string(b), filepath.Join(dir, name+".md")
@@ -77,7 +80,7 @@ func LoadBot(dir, name string) (Bot, error) {
 		return Bot{}, fmt.Errorf("%s: a bot needs a permission mode, and never bypassPermissions", from)
 	}
 	// auto may run a command outside the sandbox without asking
-	if name != "builder" && bot.Mode != "dontAsk" {
+	if name != "builder" && name != "work" && bot.Mode != "dontAsk" {
 		return Bot{}, fmt.Errorf("%s: a %s needs permission_mode: dontAsk", from, name)
 	}
 	return bot, nil

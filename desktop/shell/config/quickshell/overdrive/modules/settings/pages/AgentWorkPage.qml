@@ -1,0 +1,460 @@
+// One piece of work: what is next, the goal, what its agent does and decided, and the code (ADR 0027)
+import QtQuick
+import qs.components
+import qs.services
+import qs.theme
+import ".."
+
+Page {
+    id: root
+
+    readonly property string ident: Agents.page.replace(/^chat:/, "")
+    readonly property var chat: Chats.find(ident)
+    readonly property var report: chat?.report ?? ({})
+    readonly property string state_: chat?.state ?? ""
+    readonly property bool working: state_ === "working"
+    readonly property var goal: report.goal ?? []
+    readonly property var wish: report.suggested ?? null
+    // its latest task; one that was put away or discarded is history
+    readonly property var task: {
+        const t = chat?.tasks?.length ? Tasks.find(chat.tasks[0]) : null;
+        return t && !t.closed ? t : null;
+    }
+    readonly property var detail: task ? Tasks.details[task.id] ?? null : null
+    readonly property var files: detail?.files ?? []
+    readonly property var loose: detail?.uncommitted ?? []
+    readonly property bool sendable: task !== null && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "in review", "merged", "pull request"].includes(state_)
+    readonly property string busy: Tasks.busy[Agents.page] ?? ""
+    // "goal": reading what it suggests
+    property string form: ""
+    property bool menu: false
+
+    loading: busy !== "" || task !== null && detail === null
+    toast: Tasks.ended[Agents.page]?.text ?? Chats.error
+    toastBad: Tasks.ended[Agents.page]?.bad ?? true
+    inForm: form !== "" || menu
+    leaveText: "GO BACK"
+    function leaveForm() {
+        if (menu)
+            menu = false;
+        else
+            form = "";
+    }
+    onWishChanged: if (wish === null) form = ""
+
+    readonly property string moment: (task?.id ?? "") + (task?.state ?? "") + (task?.since ?? "")
+    onMomentChanged: if (task) Tasks.inspect(task.id)
+    Component.onCompleted: Chats.load()
+    readonly property string key: Agents.page
+    property string opened: ""
+    onKeyChanged: if (opened === "") opened = key
+    Component.onDestruction: Tasks.set("ended", opened, null)
+    // commits come without a signal
+    Timer { interval: 10000; repeat: true; running: root.working && root.task !== null; onTriggered: Tasks.inspect(root.task.id) }
+
+    function many(n, what) {
+        return n + " " + what + (n === 1 ? "" : "S");
+    }
+    function sum(key) {
+        return files.reduce((n, f) => n + Math.max(0, f[key]), 0);
+    }
+    // the first paragraph, for the band
+    function start(text) {
+        return Tasks.plain(text ?? "").trim().split(/\n\s*\n/)[0];
+    }
+    function openTask(form) {
+        Agents.form = form;
+        Agents.page = "task:" + task.id;
+    }
+
+    titleRight: Component {
+        Row {
+            spacing: Tokens.s3
+            Button { visible: !root.chat?.open; text: "OPEN CHAT"; onClicked: Chats.resume(root.ident) }
+            Txt { visible: root.chat?.open === true; anchors.verticalCenter: parent.verticalCenter; rightPadding: Tokens.s3; role: "caption"; text: "CHAT IS OPEN IN A TERMINAL" }
+            Button { text: "···"; primary: root.menu; onClicked: root.menu = !root.menu }
+        }
+    }
+
+    // ---- what is next
+    readonly property var next: {
+        const said = start(chat?.message), t = task;
+        switch (state_) {
+        case "working":
+            return { head: "WORKING. NOTHING NEEDS YOU", text: report.now || "It has not said yet what it is doing.", calm: true };
+        case "needs permission":
+            return { head: "ASKS PERMISSION", text: "It wants to do something and asks you first. Answer in its chat." };
+        case "goal suggested":
+            return goal.length ? { head: "IT WANTS TO CHANGE THE GOAL", text: wish?.why || "" } : { head: "IT SUGGESTS A GOAL", text: many(wish?.items?.length ?? 0, "point").toLowerCase() + ". Nothing is agreed until you accept it." + (report.asks ? "\nIt also asks: " + report.asks : "") };
+        case "question":
+            return { head: "HAS A QUESTION", text: report.asks || "" };
+        case "done":
+            return { head: sendable ? "READY" : "DONE", text: report.finished || "" };
+        case "in review":
+            return { head: "A REVIEWER IS LOOKING", text: "It checks the work with fresh eyes. That takes a few minutes.", calm: true };
+        case "reviewed":
+            return { head: "THE REVIEW IS THERE", text: "Read what the reviewer found, and send back what should be fixed." };
+        case "merged":
+            return { head: "MERGED INTO " + (t?.base ?? "").toUpperCase(), text: !t?.after_merging || /^nothing\W*$/i.test(t.after_merging) ? "It is done. Put it away when you like." : "What you still have to do: " + Tasks.plain(t.after_merging) };
+        case "pull request":
+            return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: (detail?.unsent ?? 0) > 0 ? many(detail.unsent, "newer commit").toLowerCase() + " only on this PC." : "It waits for others.", calm: true };
+        case "pull request closed":
+            return { head: "PULL REQUEST CLOSED", text: "It was closed without merging." };
+        case "not started":
+            return { head: "ITS TASK COULD NOT START", text: t?.problem || "It was cut off. Tell the agent to try again." };
+        case "starting":
+            return { head: "ITS TASK IS BEING SET UP", text: "A big project takes a minute or more.", calm: true };
+        case "interrupted":
+            return { head: "CUT OFF", text: "It was in the middle of something. Open its chat and tell it to go on." };
+        case "stopped":
+            return { head: "STOPPED, TAKE A LOOK", text: said || "It stopped without saying why." };
+        case "your turn":
+            return { head: "YOUR TURN", text: said, calm: true };
+        case "can't tell":
+            return { head: "CAN'T TELL", text: "Claude Code did not say how it is doing.", calm: true };
+        }
+        return { head: "", text: "", calm: true };
+    }
+
+    Item {
+        id: band
+        readonly property color tone: root.next.calm ? Theme.accent : Theme.head
+        visible: root.chat !== null && root.form === ""
+        width: parent.width
+        height: Tokens.s4 + Math.max(Tokens.px(66), says.y + says.height + Tokens.s5)
+        Item {
+            y: Tokens.s4
+            width: parent.width
+            height: parent.height - y
+            Rectangle { anchors.fill: parent; color: Qt.alpha(band.tone, 0.08) }
+            Rectangle { x: -Tokens.s4; width: parent.width + 2 * Tokens.s4; height: 1; color: Qt.alpha(band.tone, 0.45) }
+            Rectangle { x: Tokens.px(60); y: 3; width: parent.width * 0.4; height: 1; color: Qt.alpha(band.tone, 0.2) }
+            Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: Qt.alpha(band.tone, 0.25) }
+            Rectangle { y: -Tokens.s4; width: 1; height: parent.height + Tokens.s5; color: Qt.alpha(band.tone, 0.8) }
+            Txt { x: Tokens.s6; y: Tokens.s5; role: "label"; font.pixelSize: Tokens.row; color: band.tone; text: root.next.head }
+            Txt {
+                id: says
+                x: Tokens.s6
+                y: Tokens.px(34)
+                width: parent.width - buttons.width - Tokens.px(48)
+                wrapMode: Text.Wrap
+                maximumLineCount: 5
+                font.pixelSize: Tokens.row
+                color: Theme.bright
+                text: root.busy ? root.busy + "…" : Redact.mask(root.next.text)
+            }
+            Row {
+                id: buttons
+                anchors.right: parent.right
+                anchors.rightMargin: Tokens.s5
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.busy === ""
+                spacing: Tokens.s4
+                Button { visible: root.working; text: "STOP"; confirm: true; onClicked: root.tellIt("Stopping it", ["stop", root.ident]) }
+                Button { visible: root.state_ === "goal suggested"; text: "READ IT"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "goal"; } }
+                Button {
+                    visible: !root.chat?.open && ["needs permission", "question", "stopped", "interrupted", "not started", "pull request closed"].includes(root.state_)
+                    text: ["needs permission", "question"].includes(root.state_) ? "ANSWER" : "OPEN CHAT"
+                    primary: true
+                    onClicked: Chats.resume(root.ident)
+                }
+                Button {
+                    visible: root.sendable && root.state_ === "done"
+                    text: root.task?.merge ? "LOOK AND MERGE" : "LOOK AND SEND"
+                    primary: true
+                    onClicked: root.openTask(root.task.merge ? "merge" : "pr")
+                }
+                Button { visible: root.state_ === "reviewed"; text: "READ IT"; primary: true; onClicked: root.openTask("") }
+                Button { visible: root.state_ === "pull request" && (root.detail?.unsent ?? 0) > 0; text: "LOOK AND SEND"; primary: true; onClicked: root.openTask("") }
+                Button { visible: root.state_ === "pull request"; text: "OPEN ON GITHUB"; onClicked: Qt.openUrlExternally(root.task.url) }
+                Button { visible: root.state_ === "merged" || root.state_ === "done" && root.task === null; text: "PUT AWAY"; primary: true; onClicked: root.away() }
+            }
+        }
+    }
+    function tellIt(what, args) {
+        form = "";
+        Tasks.run(Agents.page, what, args, "work");
+    }
+    function away() {
+        if (task) {
+            openTask("finish");
+            return;
+        }
+        const to = chat.project;
+        Chats.putAway(ident);
+        Agents.page = to ? "project:" + to : "newwork";
+    }
+
+    // ---- how it goes
+    Item {
+        id: board
+        readonly property bool wide: width > Tokens.px(720)
+        readonly property real side: wide ? Tokens.px(292) : width
+        visible: root.chat !== null && root.form === ""
+        width: parent.width
+        height: wide ? Math.max(left.height, right.height) : left.height + right.height
+
+        Column {
+            id: left
+            width: board.wide ? board.width - board.side - Tokens.px(28) : board.width
+
+            SettingsSection {
+                visible: root.goal.length > 0
+                title: "GOAL"
+                spacing: Tokens.s2
+                headerRight: Row {
+                    spacing: Tokens.s4
+                    Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.goal.filter(i => i.done).length + " OF " + root.goal.length + " DONE" }
+                    Go { visible: !root.chat?.open; text: "CHANGE"; onClicked: Chats.resume(root.ident) }
+                }
+                Repeater {
+                    model: root.goal
+                    Item {
+                        id: item
+                        required property var modelData
+                        width: parent.width
+                        height: itemText.height + itemHow.height + Tokens.s4
+                        Rectangle { y: Tokens.px(4); width: Tokens.px(11); height: width; color: "transparent"; border.color: item.modelData.done ? Theme.warn : Theme.dim }
+                        Column {
+                            id: itemText
+                            x: Tokens.px(24)
+                            width: parent.width - x - tag.width - Tokens.s5
+                            Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(item.modelData.text) }
+                        }
+                        Txt { id: itemHow; x: itemText.x; y: itemText.height + Tokens.s1; width: parent.width - x; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(item.modelData.done ? item.modelData.shown : "Proof: " + item.modelData.proof) }
+                        Txt { id: tag; anchors.right: parent.right; y: Tokens.px(3); role: "caption"; color: item.modelData.done ? Theme.warn : Theme.muted; text: item.modelData.done ? "THE AGENT SAYS SO" : "OPEN" }
+                    }
+                }
+            }
+            SettingsSection {
+                visible: root.goal.length === 0
+                title: "WHAT YOU ASKED FOR"
+                Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(root.chat?.asked ?? "") }
+                Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.wish ? "A goal is suggested." : "There is no goal. Ask for one in the chat when you want to agree on what counts as done." }
+            }
+            SettingsSection {
+                visible: !!root.chat?.message && !root.working
+                title: "WHAT IT SAID LAST"
+                Txt {
+                    id: message
+                    property bool all: false
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    maximumLineCount: all ? 1000 : 10
+                    text: Redact.mask(Tasks.plain(root.chat?.message ?? ""))
+                }
+                Go { visible: message.truncated || message.all; text: message.all ? "SHOW LESS" : "SHOW ALL"; onClicked: message.all = !message.all }
+            }
+        }
+
+        Column {
+            id: right
+            x: board.wide ? board.width - width : 0
+            y: board.wide ? 0 : left.height
+            width: board.side
+
+            SettingsSection {
+                title: "NOW"
+                spacing: Tokens.s2
+                headerRight: Txt { role: "caption"; text: root.working && root.report.now_at ? Agents.ago(root.report.now_at) : root.working ? "" : "RESTING" }
+                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
+                Repeater {
+                    model: root.working ? root.report.helpers ?? [] : []
+                    Item {
+                        required property var modelData
+                        width: parent.width
+                        height: Tokens.px(22)
+                        Txt { width: parent.width - since.width - Tokens.s4; anchors.verticalCenter: parent.verticalCenter; text: "› Helper: " + modelData.kind }
+                        Txt { id: since; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(modelData.since) }
+                    }
+                }
+            }
+            SettingsSection {
+                id: decided
+                // newest first
+                readonly property var them: (root.report.decisions ?? []).slice().reverse()
+                property bool all: false
+                visible: them.length > 0
+                title: "DECIDED WITHOUT YOU"
+                spacing: Tokens.s4
+                headerRight: Txt { role: "caption"; text: String(decided.them.length) }
+                Repeater {
+                    model: decided.all ? decided.them : decided.them.slice(0, 4)
+                    Column {
+                        required property var modelData
+                        width: parent.width
+                        Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(modelData.text) }
+                        Txt { visible: !!modelData.why; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(modelData.why ?? "") }
+                    }
+                }
+                Go { visible: decided.them.length > 4; text: decided.all ? "SHOW FEWER" : "AND " + (decided.them.length - 4) + " MORE"; onClicked: decided.all = !decided.all }
+            }
+            SettingsSection {
+                visible: root.task !== null
+                title: "CODE"
+                spacing: Tokens.s2
+                headerRight: Go {
+                    visible: root.files.length > 0
+                    text: "VIEW"
+                    onClicked: Jobs.openApart("the changes", [...Config.agentTerminal, "git", "-C", root.task.repo, "-c", "core.pager=less -R", "diff", root.detail.since_commit || root.task.from, "refs/heads/" + root.task.branch])
+                }
+                Txt { width: parent.width; text: root.files.length ? root.many(root.files.length, "file").toLowerCase() + "   +" + root.sum("added") + "  −" + root.sum("removed") : "Nothing is committed yet" }
+                Txt { visible: root.loose.length > 0; width: parent.width; wrapMode: Text.Wrap; color: root.working ? Theme.muted : Theme.warn; text: root.many(root.loose.length, "file").toLowerCase() + " not committed yet" }
+                Go { visible: root.state_ !== "starting"; text: "MORE ABOUT ITS TASK"; onClicked: root.openTask("") }
+            }
+        }
+    }
+
+    // ---- agreeing on the goal
+    readonly property bool first: goal.length === 0
+    readonly property var agreed: goal.reduce((m, i) => Object.assign(m, { [i.id]: i }), {})
+    // what the suggestion changes: { kind, old, item }
+    readonly property var diff: {
+        const all = (wish?.items ?? []).map(i => {
+            const old = agreed[i.id] ?? null;
+            return { kind: !old ? "NEW" : old.text === i.text && old.proof === i.proof ? "" : "CHANGED", old: old, item: i };
+        });
+        return all.concat(goal.filter(o => !(wish?.items ?? []).some(i => i.id === o.id)).map(o => ({ kind: "DROPPED", old: o, item: null })));
+    }
+    readonly property var kept: diff.filter(d => d.kind === "")
+    readonly property var lost: diff.filter(d => d.kind !== "" && d.old?.done)
+
+    SettingsSection {
+        visible: root.form === "goal"
+        sign: Theme.head
+        title: root.first ? "THE AGENT SUGGESTS THIS GOAL" : "THE AGENT SUGGESTS A CHANGE"
+        spacing: Tokens.s4
+        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(root.wish?.why ?? "") }
+        Txt { visible: !!root.report.asks; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: "It also asks: " + Redact.mask(root.report.asks ?? "") + " Answer that in the chat." }
+        Repeater {
+            model: root.form === "goal" ? root.diff.filter(d => d.kind !== "") : []
+            Column {
+                id: change
+                required property var modelData
+                width: parent.width
+                spacing: Tokens.s1
+                Term { visible: change.modelData.old !== null; item: change.modelData.old; tone: Theme.muted; name: change.modelData.kind === "DROPPED" ? "DROPPED" : "AGREED" }
+                Term { visible: change.modelData.item !== null; item: change.modelData.item; tone: Theme.accent; name: root.first ? "" : "NEW" }
+            }
+        }
+    }
+    SettingsSection {
+        visible: root.form === "goal" && !root.first
+        title: "WHAT IT MEANS"
+        spacing: Tokens.s2
+        Repeater {
+            model: [
+                ...(root.lost.length ? [root.many(root.lost.length, "point").toLowerCase() + " that the agent called done " + (root.lost.length === 1 ? "has" : "have") + " to be shown again, or " + (root.lost.length === 1 ? "goes" : "go")] : []),
+                root.kept.length ? root.many(root.kept.length, "point").toLowerCase() + (root.kept.length === 1 ? " stays as it is" : " stay as they are") : "Nothing of the agreed goal stays as it is",
+                "The agreed goal counts until you accept this one"
+            ]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+        }
+    }
+    SettingsSection {
+        id: past
+        readonly property var them: (root.report.history ?? []).slice(1).reverse()
+        visible: root.form === "goal" && them.length > 0
+        sign: Theme.muted
+        title: "CHANGED BEFORE"
+        spacing: Tokens.s2
+        Repeater {
+            model: past.them
+            Item {
+                required property var modelData
+                width: parent.width
+                height: because.height
+                Txt { id: because; width: parent.width - when.width - Tokens.s5; wrapMode: Text.Wrap; text: Redact.mask(modelData.why ?? "") }
+                Txt { id: when; anchors.right: parent.right; role: "caption"; text: Agents.ago(modelData.time) }
+            }
+        }
+    }
+    Column {
+        visible: root.form === "goal"
+        width: parent.width
+        topPadding: Tokens.s4
+        spacing: Tokens.s5
+        Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "To change something, say it in the chat. The agent then suggests it again." }
+        Flow {
+            width: parent.width
+            spacing: Tokens.s4
+            Button { text: root.first ? "ACCEPT THIS GOAL" : "ACCEPT THE NEW GOAL"; primary: true; onClicked: root.tellIt("Telling the agent", ["accept", root.ident, "--shown=" + root.wish.id]) }
+            Button { visible: !root.chat?.open; text: "TALK ABOUT IT"; onClicked: Chats.resume(root.ident) }
+            Button { text: root.first ? "NO GOAL, JUST DO IT" : "KEEP IT AS AGREED"; onClicked: root.tellIt("Telling the agent", ["keep", root.ident, "--shown=" + root.wish.id]) }
+            Button { text: "GO BACK"; onClicked: root.form = "" }
+        }
+    }
+
+    // ---- rare actions
+    MouseArea { parent: root; z: 4; visible: root.menu; anchors.fill: parent; onClicked: root.menu = false }
+    Item {
+        parent: root
+        z: 5
+        visible: root.menu
+        anchors.right: parent.right
+        anchors.rightMargin: Tokens.s6
+        width: Tokens.px(246)
+        height: rows.height + 2 * Tokens.s5
+        Chamfer { anchors.fill: parent; topRight: 0; bottomLeft: 10; fill: Theme.bg; stroke: Theme.accent }
+        Column {
+            id: rows
+            x: Tokens.s6
+            y: Tokens.s5
+            width: parent.width - 2 * x
+            readonly property string at: root.task?.worktree ?? root.chat?.repo ?? ""
+            Entry { text: "Open a terminal there"; onPicked: Projects.terminal(Agents.project(rows.at), Config.agentTerminal) }
+            Entry { text: "Open in the editor"; onPicked: Projects.edit(Agents.project(rows.at), Config.agentTerminal) }
+            Entry { shown: !!root.task?.url; text: "Open on GitHub"; onPicked: Qt.openUrlExternally(root.task.url) }
+            Entry { shown: root.task !== null; text: "Show its task"; onPicked: root.openTask("") }
+            Rectangle { width: parent.width; height: 1; color: Theme.line }
+            Entry { shown: !root.working && root.state_ !== "needs permission"; text: "Put away" + (root.task ? "…" : ""); onPicked: root.away() }
+            Entry { shown: root.task !== null && !root.working; text: "Discard its task…"; tone: Theme.alert; onPicked: root.openTask("discard") }
+        }
+    }
+
+    component Entry: ListRow {
+        id: entry
+        property string text
+        property bool shown: true
+        property color tone: Theme.fg
+        signal picked
+        visible: shown
+        width: parent.width
+        height: Tokens.px(29)
+        navigable: true
+        onClicked: {
+            root.menu = false;
+            picked();
+        }
+        Txt { anchors.verticalCenter: parent.verticalCenter; font.pixelSize: Tokens.row; text: entry.text; color: entry.hovered ? Theme.bright : entry.tone }
+    }
+    // an action that is only a word
+    component Go: ListRow {
+        id: go
+        property alias text: word.text
+        width: word.implicitWidth
+        height: Tokens.px(20)
+        navigable: true
+        Txt { id: word; anchors.verticalCenter: parent.verticalCenter; role: "caption"; font.bold: true; color: go.hovered ? Theme.bright : Theme.accent }
+    }
+    component Term: Item {
+        id: term
+        property var item: null
+        property string name: ""
+        property color tone: Theme.accent
+        width: parent.width
+        height: visible ? words.height + 2 * Tokens.s4 : 0
+        Rectangle { anchors.fill: parent; color: Qt.alpha(term.tone, 0.07) }
+        Rectangle { width: 1; height: parent.height; color: term.tone }
+        Txt { x: Tokens.s6; y: Tokens.s4; role: "label"; color: term.tone; text: (term.item?.id ?? "") + (term.name ? "   " + term.name : "") }
+        Column {
+            id: words
+            x: Tokens.px(term.name ? 120 : 44)
+            y: Tokens.s4
+            width: parent.width - x - Tokens.s6
+            spacing: Tokens.s1
+            Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.lead; color: term.tone === Theme.accent ? Theme.bright : Theme.muted; text: Redact.mask(term.item?.text ?? "") }
+            Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask("Proof: " + (term.item?.proof ?? "")) }
+        }
+    }
+}

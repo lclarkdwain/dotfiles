@@ -30,6 +30,8 @@ func taskChange(env *Env, args []string) int {
 			return ExitUsage, errors.New("say what should be different with --note, or send the last change with --again")
 		case *again && !d.Untold:
 			return ExitRefused, errors.New("the builder has every change")
+		case t.Work:
+			return ExitRefused, errors.New("say it to its agent, in the chat")
 		case t.Planning:
 			return ExitRefused, errors.New("it is still being planned; tell the planner: overdrive agent task send")
 		case t.Merged():

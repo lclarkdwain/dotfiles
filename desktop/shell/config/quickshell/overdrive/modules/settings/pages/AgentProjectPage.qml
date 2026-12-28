@@ -76,16 +76,28 @@ Page {
         onPicked: i => root.tab = i
     }
 
-    // ---- tasks
+    // ---- work, then tasks
+    SettingsSection {
+        id: works
+        readonly property var them: Chats.list.filter(c => c.report && c.project === root.path)
+        readonly property var away: them.filter(c => c.away)
+        property bool all: false
+        visible: root.tab === 0 && !root.inForm
+        title: "WORK"
+        spacing: 0
+        headerRight: Button { text: "NEW WORK HERE"; primary: true; enabled: root.project.account !== ""; onClicked: Chats.work(root.path) }
+        Txt { visible: works.them.length === works.away.length; width: parent.width; wrapMode: Text.Wrap; text: "Nothing yet. Say what you want in a chat, and follow it here." }
+        Repeater { model: works.them.filter(c => !c.away || works.all); ChatRow {} }
+        Button { visible: works.away.length > 0 && !works.all; text: works.away.length + " PUT AWAY"; onClicked: works.all = true }
+    }
     SettingsSection {
         id: active
-        readonly property var them: root.tasks.filter(t => !t.closed)
+        readonly property var them: root.tasks.filter(t => !t.closed && !t.work)
         visible: root.tab === 0 && !root.inForm
         title: "ACTIVE"
         spacing: 0
         headerRight: Button {
             text: "NEW TASK HERE"
-            primary: true
             onClicked: {
                 Tasks.project = root.path;
                 Tasks.worktree = "";
@@ -99,7 +111,7 @@ Page {
     }
     SettingsSection {
         id: chats
-        readonly property var them: Chats.list.filter(c => c.project === root.path)
+        readonly property var them: Chats.list.filter(c => !c.report && c.project === root.path)
         property bool all: false
         readonly property var away: them.filter(c => c.away)
         visible: root.tab === 0 && !root.inForm
@@ -459,7 +471,7 @@ Page {
         Rectangle { anchors.fill: parent; color: Qt.alpha(Theme.accent, chatRow.hovered ? 0.05 : 0) }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(Theme.line, 0.6) }
         Txt { width: parent.width * 0.5; anchors.verticalCenter: parent.verticalCenter; font.bold: true; text: Redact.mask(chatRow.modelData.title) }
-        Txt { x: parent.width * 0.53; width: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: [chatRow.modelData.edits ? "CAN EDIT" : "", chatRow.modelData.away ? "PUT AWAY" : Chats.doing(chatRow.modelData) || Chats.wrote(chatRow.modelData) || (chatRow.modelData.open ? "OPEN" : "")].filter(s => s).join("  ·  ") }
+        Txt { x: parent.width * 0.53; width: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; role: "caption"; color: chatRow.modelData.needs_you ? Theme.head : Theme.muted; text: [chatRow.modelData.edits ? "CAN EDIT" : "", chatRow.modelData.away ? "PUT AWAY" : Chats.doing(chatRow.modelData) || Chats.wrote(chatRow.modelData) || (chatRow.modelData.open ? "OPEN" : "")].filter(s => s).join("  ·  ") }
         Txt { anchors.right: parent.right; anchors.rightMargin: Tokens.s4; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(chatRow.modelData.used) }
     }
     component Box: Rectangle {

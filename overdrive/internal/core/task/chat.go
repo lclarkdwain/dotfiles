@@ -24,6 +24,7 @@ type Chat struct {
 	Account string    `toml:"account" json:"account"`
 	Created time.Time `toml:"created" json:"created"`
 	Edits   bool      `toml:"edits,omitempty" json:"edits"` // it may change the project's files
+	Work    bool      `toml:"work,omitempty" json:"work"`   // its agent works on something: it can make tasks and agree on a goal
 	Away    bool      `toml:"away,omitempty" json:"away"`   // put away; opening it brings it back
 }
 
@@ -34,6 +35,8 @@ type ChatSignal struct {
 	Question string    `json:"question"`       // the first line of the first one, which names the chat
 	Task     string    `json:"task,omitempty"` // the last one it wrote, title first
 	For      string    `json:"for,omitempty"`  // the folder of the project it is for, when the chat has none and named one
+	Event    string    `json:"event,omitempty"`
+	Message  string    `json:"message,omitempty"` // a work's: the last one of its agent
 }
 
 // Started is a task that came from a chat, with the text the chat wrote for it. The owner may have
@@ -68,7 +71,11 @@ func (s Chats) New(c *Chat) error {
 			}
 		}
 	}
-	c.ID = Store(s).NewID(strings.TrimSuffix(filepath.Base(c.Repo), ".")+" chat", func(string) bool { return false })
+	what := " chat"
+	if c.Work {
+		what = " work"
+	}
+	c.ID = Store(s).NewID(strings.TrimSuffix(filepath.Base(c.Repo), ".")+what, func(string) bool { return false })
 	return s.Save(*c)
 }
 
@@ -184,18 +191,23 @@ func RecordChat(dir string, hook []byte, now time.Time) error {
 	if err := json.Unmarshal(hook, &h); err != nil {
 		return err
 	}
-	s := Chats(filepath.Dir(dir))
-	c, err := s.Load(filepath.Base(dir))
+	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, now)
+}
+
+func (s Chats) record(id, event, session, prompt, last string, now time.Time) error {
+	c, err := s.Load(id)
 	if err != nil {
 		return err
 	}
 	sig, _ := s.Signal(c.ID)
-	sig.Time, sig.Session = now, h.Session
+	sig.Time, sig.Session, sig.Event = now, session, event
 	if sig.Question == "" {
-		sig.Question, _, _ = strings.Cut(strings.TrimSpace(h.Prompt), "\n")
+		sig.Question, _, _ = strings.Cut(strings.TrimSpace(prompt), "\n")
 	}
-	if h.Event == "Stop" {
-		if t, project := drafted(h.Last); t != "" {
+	if event == "Stop" && c.Work {
+		sig.Message = strings.TrimSpace(last)
+	} else if event == "Stop" {
+		if t, project := drafted(last); t != "" {
 			sig.Task, sig.For = t, project
 		}
 	}

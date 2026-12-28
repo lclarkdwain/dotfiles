@@ -232,15 +232,7 @@ func taskNew(env *Env, args []string) int {
 		t.ID = store.NewID(t.Title, func(string) bool { return false })
 		t.Step = task.StartBot
 	} else {
-		// outside the repository, so it stays clean, and beside it, so a parent folder's instructions apply
-		trees := filepath.Join(filepath.Dir(place.Repo), ".worktrees", filepath.Base(place.Repo))
-		t.ID = store.NewID(t.Title, func(id string) bool {
-			_, err := os.Lstat(filepath.Join(trees, id))
-			_, branch := git("rev-parse", "-q", "--verify", "refs/heads/task/"+id)
-			return err == nil || branch == nil
-		})
-		t.Worktree, t.Branch, t.Step = filepath.Join(trees, t.ID), "task/"+t.ID, task.MakeWorktree
-		if t.From, err = git("rev-parse", ref+"^{commit}"); err != nil {
+		if err := env.newPlace(&t, ref); err != nil {
 			return env.taskFail(ExitFailed, err)
 		}
 	}
@@ -273,6 +265,23 @@ func taskNew(env *Env, args []string) int {
 		}
 	}
 	return env.finishStart(c, &t)
+}
+
+// newPlace names a task, with a worktree and a branch of its own that start at ref.
+func (env *Env) newPlace(t *task.Task, ref string) error {
+	git := func(args ...string) (string, error) {
+		return env.cleanGit(append([]string{"-C", t.Repo}, args...)...)
+	}
+	trees := treesOf(t.Repo)
+	t.ID = env.tasks().NewID(t.Title, func(id string) bool {
+		_, err := os.Lstat(filepath.Join(trees, id))
+		_, branch := git("rev-parse", "-q", "--verify", "refs/heads/task/"+id)
+		return err == nil || branch == nil
+	})
+	t.Worktree, t.Branch, t.Step = filepath.Join(trees, t.ID), "task/"+t.ID, task.MakeWorktree
+	from, err := git("rev-parse", ref+"^{commit}")
+	t.From = strings.TrimSpace(from)
+	return err
 }
 
 func firstWords(s string, limit int) string {
@@ -362,6 +371,10 @@ func (env *Env) finishStart(c *agent.Config, t *task.Task) int {
 		{task.Setup, "running the project's setup", func() error { return env.setupWorktree(c, t) }},
 		{task.StartBot, "starting the " + who, func() error { return env.startBuilder(c, t) }},
 	}
+	again, drop := "overdrive agent task retry "+t.ID, "; to drop it: overdrive agent task discard "+t.ID
+	if t.Work { // its agent is there already
+		steps, again, drop = steps[:len(steps)-1], "overdrive agent work task, in the same way", ""
+	}
 	for i, s := range steps {
 		if t.Step != s.step {
 			continue
@@ -374,7 +387,7 @@ func (env *Env) finishStart(c *agent.Config, t *task.Task) int {
 				o.Note("error", "%v", serr)
 			}
 			o.Note("error", "%s: %v", s.say, err)
-			o.Note("info", "to try again: overdrive agent task retry %s; to drop it: overdrive agent task discard %s", t.ID, t.ID)
+			o.Note("info", "to try again: %s%s", again, drop)
 			return o.Finish(ExitFailed, t)
 		}
 		t.Step = task.Ready
@@ -384,6 +397,10 @@ func (env *Env) finishStart(c *agent.Config, t *task.Task) int {
 		if err := store.Save(*t); err != nil {
 			return env.taskFail(ExitFailed, err)
 		}
+	}
+	if t.Work {
+		o.Printf("ready. Work only in this folder from now on: %s\nIt is on the branch %s, which goes into %s.\n", t.Worktree, t.Branch, t.Base)
+		return o.Finish(ExitOK, t)
 	}
 	o.Printf("%s is being worked on by %s, on the branch %s\n  chat: overdrive agent task chat %s\n", t.Title, t.Account, t.Branch, t.ID)
 	return o.Finish(ExitOK, t)
@@ -676,8 +693,14 @@ func (env *Env) sessionsOf(c *agent.Config, tasks []task.Task) map[string][]clau
 }
 
 func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.Session) taskView {
-	sig, ok := env.tasks().Signal(t.ID)
+	sig, ok := env.signalOf(t)
 	s := sessions[t.Account]
+	if t.Work {
+		ch, _ := env.chats().Signal(t.Chat)
+		if at := sessionOf(s, ch.Session); at != nil {
+			t.Session = at.ID
+		}
+	}
 	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time, PRTitle: sig.Title, PRText: sig.Text, Merging: sig.Merging, Untold: t.Heard < len(t.Changes)}
 	if t.Planning {
 		v.Draft, v.DraftID, v.OldPlan, v.Missing = sig.Plan, draftID(sig.Plan), sig.OldPlan, missing(sig.Plan)
@@ -687,6 +710,9 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 		if v.State == task.PlanReady && (len(v.Draft) == 0 || v.OldPlan) {
 			v.State = task.Stopped
 		}
+	}
+	if t.Work && v.State == task.Gone {
+		v.State = task.Stopped // opening its chat brings it back
 	}
 	v.NoBot = v.State == task.Gone
 	if h, _ := env.tasks().HelperSignal(t.ID); t.Closed == "" && h.Time.After(sig.Time) && (t.Review == nil || h.Time.After(t.Review.Started)) {
@@ -931,6 +957,13 @@ func taskChat(env *Env, args []string) int {
 		return env.taskFail(ExitRefused, fmt.Errorf("the task is %q; try: overdrive agent task retry %s", v.State, t.ID))
 	case task.Finished, task.Discarded:
 		return env.taskFail(ExitRefused, fmt.Errorf("the task is %s", v.State))
+	}
+	if t.Work && !*reviewer {
+		ch, err := env.chats().Load(t.Chat)
+		if err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+		return env.openChat(c, ch, *mark)
 	}
 	session, write := t.Session, env.writeSettings
 	if *reviewer {
@@ -1184,14 +1217,29 @@ func taskPR(env *Env, args []string) int {
 		if err := env.tasks().Save(*t); err != nil {
 			return ExitFailed, err
 		}
+		env.workNews(t, "The owner opened the pull request of your task: "+t.URL)
 		o.Printf("opened %s\n", t.URL)
 		return ExitOK, nil
 	})
 }
 
+// workRests refuses to take a task's folder away while the agent of its work is busy, which is not stopped for it.
+func (env *Env) workRests(c *agent.Config, t *task.Task) error {
+	if !t.Work || t.Step != task.Ready {
+		return nil
+	}
+	if s := env.view(c, *t, env.sessionsOf(c, []task.Task{*t})).State; s == task.Working || s == task.Permission || s == task.Unknown {
+		return errors.New("its agent may still be working; stop it first, or wait until it is done")
+	}
+	return nil
+}
+
 // stopBot stops everything that works on the task.
 func (env *Env) stopBot(c *agent.Config, t *task.Task) error {
 	ids := []string{t.Session}
+	if t.Work { // it goes on without the task
+		ids = nil
+	}
 	if t.Review != nil {
 		ids = append(ids, t.Review.Session)
 	}
@@ -1237,6 +1285,9 @@ func taskFinish(env *Env, args []string) int {
 			return ExitFailed, err
 		}
 		env.refreshPR(t)
+		if err := env.workRests(c, t); err != nil {
+			return ExitRefused, err
+		}
 		folder := agent.Short(t.Worktree, env.Roots.Home)
 		switch {
 		case *clean && !t.Merged():
@@ -1273,6 +1324,14 @@ func taskFinish(env *Env, args []string) int {
 		t.Closed = string(task.Finished)
 		if err := env.tasks().Save(*t); err != nil {
 			return ExitFailed, err
+		}
+		if t.Work {
+			env.workNews(t, "The owner put your task away. For more changes, make a new one.")
+			if ch, err := env.chats().Load(t.Chat); err != nil {
+				env.Out.Note("warning", "%v", err)
+			} else if err := env.putAway(c, ch); err != nil {
+				env.Out.Note("warning", "its chat stays in the list: %v", err)
+			}
 		}
 		if *clean {
 			env.forgetReviewers(c, t)
@@ -1372,6 +1431,9 @@ func taskDiscard(env *Env, args []string) int {
 		if err != nil {
 			return ExitFailed, err
 		}
+		if err := env.workRests(c, t); err != nil {
+			return ExitRefused, err
+		}
 		o, d := env.Out, env.detail(c, *t)
 		_, statErr := os.Stat(t.Worktree)
 		there := statErr == nil && !t.Adopted
@@ -1411,6 +1473,7 @@ func taskDiscard(env *Env, args []string) int {
 			return ExitFailed, err
 		}
 		env.forgetReviewers(c, t)
+		env.workNews(t, "The owner discarded your task: its folder is gone, and what was done is on the branch "+t.Branch+". Do not go on with it unless they say so.")
 		o.Printf("discarded %s\n", t.ID)
 		return ExitOK, nil
 	})
@@ -1453,7 +1516,7 @@ func (env *Env) dropWorktree(t *task.Task) error {
 func agentHook(env *Env, args []string) int {
 	in, err := io.ReadAll(io.LimitReader(env.Stdin, 16<<20))
 	switch {
-	case len(args) == 1 && args[0] == "guard":
+	case (len(args) == 1 || len(args) == 2 && filepath.IsAbs(args[1])) && args[0] == "guard":
 		var h struct {
 			Input struct {
 				Command string `json:"command"`
@@ -1467,6 +1530,9 @@ func agentHook(env *Env, args []string) int {
 			why = "the command could not be checked: " + err.Error()
 		} else {
 			why = claude.Refuse(h.Input.Command)
+		}
+		if why == "" && len(args) == 2 {
+			why = env.workGuard(filepath.Clean(args[1]), in)
 		}
 		if why != "" {
 			fmt.Fprintln(env.Stderr, "Overdrive: "+why)
@@ -1488,8 +1554,10 @@ func agentHook(env *Env, args []string) int {
 			return ExitFailed
 		}
 		return ExitOK
-	case len(args) == 2 && args[0] == "chat" && filepath.IsAbs(args[1]):
-		if err == nil {
+	case len(args) == 2 && (args[0] == "chat" || args[0] == "work") && filepath.IsAbs(args[1]):
+		if err == nil && args[0] == "work" {
+			err = env.workHook(filepath.Clean(args[1]), in)
+		} else if err == nil {
 			err = task.RecordChat(filepath.Clean(args[1]), in, time.Now())
 		}
 		if err != nil {
@@ -1498,5 +1566,5 @@ func agentHook(env *Env, args []string) int {
 		}
 		return ExitOK
 	}
-	return env.agentUsage("hook guard | hook signal DIR [reviewer | helper] | hook chat DIR (called by a bot's settings)")
+	return env.agentUsage("hook guard [DIR] | hook signal DIR [reviewer | helper] | hook chat DIR | hook work DIR (called by a bot's settings)")
 }

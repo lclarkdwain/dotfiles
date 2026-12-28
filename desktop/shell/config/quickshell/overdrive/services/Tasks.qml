@@ -14,7 +14,8 @@ Singleton {
     property bool known: false
     property string error: ""
     readonly property var open: list.filter(t => !t.closed)
-    readonly property var waiting: open.filter(t => t.needs_you)
+    // a work's own tasks are told of by the work
+    readonly property var waiting: open.filter(t => t.needs_you && !t.work)
     // no signal tells how these end when a session dies or a question is answered
     readonly property bool moving: open.some(t => ["starting", "working", "in review", "needs permission", "can't tell"].includes(t.state))
 
@@ -66,9 +67,10 @@ Singleton {
         return list.find(t => t.id === id) ?? null;
     }
     function say(t: var): string {
+        const who = t.work ? "AGENT" : "BUILDER";
         return ({
-            "working": t.planning ? "PLANNER WORKING" : "BUILDER WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
-            "done": "BUILDER DONE", "plan ready": "PLAN READY", "wants a reviewer": "WANTS A REVIEWER", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
+            "working": t.planning ? "PLANNER WORKING" : who + " WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
+            "done": who + " DONE", "plan ready": "PLAN READY", "wants a reviewer": "WANTS A REVIEWER", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
             "chat gone": "ITS CHAT IS GONE", "pull request": "PULL REQUEST #" + t.pull_request, "pull request closed": "PULL REQUEST CLOSED"
         })[t.state] ?? t.state.toUpperCase();
     }
@@ -125,7 +127,7 @@ Singleton {
         const key = t => t.state + t.since, before = {};
         for (const t of list)
             before[t.id] = key(t);
-        const news = known ? env.data.filter(t => t.needs_you && before[t.id] !== key(t)) : [];
+        const news = known ? env.data.filter(t => t.needs_you && !t.work && before[t.id] !== key(t)) : [];
         raw = now;
         list = env.data.sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
         known = true;
@@ -198,12 +200,12 @@ Singleton {
     }
     // in a scope of its own: Claude Code's background service may start here, and has to outlive the shell.
     // Without OOMPolicy, one process that runs out of memory ends all of its sessions
-    function run(key: string, what: string, args: var): void {
+    function run(key: string, what: string, args: var, group = "task"): void {
         if (busy[key])
             return;
         set("ended", key, null);
         set("busy", key, what);
-        action.createObject(root, { key: key, sends: ["send", "approve", "change"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=OOMPolicy=continue", "overdrive", "--json", "--yes", "agent", "task", ...args] }).running = true;
+        action.createObject(root, { key: key, sends: ["send", "approve", "change"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=OOMPolicy=continue", "overdrive", "--json", "--yes", "agent", group, ...args] }).running = true;
     }
     function start(): void {
         run("new", "Starting", ["new", ...(after ? ["--after", after, "--told=" + told] : worktree ? ["--worktree", worktree] : ["--project", project]), ...(planFirst ? ["--plan"] : []), ...(chatId ? ["--chat", chatId, "--draft=" + chatDraft] : []), "--", goal]);
@@ -260,9 +262,10 @@ Singleton {
                 }
                 // a step that failed is told by the task itself
                 if (bad ? !(result?.data?.problem) : true)
-                    root.set("ended", key, { text: bad ? Agents.errorsOf(result) : ["Done", ...Agents.notes(result, "warning")].join("\n"), bad: bad });
+                    root.set("ended", key, { text: bad ? Agents.errorsOf(result) : [result.data?.said ?? "Done", ...Agents.notes(result, "warning")].join("\n"), bad: bad });
                 root.load(false);
-                root.inspect(key);
+                if (!key.startsWith("chat:"))
+                    root.inspect(key);
                 destroy();
             }
         }

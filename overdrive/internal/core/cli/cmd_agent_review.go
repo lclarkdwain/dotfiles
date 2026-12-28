@@ -169,6 +169,15 @@ func taskReview(env *Env, args []string) int {
 			return ExitFailed, err
 		}
 		prompt := reviewPrompt(t, d)
+		if t.Work {
+			w, err := env.chats().Work(t.Chat)
+			if err != nil {
+				return ExitFailed, err
+			}
+			if goal := w.GoalText(); goal != "" {
+				prompt += "\n\nThe owner agreed on this goal, each item with what proves it. It wins over what the builder says of its work, so check the work against it:\n" + goal
+			}
+		}
 		if err := env.tasks().ForgetReview(t.ID); err != nil {
 			return ExitFailed, err
 		}
@@ -242,7 +251,7 @@ func reviewPrompt(t *task.Task, d taskDetail) string {
 // stashReview takes changes out of the worktree that appeared while the builder rested. The work under
 // review was committed, so they are the reviewer's, or the user's own: they stay in the stash.
 func (env *Env) stashReview(t *task.Task, d taskDetail) (int, error) {
-	sig, _ := env.tasks().Signal(t.ID)
+	sig, _ := env.signalOf(*t)
 	switch {
 	case t.Review == nil || len(d.Uncommitted) == 0:
 		return ExitRefused, errors.New("a reviewer left nothing behind")
@@ -363,26 +372,50 @@ func pickFindings(r *reviewView, which string) ([]task.Finding, error) {
 // tell says something to the builder, or the planner before it. Its session has to have stopped: Claude Code answers for one
 // that runs with a copy, without the settings that hold a bot back.
 func (env *Env) tell(c *agent.Config, t *task.Task, text string) error {
+	if t.Work {
+		ch, err := env.chats().Load(t.Chat)
+		if err != nil {
+			return err
+		}
+		sessions, err := env.claudeSessions(c, t.Account)
+		if err != nil {
+			return err
+		}
+		sig, _ := env.chats().Signal(ch.ID)
+		s := sessionOf(sessions, sig.Session)
+		if s == nil {
+			return errors.New("the agent's session is not in Claude Code's list; open its chat once")
+		}
+		if s.PID > 0 && (s.Kind != "background" || env.attached()[s.ID]) {
+			return errors.New("the agent's chat is open in a terminal; close that first, or say it there")
+		}
+		return env.tellWork(c, ch, s.ID, text)
+	}
+	return env.sayTo(c, t.Account, t.Session, t.Worktree, func() error { return env.writeSettings(c, t) }, text)
+}
+
+// sayTo says something to a background session, by its short id, that was started in dir. write writes its settings.
+func (env *Env) sayTo(c *agent.Config, account, session, dir string, write func() error, text string) error {
 	for try := 1; ; try++ {
-		full, err := env.settle(c, t)
+		full, err := env.settle(c, account, session)
 		if err != nil {
 			return err
 		}
 		if full == "" {
 			return errors.New("the bot's chat is gone")
 		}
-		if err := env.writeSettings(c, t); err != nil {
+		if err := write(); err != nil {
 			return err
 		}
-		out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, t.Account, t.Worktree), []string{"claude"}, claude.Continue(full, text))...)
+		out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, account, dir), []string{"claude"}, claude.Continue(full, text))...)
 		if err != nil {
 			return err
 		}
 		id, err := claude.Started(out)
-		if err != nil || id == t.Session {
+		if err != nil || id == session {
 			return err
 		}
-		if err := env.stopSessions(c, t.Account, id); err != nil {
+		if err := env.stopSessions(c, account, id); err != nil {
 			return errors.Join(errors.New("a copy of the bot was started instead of going on with it"), err)
 		}
 		if try == 3 {
@@ -392,15 +425,15 @@ func (env *Env) tell(c *agent.Config, t *task.Task, text string) error {
 	}
 }
 
-// settle stops the task's bot, waits until it has, and gives its session's whole id, "" when that is gone.
-func (env *Env) settle(c *agent.Config, t *task.Task) (string, error) {
+// settle stops a bot, waits until it has, and gives its session's whole id, "" when that is gone.
+func (env *Env) settle(c *agent.Config, account, session string) (string, error) {
 	stopped := false
 	for until := time.Now().Add(stopWait + stopRest); ; time.Sleep(min(stopRest, 500*time.Millisecond)) {
-		sessions, err := env.claudeSessions(c, t.Account)
+		sessions, err := env.claudeSessions(c, account)
 		if err != nil {
 			return "", err
 		}
-		i := slices.IndexFunc(sessions, func(s claude.Session) bool { return s.ID == t.Session })
+		i := slices.IndexFunc(sessions, func(s claude.Session) bool { return s.ID == session })
 		switch {
 		case i < 0:
 			return "", nil
@@ -413,7 +446,7 @@ func (env *Env) settle(c *agent.Config, t *task.Task) (string, error) {
 			return sessions[i].SessionID, nil
 		case !stopped:
 			stopped = true
-			if err := env.stopSessions(c, t.Account, t.Session); err != nil {
+			if err := env.stopSessions(c, account, session); err != nil {
 				return "", err
 			}
 		case time.Now().After(until):

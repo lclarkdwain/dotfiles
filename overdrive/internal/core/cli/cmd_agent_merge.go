@@ -381,6 +381,7 @@ func taskMerge(env *Env, args []string) int {
 		} else if untested {
 			o.Note("warning", "%s had moved on, and its new work and this task's were not checked together; to have that done from now on: overdrive agent project check %s COMMAND", t.Base, agent.Short(t.Repo, env.Roots.Home))
 		}
+		env.workNews(t, "The owner merged your task into "+t.Base+". For more changes, make a new one.")
 		o.Printf("merged into %s; to take it out again: overdrive agent task undo %s\n", t.Base, t.ID)
 		if d.Merging != "" {
 			o.Printf("now: %s\n", d.Merging)
@@ -460,6 +461,9 @@ func taskUndo(env *Env, args []string) int {
 			if err != nil {
 				env.Out.Note("warning", "the work was not put back on %s; to go on with it, ask the builder to merge %s and revert %.10s: %v", t.Branch, t.Base, commit, err)
 			}
+		}
+		if t.Closed == "" {
+			env.workNews(t, "The owner took your task's work out of "+t.Base+" again. It is still on your branch, to be mended.")
 		}
 		env.Out.Printf("undone in %s\n", t.Base)
 		return ExitOK, nil

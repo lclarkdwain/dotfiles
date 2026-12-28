@@ -113,7 +113,7 @@ func taskApprove(env *Env, args []string) int {
 		return env.taskFail(ExitInterrupted, errors.New("nothing was started"))
 	}
 	if t.Session != "" {
-		if _, err := env.settle(c, &t); err != nil {
+		if _, err := env.settle(c, t.Account, t.Session); err != nil {
 			return env.taskFail(ExitFailed, err)
 		}
 		t.Session, t.Replaced = "", t.Session

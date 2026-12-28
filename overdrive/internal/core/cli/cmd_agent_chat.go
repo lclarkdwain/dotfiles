@@ -56,6 +56,11 @@ type chatView struct {
 	For     string    `json:"for,omitempty"`     // the project Task is for, when the chat has none
 	Started string    `json:"started,omitempty"` // the task that was started from Task
 	Tasks   []string  `json:"tasks,omitempty"`   // all that came from the chat, newest first
+	// a piece of work
+	Report   *task.Work `json:"report,omitempty"`
+	Asked    string     `json:"asked,omitempty"`   // what the owner said first
+	Message  string     `json:"message,omitempty"` // its agent's last one
+	NeedsYou bool       `json:"needs_you,omitempty"`
 }
 
 func chatList(env *Env, args []string) int {
@@ -73,7 +78,7 @@ func chatList(env *Env, args []string) int {
 	for _, err := range bad {
 		o.Note("warning", "%v", err)
 	}
-	sessions, attached := map[string][]claude.Session{}, env.attached()
+	sessions, listed, attached := map[string][]claude.Session{}, map[string]bool{}, env.attached()
 	views := []chatView{}
 	for _, ch := range all {
 		sig, asked := env.chats().Signal(ch.ID)
@@ -85,6 +90,7 @@ func chatList(env *Env, args []string) int {
 			if sessions[ch.Account], err = env.claudeSessions(c, ch.Account); err != nil {
 				o.Note("warning", "the Claude sessions of %s could not be listed: %v", ch.Account, err)
 			}
+			listed[ch.Account] = err == nil
 		}
 		if s := sessionOf(sessions[ch.Account], sig.Session); s != nil && s.PID > 0 {
 			v.Open = s.Kind != "background" || attached[s.ID]
@@ -106,6 +112,20 @@ func chatList(env *Env, args []string) int {
 		}
 		if ch.Repo == "" && sig.For != "" {
 			v.For = env.projectOf(c, sig.For)
+		}
+		if ch.Work {
+			w, err := env.chats().Work(ch.ID)
+			if err != nil {
+				o.Note("warning", "%v", err)
+			}
+			var latest *taskView
+			if t := env.workTaskOf(ch.ID); t != nil {
+				tv := env.view(c, *t, sessions)
+				latest = &tv
+			}
+			now := workState(w, sig, v.State, listed[ch.Account], latest)
+			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
+			v.NeedsYou = now.NeedsYou() && now != yourTurn && !ch.Away
 		}
 		views = append(views, v)
 	}
@@ -182,13 +202,14 @@ func chatNew(env *Env, args []string) int {
 	dir := fl.String("project", ".", "a folder in the project")
 	account := fl.String("account", "", "a chat without a project, on this account")
 	edits := fl.Bool("edits", false, "Claude Code as usual, which may change the project's files")
+	work := fl.Bool("work", false, "a piece of work: its agent makes its own tasks, and shows in Overdrive what it does")
 	if code, ok := Parse(fl, args); !ok {
 		return code
 	}
 	given := map[string]bool{}
 	fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	if fl.NArg() > 0 || env.Out.JSON() || (given["project"] || *edits) && given["account"] {
-		return env.agentUsage("chat new [--project DIR [--edits] | --account NAME]")
+	if fl.NArg() > 0 || env.Out.JSON() || (given["project"] || *edits || *work) && given["account"] || *edits && *work {
+		return env.agentUsage("chat new [--project DIR [--edits | --work] | --account NAME]")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -214,7 +235,7 @@ func chatNew(env *Env, args []string) int {
 	if a.Account == "" {
 		return env.taskFail(ExitRefused, fmt.Errorf("no account for this project: %s", a.Why))
 	}
-	return env.startChat(c, task.Chat{Repo: place.Repo, Account: a.Account, Edits: *edits}, *mark)
+	return env.startChat(c, task.Chat{Repo: place.Repo, Account: a.Account, Edits: *edits, Work: *work}, *mark)
 }
 
 func (env *Env) startChat(c *agent.Config, ch task.Chat, mark bool) int {
@@ -256,6 +277,9 @@ func chatOpen(env *Env, args []string) int {
 }
 
 func (env *Env) openChat(c *agent.Config, ch task.Chat, mark bool) int {
+	if ch.Work {
+		return env.openWork(c, ch, mark)
+	}
 	at := &task.Task{Repo: ch.Repo, Worktree: ch.Repo, Account: ch.Account}
 	r, err := env.rules(c, at)
 	if err != nil {
@@ -407,27 +431,35 @@ func chatAway(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
+	if ch.Work && env.workTaskOf(ch.ID) != nil {
+		return env.taskFail(ExitRefused, errors.New("it has a task; put that away or discard it first"))
+	}
+	c, err := env.agentConfig()
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	if err := env.putAway(c, ch); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	ch.Away = true
+	return env.Out.Finish(ExitOK, ch)
+}
+
+func (env *Env) putAway(c *agent.Config, ch task.Chat) error {
 	if sig, asked := env.chats().Signal(ch.ID); asked {
-		c, err := env.agentConfig()
-		if err != nil {
-			return env.taskFail(ExitFailed, err)
-		}
 		sessions, err := env.claudeSessions(c, ch.Account)
 		if err != nil {
-			return env.taskFail(ExitFailed, fmt.Errorf("the Claude sessions could not be listed: %w", err))
+			return fmt.Errorf("the Claude sessions could not be listed: %w", err)
 		}
 		if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 && s.Kind == "background" {
 			if s.Status == "busy" || s.WaitingFor != "" {
-				return env.taskFail(ExitRefused, errors.New("this chat is still working; open it to stop it, or wait until it is done"))
+				return errors.New("this chat is still working; open it to stop it, or wait until it is done")
 			}
 			if err := env.stopSessions(c, ch.Account, s.ID); err != nil {
-				return env.taskFail(ExitFailed, err)
+				return err
 			}
 		}
 	}
 	ch.Away = true
-	if err := env.chats().Save(ch); err != nil {
-		return env.taskFail(ExitFailed, err)
-	}
-	return env.Out.Finish(ExitOK, ch)
+	return env.chats().Save(ch)
 }

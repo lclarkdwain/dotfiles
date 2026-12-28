@@ -1,0 +1,336 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"overdrive/internal/core/task"
+)
+
+type workBox struct {
+	*taskBox
+	chats task.Chats
+	id    string
+}
+
+func newWorkBox(t *testing.T) *workBox {
+	t.Chdir(t.TempDir()) // it is put back at the end
+	b := newTaskBox(t)
+	prev := stopWait
+	stopWait = 0
+	t.Cleanup(func() { stopWait = prev })
+	w := &workBox{b, task.Chats(filepath.Join(b.sb, "home/.local/state/overdrive/chats")), "api-work"}
+	b.do(ExitOK, "chat", "new", "--work", "--project", b.api)
+	w.hook("UserPromptSubmit", "prompt", "Add coupons, please")
+	return w
+}
+
+// hook is an event of the agent's session; it gives what the agent is told.
+func (w *workBox) hook(event string, kv ...string) string {
+	w.t.Helper()
+	h := map[string]any{"hook_event_name": event, "session_id": "abc12345-1"}
+	for i := 0; i+1 < len(kv); i += 2 {
+		h[kv[i]] = kv[i+1]
+	}
+	code, out := w.call(h, "work", w.chats.Dir(w.id))
+	if code != ExitOK {
+		w.t.Fatal(event, code, out)
+	}
+	s, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	now := map[string]string{"UserPromptSubmit": "busy", "Stop": "idle"}[event]
+	if event == "Stop" && strings.Contains(out, `"block"`) {
+		now = "busy"
+	}
+	if now != "" {
+		w.sessions(strings.NewReplacer(`"busy"`, `"`+now+`"`, `"idle"`, `"`+now+`"`).Replace(string(s)))
+	}
+	return out
+}
+
+func (w *workBox) call(h map[string]any, args ...string) (int, string) {
+	raw, _ := json.Marshal(h)
+	var out strings.Builder
+	code := Main(append([]string{"--root", w.sb, "agent", "hook"}, args...), strings.NewReader(string(raw)), &out, &out)
+	return code, out.String()
+}
+
+// says is the agent running `overdrive agent work`.
+func (w *workBox) says(want int, stdin string, args ...string) string {
+	w.t.Helper()
+	w.t.Setenv("CLAUDECODE", "1")
+	w.t.Setenv("CLAUDE_CODE_SESSION_ID", "abc12345-1")
+	defer w.t.Setenv("CLAUDECODE", "")
+	defer w.t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	var out strings.Builder
+	if code := Main(append([]string{"--root", w.sb, "agent", "work"}, args...), strings.NewReader(stdin), &out, &out); code != want {
+		w.t.Errorf("%v: exit %d, want %d: %s", args, code, want, out.String())
+	}
+	return out.String()
+}
+
+func (w *workBox) view() chatView {
+	w.t.Helper()
+	for _, v := range w.chatList("--all") {
+		if v.ID == w.id {
+			return v
+		}
+	}
+	w.t.Fatal("not in the list")
+	return chatView{}
+}
+
+func (w *workBox) is(state string, needs bool) {
+	w.t.Helper()
+	if v := w.view(); v.State != state || v.NeedsYou != needs {
+		w.t.Errorf("%q, needs you: %v; want %q, %v", v.State, v.NeedsYou, state, needs)
+	}
+}
+
+func TestWorkStarts(t *testing.T) {
+	w := newWorkBox(t)
+	for _, want := range []string{"--name overdrive api-work ", "--permission-mode auto", "You are Claude Code as usual"} {
+		if !strings.Contains(w.lastStart(), want) {
+			t.Errorf("no %q: %s", want, w.lastStart())
+		}
+	}
+	raw, _ := os.ReadFile(w.chats.Settings(w.id))
+	var s struct {
+		Hooks       map[string][]struct{ Matcher string }
+		Permissions struct{ Deny, Allow, AdditionalDirectories []string }
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	all := string(raw)
+	if m := s.Hooks["PreToolUse"]; m[len(m)-1].Matcher != "Bash|Edit|Write|NotebookEdit" || len(s.Hooks["SubagentStop"]) == 0 || len(s.Hooks["SessionStart"]) < 2 {
+		t.Error(all)
+	}
+	if d := strings.Join(s.Permissions.Deny, " "); strings.Contains(d, "Agent") || !strings.Contains(d, "Bash(git push:*)") || !strings.Contains(all, "pushurl") {
+		t.Error("held back wrongly: ", d)
+	}
+	if d := s.Permissions.AdditionalDirectories; len(d) != 1 || d[0] != filepath.Join(w.sb, "home/company/.worktrees/api") {
+		t.Error(d)
+	}
+
+	// a question needs no goal and no task
+	w.is("working", false)
+	w.hook("SubagentStart", "agent_id", "a1", "agent_type", "Explore")
+	if h := w.view().Report.Helpers; len(h) != 1 || h[0].Kind != "Explore" {
+		t.Error(h)
+	}
+	w.hook("SubagentStop", "agent_id", "a1")
+	w.hook("Stop", "last_assistant_message", "There are none yet.")
+	w.is("your turn", false)
+	if v := w.view(); v.Title != "Add coupons, please" || v.Message != "There are none yet." || len(v.Report.Helpers) != 0 {
+		t.Errorf("%+v", v)
+	}
+
+	// each side has its own commands
+	w.do(ExitRefused, "work", "now", "x")
+	w.says(ExitRefused, "", "stop", w.id)
+	w.do(ExitUsage, "chat", "new", "--work", "--edits", "--project", w.api)
+	w.do(ExitUsage, "chat", "new", "--work", "--account", "personal")
+	w.do(ExitOK, "chat", "new", "--project", w.api)
+	w.do(ExitRefused, "work", "stop", "api-chat")
+
+	w.hook("UserPromptSubmit", "prompt", "Go")
+	w.do(ExitOK, "work", "stop", w.id)
+	w.is("interrupted", true)
+	w.do(ExitOK, "chat", "away", w.id)
+	w.is("interrupted", false)
+}
+
+func TestWorkGoal(t *testing.T) {
+	w := newWorkBox(t)
+	w.says(ExitFailed, "Coupons work", "goal")
+	w.says(ExitFailed, "- Coupons work", "goal")
+	w.says(ExitUsage, "", "goal", "- Coupons work | a test")
+	w.says(ExitOK, "- Coupons work | a test\n- Old ones | are refused | by a test\n", "goal", "--title", "Coupons")
+	w.is("working", false)
+	w.says(ExitFailed, "", "done", "1", "--shown", "x") // nothing is agreed
+	w.says(ExitOK, "", "ask", "Cents or euros?")
+	w.hook("Stop", "last_assistant_message", "Do you accept?")
+	w.is("goal suggested", true)
+	v := w.view()
+	if v.Title != "Coupons" || len(v.Report.Goal) != 0 || v.Report.Suggested.Items[1].Proof != "are refused | by a test" {
+		t.Errorf("%+v", v.Report)
+	}
+
+	// only the exact text that was read, and only by the owner
+	shown := "--shown=" + v.Report.Suggested.ID
+	w.says(ExitRefused, "", "accept", w.id, shown)
+	w.do(ExitRefused, "work", "accept", w.id, "--shown=other")
+	w.calls()
+	w.do(ExitOK, "work", "accept", w.id, shown)
+	if c := w.calls(); !strings.Contains(c, "--bg --resume abc12345-1 -- Overdrive has news") {
+		t.Error("the agent was not woken: ", c)
+	}
+	if out := w.hook("UserPromptSubmit", "prompt", "Overdrive has news"); !strings.Contains(out, "The owner accepted the goal") || !strings.Contains(out, "1. Coupons work | a test") || !strings.Contains(out, "Cents or euros?") {
+		t.Error(out)
+	}
+	if out := w.hook("UserPromptSubmit", "prompt", "again"); out != "" {
+		t.Error("told twice: ", out)
+	}
+
+	// a change: what stays keeps its proof
+	w.says(ExitUsage, "", "done", "1")
+	w.says(ExitOK, "", "done", "1", "--shown", "go test")
+	w.says(ExitOK, "", "done", "2", "--shown", "go test")
+	w.says(ExitFailed, "1. Coupons work | a test\n2. Old ones are shown grey | a test", "goal") // why?
+	w.says(ExitFailed, "7. x | y", "goal", "--why", "z")
+	w.says(ExitFailed, "1. x | y\n1. x | z", "goal", "--why", "z")
+	w.says(ExitOK, "1. Coupons work | a test\n2. Old ones are shown grey | a test\n- They end at midnight | a test", "goal", "--why", "The shop wants to see them")
+	if g := w.view().Report.Goal; len(g) != 2 || !g[1].Done {
+		t.Errorf("the agreed goal counts until the owner accepts: %+v", g)
+	}
+	// it works on: the end of its turn brings the answer
+	w.calls()
+	if out := w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID); !strings.Contains(out, "as soon as it is done") {
+		t.Error(out)
+	}
+	if c := w.calls(); strings.Contains(c, "--resume") || strings.Contains(c, "|stop") {
+		t.Error("it was cut off: ", c)
+	}
+	if out := w.hook("Stop", "last_assistant_message", "x"); !strings.Contains(out, `"block"`) || !strings.Contains(out, "accepted the new goal") {
+		t.Error(out)
+	}
+	if out := w.hook("Stop", "last_assistant_message", "x"); out != "" {
+		t.Error(out)
+	}
+	g := w.view().Report
+	if len(g.Goal) != 3 || !g.Goal[0].Done || g.Goal[1].Done || g.Goal[2].ID != 3 || len(g.History) != 2 {
+		t.Errorf("%+v", g)
+	}
+	w.is("stopped", true)
+
+	// it was not accepted; the number of a dropped item is not used again
+	w.says(ExitOK, "1. Coupons work | a test", "goal", "--why", "less")
+	w.do(ExitOK, "work", "keep", w.id, "--shown="+w.view().Report.Suggested.ID)
+	if g := w.view().Report; g.Suggested != nil || len(g.Goal) != 3 {
+		t.Errorf("%+v", g)
+	}
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "1. Coupons work | a test", "goal", "--why", "less")
+	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+	w.says(ExitOK, "1. Coupons work | a test\n- More | a test", "goal", "--why", "more")
+	if i := w.view().Report.Suggested.Items; i[1].ID != 4 {
+		t.Error(i)
+	}
+
+	// after its chat was summarised
+	w.says(ExitOK, "", "decided", "Codes are upper case", "--why", "as on paper")
+	if out := w.hook("SessionStart", "source", "compact"); !strings.Contains(out, "additionalContext") || !strings.Contains(out, "Only this one counts") || !strings.Contains(out, "as on paper") {
+		t.Error(out)
+	}
+	// open in a terminal, it is left alone
+	proc := filepath.Join(w.sb, "sysroot/proc/42")
+	os.MkdirAll(proc, 0o755)
+	os.WriteFile(filepath.Join(proc, "cmdline"), []byte("claude\x00attach\x00abc12345\x00"), 0o644)
+	w.hook("Stop", "last_assistant_message", "x")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.calls()
+	if out := w.do(ExitOK, "work", "keep", w.id, "--shown="+w.view().Report.Suggested.ID); !strings.Contains(out, "open in a terminal") || strings.Contains(w.calls(), "stop") {
+		t.Error(out)
+	}
+}
+
+func TestWorkTask(t *testing.T) {
+	w := newWorkBox(t)
+	guard := func(tool, cwd string, in map[string]string) bool {
+		t.Helper()
+		code, _ := w.call(map[string]any{"tool_name": tool, "cwd": cwd, "tool_input": in}, "guard", w.chats.Dir(w.id))
+		return code == 2
+	}
+	edit := map[string]string{"file_path": filepath.Join(w.api, "a")}
+	if guard("Edit", w.api, edit) || !guard("Bash", w.api, map[string]string{"command": "git push"}) {
+		t.Error("without a task, only pushing is refused")
+	}
+	w.says(ExitUsage, "Add them", "task")
+	if out := w.says(ExitOK, "Add them", "task", "--title", "Add coupons"); !strings.Contains(out, "Work only in this folder") {
+		t.Error(out)
+	}
+	at := filepath.Join(w.sb, "home/company/.worktrees/api/add-coupons")
+	if env, _ := os.ReadFile(filepath.Join(at, ".env")); string(env) != "KEY=1" {
+		t.Error("the worktree is not set up")
+	}
+	if c := w.calls(); strings.Count(c, "--bg") != 1 {
+		t.Error("another bot was started: ", c)
+	}
+	w.says(ExitRefused, "More", "task", "--title", "More")
+	if !guard("Edit", w.api, edit) || !guard("Bash", w.api, map[string]string{"command": "git commit -m x"}) || guard("Write", w.api, map[string]string{"file_path": filepath.Join(at, "a")}) || guard("Bash", w.api, map[string]string{"command": "cd " + at + " && git commit -m x"}) {
+		t.Error("the main folder is not guarded")
+	}
+	if out := w.hook("SessionStart", "source", "resume"); !strings.Contains(out, at) {
+		t.Error(out)
+	}
+
+	os.WriteFile(filepath.Join(at, "coupons"), []byte("x"), 0o644)
+	w.says(ExitRefused, "", "finished", "All there")
+	w.do(ExitRefused, "task", "discard", "add-coupons", "--yes") // it works
+	w.git("-C", at, "add", "-A")
+	w.git("-C", at, "commit", "-qm", "coupons")
+	if out := w.hook("Stop", "last_assistant_message", "x"); !strings.Contains(out, "new commits") {
+		t.Error("not asked to report: ", out)
+	}
+	if out := w.says(ExitOK, "", "finished", "All there"); !strings.Contains(out, "agent work send") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "They work.", "send", "--title", "Add coupons to the shop", "--after", "nothing")
+	if out := w.hook("Stop", "last_assistant_message", "It is done."); out != "" {
+		t.Error(out)
+	}
+	w.is("done", true)
+	if s := w.state("add-coupons"); s != "done" {
+		t.Error(s)
+	}
+	w.do(ExitRefused, "chat", "away", w.id)
+
+	// a review checks against the goal, and what it found goes to the same agent
+	w.do(ExitOK, "task", "review", "add-coupons", "--yes")
+	w.is("in review", false)
+	w.sessions(strings.Replace(func() string { s, _ := os.ReadFile(filepath.Join(w.bin, "sessions")); return string(s) }(), `"status":"busy"`, `"status":"idle"`, 1))
+	if code, out := w.call(map[string]any{"hook_event_name": "Stop", "session_id": "def67890-1", "last_assistant_message": "FINDING: must fix | coupons | It is empty"}, "signal", w.dir("add-coupons"), "reviewer"); code != ExitOK {
+		t.Fatal(out)
+	}
+	w.is("reviewed", true)
+	w.calls()
+	w.do(ExitOK, "task", "send", "add-coupons", "--findings", "all", "--yes")
+	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1 -- A reviewer looked at your work") {
+		t.Error(c)
+	}
+	raw, _ := os.ReadFile(w.chats.Settings(w.id))
+	if !strings.Contains(string(raw), "hook work") {
+		t.Error("it lost its settings")
+	}
+	w.hook("UserPromptSubmit", "prompt", "A reviewer looked")
+	w.hook("Stop", "last_assistant_message", "x")
+
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	w.do(ExitOK, "task", "merge", "add-coupons", "--yes")
+	if m := w.git("-C", w.api, "log", "-1", "--format=%s%n%b", "main"); !strings.Contains(m, "Add coupons to the shop") {
+		t.Error(m)
+	}
+	w.is("merged", true)
+	if out := w.hook("UserPromptSubmit", "prompt", "Thanks"); !strings.Contains(out, "merged your task") {
+		t.Error(out)
+	}
+	w.hook("Stop", "last_assistant_message", "x")
+
+	// the next one; the merged one is then only history
+	w.says(ExitOK, "Remove them", "task", "--title", "Remove coupons")
+	if v := w.view(); strings.Join(v.Tasks, " ") != "remove-coupons add-coupons" {
+		t.Error(v.Tasks)
+	}
+	w.is("stopped", true)
+	w.do(ExitOK, "task", "discard", "remove-coupons", "--yes")
+	if s, _ := os.ReadFile(filepath.Join(w.bin, "sessions")); !strings.Contains(string(s), `"id":"abc12345","pid":7`) {
+		t.Error("discarding a task ended the chat: ", string(s))
+	}
+	w.do(ExitOK, "task", "finish", "add-coupons", "--clean", "--yes")
+	if v := w.view(); !v.Away {
+		t.Error("the work is not put away with its task")
+	}
+}

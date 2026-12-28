@@ -53,6 +53,7 @@ type Task struct {
 	After string `toml:"after,omitempty" json:"after,omitempty"` // the task it follows
 	Told  string `toml:"told,omitempty" json:"told,omitempty"`   // what its bots know of that one
 	Chat  string `toml:"chat,omitempty" json:"chat,omitempty"`   // the chat it came from
+	Work  bool   `toml:"work,omitempty" json:"work,omitempty"`   // the agent of Chat does it itself, in its own session
 
 	Planning bool   `toml:"planning,omitempty" json:"planning,omitempty"` // Session is a planner's, and no builder has started
 	Plan     string `toml:"plan,omitempty" json:"plan,omitempty"`         // as the owner approved it
@@ -278,6 +279,13 @@ func (s Store) NewID(title string, taken func(id string) bool) string {
 
 func (s Store) Signal(id string) (Signal, bool) {
 	return readSignal(filepath.Join(s.Dir(id), "signal.json"))
+}
+
+// Propose keeps the pull request that the agent of a work wrote.
+func (s Store) Propose(id string, p Proposal, merging string) error {
+	sig, _ := s.Signal(id)
+	sig.Proposal, sig.Merging = p, merging
+	return s.write(filepath.Join(s.Dir(id), "signal.json"), sig)
 }
 
 // ReviewSignal is the reviewer's.

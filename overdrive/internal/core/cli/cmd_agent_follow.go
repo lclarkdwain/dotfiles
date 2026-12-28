@@ -10,7 +10,7 @@ import (
 
 // summary is what a follow-up task gets to know of a merged one, for the owner to edit first.
 func (env *Env) summary(t task.Task) string {
-	sig, _ := env.tasks().Signal(t.ID)
+	sig, _ := env.signalOf(t)
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\n%s", cmp.Or(sig.Title, t.Title), cmp.Or(sig.Text, strings.TrimSpace(t.Goal+"\n\n"+sig.Message)))
 	if t.Review == nil {

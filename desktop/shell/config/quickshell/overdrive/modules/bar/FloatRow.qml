@@ -25,7 +25,7 @@ PanelWindow {
     readonly property bool mic: mock || Privacy.mic
     readonly property bool shared: mock || Privacy.screen
     // a bot waits for the user; not worth covering a fullscreen window
-    readonly property int needing: mock ? 1 : fullscreen ? 0 : Tasks.waiting.length
+    readonly property int needing: mock ? 1 : fullscreen ? 0 : Agents.needing.length
     readonly property bool alerts: rec || mic || shared || needing > 0
     readonly property bool media: !fullscreen && (mock || Config.bar.media && Media.player !== null)
     readonly property bool active: !Session.locked && (alerts || media)
@@ -140,7 +140,7 @@ PanelWindow {
                 visible: root.needing > 0
                 interactive: true
                 sign: Theme.head
-                onClicked: if (!root.mock) Agents.show("task:" + Tasks.waiting[0].id)
+                onClicked: if (!root.mock) Agents.show(Agents.needing[0])
                 Key { text: "AGENTS" }
                 Value { text: root.needing + (root.needing === 1 ? " NEEDS YOU" : " NEED YOU"); color: Theme.head }
             }

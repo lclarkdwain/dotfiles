@@ -22,21 +22,21 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, account, folder, project, worktree, task, chat, settings, limits)", Run: cmdAgent})
+	Register(Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, account, folder, project, worktree, task, chat, work, settings, limits)", Run: cmdAgent})
 }
 
 func cmdAgent(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
 		"list": agentList, "which": agentWhich, "run": agentRun,
 		"account": agentAccount, "folder": agentFolder, "project": agentProject, "worktree": agentWorktree, "settings": agentSettings,
-		"task": agentTask, "chat": agentChat, "hook": agentHook, "limits": agentLimits,
+		"task": agentTask, "chat": agentChat, "work": agentWork, "hook": agentHook, "limits": agentLimits,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent", args, "list", "which", "run", "account", "folder", "project", "worktree", "task", "chat", "settings", "limits")
+	return UnknownSub(env, "agent", args, "list", "which", "run", "account", "folder", "project", "worktree", "task", "chat", "work", "settings", "limits")
 }
 
 func (env *Env) agentPath() string {

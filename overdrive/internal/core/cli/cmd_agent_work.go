@@ -1,0 +1,537 @@
+package cli
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"overdrive/internal/core/agent"
+	"overdrive/internal/core/claude"
+	"overdrive/internal/core/fsops"
+	"overdrive/internal/core/task"
+)
+
+// agentWork is a piece of work (ADR 0027). Its agent reports and suggests with some of these, in its own session; the
+// owner decides with the others, which refuse there.
+func agentWork(env *Env, args []string) int {
+	agents := []string{"goal", "task", "now", "decided", "done", "open", "ask", "finished", "send", "show"}
+	if len(args) > 0 && slices.Contains(agents, args[0]) {
+		return workReport(env, args[0], args[1:])
+	}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "stop": workStop}
+	if len(args) > 0 {
+		if f, ok := subs[args[0]]; ok {
+			return f(env, args[1:])
+		}
+	}
+	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "stop")...)
+}
+
+// ---- for the agent
+
+func (env *Env) stdinText() (string, error) {
+	if IsTTY(env.Stdin) {
+		return "", errors.New("the text comes on stdin")
+	}
+	b, err := io.ReadAll(io.LimitReader(env.Stdin, 1<<20))
+	return strings.TrimSpace(string(b)), err
+}
+
+func workReport(env *Env, sub string, args []string) int {
+	fl := env.Flags("agent work " + sub)
+	title, why, shown, after := new(string), new(string), new(string), new(string)
+	usage := map[string]string{
+		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME <<'EOF' (what should be different, and why)",
+		"now": "TEXT", "decided": "TEXT [--why WHY]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "finished": "TEXT",
+		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "",
+	}[sub]
+	switch sub {
+	case "goal", "task", "send":
+		title = fl.String("title", "", "a short name")
+	}
+	switch sub {
+	case "goal", "decided":
+		why = fl.String("why", "", "the reason")
+	case "done":
+		shown = fl.String("shown", "", "what showed it")
+	case "send":
+		after = fl.String("after", "", "what the owner has to do after the merge")
+	}
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	text := strings.TrimSpace(strings.Join(words, " "))
+	fromStdin := usage != "" && strings.Contains(usage, "<<")
+	if (text == "") != (fromStdin || sub == "show") {
+		return env.agentUsage("work " + sub + " " + usage)
+	}
+	if err := env.sshWritable(); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	chats := env.chats()
+	ch, err := chats.WorkOf(os.Getenv("CLAUDE_CODE_SESSION_ID"))
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	if fromStdin {
+		if text, err = env.stdinText(); err != nil || text == "" {
+			return env.taskFail(ExitUsage, cmp.Or(err, errors.New("there is no text on stdin")))
+		}
+	}
+	now, say := time.Now(), "noted"
+	name := strings.TrimSpace(*title)
+	change := func(w *task.Work) error { return nil }
+	switch sub {
+	case "goal":
+		say = "the owner sees it in Overdrive now. It counts once they accept it there, and you are told when they did"
+		change = func(w *task.Work) error {
+			w.Title = cmp.Or(name, w.Title)
+			return w.Suggest(text, *why, now)
+		}
+	case "task":
+		if name == "" {
+			return env.agentUsage("work task " + usage)
+		}
+		return env.workTask(ch, name, text)
+	case "now":
+		change = func(w *task.Work) error { w.Now, w.NowAt = text, now; return nil }
+	case "decided":
+		change = func(w *task.Work) error {
+			w.Decisions = append(w.Decisions, task.Decision{Time: now, Text: text, Why: strings.TrimSpace(*why)})
+			return nil
+		}
+	case "done", "open":
+		n, err := strconv.Atoi(text)
+		if err != nil || sub == "done" && strings.TrimSpace(*shown) == "" {
+			return env.agentUsage("work " + sub + " " + usage)
+		}
+		change = func(w *task.Work) error { return w.Mark(n, sub == "done", strings.TrimSpace(*shown)) }
+	case "ask":
+		say = "the owner sees the question once you end your turn"
+		change = func(w *task.Work) error { w.Asks, w.Finished = text, ""; return nil }
+	case "finished":
+		say = "the owner is told once you end your turn"
+		if t := env.workTaskOf(ch.ID); t != nil {
+			if out, err := env.cleanGit("-C", t.Worktree, "--no-optional-locks", "status", "--porcelain"); err == nil && strings.TrimSpace(out) != "" {
+				return env.taskFail(ExitRefused, errors.New("not everything is committed yet: git status in "+t.Worktree))
+			}
+			if sig, _ := env.tasks().Signal(t.ID); sig.Title == "" && !t.Merged() {
+				say += ". You have not written what would be sent yet: overdrive agent work send"
+			}
+		}
+		change = func(w *task.Work) error { w.Finished, w.Asks = text, ""; return nil }
+	case "send":
+		t := env.workTaskOf(ch.ID)
+		switch {
+		case t == nil:
+			return env.taskFail(ExitRefused, errors.New("there is no task, so nothing to send"))
+		case name == "":
+			return env.agentUsage("work send " + usage)
+		}
+		say = "the owner reads it before it is sent"
+		if err := env.tasks().Propose(t.ID, task.Proposal{Title: name, Text: text}, strings.TrimSpace(*after)); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+	case "show":
+		w, err := chats.Work(ch.ID)
+		if err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+		text := strings.Join(append([]string{cmp.Or(w.Text(), "nothing is agreed or noted yet"), env.workPlace(ch.ID)}, w.News...), "\n\n")
+		env.Out.Printf("%s\n", strings.TrimSpace(text))
+		return env.Out.Finish(ExitOK, w)
+	}
+	if err := chats.ChangeWork(ch.ID, change); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	env.Out.Printf("%s\n", say)
+	return env.Out.Finish(ExitOK, nil)
+}
+
+// workTaskOf is the latest task of a work that is not put away or discarded, nil without one.
+func (env *Env) workTaskOf(chat string) *task.Task {
+	all, _ := env.chats().Started(chat)
+	for _, st := range slices.Backward(all) {
+		if t, err := env.tasks().Load(st.Task); err == nil && t.Work && t.Closed == "" {
+			return &t
+		}
+	}
+	return nil
+}
+
+func (env *Env) workPlace(chat string) string {
+	t := env.workTaskOf(chat)
+	switch {
+	case t == nil:
+		return "You have no task."
+	case t.Merged():
+		return "Your task is merged. For more changes, make a new one."
+	case t.Step != task.Ready:
+		return "Your task is not set up yet: overdrive agent work task again."
+	}
+	return "Your task's folder: " + t.Worktree + "\nIts branch: " + t.Branch + ", which goes into " + t.Base
+}
+
+// workTask makes the worktree that the agent works in.
+func (env *Env) workTask(ch task.Chat, title, goal string) int {
+	unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "tasks.lock"))
+	if err != nil {
+		return env.taskFail(ExitLocked, err)
+	}
+	locked := true
+	defer func() {
+		if locked {
+			unlock()
+		}
+	}()
+	c, place, err := env.repoAt(ch.Repo)
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	if a := c.Resolve(place, env.Roots.Home); a.Account != ch.Account {
+		return env.taskFail(ExitRefused, fmt.Errorf("this project belongs to another account than this chat now: %s", a.Why))
+	}
+	t := env.workTaskOf(ch.ID)
+	if t != nil && !t.Merged() && t.Step == task.Ready {
+		return env.taskFail(ExitRefused, fmt.Errorf("you have a task already, one at a time: %s", t.Worktree))
+	}
+	if t == nil || t.Merged() {
+		sig, _ := env.chats().Signal(ch.ID)
+		t = &task.Task{Goal: goal, Title: title, Created: time.Now().Truncate(time.Second), Repo: place.Repo, Account: ch.Account, Chat: ch.ID, Work: true, Session: sig.Session[:min(8, len(sig.Session))]}
+		ref, err := env.taskBase(t, func(args ...string) (string, error) {
+			out, err := env.cleanGit(append([]string{"-C", place.Repo}, args...)...)
+			return strings.TrimSpace(out), err
+		})
+		if err == nil {
+			err = env.newPlace(t, ref)
+		}
+		if err == nil {
+			err = env.tasks().Save(*t)
+		}
+		if err == nil {
+			err = env.chats().Start(ch.ID, task.Started{Task: t.ID})
+		}
+		if err == nil {
+			err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+				w.Title, w.Reported = cmp.Or(w.Title, title), t.From
+				return nil
+			})
+		}
+		if err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+	}
+	done, err := env.tasks().Lock(t.ID)
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	defer done()
+	locked = false
+	unlock()
+	return env.finishStart(c, t)
+}
+
+// ---- for the owner
+
+func (env *Env) workOf(id string) (*agent.Config, task.Chat, error) {
+	if err := env.ownerOnly(); err != nil {
+		return nil, task.Chat{}, err
+	}
+	ch, err := env.chats().Load(id)
+	if err != nil {
+		return nil, ch, err
+	}
+	if !ch.Work {
+		return nil, ch, fmt.Errorf("%s is a chat, not a piece of work", id)
+	}
+	c, err := env.agentConfig()
+	return c, ch, err
+}
+
+func workAccept(env *Env, args []string) int {
+	return env.workAnswer("accept", args, func(w *task.Work, shown string) (string, error) {
+		first := len(w.Goal) == 0
+		if err := w.Accept(shown, time.Now()); err != nil {
+			return "", err
+		}
+		what := "The owner accepted the new goal. Only this one counts now, and what changed has to be shown again:\n"
+		if first {
+			what = "The owner accepted the goal:\n"
+		}
+		return what + w.GoalText() + "\nGo on with it.", nil
+	})
+}
+
+func workKeep(env *Env, args []string) int {
+	return env.workAnswer("keep", args, func(w *task.Work, shown string) (string, error) {
+		if err := w.Refuse(shown); err != nil {
+			return "", err
+		}
+		if len(w.Goal) == 0 {
+			return "The owner does not want a goal for this. Just do what they asked for.", nil
+		}
+		return "The owner did not accept the change. The goal stays as it was agreed:\n" + w.GoalText() + "\nGo on with that. If it cannot be reached like this, say why.", nil
+	})
+}
+
+func (env *Env) workAnswer(sub string, args []string, answer func(w *task.Work, shown string) (string, error)) int {
+	fl := env.Flags("agent work " + sub)
+	shown := fl.String("shown", "", "the id of the suggestion that you read")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	if len(words) != 1 || *shown == "" {
+		return env.agentUsage("work " + sub + " WORK --shown ID")
+	}
+	c, ch, err := env.workOf(words[0])
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+		text, err := answer(w, *shown)
+		if err == nil && w.Asks != "" {
+			// the wake below ends the question, as any message does
+			text += "\n\nYou also asked: " + w.Asks + "\nThe owner answered only the goal here. Ask again right away if you still need to know it; else go on."
+		}
+		if err == nil {
+			w.News = append(w.News, text)
+		}
+		return err
+	})
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	how, err := env.wake(c, ch)
+	if err != nil {
+		return env.taskFail(ExitFailed, fmt.Errorf("your answer is saved, but the agent could not be told now; it hears of it with your next message: %w", err))
+	}
+	env.Out.Printf("%s\n", how)
+	return env.Out.Finish(ExitOK, map[string]string{"said": how})
+}
+
+// wake makes a work's agent take in its news. While it works, the end of its turn brings them; a chat that is open in a
+// terminal is left alone, as going on with it from here would end it there.
+func (env *Env) wake(c *agent.Config, ch task.Chat) (string, error) {
+	sig, _ := env.chats().Signal(ch.ID)
+	sessions, err := env.claudeSessions(c, ch.Account)
+	if err != nil {
+		return "", err
+	}
+	s := sessionOf(sessions, sig.Session)
+	switch {
+	case s == nil:
+		return "The agent hears of it when you open its chat and write to it.", nil
+	case s.PID > 0 && sig.Event != "Stop" && sig.Event != "StopFailure" && (s.Status == "busy" || s.WaitingFor != ""):
+		return "The agent hears of it as soon as it is done with what it does now.", nil
+	case s.PID > 0 && (s.Kind != "background" || env.attached()[s.ID]):
+		return "Its chat is open in a terminal. Say there that it can go on.", nil
+	}
+	return "The agent goes on.", env.tellWork(c, ch, s.ID, "Overdrive has news for you, which comes with this message. If you do not see it, run: overdrive agent work show")
+}
+
+// tellWork says something to a work's agent at rest.
+func (env *Env) tellWork(c *agent.Config, ch task.Chat, session, text string) error {
+	return env.sayTo(c, ch.Account, session, ch.Repo, func() error {
+		r, err := env.workRules(c, ch)
+		if err != nil {
+			return err
+		}
+		return writeRules(r, env.chats().Settings(ch.ID))
+	}, text)
+}
+
+// workNews is for the agent's next turn; nothing starts for it.
+func (env *Env) workNews(t *task.Task, text string) {
+	if !t.Work {
+		return
+	}
+	if err := env.chats().ChangeWork(t.Chat, func(w *task.Work) error { w.News = append(w.News, text); return nil }); err != nil {
+		env.Out.Note("warning", "the agent does not hear of this: %v", err)
+	}
+}
+
+func workStop(env *Env, args []string) int {
+	if len(args) != 1 {
+		return env.agentUsage("work stop WORK")
+	}
+	c, ch, err := env.workOf(args[0])
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	sig, _ := env.chats().Signal(ch.ID)
+	if err := env.stopSessions(c, ch.Account, sig.Session); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	// the shell reads it again
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Helpers = nil; return nil }); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	return env.Out.Finish(ExitOK, nil)
+}
+
+// ---- its session
+
+// treesOf is where the worktrees of a project's tasks are: outside the repository, so it stays clean, and beside it, so
+// a parent folder's instructions apply.
+func treesOf(repo string) string {
+	return filepath.Join(filepath.Dir(repo), ".worktrees", filepath.Base(repo))
+}
+
+func (env *Env) workRules(c *agent.Config, ch task.Chat) (claude.Rules, error) {
+	r, err := env.rules(c, &task.Task{Repo: ch.Repo, Worktree: ch.Repo, Account: ch.Account})
+	if err != nil {
+		return r, err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return r, err
+	}
+	dir := shellQuote(env.chats().Dir(ch.ID))
+	r.Work, r.Folders = true, []string{treesOf(ch.Repo)}
+	r.Signal, r.Guard = shellQuote(self)+" agent hook work "+dir, shellQuote(self)+" agent hook guard "+dir
+	r.Allow = []any{"Bash(overdrive agent work:*)"}
+	r.Hello = "Say what you want done in " + filepath.Base(ch.Repo) + ", or just ask. Overdrive shows what happens."
+	return r, os.MkdirAll(treesOf(ch.Repo), 0o755)
+}
+
+func (env *Env) openWork(c *agent.Config, ch task.Chat, mark bool) int {
+	r, err := env.workRules(c, ch)
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "work")
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	b, err := claude.Settings(r)
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	argv := []string{"--name", chatName(ch.ID), "--permission-mode", bot.Mode, "--append-system-prompt", bot.Role}
+	if bot.Model != "" {
+		argv = append(argv, "--model", bot.Model)
+	}
+	sig, _ := env.chats().Signal(ch.ID)
+	return env.becomeChat(c, ch.Account, ch.Repo, env.chats().Settings(ch.ID), b, sig.Session, mark, argv...)
+}
+
+// workGuard says why the agent of a work may not use a tool like this.
+func (env *Env) workGuard(dir string, in []byte) string {
+	var h struct {
+		CWD   string `json:"cwd"`
+		Input struct {
+			Command  string `json:"command"`
+			File     string `json:"file_path"`
+			Notebook string `json:"notebook_path"`
+		} `json:"tool_input"`
+	}
+	if err := json.Unmarshal(in, &h); err != nil {
+		return "this could not be checked: " + err.Error()
+	}
+	ch, err := env.chats().Load(filepath.Base(dir))
+	if err != nil {
+		return "this could not be checked: " + err.Error()
+	}
+	if env.workTaskOf(ch.ID) == nil {
+		return ""
+	}
+	m := claude.Main{Folder: ch.Repo, Home: env.Roots.Home}
+	if file := cmp.Or(h.Input.File, h.Input.Notebook); file != "" {
+		return m.RefuseEdit(h.CWD, file)
+	}
+	return m.Refuse(h.CWD, h.Input.Command)
+}
+
+// workHook records an event, and answers with what the agent has to know.
+func (env *Env) workHook(dir string, in []byte) error {
+	id, commit := filepath.Base(dir), ""
+	t := env.workTaskOf(id)
+	if t != nil && !t.Merged() {
+		if out, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
+			commit = strings.TrimSpace(out)
+		}
+	}
+	h, tell, err := env.chats().RecordWork(id, in, commit, time.Now())
+	if err != nil {
+		return err
+	}
+	if h.Event == "SessionStart" && (tell != "" || t != nil) {
+		tell = strings.TrimSpace("From Overdrive, what is agreed and noted about this work:\n\n" + tell + "\n\n" + env.workPlace(id))
+	}
+	if tell == "" {
+		return nil
+	}
+	var out any = map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": h.Event, "additionalContext": tell}}
+	if h.Event == "Stop" {
+		out = map[string]string{"decision": "block", "reason": tell}
+	}
+	return json.NewEncoder(env.Stdout).Encode(out)
+}
+
+// ---- how it stands
+
+// signalOf is the last word on a task. A work's agent does not sign its messages; it reports.
+func (env *Env) signalOf(t task.Task) (task.Signal, bool) {
+	sig, ok := env.tasks().Signal(t.ID)
+	if !t.Work {
+		return sig, ok
+	}
+	ch, _ := env.chats().Signal(t.Chat)
+	w, _ := env.chats().Work(t.Chat)
+	sig.Time, sig.Event, sig.Message = ch.Time, ch.Event, cmp.Or(w.Asks, w.Finished, ch.Message)
+	if w.Asks != "" {
+		sig.Status = "question"
+	} else if w.Finished != "" {
+		sig.Status = "done"
+	}
+	return sig, true
+}
+
+// The states of a work, besides those of a task.
+const (
+	goalSuggested task.State = "goal suggested"
+	yourTurn      task.State = "your turn"
+)
+
+// workState is how a work stands. running is what its session does, "" at rest; t its latest task.
+func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *taskView) task.State {
+	open := t != nil && t.Closed == ""
+	switch {
+	case running != "":
+		return task.State(running)
+	case !told:
+		return task.Unknown
+	case w.Suggested != nil:
+		return goalSuggested
+	case w.Asks != "":
+		return task.Question
+	case open && (t.State == task.Reviewing || t.State == task.Reviewed || t.State == task.Unfinished || t.State == task.Starting):
+		return t.State
+	case sig.Event != "Stop" && sig.Event != "StopFailure":
+		return task.Interrupted
+	case open && t.Merged():
+		return task.Merged
+	case open && t.PR > 0 && t.PRState == "closed":
+		return task.Declined
+	case open && t.PR > 0:
+		return task.PullRequest
+	case w.Finished != "":
+		return task.Done
+	case open || slices.ContainsFunc(w.Goal, func(i task.Item) bool { return !i.Done }):
+		return task.Stopped
+	}
+	return yourTurn
+}
