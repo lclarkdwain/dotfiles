@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"overdrive/internal/core/agent"
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/run"
 	"overdrive/internal/core/worktree"
 )
@@ -336,17 +337,16 @@ func (env *Env) busyDirs(c *agent.Config) (map[string]string, error) {
 			argv = append(argv, "CLAUDE_CONFIG_DIR="+folder)
 		}
 		out, err := env.Run.Output(env.Ctx, "env", append(argv, "claude", "agents", "--json", "--all")...)
-		var sessions []struct {
-			CWD string `json:"cwd"`
-		}
+		var sessions []claude.Session
 		if err == nil {
-			err = json.Unmarshal([]byte(out), &sessions)
+			sessions, err = claude.ParseSessions(out)
 		}
 		if err != nil {
 			return busy, fmt.Errorf("the Claude sessions of %s could not be listed: %v", name, err)
 		}
 		for _, s := range sessions {
-			if s.CWD != "" {
+			stopped := s.Kind == "background" && s.PID == 0 // only its chat is kept
+			if s.CWD != "" && !stopped {
 				busy[agent.Real(s.CWD)] = "a Claude session (" + name + ")"
 			}
 		}

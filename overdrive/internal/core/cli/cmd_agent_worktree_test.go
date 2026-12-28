@@ -159,6 +159,15 @@ func TestWorktreeRemove(t *testing.T) {
 	}
 	there(all)
 
+	session := func(rest string) {
+		os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho '[{\"cwd\":\""+at("one")+"\","+rest+"}]'\n"), 0o755)
+	}
+	session(`"kind":"background","pid":7`)
+	do(ExitRefused, "remove", at("one"), "--yes")
+	session(`"kind":"interactive"`)
+	do(ExitRefused, "remove", at("one"), "--yes")
+	there(all)
+	session(`"kind":"background","state":"done"`) // stopped, still listed
 	do(ExitOK, "remove", at("one"), "--yes")
 	there("two three dirty open")
 	// work that appears after the list, before its turn
