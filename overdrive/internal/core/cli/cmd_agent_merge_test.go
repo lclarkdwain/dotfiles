@@ -481,6 +481,8 @@ func mergeCheckSubmodule(t *testing.T, ignore string) {
 			"cd sub; echo new > junk; git add junk; git -c user.name=t -c user.email=t@example.org commit -qm junk; echo half > first",
 			"rm -r sub",
 			"rm -r sub; echo new > sub",
+			"rm -r sub; mkdir sub",
+			"git submodule --quiet deinit -f sub",
 			"git -c protocol.file.allow=always submodule --quiet add '" + lib + "' more",
 		} {
 			b.do(ExitOK, "project", "check", b.api, "test -e sub/second || echo old; "+does+"; exit 1")
@@ -499,7 +501,7 @@ func mergeCheckSubmodule(t *testing.T, ignore string) {
 	}
 	if ignore == "all" {
 		// git status tells of none of these
-		for _, does := range []string{"rm -r sub", "git -C sub checkout -q HEAD^", "git -C sub checkout -q HEAD^; git add -f sub"} {
+		for _, does := range []string{"rm -r sub", "rm -r sub; mkdir sub", "git submodule --quiet deinit -f sub", "git -C sub checkout -q HEAD^", "git -C sub checkout -q HEAD^; git add -f sub"} {
 			b.do(ExitOK, "project", "check", b.api, "test -e sub/second || echo old; "+does+"; exit 1")
 			for range 2 {
 				if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); strings.Contains(out, "old\n") || strings.Contains(out, "could not all be taken back") {
@@ -526,6 +528,7 @@ func mergeCheckSubmodule(t *testing.T, ignore string) {
 	b.git("-C", sub, "checkout", "-q", "-b", "mine")
 	news(sub, "mine")
 	mine := b.git("-C", sub, "rev-parse", "HEAD")
+	b.git("-C", b.api, "branch", "mine") // the project's own, which is another
 	for _, moves := range []bool{false, true} {
 		if moves {
 			news(lib, "third")
@@ -540,7 +543,7 @@ func mergeCheckSubmodule(t *testing.T, ignore string) {
 				if on == "" {
 					b.git("-C", sub, "checkout", "-q", "--detach")
 				}
-				for _, does := range []string{"rm -r sub", "rm -r sub; mkdir sub", "git -C sub checkout -q HEAD^"} {
+				for _, does := range []string{"rm -r sub", "rm -r sub; mkdir sub", "git submodule --quiet deinit -f sub", "git -C sub checkout -q HEAD^"} {
 					b.do(ExitOK, "project", "check", b.api, "test -e sub/mine || echo lost; "+does+"; exit 1")
 					for range 2 {
 						out := b.do(ExitFailed, "task", "merge", "one", "--yes")
@@ -556,10 +559,10 @@ func mergeCheckSubmodule(t *testing.T, ignore string) {
 			b.git("-C", sub, "checkout", "-q", "mine")
 			// a commit on its branch may be the owner's
 			b.do(ExitOK, "project", "check", b.api, "git -C sub -c user.name=t -c user.email=t@example.org commit -q --allow-empty -m new; exit 1")
-			if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); !strings.Contains(out, "the branch mine in the submodule sub is not at") || b.git("-C", sub, "rev-parse", "HEAD^") != mine {
+			if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); !strings.Contains(out, "the branch mine in the submodule sub changed") || b.git("-C", sub, "rev-parse", "HEAD") != mine || b.git("-C", sub, "rev-parse", "mine^") != mine {
 				t.Error("a commit in the submodule: " + out)
 			}
-			b.git("-C", sub, "reset", "-q", "--hard", mine)
+			b.git("-C", sub, "checkout", "-q", "-B", "mine", mine)
 			b.do(ExitOK, "project", "check", b.api, "true")
 		}
 		out := b.do(ExitOK, "task", "merge", "one", "--yes")
@@ -571,6 +574,46 @@ func mergeCheckSubmodule(t *testing.T, ignore string) {
 		}
 		if b.git("-C", b.api, "rev-parse", "main:sub") != b.git("-C", lib, "rev-parse", "HEAD") {
 			t.Error("the submodule's own commit was merged")
+		}
+	}
+}
+
+// a submodule inside a submodule
+func TestTaskMergeCheckNested(t *testing.T) {
+	b := newTaskBox(t)
+	b.git("-C", b.api, "remote", "remove", "origin")
+	rc := filepath.Join(b.sb, "home/.gitconfig")
+	old, _ := os.ReadFile(rc)
+	os.WriteFile(rc, append(old, "[protocol \"file\"]\nallow = always\n"...), 0o644)
+	at, allow := filepath.Join(b.sb, "home/company/.worktrees/api/one"), "protocol.file.allow=always"
+	inner, outer := filepath.Join(b.sb, "inner"), filepath.Join(b.sb, "outer")
+	for _, lib := range []string{inner, outer} {
+		b.git("init", "-q", "-b", "main", lib)
+		os.WriteFile(filepath.Join(lib, "file"), []byte("1\n"), 0o644)
+		b.git("-C", lib, "add", "-A")
+		b.git("-C", lib, "commit", "-qm", "1")
+	}
+	b.git("-C", outer, "-c", allow, "submodule", "--quiet", "add", inner, "in")
+	b.git("-C", outer, "commit", "-qm", "in")
+	b.git("-C", b.api, "-c", allow, "submodule", "--quiet", "add", outer, "out")
+	b.git("-C", b.api, "commit", "-qm", "out")
+	b.do(ExitOK, "project", "merge", b.api, "on")
+	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	b.git("-C", at, "-c", allow, "submodule", "--quiet", "update", "--init", "--recursive")
+	b.git("-C", at, "commit", "-q", "--allow-empty", "-m", "one")
+	b.signal("one", "STATUS: done")
+	b.write("later", "x")
+	b.git("-C", b.api, "add", "later")
+	b.git("-C", b.api, "commit", "-qm", "later")
+	for _, does := range []string{
+		"echo half > out/in/file; echo new > out/in/junk", "rm -r out", "rm -r out/in", "rm -r out/in; mkdir out/in",
+		"git -C out submodule --quiet deinit -f in", "git submodule --quiet deinit -f out",
+	} {
+		b.do(ExitOK, "project", "check", b.api, does+"; exit 1")
+		out := b.do(ExitFailed, "task", "merge", "one", "--yes")
+		got, _ := os.ReadFile(filepath.Join(at, "out/in/file"))
+		if string(got) != "1\n" || strings.Contains(out, "could not all") || b.git("-C", at, "status", "--porcelain") != "" {
+			t.Errorf("%s: %q, %s", does, got, out)
 		}
 	}
 }
