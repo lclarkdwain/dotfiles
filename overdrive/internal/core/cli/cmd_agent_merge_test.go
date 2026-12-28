@@ -462,3 +462,31 @@ func TestTaskMergeSubmodules(t *testing.T) {
 		t.Error(out)
 	}
 }
+
+func TestMergeNamesFiles(t *testing.T) {
+	b := newTaskBox(t)
+	b.old(ExitOK, "--project", b.api, "One")
+	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
+	os.WriteFile(filepath.Join(at, "one"), []byte("1\n"), 0o644)
+	b.git("-C", at, "add", "-A")
+	b.git("-C", at, "commit", "-qm", "one")
+	b.signal("one", "Did it.\n\nPULL REQUEST: feat: one\nText.\n\nSTATUS: done")
+	b.do(ExitOK, "project", "merge", b.api, "on")
+	refused := func(want string) {
+		t.Helper()
+		if out := b.do(ExitRefused, "task", "merge", "one", "--yes"); !strings.Contains(out, "not committed, so nothing was changed: "+want+". Commit or undo them first") {
+			t.Error(out)
+		}
+	}
+	b.write("README", "whole")
+	b.git("-C", b.api, "add", "README")
+	b.git("-C", b.api, "commit", "-qm", "mine")
+	b.git("-C", b.api, "push", "-q", "origin", "main")
+	b.write("README", "half") // changed, not staged
+	refused("README")
+	for _, f := range []string{"a", "b", "c", "d"} {
+		b.write(f, "new")
+		b.git("-C", b.api, "add", f)
+	}
+	refused("README, a, b and 2 more")
+}

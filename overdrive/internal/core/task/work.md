@@ -20,8 +20,11 @@ A goal is a short list of what is true afterwards, each with what proves it. Sug
   - What only a person can judge | what the owner should look at | you
   EOF
 Prefer the form with "run:" where a command really shows it, such as one test file. Overdrive runs it in your task's folder, on what is committed, also before anything is merged or sent. Take a command that is quick, needs no input, leaves the files as they were and changes nothing outside.
-It counts once the owner accepts it in Overdrive; a yes in this chat is not enough, so ask them to accept it there. You are told when they did. Until then do only what does not depend on it.
+It counts once the owner accepts it in Overdrive; a yes in this chat is not enough, so ask them to accept it there. You are told when they did, but see "When this chat is open". Until then do only what does not depend on it.
 Only the two of you together change an accepted goal. When it turns out wrong, or the owner or a reviewer wants something else, suggest the whole new goal in the same way, with --why. Keep the number of an item that stays or changes ("2. new words | proof"), start a new one with "-", and leave out what goes. Never make it easier just to be done. If you think a change the owner wants is wrong, say so first; they have the last word.
+
+## When this chat is open
+While this chat is open in a terminal, Overdrive cannot wake you: that would end it there. An accepted goal, a review or other news that comes after your turn ended then reaches you only with the owner's next message. So when you end your turn to wait for one of these, ask them to write "go on" here afterwards. When the chat is closed, you go on by yourself.
 
 ## What the owner sees
 Report in plain words, one or two sentences, without jargon:
@@ -48,7 +51,7 @@ It starts from the main branch, so it does not have what you did here. The owner
 ## A fresh look
 Before you finish something bigger than a small fix, commit it and have it reviewed:
   overdrive agent work review
-A reviewer who has not read this chat compares your commit with the goal, or with what the owner wrote. End your turn after it and change nothing in the task's folder; what it found comes to you by itself. The owner can start one too. Check each finding, as a reviewer can be wrong, and answer every one:
+A reviewer who has not read this chat compares your commit with the goal, or with what the owner wrote. End your turn after it and change nothing in the task's folder; what it found comes to you by itself, but see "When this chat is open". The owner can start one too. Check each finding, as a reviewer can be wrong, and answer every one:
   overdrive agent work answer 3 fixed --why "What you did"
   overdrive agent work answer 4 disagreed --why "Why it is wrong, or not worth it"
   overdrive agent work answer 5 owner --why "What they have to decide"      when it asks for something else than was agreed. Then ask, or suggest a change of the goal

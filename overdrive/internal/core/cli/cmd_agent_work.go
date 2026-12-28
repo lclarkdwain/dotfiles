@@ -97,7 +97,7 @@ func workReport(env *Env, sub string, args []string) int {
 	change := func(w *task.Work) error { return nil }
 	switch sub {
 	case "goal":
-		say = "the owner sees it in Overdrive now. It counts once they accept it there, and you are told when they did.\nIf nothing is left that does not depend on it: " + endTurn
+		say = "the owner sees it in Overdrive now. It counts once they accept it there, and you are told when they did. " + ifOpen + "\nIf nothing is left that does not depend on it: " + endTurn
 		change = func(w *task.Work) error {
 			w.Title = cmp.Or(name, w.Title)
 			if err := w.Suggest(text, *why, now); err != nil {
@@ -445,7 +445,11 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 	case s.PID > 0 && sig.Event != "Stop" && sig.Event != "StopFailure" && (s.Status == "busy" || s.WaitingFor != ""):
 		return alone("The agent hears of it as soon as it is done with what it does now.")
 	case s.PID > 0 && (s.Kind != "background" || env.attached()[s.ID]):
-		return alone("Its chat is open in a terminal. Say there that it can go on.")
+		return "Its chat is open in a terminal. Say there that it can go on.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+			w.Leave()
+			w.Unheard = len(w.News) > 0
+			return nil
+		})
 	}
 	if how, err := env.mustWait(c, ch, anyway); how != "" || err != nil {
 		return how, err
@@ -667,6 +671,7 @@ const (
 	goalSuggested task.State = "goal suggested"
 	agentWanted   task.State = "agent suggested"
 	yourTurn      task.State = "your turn"
+	unheard       task.State = "tell it to go on" // see Work.Unheard
 	// with an open pull request
 	feedback    task.State = "feedback" // it has news from GitHub that its agent did not take in
 	hearing     task.State = "news from github"
@@ -693,6 +698,13 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return w.Waits
 	case w.Start != "" && time.Since(w.Woken) < startWait:
 		return task.Starting
+	case w.Unheard:
+		if open && t.PR > 0 && !t.Merged() && t.PRState != "closed" {
+			if s := prStateOf(w, t, time.Now()); s == feedback || s == hearing {
+				return s // says so itself
+			}
+		}
+		return unheard
 	case len(w.Wants) > 0:
 		return agentWanted
 	case sig.Event != "Stop" && sig.Event != "StopFailure":

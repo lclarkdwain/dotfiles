@@ -67,6 +67,7 @@ Singleton {
         case "feedback": case "news from github": return many((r.findings ?? []).filter(f => !f.answer).length, "new finding") + " on " + pr;
         case "approved": return pr + " is approved. Merge it on GitHub";
         case "pull request closed": return pr + " was closed without merging";
+        case "tell it to go on": return "It has not heard the latest yet. Write \"go on\" in its chat";
         case "interrupted": return "It was cut off. Tell it to go on";
         case "starting": return "It is being set up";
         case "not started": return first(t?.problem) || "Its task could not start";
