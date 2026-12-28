@@ -26,6 +26,8 @@ Page {
     readonly property bool talking: ["working", "in review", "needs permission", "starting", "can't tell"].includes(state_)
     readonly property bool hasPR: (task?.pull_request ?? 0) > 0 && state_ !== "pull request closed"
     readonly property bool canPropose: started && !planning && !closed && !talking && state_ !== "question" && !hasPR && (detail?.pending ?? (detail?.commits.length ?? 0) > 0) && loose.length === 0
+    // commits the open pull request does not have
+    readonly property int unsent: state_ === "pull request" && loose.length === 0 ? detail?.unsent ?? 0 : 0
     // the project lets a task into its main branch without a pull request
     readonly property bool canMerge: canPropose && task.merge === true
     readonly property var review: closed ? null : task?.review ?? null
@@ -94,7 +96,7 @@ Page {
         "in review": "A reviewer is looking at the work. It changes no files, and nothing can be merged until it is done.",
         "reviewed": root.wantsFix ? "Tick what the builder should solve and send it back, or decide that it is fine as it is." : "The reviewer is done. What happens next is up to you.",
         "merged": "Its work is in " + (root.task?.base ?? "") + ". Put the task away; its folder and branch can go with it.",
-        "pull request": "Its pull request is open. The task stays until that is merged or closed.",
+        "pull request": "Its pull request is open. The task stays until that is merged or closed." + (root.unsent > 0 ? " The builder committed more since." : ""),
         "pull request closed": "Its pull request was closed without merging.",
         "finished": root.task?.undo_commit ? "You put it away, and took its work out of " + root.task.base + " again." : "You put it away.", "discarded": "You discarded it. Anything it had done is on its branch."
     })[state_] ?? ""
@@ -154,7 +156,8 @@ Page {
             Button { visible: root.canMerge; text: "MERGE INTO " + root.base + "…"; primary: !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "merge" }
             Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge && !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "pr" }
             Button { visible: root.canReview; text: root.review ? "REVIEW AGAIN…" : "+ ADD BOT…"; primary: root.state_ === "wants a reviewer"; onClicked: root.form = "bot" }
-            Button { visible: !root.closed && !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request"; onClicked: Qt.openUrlExternally(root.task.url) }
+            Button { visible: root.unsent > 0; text: "PUSH " + root.many(root.unsent, "NEW COMMIT"); primary: true; onClicked: root.act("Pushing", ["pr", root.ident]) }
+            Button { visible: !root.closed && !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request" && root.unsent === 0; onClicked: Qt.openUrlExternally(root.task.url) }
             Button {
                 visible: !root.closed && root.started && !["working", "in review"].includes(root.state_)
                 text: "PUT AWAY…"

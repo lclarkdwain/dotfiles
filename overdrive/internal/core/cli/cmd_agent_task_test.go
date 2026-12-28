@@ -39,7 +39,7 @@ case "$me $1 $2" in
 "gh pr list") echo '[]' ;;
 "gh pr create") echo https://github.com/a/b/pull/12 ;;
 "gh api graphql") [ -f "$D/head" ] && echo "{\"data\":{\"repository\":{\"c0\":{\"associatedPullRequests\":{\"nodes\":[{\"number\":12,\"merged\":true,\"baseRefName\":\"main\",\"headRefOid\":\"$(cat "$D/head")\"}]}}}}}" ;;
-"gh pr view") echo '{"number":12,"url":"u","state":"MERGED"}' ;;
+"gh pr view") [ -f "$D/open" ] && echo '{"number":12,"url":"u","state":"OPEN"}' || echo '{"number":12,"url":"u","state":"MERGED"}' ;;
 *) exit 9 ;;
 esac
 `
@@ -209,7 +209,30 @@ func TestTaskToPullRequest(t *testing.T) {
 	if b.git("-C", filepath.Join(b.sb, "remote.git"), "rev-parse", "task/fix-it") != b.git("-C", at, "rev-parse", "HEAD") {
 		t.Error("the branch was not pushed")
 	}
-	b.do(ExitRefused, "task", "pr", "fix-it", "--yes") // there is one
+	// later commits go to the same pull request
+	open := filepath.Join(b.bin, "open")
+	os.WriteFile(open, nil, 0o644)
+	if out := b.do(ExitRefused, "task", "pr", "fix-it", "--yes"); !strings.Contains(out, "has every commit") {
+		t.Error(out)
+	}
+	os.WriteFile(filepath.Join(at, "new"), []byte("y"), 0o644)
+	b.do(ExitRefused, "task", "pr", "fix-it", "--yes") // not committed
+	b.git("-C", at, "commit", "-qam", "more")
+	if out := squash("task", "show", "fix-it"); !strings.Contains(out, `"unsent":1`) || !strings.Contains(out, `"state":"pullrequest"`) {
+		t.Error(out)
+	}
+	b.do(ExitRefused, "task", "pr", "fix-it") // nobody to ask
+	b.do(ExitRefused, "task", "pr", "fix-it", "--title", "x", "--yes")
+	b.calls()
+	b.do(ExitOK, "task", "pr", "fix-it", "--yes")
+	if c := b.calls(); strings.Contains(c, "pr create") {
+		t.Error("a second pull request: " + c)
+	}
+	if b.git("-C", filepath.Join(b.sb, "remote.git"), "rev-parse", "task/fix-it") != b.git("-C", at, "rev-parse", "HEAD") {
+		t.Error("the later commit was not pushed")
+	}
+	os.Remove(open)
+	b.do(ExitRefused, "task", "pr", "fix-it", "--yes") // it is merged
 	if s := b.state("fix-it"); s != "merged" {
 		t.Error(s)
 	}

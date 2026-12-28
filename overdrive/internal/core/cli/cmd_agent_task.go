@@ -726,6 +726,7 @@ type taskDetail struct {
 	Files       []taskFile `json:"files"`        // what they change
 	Since       string     `json:"since_commit"` // the commit they are compared with
 	Pending     bool       `json:"pending"`      // some of them are not in Base
+	Unsent      int        `json:"unsent"`       // how many the open pull request does not have
 	Live        bool       `json:"live"`         // merging changes the desktop that is running
 	MainMoved   bool       `json:"main_moved"`
 	Summary     string     `json:"summary,omitempty"` // for a task that follows it
@@ -758,6 +759,11 @@ func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
 	}
 	if n, err := env.cleanGit("-C", t.Repo, "rev-list", "--count", d.Since+"..refs/heads/"+t.Branch, "--"); err == nil {
 		d.Pending = strings.TrimSpace(n) != "0"
+	}
+	if t.PR > 0 && t.PRState == "open" {
+		if n, err := env.cleanGit("-C", t.Repo, "rev-list", "--count", "refs/remotes/origin/"+t.Branch+"..refs/heads/"+t.Branch, "--"); err == nil {
+			d.Unsent, _ = strconv.Atoi(strings.TrimSpace(n))
+		}
 	}
 	if t.Landed != "" && !d.Pending {
 		d.Since = t.Landed + "^1" // still show what went in
@@ -981,13 +987,20 @@ func unready(d taskDetail) (int, error) {
 	switch {
 	case d.PR > 0 && d.PRState != "closed":
 		return ExitRefused, fmt.Errorf("it already has a pull request: %s", d.URL)
+	}
+	return resting(d)
+}
+
+// resting refuses work that a bot is not done with.
+func resting(d taskDetail) (int, error) {
+	switch {
 	case d.Step != task.Ready:
 		return ExitRefused, errors.New("the task has not started yet")
 	case d.Planning:
 		return ExitRefused, errors.New("it is still being planned")
 	case d.State == task.Working || d.State == task.Permission:
 		return ExitRefused, errors.New("the builder is still working")
-	case d.State == task.Reviewing:
+	case d.State == task.Reviewing || d.Review != nil && (d.Review.State == task.Working || d.Review.State == task.Permission):
 		return ExitRefused, errors.New("the reviewer is still working")
 	case d.State == task.Question:
 		return ExitRefused, errors.New("the builder has a question; answer it in its chat first")
@@ -1001,6 +1014,49 @@ func unready(d taskDetail) (int, error) {
 
 var urlNumber = regexp.MustCompile(`https?://\S+/pull/([0-9]+)`)
 
+// pushBranch brings the task's branch to the remote as it is here.
+func (env *Env) pushBranch(t *task.Task) (int, error) {
+	if _, err := env.pushesAs(t.Repo); err != nil {
+		return ExitRefused, err
+	}
+	out, err := env.slowGit("-C", t.Worktree, "push", "--quiet", "origin", "refs/heads/"+t.Branch+":refs/heads/"+t.Branch)
+	// a check of the project's own that runs before a push says why on stdout
+	if why := lastLines(out, 12); err != nil && why != "" {
+		err = fmt.Errorf("%w\n%s", err, why)
+	}
+	return ExitFailed, err
+}
+
+// sendMore brings later commits to the pull request that is open.
+func (env *Env) sendMore(t *task.Task, d taskDetail) (int, error) {
+	if code, err := resting(d); err != nil {
+		return code, err
+	}
+	if d.Unsent == 0 {
+		return ExitRefused, fmt.Errorf("its pull request has every commit: %s", t.URL)
+	}
+	o := env.Out
+	for _, l := range d.Commits[:min(d.Unsent, len(d.Commits))] {
+		o.Printf("  %s\n", l)
+	}
+	what := count(d.Unsent, "commit")
+	if env.Global.DryRun {
+		o.Printf("would push %s to %s\n", what, t.URL)
+		return ExitOK, nil
+	}
+	if ok, err := env.askYes("pr", fmt.Sprintf("Push %s to the pull request %s?", what, t.URL), false); err != nil {
+		return ExitRefused, err
+	} else if !ok {
+		return ExitInterrupted, errors.New("nothing was sent")
+	}
+	if code, err := env.pushBranch(t); err != nil {
+		return code, err
+	}
+	o.Printf("pushed %s to %s\n", what, t.URL)
+	return ExitOK, env.tasks().Save(*t) // the shell reads it again
+}
+
+// taskPR opens the pull request, or sends later commits to the one that is open.
 func taskPR(env *Env, args []string) int {
 	fl := env.Flags("agent task pr")
 	title := fl.String("title", "", "its title; else the builder's, or the task's")
@@ -1014,7 +1070,14 @@ func taskPR(env *Env, args []string) int {
 		if err != nil {
 			return ExitFailed, err
 		}
+		env.refreshPR(t)
 		d := env.detail(c, *t)
+		if t.PR > 0 && t.PRState == "open" {
+			if *title != "" || *body != "" {
+				return ExitRefused, fmt.Errorf("it has a pull request already; change its title and text there: %s", t.URL)
+			}
+			return env.sendMore(t, d)
+		}
 		if code, err := unready(d); err != nil {
 			return code, err
 		}
@@ -1037,15 +1100,8 @@ func taskPR(env *Env, args []string) int {
 		} else if !ok {
 			return ExitInterrupted, errors.New("nothing was sent")
 		}
-		if _, err := env.pushesAs(t.Repo); err != nil {
-			return ExitRefused, err
-		}
-		if out, err := env.slowGit("-C", t.Worktree, "push", "--quiet", "origin", "refs/heads/"+t.Branch+":refs/heads/"+t.Branch); err != nil {
-			// a check of the project's own that runs before a push says why on stdout
-			if why := lastLines(out, 12); why != "" {
-				err = fmt.Errorf("%w\n%s", err, why)
-			}
-			return ExitFailed, err
+		if code, err := env.pushBranch(t); err != nil {
+			return code, err
 		}
 		// opened before a crash
 		var open []pullRequest
