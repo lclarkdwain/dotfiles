@@ -208,7 +208,7 @@ Page {
             }
             Button {
                 visible: root.state_ === "not started" || root.noBot
-                text: root.noBot ? ("START A NEW BUILDER") : "TRY AGAIN"
+                text: root.noBot ? "START A NEW BUILDER" : "TRY AGAIN"
                 primary: !root.task?.untrusted && !root.reviewed
                 onClicked: root.act("Starting", ["retry", root.ident])
             }
@@ -351,7 +351,7 @@ Page {
             wrapMode: Text.Wrap
             color: Theme.warn
             text: "Not committed yet: " + Redact.mask(root.loose.slice(0, 5).map(l => l.slice(3)).join(", ")) + (root.loose.length > 5 ? " and " + (root.loose.length - 5) + " more" : "")
-                + (root.talking || ". Ask the " + root.who + " to commit before a pull request.")
+                + (root.talking ? "" : ". Ask the " + root.who + " to commit before a pull request.")
         }
         Txt {
             visible: !!root.detail?.main_moved
