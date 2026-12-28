@@ -23,7 +23,7 @@ Page {
     readonly property bool started: task !== null && !["starting", "not started"].includes(state_)
     readonly property bool talking: ["working", "needs permission", "starting", "can't tell"].includes(state_)
     readonly property bool hasPR: (task?.pull_request ?? 0) > 0 && state_ !== "pull request closed"
-    readonly property bool canPropose: started && !closed && !talking && !hasPR && (detail?.commits.length ?? 0) > 0 && loose.length === 0
+    readonly property bool canPropose: started && !closed && !talking && state_ !== "question" && !hasPR && (detail?.commits.length ?? 0) > 0 && loose.length === 0
 
     loading: busy !== "" || detail === null
     toast: Tasks.ended[ident]?.text ?? Tasks.error

@@ -884,6 +884,8 @@ func taskPR(env *Env, args []string) int {
 			return ExitRefused, errors.New("the task has not started yet")
 		case d.State == task.Working || d.State == task.Permission:
 			return ExitRefused, errors.New("the builder is still working")
+		case d.State == task.Question:
+			return ExitRefused, errors.New("the builder has a question; answer it in its chat first")
 		case len(d.Uncommitted) > 0:
 			return ExitRefused, fmt.Errorf("not everything is committed (%s); ask the builder to commit: %s", count(len(d.Uncommitted), "file"), strings.Join(d.Uncommitted[:min(3, len(d.Uncommitted))], ", "))
 		case len(d.Commits) == 0:
