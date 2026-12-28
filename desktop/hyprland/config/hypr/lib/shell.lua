@@ -1,4 +1,4 @@
--- The shell's Settings > Windows and Displays & Input pages save their values in overdrive/shell.json;
+-- The shell's Settings > Windows, Displays & Input and Apps pages save their values in overdrive/shell.json;
 -- they replace the defaults here. A missing file, or a missing or malformed value, keeps the default.
 local json = require("lib.json")
 
@@ -32,7 +32,20 @@ local function input(d, i)
     end
 end
 
+-- Settings > Apps: what the app keys open, as shell commands the page has already quoted
+local function keyApps(d, picks)
+    for _, id in ipairs({ "terminal", "browser", "editor", "fileManager" }) do
+        local pick = picks[id]
+        local command = type(pick) == "table" and pick.command
+        if type(command) == "string" and command:find("%S") and not command:find("%c") then
+            d[id] = command
+        end
+    end
+end
+
 function M.apply(d)
+    -- what each app key opens without a pick; the Apps page shows it, through the keybind list
+    d.unpicked = { terminal = d.terminal, browser = d.browser, editor = d.editor, fileManager = d.fileManager }
     local dir = os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")
     local f = io.open(dir .. "/overdrive/shell.json")
     if not f then
@@ -42,6 +55,9 @@ function M.apply(d)
     f:close()
     if ok and type(shell) == "table" and type(shell.input) == "table" then
         input(d, shell.input)
+    end
+    if ok and type(shell) == "table" and type(shell.keyApps) == "table" and type(shell.keyApps.picks) == "table" then
+        keyApps(d, shell.keyApps.picks)
     end
     local w = ok and type(shell) == "table" and shell.windows
     if type(w) ~= "table" then

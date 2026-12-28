@@ -8,7 +8,7 @@ end
 
 return {
     kbLayout = "us",
-    -- what the app keys open
+    -- what the app keys open; Settings > Apps overrides terminal, browser, editor and fileManager
     terminal = "foot",
     browser = "firefox",
     editor = "codium",
