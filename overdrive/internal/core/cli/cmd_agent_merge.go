@@ -292,7 +292,7 @@ func taskMerge(env *Env, args []string) int {
 		}
 		// noted before the merge, so a check that failed or never ran is not skipped the next time
 		before := t.Untested
-		own, err := in("rev-parse", "HEAD^{tree}")
+		was, err := in("rev-parse", "HEAD")
 		if err != nil {
 			return ExitFailed, err
 		}
@@ -322,7 +322,7 @@ func taskMerge(env *Env, args []string) int {
 			return ExitFailed, err
 		}
 		// main had nothing the task lacks, as after an earlier merge of its own
-		if tree, err := in("rev-parse", "HEAD^{tree}"); err == nil && tree == own && t.Untested != before {
+		if _, err := in("diff", "--quiet", "--ignore-submodules=none", was, head); err == nil && t.Untested != before {
 			t.Untested = before
 			if err := env.tasks().Save(*t); err != nil {
 				return ExitFailed, err
@@ -332,7 +332,23 @@ func taskMerge(env *Env, args []string) int {
 		if i := env.projectAt(c, t.Repo); i >= 0 {
 			check = c.Projects[i].Check
 		}
-		if t.Untested && !hook && check != "" {
+		checks := t.Untested && !hook && check != ""
+		// a merge leaves the submodules where they were, which looks like a change of the task's
+		if stale, _ := in("diff", "--name-only"); stale != "" {
+			update := []string{"submodule", "--quiet", "update", "--checkout", "--recursive"}
+			if _, err := in(update...); err != nil && !checks {
+				o.Note("warning", "the submodules in the worktree could not follow %s: %v", t.Base, err)
+			} else if err != nil {
+				err = fmt.Errorf("%s was not changed: the submodules in the worktree could not follow it, so there is nothing to check: %w", t.Base, err)
+				if _, bad := in("reset", "--quiet", "--keep", was); bad != nil {
+					return ExitFailed, errors.Join(err, bad)
+				}
+				in(update...) // back, those that did follow
+				t.Untested = before
+				return ExitFailed, errors.Join(err, env.tasks().Save(*t))
+			}
+		}
+		if checks {
 			env.event("check", "Running the project's check on the newest %s and this work together", t.Base)
 			if err := env.checkCombined(t, check, head); errors.Is(err, context.Canceled) {
 				return ExitInterrupted, err

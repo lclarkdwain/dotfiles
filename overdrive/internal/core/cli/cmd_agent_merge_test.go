@@ -412,3 +412,61 @@ func TestTaskMergeCheckMeanwhile(t *testing.T) {
 		})
 	}
 }
+
+// main moves a submodule that the task's worktree has too
+func TestTaskMergeCheckSubmodule(t *testing.T) {
+	b := newTaskBox(t)
+	at, lib := filepath.Join(b.sb, "home/company/.worktrees/api/one"), filepath.Join(b.sb, "lib")
+	rc := filepath.Join(b.sb, "home/.gitconfig")
+	old, _ := os.ReadFile(rc)
+	os.WriteFile(rc, append(old, "[protocol \"file\"]\nallow = always\n"...), 0o644)
+	news := func(dir, name string) {
+		t.Helper()
+		os.WriteFile(filepath.Join(dir, name), nil, 0o644)
+		b.git("-C", dir, "add", "-A")
+		b.git("-C", dir, "commit", "-qm", name)
+	}
+	b.git("init", "-q", "-b", "main", lib)
+	news(lib, "first")
+	b.git("-C", b.api, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib, "sub")
+	b.git("-C", b.api, "commit", "-qm", "sub")
+	b.git("-C", b.api, "push", "-q", "origin", "main")
+	b.do(ExitOK, "project", "merge", b.api, "on")
+	b.do(ExitOK, "project", "check", b.api, "ls sub; test -e sub/second && exit 1")
+	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	b.git("-C", at, "-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init")
+	news(at, "one")
+	b.signal("one", "STATUS: done")
+
+	news(lib, "second")
+	b.git("-C", filepath.Join(b.api, "sub"), "-c", "protocol.file.allow=always", "pull", "-q")
+	b.git("-C", b.api, "commit", "-qam", "newer sub")
+	b.git("-C", b.api, "push", "-q", "origin", "main")
+	main, was := b.git("-C", b.api, "rev-parse", "main"), b.git("-C", at, "rev-parse", "HEAD")
+	clean := func() {
+		t.Helper()
+		if out := b.git("-C", at, "status", "--porcelain"); out != "" || b.git("-C", b.api, "rev-parse", "main") != main {
+			t.Errorf("main changed, or the worktree is not clean: %s", out)
+		}
+	}
+
+	// its new commit cannot be had
+	os.Rename(lib, lib+"-gone")
+	if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); !strings.Contains(out, "could not follow it") || b.git("-C", at, "rev-parse", "HEAD") != was {
+		t.Error(out)
+	}
+	clean()
+	os.Rename(lib+"-gone", lib)
+
+	for range 2 {
+		if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); !strings.Contains(out, "do not pass") || !strings.Contains(out, "second") {
+			t.Error("not checked with the newer submodule: " + out)
+		}
+		clean()
+	}
+	b.do(ExitOK, "project", "check", b.api, "test -e sub/second")
+	b.do(ExitOK, "task", "merge", "one", "--yes")
+	if b.git("-C", b.api, "rev-parse", "main:sub") != b.git("-C", lib, "rev-parse", "HEAD") {
+		t.Error("the submodule's update was undone")
+	}
+}
