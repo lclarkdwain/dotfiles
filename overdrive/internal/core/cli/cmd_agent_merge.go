@@ -5,9 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 
 	"overdrive/internal/core/agent"
 	"overdrive/internal/core/run"
@@ -135,22 +141,26 @@ func (env *Env) pushHook(t *task.Task) bool {
 // checkCombined runs the project's check in the task's worktree, which is at head, and leaves the
 // worktree as it was.
 func (env *Env) checkCombined(t *task.Task, command, head string) error {
-	// also after Ctrl-C in the check
-	ctx := context.WithoutCancel(env.Ctx)
 	in := func(args ...string) (string, error) {
-		out, err := slowRunner().Output(ctx, "env", slices.Concat(env.cleanEnv(), []string{"git", "-C", t.Worktree}, args)...)
-		return strings.TrimSpace(out), err
+		return env.slowGit(append([]string{"-C", t.Worktree}, args...)...)
 	}
-	status := []string{"status", "--porcelain", "--untracked-files=all"}
-	// what the check leaves is deleted, so nothing else may be there
-	if out, err := in(status...); err != nil {
+	// what is there afterwards is moved away, so nothing may be there before
+	if out, err := in("status", "--porcelain", "--untracked-files=all"); err != nil {
 		return err
 	} else if out != "" {
 		return fmt.Errorf("the worktree has changes that are not committed, so the check did not run:\n%s", lastLines(out, 5))
 	}
+	// Ctrl-C ends the check, not the tidying up after it
+	ctx, stop := signal.NotifyContext(env.Ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
 	argv := slices.Concat([]string{"-C", t.Worktree}, env.cleanEnv(), []string{"sh", "-c", "exec 2>&1\n" + command})
-	out, failed := slowRunner().Output(env.Ctx, "env", argv...)
-	if failed != nil {
+	out, failed := slowRunner().Output(ctx, "env", argv...)
+	if errors.Is(failed, exec.ErrWaitDelay) {
+		failed = nil // it passed, and a program it started is still running
+	}
+	if ctx.Err() != nil {
+		failed = fmt.Errorf("%s was not changed: the check was interrupted: %w", t.Base, ctx.Err())
+	} else if failed != nil {
 		why := "its newest work and this task's do not pass the check together"
 		if exit := (*run.ExitError)(nil); errors.As(failed, &exit) && exit.Limit > 0 {
 			why = "the check did not finish"
@@ -159,25 +169,63 @@ func (env *Env) checkCombined(t *task.Task, command, head string) error {
 	}
 	now, err := in("rev-parse", "HEAD")
 	on, _ := in("symbolic-ref", "-q", "--short", "HEAD")
-	if err != nil || now != head || on != t.Branch {
+	if err != nil || strings.TrimSpace(now) != head || strings.TrimSpace(on) != t.Branch {
 		return errors.Join(failed, fmt.Errorf("the worktree's branch or commit changed while the check ran, so nothing was merged; look at %s and try again", agent.Short(t.Worktree, env.Roots.Home)))
 	}
-	left, err := in(status...)
-	if err == nil && left != "" {
-		if _, err = in("reset", "--quiet", "--hard", head); err == nil {
-			// twice -f: also folders that are repositories themselves
-			_, err = in("clean", "--quiet", "-ffd")
-		}
-		if err == nil {
-			if left, err = in(status...); err == nil && left != "" {
-				err = errors.New(lastLines(left, 5))
-			}
-		}
-	}
-	if err != nil {
-		env.Out.Note("warning", "what the check changed in the worktree could not be taken back: %v", err)
+	if err := env.moveChanges(t, head); err != nil {
+		env.Out.Note("warning", "what changed in the worktree while the check ran could not all be moved away: %v", err)
 	}
 	return failed
+}
+
+// moveChanges brings the worktree back to head. Changed and new files go to a folder of the task's, as
+// the owner may have made some of them.
+func (env *Env) moveChanges(t *task.Task, head string) error {
+	status := []string{"-C", t.Worktree, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"}
+	out, err := env.slowGit(status...)
+	if err != nil || out == "" {
+		return err
+	}
+	to, err := os.MkdirTemp(env.tasks().Dir(t.ID), "after-check-"+time.Now().Format("20060102-150405")+"-")
+	if err != nil {
+		return err
+	}
+	moved := 0
+	for _, l := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		name := filepath.Clean(l[3:])
+		from, dest := filepath.Join(t.Worktree, name), filepath.Join(to, name)
+		fi, err := os.Lstat(from)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // deleted, which the reset takes back
+		} else if err != nil {
+			return err
+		}
+		if fi.IsDir() && !strings.HasPrefix(l, "??") {
+			continue // a submodule
+		}
+		if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+			return err
+		}
+		if os.Rename(from, dest) != nil {
+			// to another file system
+			if _, err := slowRunner().Output(env.Ctx, "mv", "-T", "--", from, dest); err != nil {
+				return err
+			}
+		}
+		moved++
+	}
+	if moved > 0 {
+		env.Out.Note("warning", "%s changed in the worktree while the check ran, moved to %s", count(moved, "file"), agent.Short(to, env.Roots.Home))
+	} else {
+		os.Remove(to)
+	}
+	if _, err := env.slowGit("-C", t.Worktree, "reset", "--quiet", "--hard", head); err != nil {
+		return err
+	}
+	if out, err = env.slowGit(status...); err == nil && out != "" {
+		err = errors.New(lastLines(strings.ReplaceAll(out, "\x00", "\n"), 5))
+	}
+	return err
 }
 
 // taskMerge puts a task's work into its main branch without a pull request: main goes into the task's
@@ -231,6 +279,10 @@ func taskMerge(env *Env, args []string) int {
 		}
 		// noted before the merge, so a check that failed or never ran is not skipped the next time
 		before := t.Untested
+		own, err := in("rev-parse", "HEAD^{tree}")
+		if err != nil {
+			return ExitFailed, err
+		}
 		if _, err := in("merge-base", "--is-ancestor", m.at, "HEAD"); err != nil {
 			t.Untested = true
 			if err := env.tasks().Save(*t); err != nil {
@@ -256,13 +308,22 @@ func taskMerge(env *Env, args []string) int {
 		if err != nil {
 			return ExitFailed, err
 		}
+		// main had nothing the task lacks, as after an earlier merge of its own
+		if tree, err := in("rev-parse", "HEAD^{tree}"); err == nil && tree == own && t.Untested != before {
+			t.Untested = before
+			if err := env.tasks().Save(*t); err != nil {
+				return ExitFailed, err
+			}
+		}
 		hook, check := m.remote && env.pushHook(t), ""
 		if i := env.projectAt(c, t.Repo); i >= 0 {
 			check = c.Projects[i].Check
 		}
 		if t.Untested && !hook && check != "" {
 			env.event("check", "Running the project's check on the newest %s and this work together", t.Base)
-			if err := env.checkCombined(t, check, head); err != nil {
+			if err := env.checkCombined(t, check, head); errors.Is(err, context.Canceled) {
+				return ExitInterrupted, err
+			} else if err != nil {
 				return ExitFailed, err
 			}
 			t.Untested = false

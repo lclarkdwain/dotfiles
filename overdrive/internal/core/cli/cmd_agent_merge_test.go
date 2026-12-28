@@ -222,6 +222,13 @@ func TestTaskMergeCheck(t *testing.T) {
 				t.Error("nothing was combined: " + out)
 			}
 
+			// nor when its only news is this task's own merge
+			put(at, "one", "1\n\n")
+			if out := b.do(ExitOK, "task", "merge", "one", "--yes"); runs() != 0 || strings.Contains(out, "not checked together") {
+				t.Error("combined with itself: " + out)
+			}
+			put(at, "one", "1\n")
+
 			put(b.api, "later", "x")
 			push()
 			put(at, "two", "2\n")
@@ -241,6 +248,14 @@ func TestTaskMergeCheck(t *testing.T) {
 					t.Fatal("main changed after a failed check")
 				}
 				clean()
+				// they may be the owner's
+				_, to, _ := strings.Cut(out, "moved to ~")
+				to, _, _ = strings.Cut(to, "\n")
+				for name, want := range map[string]string{"one": "half\n", "junk": "new\n", "cloned/x": "x\n"} {
+					if got, _ := os.ReadFile(filepath.Join(b.sb, "home", to, name)); string(got) != want {
+						t.Errorf("%s was not kept in %q: %q", name, to, got)
+					}
+				}
 			}
 			// one that takes too long did not find anything
 			prev := slowRunner
@@ -252,6 +267,13 @@ func TestTaskMergeCheck(t *testing.T) {
 				t.Error("out of time: " + out)
 			}
 			runs()
+			// Ctrl-C
+			check("echo new > junk; kill -INT $PPID; exec sleep 60")
+			if out := b.do(ExitInterrupted, "task", "merge", "one", "--yes"); !strings.Contains(out, "interrupted") || tip() != start {
+				t.Error(out)
+			}
+			clean()
+			runs()
 			// a commit the check makes is not the task's
 			check("git commit -q --allow-empty -m sneaky")
 			if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); !strings.Contains(out, "changed while the check ran") || tip() != start {
@@ -260,7 +282,7 @@ func TestTaskMergeCheck(t *testing.T) {
 			b.git("-C", at, "reset", "-q", "--hard", "HEAD^")
 			runs()
 
-			check("test -e later && test -e two && echo half > one && echo new > junk")
+			check("test -e later && test -e two && echo half > one && echo new > junk && { sleep 10 & }")
 			if out := b.do(ExitOK, "task", "merge", "one", "--yes"); runs() != 1 || strings.Contains(out, "not checked together") {
 				t.Error("a passing check: " + out)
 			}
