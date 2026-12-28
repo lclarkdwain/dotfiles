@@ -1,0 +1,477 @@
+package cli
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"overdrive/internal/core/agent"
+	"overdrive/internal/core/task"
+)
+
+var prURL = regexp.MustCompile(`^https://([^/]+)/([\w.-]+)/([\w.-]+)/pull/([0-9]+)`)
+
+// prAPI calls GitHub's API for a task's pull request. path is under repos/OWNER/REPO/, or graphql.
+func (env *Env) prAPI(t *task.Task, method, path string, args ...string) (string, error) {
+	m := prURL.FindStringSubmatch(t.URL)
+	if m == nil {
+		return "", fmt.Errorf("not the address of a pull request: %s", t.URL)
+	}
+	if path != "graphql" {
+		path = "repos/" + m[2] + "/" + m[3] + "/" + path
+	}
+	return env.ghIn(t.Repo, slices.Concat([]string{"api", path, "--hostname", m[1], "--method", method}, args)...)
+}
+
+// lookPR reads the pull request of a work's task, which the caller has locked, and notes what is new. news is true when
+// its agent has something to do.
+func (env *Env) lookPR(t *task.Task) (g task.GitHub, news bool, err error) {
+	m := prURL.FindStringSubmatch(t.URL)
+	if m == nil {
+		return g, false, fmt.Errorf("not the address of a pull request: %s", t.URL)
+	}
+	number, _ := strconv.Atoi(m[4])
+	out, err := env.prAPI(t, "POST", "graphql", "-f", "query="+task.PRQuery(m[2], m[3], number))
+	if err != nil {
+		return g, false, err
+	}
+	g, talk, err := task.ReadGitHub([]byte(out), time.Now())
+	if err != nil {
+		return g, false, err
+	}
+	there := task.Proposal{Title: g.Title, Text: g.Text}
+	old := env.tasks().GitHub(t.ID)
+	if old == nil {
+		old = &task.GitHub{Based: there}
+	}
+	g.Based, g.Told, g.Ask = old.Based, old.Told, old.Ask
+	sig, _ := env.tasks().Signal(t.ID)
+	note, adopt := "", old.Read.IsZero() || sig.Title == ""
+	if !there.Same(g.Based) {
+		if adopt || sig.Proposal.Same(g.Based) || sig.Proposal.Same(there) {
+			g.Based, adopt = there, true
+		} else if !there.Same(g.Told) {
+			g.Told, news = there, true
+			note = "Somebody changed the description of your pull request on GitHub after you wrote your new one. Take their change into yours and write it again with overdrive agent work send. It is now:\n> " + strings.ReplaceAll(g.Title+"\n\n"+g.Text, "\n", "\n> ")
+		}
+	}
+	if adopt && !sig.Proposal.Same(there) {
+		if err := env.tasks().Propose(t.ID, there, sig.Merging); err != nil {
+			return g, false, err
+		}
+	}
+	if g.State != t.PRState {
+		if err := env.prState(t, g.State); err != nil {
+			return g, false, err
+		}
+	}
+	if err := env.tasks().SaveGitHub(t.ID, g); err != nil {
+		return g, false, err
+	}
+	if g.State != "open" {
+		return g, false, nil
+	}
+	err = env.chats().ChangeWork(t.Chat, func(w *task.Work) error {
+		news = w.TakeGitHub(t.URL, g, talk, env.hasCommit(t, g.Head), time.Now()) || news
+		if note != "" {
+			w.News = append(w.News, note)
+		}
+		return nil
+	})
+	return g, news, err
+}
+
+// hasCommit reports whether the task's branch here has a commit of the one on GitHub.
+func (env *Env) hasCommit(t *task.Task, commit string) bool {
+	_, err := env.cleanGit("-C", t.Repo, "merge-base", "--is-ancestor", commit, "refs/heads/"+t.Branch)
+	return err == nil
+}
+
+// prState notes that a pull request was merged, closed or opened again.
+func (env *Env) prState(t *task.Task, state string) error {
+	t.PRState = state
+	if t.Work && state != "open" {
+		env.workNews(t, "Your pull request was "+state+": "+t.URL)
+	}
+	return env.tasks().Save(*t)
+}
+
+// followPR looks at the pull request of a work and wakes its agent for what is new, unless the project says not to. A
+// look that is younger than enough will do.
+func (env *Env) followPR(c *agent.Config, id string, enough time.Duration) {
+	unlock, err := env.tasks().Lock(id)
+	if err != nil {
+		return // something changes it right now, and the next look comes
+	}
+	defer unlock()
+	t, err := env.tasks().Load(id)
+	if err != nil || !t.Work || t.PR == 0 || t.PRState == "merged" || t.Closed != "" {
+		return
+	}
+	if g := env.tasks().GitHub(id); g != nil && time.Since(g.Read) < enough {
+		return
+	}
+	_, news, err := env.lookPR(&t)
+	if err != nil {
+		env.Out.Note("warning", "pull request #%d could not be read: %v", t.PR, err)
+	}
+	env.wakeForPR(c, &t, news)
+}
+
+func (env *Env) wakeForPR(c *agent.Config, t *task.Task, news bool) {
+	if i := env.projectAt(c, t.Repo); !news || i >= 0 && c.Projects[i].Quiet {
+		return
+	}
+	if err := wakeLater(env, env.chats().Dir(t.Chat)); err != nil {
+		env.Out.Note("warning", "the agent could not be told: %v", err)
+	}
+}
+
+// ---- what is not on GitHub yet
+
+type prUpdate struct {
+	ID       string    `json:"id"` // stands for exactly this
+	Commits  []string  `json:"commits,omitempty"`
+	Unseen   int       `json:"unseen,omitempty"`  // how many of them no reviewer looked at
+	Foreign  bool      `json:"foreign,omitempty"` // GitHub has commits that are not here, so nothing can be pushed
+	Title    string    `json:"title,omitempty"`   // the new description, "" when it stays
+	Text     string    `json:"text,omitempty"`
+	OldTitle string    `json:"old_title,omitempty"`
+	OldText  string    `json:"old_text,omitempty"`
+	Changed  bool      `json:"changed,omitempty"` // somebody changed the one there, which this one does not know
+	Replies  []prReply `json:"replies,omitempty"`
+	Ask      []string  `json:"ask,omitempty"`      // whose review to ask for again
+	Mentions []string  `json:"mentions,omitempty"` // where it says that an AI made it
+	head     string
+}
+
+type prReply struct {
+	ID    int    `json:"id"` // of the finding
+	To    string `json:"to"`
+	About string `json:"about"`
+	Text  string `json:"text"`
+}
+
+func (u *prUpdate) any() bool {
+	return u != nil && (len(u.Commits) > 0 || u.Title != "" && !u.Changed || len(u.Replies) > 0 || len(u.Ask) > 0)
+}
+
+// byAI finds the lines that tools add, not a text that is about them.
+var byAI = regexp.MustCompile(`(?im)^\W*(co-authored-by:.*(claude|anthropic|copilot|openai)|generated (with|by) .*(claude|copilot|chatgpt|\bai\b)).*$`)
+
+// updateOf is what a work has for its open pull request, nil when that was not looked at yet.
+func (env *Env) updateOf(t *task.Task) *prUpdate {
+	g := env.tasks().GitHub(t.ID)
+	if !t.Work || t.PR == 0 || t.PRState != "open" || t.Closed != "" || g == nil {
+		return nil
+	}
+	w, _ := env.chats().Work(t.Chat)
+	sig, _ := env.tasks().Signal(t.ID)
+	u := &prUpdate{head: env.headOf(t), Foreign: !env.hasCommit(t, g.Head)}
+	log := func(from, format string) []string {
+		out, err := env.cleanGit("-C", t.Repo, "log", "--first-parent", "-z", "--format="+format, from+"..refs/heads/"+t.Branch, "--")
+		if err != nil {
+			return nil
+		}
+		return slices.DeleteFunc(strings.Split(out, "\x00"), func(s string) bool { return strings.TrimSpace(s) == "" })
+	}
+	if !u.Foreign {
+		u.Commits = log(g.Head, "%h %s")
+		if u.Unseen = len(u.Commits); t.Review != nil && u.Unseen > 0 {
+			if rs, _ := env.tasks().ReviewSignal(t.ID); rs.Event == "Stop" && env.hasCommit(t, t.Review.Commit) {
+				u.Unseen = min(u.Unseen, len(log(t.Review.Commit, "%h")))
+			}
+		}
+		for _, m := range log(g.Head, "%h %B") {
+			if byAI.MatchString(m) {
+				u.Mentions = append(u.Mentions, "commit "+strings.Fields(m)[0])
+			}
+		}
+	}
+	there := task.Proposal{Title: g.Title, Text: g.Text}
+	if sig.Title != "" && !sig.Proposal.Same(there) {
+		u.Title, u.Text, u.OldTitle, u.OldText, u.Changed = sig.Title, sig.Text, g.Title, g.Text, !there.Same(g.Based)
+		if byAI.MatchString(sig.Title + "\n" + sig.Text) {
+			u.Mentions = append(u.Mentions, "the description")
+		}
+	}
+	answered := map[string]bool{}
+	for _, p := range w.Findings {
+		if p.Owed() {
+			u.Replies = append(u.Replies, prReply{p.ID, p.From, p.Text, p.GitHub.Reply})
+			answered[p.From] = true
+		}
+	}
+	u.Ask = slices.Clone(g.Ask)
+	if len(u.Commits)+len(u.Replies) > 0 {
+		for _, o := range g.By {
+			if !o.Bot && (o.State == "changes requested" || o.State == "commented" && answered[o.Who]) && !slices.Contains(g.Asked, o.Who) && !slices.Contains(u.Ask, o.Who) {
+				u.Ask = append(u.Ask, o.Who)
+			}
+		}
+	}
+	b, _ := json.Marshal([]any{u, u.head, g.Head})
+	u.ID = fmt.Sprintf("%x", sha256.Sum256(b))[:12]
+	return u
+}
+
+// prSend is how the owner wants an update.
+type prSend struct {
+	shown, title, body string
+	skip               []string          // push, description, replies, ask
+	replies            map[string]string // the owner's words, by finding; "" is never sent
+	anyway             bool
+}
+
+// sendUpdate brings a work's open pull request up to date, in an order in which nothing speaks of what is not there yet. Each
+// part is noted as soon as it is on GitHub, so trying again sends only the rest.
+func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, error) {
+	g, news, err := env.lookPR(t)
+	defer func() { env.wakeForPR(c, t, news) }()
+	if err != nil {
+		return ExitFailed, fmt.Errorf("the pull request could not be read, so nothing was sent: %w", err)
+	}
+	if t.PRState != "open" {
+		return ExitRefused, fmt.Errorf("the pull request is %s: %s", t.PRState, t.URL)
+	}
+	if code, err := resting(env.detail(c, *t)); err != nil {
+		return code, err
+	}
+	u := env.updateOf(t)
+	if !u.any() {
+		return ExitRefused, fmt.Errorf("GitHub has everything: %s", t.URL)
+	}
+	if how.shown != "" && how.shown != u.ID {
+		return ExitRefused, errors.New("something changed since you read it, so nothing was sent; read it again")
+	}
+	if u.Changed {
+		if how.title != "" || how.body != "" {
+			return ExitRefused, errors.New("somebody changed the description on GitHub, so nothing was sent; the agent is told to take that in")
+		}
+		env.Out.Note("warning", "somebody changed the description on GitHub, so the new one waits until the agent took that in")
+		how.skip = append(how.skip, "description")
+	}
+	skipped := func(part string) bool { return slices.Contains(how.skip, part) }
+	push := len(u.Commits) > 0 && !skipped("push")
+	if skipped("description") {
+		u.Title = ""
+	} else if how.title != "" || how.body != "" {
+		u.Title, u.Text = cmp.Or(how.title, u.Title, g.Title), cmp.Or(how.body, u.Text, g.Text)
+	}
+	if skipped("ask") {
+		u.Ask = nil
+	}
+	for n := range how.replies {
+		if !slices.ContainsFunc(u.Replies, func(r prReply) bool { return strconv.Itoa(r.ID) == n }) {
+			return ExitUsage, fmt.Errorf("there is no reply to finding %s", n)
+		}
+	}
+	for i, r := range u.Replies {
+		if text, ok := how.replies[strconv.Itoa(r.ID)]; ok {
+			u.Replies[i].Text = strings.TrimSpace(text)
+		}
+	}
+	if skipped("replies") {
+		u.Replies = nil
+	}
+
+	o := env.Out
+	if push {
+		o.Printf("%s\n", o.paint(cyan, "Push "+count(len(u.Commits), "commit")))
+		for _, l := range u.Commits {
+			o.Printf("  %s\n", l)
+		}
+	}
+	if u.Title != "" {
+		o.Printf("%s\n%s\n\n%s\n", o.paint(cyan, "New description"), u.Title, u.Text)
+	}
+	for _, r := range u.Replies {
+		if r.Text != "" {
+			o.Printf("%s\n%s\n", o.paint(cyan, "Reply to "+r.To), r.Text)
+		}
+	}
+	if len(u.Ask) > 0 {
+		o.Printf("%s\n", o.paint(cyan, "Ask for a review again: "+strings.Join(u.Ask, ", ")))
+	}
+	for _, m := range u.Mentions {
+		o.Note("warning", "%s says that an AI made it", m)
+	}
+	if !push && u.Title == "" && len(u.Replies) == 0 && len(u.Ask) == 0 {
+		return ExitRefused, errors.New("nothing is left to send")
+	}
+	if env.Global.DryRun {
+		o.Printf("would send this to %s\n", t.URL)
+		return ExitOK, nil
+	}
+	if ok, err := env.askYes("pr", "Send this to "+t.URL+"?", false); err != nil {
+		return ExitRefused, err
+	} else if !ok {
+		return ExitInterrupted, errors.New("nothing was sent")
+	}
+
+	var sent []string
+	stop := func(what string, err error) (int, error) {
+		done := "nothing was sent"
+		if len(sent) > 0 {
+			done = "sent: " + strings.Join(sent, ", ") + ". The rest waits, and sending again does not repeat anything"
+		}
+		return ExitFailed, fmt.Errorf("%s: %w\n%s", what, err, done)
+	}
+	if push {
+		if code, err := env.prove(c, t, u.head, how.anyway); err != nil {
+			return code, err
+		}
+	}
+	// what is still to do outlives a cut
+	if g.Ask = u.Ask; len(u.Ask) > 0 {
+		if err := env.tasks().SaveGitHub(t.ID, g); err != nil {
+			return ExitFailed, err
+		}
+	}
+	if push {
+		env.event("push", "Pushing %s", count(len(u.Commits), "commit"))
+		// the commit that was read, also when the branch went on
+		if code, err := env.pushCommit(c, t, u.head); err != nil {
+			if code == ExitInterrupted {
+				return code, err
+			}
+			return stop("the commits were not pushed", err)
+		}
+		g.Head = u.head
+		// what was found out about the commit before does not count for this one
+		g.Checks, g.CI, g.Clash = nil, "", false
+		if err := env.tasks().SaveGitHub(t.ID, g); err != nil {
+			return ExitFailed, err
+		}
+		sent = append(sent, count(len(u.Commits), "commit"))
+	}
+	if u.Title != "" {
+		env.event("description", "Changing the description")
+		if _, err := env.prAPI(t, "PATCH", "pulls/"+strconv.Itoa(t.PR), "-f", "title="+u.Title, "-f", "body="+u.Text); err != nil {
+			return stop("the description was not changed", err)
+		}
+		if err := env.described(t, &g, task.Proposal{Title: u.Title, Text: u.Text}); err != nil {
+			return ExitFailed, err
+		}
+		sent = append(sent, "the description")
+	}
+	if code, err := env.sendReplies(t, u.Replies, &sent, stop); err != nil {
+		return code, err
+	}
+	if len(u.Ask) > 0 {
+		env.event("ask", "Asking for a review")
+		var who []string
+		for _, w := range u.Ask {
+			who = append(who, "-f", "reviewers[]="+w)
+		}
+		if _, err := env.prAPI(t, "POST", "pulls/"+strconv.Itoa(t.PR)+"/requested_reviewers", who...); err != nil {
+			return stop("nobody was asked for a review", err)
+		}
+		sent = append(sent, "the question for a review")
+		g.Asked, g.Ask = append(g.Asked, u.Ask...), nil
+	}
+	if err := env.tasks().SaveGitHub(t.ID, g); err != nil {
+		return ExitFailed, err
+	}
+	if len(sent) > 0 {
+		env.workNews(t, "The owner sent this to your pull request: "+strings.Join(sent, ", ")+".")
+		o.Printf("sent to %s: %s\n", t.URL, strings.Join(sent, ", "))
+	}
+	return ExitOK, nil
+}
+
+// described notes the description that GitHub has now, which is also what the agent goes on from.
+func (env *Env) described(t *task.Task, g *task.GitHub, p task.Proposal) error {
+	g.Title, g.Text, g.Based = p.Title, p.Text, p
+	sig, _ := env.tasks().Signal(t.ID)
+	return errors.Join(env.tasks().Propose(t.ID, p, sig.Merging), env.tasks().SaveGitHub(t.ID, *g))
+}
+
+// sendReplies answers each comment on the code under it, and everything else in one comment.
+func (env *Env) sendReplies(t *task.Task, replies []prReply, sent *[]string, stop func(string, error) (int, error)) (int, error) {
+	if len(replies) == 0 {
+		return ExitOK, nil
+	}
+	env.event("replies", "Sending %s", count(len(replies), "answer"))
+	w, err := env.chats().Work(t.Chat)
+	if err != nil {
+		return ExitFailed, err
+	}
+	note := func(ids ...int) error {
+		return env.chats().ChangeWork(t.Chat, func(w *task.Work) error {
+			for i := range w.Findings {
+				if p := &w.Findings[i]; p.GitHub != nil && slices.Contains(ids, p.ID) {
+					p.GitHub.Sent = true
+					for _, r := range replies {
+						if r.ID == p.ID {
+							p.GitHub.Reply = r.Text
+						}
+					}
+				}
+			}
+			return nil
+		})
+	}
+	var rest []string
+	var ids []int
+	for _, r := range replies {
+		at := slices.IndexFunc(w.Findings, func(p task.Point) bool { return p.ID == r.ID && p.GitHub != nil })
+		switch {
+		case at < 0:
+			continue
+		case r.Text == "":
+			// the owner does not want one
+		case w.Findings[at].GitHub.Under == 0:
+			rest, ids = append(rest, w.Findings[at].Quote()+"\n\n"+r.Text), append(ids, r.ID)
+			continue
+		default:
+			if _, err := env.prAPI(t, "POST", fmt.Sprintf("pulls/%d/comments/%d/replies", t.PR, w.Findings[at].GitHub.Under), "-f", "body="+r.Text); err != nil {
+				return stop("the reply to "+r.To+" was not sent", err)
+			}
+			*sent = append(*sent, "a reply to "+r.To)
+		}
+		if err := note(r.ID); err != nil {
+			return ExitFailed, err
+		}
+	}
+	if len(rest) > 0 {
+		if _, err := env.prAPI(t, "POST", fmt.Sprintf("issues/%d/comments", t.PR), "-f", "body="+strings.Join(rest, "\n\n")); err != nil {
+			return stop("the comment was not sent", err)
+		}
+		*sent = append(*sent, "a comment")
+		if err := note(ids...); err != nil {
+			return ExitFailed, err
+		}
+	}
+	return ExitOK, nil
+}
+
+// workGo lets a work's agent take in its news now, where the project does not do that by itself.
+func workGo(env *Env, args []string) int {
+	if len(args) != 1 {
+		return env.agentUsage("work go WORK")
+	}
+	c, ch, err := env.workOf(args[0])
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	if w, err := env.chats().Work(ch.ID); err != nil || len(w.News) == 0 {
+		return env.taskFail(ExitRefused, cmp.Or(err, errors.New("there is nothing new for it")))
+	}
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	how, err := env.wake(c, ch)
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	env.Out.Printf("%s\n", how)
+	return env.Out.Finish(ExitOK, map[string]string{"said": how})
+}

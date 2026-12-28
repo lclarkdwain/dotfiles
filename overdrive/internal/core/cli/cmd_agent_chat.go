@@ -130,7 +130,7 @@ func chatList(env *Env, args []string) int {
 			w.Said = nil // for the reviewer only
 			now := workState(w, sig, v.State, listed[ch.Account], latest)
 			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
-			v.NeedsYou = now.NeedsYou() && now != yourTurn && !ch.Away
+			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away
 		}
 		views = append(views, v)
 	}

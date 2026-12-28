@@ -433,6 +433,11 @@ Page {
             Toggle { on: root.project.merge === true; onToggled: if (!Agents.changing) Agents.change(["project", "merge", root.path, on ? "off" : "on"], "", false) }
         }
         SettingRow {
+            label: "WORK ON REVIEWS BY ITSELF"
+            description: root.project.quiet ? "Off: when a review comes or a check fails, the agent waits until you say so." : "When a review comes or a check fails, the agent starts on it here. Nothing is sent without you."
+            Toggle { on: root.project.quiet !== true; onToggled: if (!Agents.changing) Agents.change(["project", "reviews", root.path, on ? "off" : "on"], "", false) }
+        }
+        SettingRow {
             label: "BUILD FOLDERS"
             description: root.folders.length ? "A worktree may lose the ticked ones. Press one to change that." : "None. A worktree with ignored files of its own never counts as safe."
         }

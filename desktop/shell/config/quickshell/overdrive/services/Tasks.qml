@@ -151,35 +151,46 @@ Singleton {
     // a hook runs while its session still counts as busy
     Timer { id: settle; interval: 3000; onTriggered: root.load(false) }
     Timer { interval: Agents.open && Agents.showing ? 10000 : 30000; repeat: true; running: root.moving; onTriggered: root.load(false) }
-    Timer { interval: 600000; repeat: true; running: root.open.some(t => t.state === "pull request"); onTriggered: root.load(true) }
+    Timer { interval: 600000; repeat: true; triggeredOnStart: true; running: root.open.some(t => t.pull_request_state === "open"); onTriggered: root.load(true) }
     Component.onCompleted: load(false)
 
     // ---- one task's changes, by id
     property var details: ({})
-    function inspect(id: string): void {
+    readonly property bool looking: showP.running && showP.fresh
+    // fresh: also asks GitHub when that was just done
+    function inspect(id: string, fresh = false): void {
         if (showP.running) {
             showP.next = id;
+            showP.nextFresh = fresh;
             return;
         }
         showP.ident = id;
-        showP.command = ["overdrive", "--json", "agent", "task", "show", id];
+        showP.fresh = fresh;
+        showP.page = Agents.page;
+        showP.command = ["overdrive", "--json", "agent", "task", "show", ...(fresh ? ["--fresh"] : []), id];
         showP.running = true;
     }
     Process {
         id: showP
         property string ident: ""
         property string next: ""
+        property bool fresh: false
+        property bool nextFresh: false
+        property string page: ""
         stdout: StdioCollector {
             onStreamFinished: {
                 const env = Agents.parse(text);
+                const wrong = env ? Agents.notes(env, "warning").join("\n") : "";
+                if (showP.fresh && (wrong || env?.exit !== 0))
+                    root.set("ended", showP.page, { text: wrong || Agents.errorsOf(env), bad: true });
                 if (env && env.exit === 0 && JSON.stringify(env.data) !== JSON.stringify(root.details[showP.ident]))
                     root.details = Object.assign({}, root.details, { [showP.ident]: env.data });
             }
         }
         onRunningChanged: if (!running && next !== "") {
-            const id = next;
+            const id = next, look = nextFresh;
             next = "";
-            Qt.callLater(() => root.inspect(id));
+            Qt.callLater(() => root.inspect(id, look));
         }
     }
 

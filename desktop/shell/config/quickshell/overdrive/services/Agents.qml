@@ -22,9 +22,9 @@ Singleton {
     readonly property alias loading: listP.running
     readonly property var accounts: config ? Object.keys(config.accounts || {}).sort() : []
     readonly property var folders: config?.folders ?? []
-    // [{ path, name, account, disposable, merge }]
+    // [{ path, name, account, disposable, merge, quiet }]
     readonly property var projects: (config?.projects ?? []).map(p => ({
-        path: p.path, name: p.path.split("/").pop(), account: (config.uses || {})[p.path] || p.account || "", disposable: p.disposable || [], merge: p.merge === true
+        path: p.path, name: p.path.split("/").pop(), account: (config.uses || {})[p.path] || p.account || "", disposable: p.disposable || [], merge: p.merge === true, quiet: p.quiet === true
     }))
 
     readonly property var quiet: Chats.list.filter(c => c.report && (c.away ? "chat:" + c.id === page : !c.needs_you))

@@ -611,7 +611,7 @@ func (t Task) ReviewNow(sig Signal, signalled bool, sessions []claude.Session) S
 // WithReview is the task's state when there is a review: it counts while the builder rests and until
 // the builder goes on, or gets the findings.
 func (t Task) WithReview(s, review State, builder, reviewer Signal) State {
-	if !slices.Contains([]State{Done, PlanReady, WantsReview, Stopped, Interrupted, Gone}, s) {
+	if !slices.Contains([]State{Done, PlanReady, WantsReview, Stopped, Interrupted, Gone}, s) && !(t.Work && s == PullRequest) {
 		return s
 	}
 	switch {
@@ -631,7 +631,7 @@ func (t Task) WithReview(s, review State, builder, reviewer Signal) State {
 // that does not work, as with a chat that is open in a terminal, the owner has to.
 func Handing(s State, w Work, agent, reviewer Signal, now time.Time) State {
 	switch {
-	case len(w.News) == 0 || agent.Time.After(reviewer.Time) || !slices.Contains([]State{Done, Stopped, Interrupted}, s):
+	case len(w.News) == 0 || agent.Time.After(reviewer.Time) || !slices.Contains([]State{Done, Stopped, Interrupted, PullRequest}, s):
 		return s
 	case now.Sub(reviewer.Time) < time.Minute:
 		return Reviewing

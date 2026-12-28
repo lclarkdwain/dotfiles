@@ -29,7 +29,7 @@ Page {
     function rank(f) {
         return !f.answer ? 0 : f.answer === "owner" ? 1 : 2;
     }
-    readonly property bool canReview: task !== null && detail?.pending === true && loose.length === 0 && ["done", "stopped", "your turn", "interrupted", "pull request"].includes(state_)
+    readonly property bool canReview: task !== null && detail?.pending === true && loose.length === 0 && ["done", "stopped", "your turn", "interrupted", "pull request", "ready to send", "approved"].includes(state_)
     // who stands for a point of the goal
     function vouch(i) {
         const now = i.vouch ?? (i.done ? "agent" : "open");
@@ -45,9 +45,22 @@ Page {
         const counts = how.tag !== "OPEN" && !i.stale && !["you", "failed", "not met"].includes(now);
         return Object.assign(how, { counts: counts }, i.stale ? { tag: "BEFORE THE LAST CHANGE", tone: Theme.muted, fill: false } : {});
     }
-    readonly property bool sendable: task !== null && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "in review", "merged", "pull request"].includes(state_)
+    // its open pull request as Overdrive saw it last, and what that does not have yet
+    readonly property bool inReview: (task?.pull_request ?? 0) > 0 && task.pull_request_state === "open"
+    readonly property var hub: inReview ? task.github ?? null : null
+    readonly property var update: inReview ? task.update ?? null : null
+    readonly property var unsent: {
+        const u = update, all = [];
+        if (u?.commits?.length) all.push(many(u.commits.length, "commit").toLowerCase());
+        if (u?.title) all.push("a new description");
+        if (u?.replies?.length) all.push(u.replies.length === 1 ? "1 reply" : u.replies.length + " replies");
+        if (u?.ask?.length && !all.length) all.push("a request for a review");
+        return all;
+    }
+    readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "in review", "merged", "pull request"].includes(state_)
     readonly property string busy: Tasks.busy[Agents.page] ?? ""
-    // "goal": reading what it suggests
+    onBusyChanged: if (busy === "" && form === "send" && !Tasks.ended[Agents.page]?.bad) form = ""
+    // "goal": reading what it suggests; "send": what goes to GitHub
     property string form: ""
     property bool menu: false
 
@@ -119,7 +132,15 @@ Page {
         case "merged":
             return { head: "MERGED INTO " + (t?.base ?? "").toUpperCase(), text: !t?.after_merging || /^nothing\W*$/i.test(t.after_merging) ? "It is done. Put it away when you like." : "What you still have to do: " + Tasks.plain(t.after_merging) };
         case "pull request":
-            return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: (detail?.unsent ?? 0) > 0 ? many(detail.unsent, "newer commit").toLowerCase() + " only on this PC." : "It waits for others.", calm: true };
+            return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: hub?.asked?.length ? "It waits for a review by " + hub.asked.join(" and ") + "." : hub?.ci === "running" ? "Its checks are running." : "It waits for others.", calm: true };
+        case "ready to send":
+            return { head: "READY TO SEND", text: (report.finished ? report.finished + "\n" : "") + "Not on GitHub yet: " + unsent.join(", ") + "." };
+        case "feedback":
+            return { head: "NEWS FROM GITHUB", text: many(findings.filter(f => !f.answer).length, "finding").toLowerCase() + (chat?.open ? ". Tell the agent in its chat to go on." : ". The agent has not started on it.") };
+        case "news from github":
+            return { head: "NEWS FROM GITHUB", text: "The agent is about to read it.", calm: true };
+        case "approved":
+            return { head: "APPROVED", text: "Nothing is in the way as far as Overdrive can see. You can merge it on GitHub." };
         case "pull request closed":
             return { head: "PULL REQUEST CLOSED", text: "It was closed without merging." };
         case "not started":
@@ -186,8 +207,9 @@ Page {
                     primary: true
                     onClicked: root.openTask(root.task.merge ? "merge" : "pr")
                 }
-                Button { visible: root.state_ === "pull request" && (root.detail?.unsent ?? 0) > 0; text: "LOOK AND SEND"; primary: true; onClicked: root.openTask("") }
-                Button { visible: root.state_ === "pull request"; text: "OPEN ON GITHUB"; onClicked: Qt.openUrlExternally(root.task.url) }
+                Button { visible: root.state_ === "ready to send"; text: "LOOK AND SEND"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "send"; } }
+                Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }
+                Button { visible: ["pull request", "approved"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Qt.openUrlExternally(root.task.url) }
                 Button { visible: root.state_ === "merged" || root.state_ === "done" && root.task === null; text: "PUT AWAY"; primary: true; onClicked: root.away() }
             }
         }
@@ -277,7 +299,8 @@ Page {
                             id: said
                             width: parent.width - end.width - Tokens.s5
                             spacing: Tokens.s1
-                            Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(Tasks.plain(point.modelData.text)) }
+                            Txt { visible: !!point.modelData.github; role: "caption"; text: point.modelData.from === "GitHub" ? "ON GITHUB" + (point.modelData.where ? "   " + Redact.mask(point.modelData.where) : "") : Redact.mask(point.modelData.from.toUpperCase()) + ", ON GITHUB" + (point.modelData.where ? "   " + Redact.mask(point.modelData.where) : "") }
+                            Txt { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 6; elide: Text.ElideRight; text: Redact.mask(Tasks.plain(point.modelData.text)) }
                             Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: point.modelData.why ? "The agent: " + Redact.mask(point.modelData.why) : "" }
                         }
                         Txt {
@@ -286,7 +309,7 @@ Page {
                             y: Tokens.px(2)
                             role: "caption"
                             color: root.rank(point.modelData) === 1 ? Theme.head : point.modelData.answer ? Theme.muted : point.modelData.must ? Theme.warn : Theme.fg
-                            text: ({ "fixed": "FIXED", "disagreed": "DISAGREES", "owner": "YOU DECIDE" })[point.modelData.answer] ?? (point.modelData.must ? "MUST FIX" : "MINOR")
+                            text: ({ "fixed": "FIXED", "disagreed": "DISAGREES", "owner": "YOU DECIDE", "closed": "GONE" })[point.modelData.answer] ?? (point.modelData.must ? "MUST FIX" : "MINOR")
                         }
                     }
                 }
@@ -362,6 +385,20 @@ Page {
                 }
             }
             SettingsSection {
+                visible: root.hub !== null
+                sign: root.hub?.clash || root.hub?.ci === "failed" || root.hub?.review === "changes requested" ? Theme.warn : Theme.accent
+                title: "ON GITHUB"
+                spacing: Tokens.s2
+                headerRight: Go { text: Tasks.looking ? "LOOKING…" : "LOOK NOW"; onClicked: Tasks.inspect(root.task.id, true) }
+                Fact { name: "REVIEW"; text: root.hub?.review === "approved" ? "Approved" : root.hub?.review === "changes requested" ? "Changes requested" : root.hub?.by?.length ? "Commented" : "None yet"; warns: root.hub?.review === "changes requested" }
+                Fact { visible: !!root.hub?.asked?.length; name: "WAITS FOR"; text: Redact.mask((root.hub?.asked ?? []).join(", ")) }
+                Fact { name: "CHECKS"; text: ({ "passed": "Passed", "failed": (root.hub?.checks ?? []).filter(c => ["failed", "timed out"].includes(c.state)).length + " failed", "running": "Running", "waiting": "Wait for somebody", "cut off": "Cut off, not failed" })[root.hub?.ci] ?? "None"; warns: ["failed", "cut off"].includes(root.hub?.ci) }
+                Fact { visible: root.hub?.clash === true; name: "MERGE"; text: "Clashes with " + (root.task?.base ?? ""); warns: true }
+                Fact { visible: root.hub?.draft === true; name: "STATE"; text: "Draft" }
+                Fact { visible: root.unsent.length > 0; name: "ONLY HERE"; text: root.unsent.join(", "); warns: true }
+                Txt { role: "caption"; text: root.hub ? "LAST LOOK: " + Agents.ago(root.hub.read) : "" }
+            }
+            SettingsSection {
                 visible: root.task !== null
                 title: "CODE"
                 spacing: Tokens.s2
@@ -375,6 +412,17 @@ Page {
                 Go { visible: root.state_ !== "starting"; text: "MORE ABOUT ITS TASK"; onClicked: root.openTask("") }
             }
         }
+    }
+
+    // ---- what goes to GitHub
+    AgentUpdate {
+        visible: root.form === "send"
+        task: root.task
+        busy: root.busy
+        unproven: root.goal.some(i => i.vouch === "failed")
+        onBack: root.form = ""
+        onTalk: { root.form = ""; Chats.resume(root.ident); }
+        onSend: args => Tasks.run(Agents.page, "Sending it", ["pr", root.task.id, ...args])
     }
 
     // ---- agreeing on the goal
@@ -500,6 +548,15 @@ Page {
             picked();
         }
         Txt { anchors.verticalCenter: parent.verticalCenter; font.pixelSize: Tokens.row; text: entry.text; color: entry.hovered ? Theme.bright : entry.tone }
+    }
+    component Fact: Item {
+        property string name
+        property string text
+        property bool warns: false
+        width: parent.width
+        height: Math.max(Tokens.px(20), value.height)
+        Txt { role: "caption"; y: Tokens.px(2); text: parent.name }
+        Txt { id: value; x: Tokens.px(92); width: parent.width - x; horizontalAlignment: Text.AlignRight; wrapMode: Text.Wrap; color: parent.warns ? Theme.warn : Theme.fg; text: parent.text }
     }
     // an action that is only a word
     component Go: ListRow {

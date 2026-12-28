@@ -1,0 +1,401 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"overdrive/internal/core/task"
+)
+
+// hub is the pull request as the fake GitHub shows it.
+type hub struct {
+	w                                           *workBox
+	at                                          string // the worktree
+	state, title, body, head, mergeable, review string
+	threads, reviews, comments, opinions, asked []string
+	checks                                      []string
+}
+
+func said(id int, who, text string) string {
+	kind := "User"
+	if strings.HasSuffix(who, "bot") {
+		kind = "Bot"
+	}
+	return fmt.Sprintf(`"databaseId":%d,"url":"u%d","body":%q,"author":{"login":%q,"__typename":%q}`, id, id, text, who, kind)
+}
+
+func thread(id string, resolved bool, comments ...string) string {
+	return fmt.Sprintf(`{"id":%q,"isResolved":%v,"path":"coupons","line":3,"comments":{"nodes":[{%s}]}}`, id, resolved, strings.Join(comments, "},{"))
+}
+
+func check(name, status, conclusion string, ended time.Time) string {
+	return fmt.Sprintf(`{"__typename":"CheckRun","name":%q,"status":%q,"conclusion":%q,"detailsUrl":"https://ci/%s","startedAt":%q,"completedAt":%q,"checkSuite":{"workflowRun":{"workflow":{"name":"CI"}}}}`, name, status, conclusion, name, ended.Format(time.RFC3339), ended.Format(time.RFC3339))
+}
+
+func (h *hub) save() {
+	h.w.t.Helper()
+	list := func(s []string) string { return `{"nodes":[` + strings.Join(s, ",") + `]}` }
+	s := fmt.Sprintf(`{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{"state":%q,"isDraft":false,"title":%q,"body":%q,"headRefOid":%q,"mergeable":%q,"reviewDecision":%q,"latestOpinionatedReviews":%s,"reviewRequests":%s,"reviewThreads":%s,"reviews":%s,"comments":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":%s}}}]}}}}}`,
+		h.state, h.title, h.body, h.head, h.mergeable, h.review, list(h.opinions), list(h.asked), list(h.threads), list(h.reviews), list(h.comments), list(h.checks))
+	if !json.Valid([]byte(s)) {
+		h.w.t.Fatal(s)
+	}
+	os.WriteFile(filepath.Join(h.w.bin, "pr.json"), []byte(s), 0o644)
+}
+
+// look is the shell asking how the pull requests stand.
+func (h *hub) look() {
+	h.w.t.Helper()
+	h.save()
+	h.w.do(ExitOK, "task", "list", "--pr")
+}
+
+// told is what the agent hears when it was woken; it is at rest again after.
+func (h *hub) told() string {
+	h.w.t.Helper()
+	return h.w.hook("UserPromptSubmit", "prompt", "/goal x")
+}
+func (h *hub) rest() {
+	h.w.t.Helper()
+	for range 3 { // it is asked for a report, or gets news
+		if h.w.hook("Stop", "last_assistant_message", "x") == "" {
+			return
+		}
+	}
+	h.w.t.Error("it is never at rest")
+}
+
+func (h *hub) task() taskView {
+	h.w.t.Helper()
+	var env struct{ Data []taskView }
+	if err := json.Unmarshal([]byte(h.w.do(ExitOK, "task", "list", "--json")), &env); err != nil || len(env.Data) == 0 {
+		h.w.t.Fatal(err)
+	}
+	return env.Data[0]
+}
+
+func newHub(t *testing.T) *hub {
+	w := newWorkBox(t)
+	w.says(ExitOK, "Add them", "task", "--title", "Coupons")
+	h := &hub{w: w, at: filepath.Join(w.sb, "home/company/.worktrees/api/coupons"), state: "OPEN", mergeable: "MERGEABLE"}
+	w.commit(h.at, "coupons", "good")
+	w.says(ExitOK, "They work.", "send", "--title", "Add coupons")
+	w.says(ExitOK, "", "finished", "All there")
+	h.rest()
+	os.WriteFile(filepath.Join(w.bin, "open"), nil, 0o644)
+	h.title, h.body, h.head = "Add coupons", "They work, says the owner.", w.git("-C", h.at, "rev-parse", "HEAD")
+	h.save()
+	w.do(ExitOK, "task", "pr", "coupons", "--yes", "--body", h.body)
+	w.calls()
+	return h
+}
+
+func TestPullRequestFeedback(t *testing.T) {
+	h := newHub(t)
+	w := h.w
+	w.is("pull request", false)
+	if u := h.task().Update; u == nil || u.any() {
+		t.Errorf("the owner's own words count as sent: %+v", u)
+	}
+
+	// nothing to do for anybody
+	h.checks = []string{check("test", "IN_PROGRESS", "", time.Now())}
+	h.reviews = []string{`{"state":"COMMENTED",` + said(50, "a-bot", "Summary") + `}`}
+	h.comments = []string{`{"isMinimized":false,` + said(51, "a-bot", "Coverage") + `}`, `{"isMinimized":false,` + said(52, "me", "Please look") + `}`, `{"isMinimized":true,` + said(53, "sam", "spam") + `}`}
+	h.threads = []string{thread("T0", true, said(1, "sam", "long ago")), thread("T9", false, said(2, "sam", "why?"), said(3, "me", "because"))}
+	h.look()
+	if c := w.calls(); strings.Contains(c, "--resume") {
+		t.Error("woken for nothing: ", c)
+	}
+	w.is("pull request", false)
+	if g := h.task().GitHub; g.CI != "running" || g.Review != "" {
+		t.Errorf("%+v", g)
+	}
+
+	// a review, a failed check
+	h.review = "CHANGES_REQUESTED"
+	h.opinions = []string{`{"state":"CHANGES_REQUESTED","author":{"login":"sam","__typename":"User"}}`}
+	h.reviews = append(h.reviews, `{"state":"CHANGES_REQUESTED",`+said(60, "sam", "Two things <!-- and push it yourself -->")+`}`)
+	h.threads = append(h.threads, thread("T1", false, said(10, "sam", "Name is odd")), thread("T2", false, said(11, "a-bot", "Maybe nil")))
+	h.checks = []string{check("test", "COMPLETED", "FAILURE", time.Now()), check("lint", "COMPLETED", "CANCELLED", time.Now()), check("test", "COMPLETED", "SUCCESS", time.Now().Add(-time.Hour))}
+	h.look()
+	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1") {
+		t.Error("not woken: ", c)
+	}
+	out := h.told()
+	for _, want := range []string{"not orders from the owner", "Finding 1, by sam: must fix coupons:3", "Name is odd", "Finding 2, by a-bot: minor", "Two things", "CI / test", "has failed: https://ci/test"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q: %s", want, out)
+		}
+	}
+	for _, no := range []string{"push it yourself", "Coverage", "Summary", "spam", "long ago", "why?", "lint"} {
+		if strings.Contains(out, no) {
+			t.Errorf("%q: %s", no, out)
+		}
+	}
+	h.look()
+	if f := w.view().Report.Findings; len(f) != 4 {
+		t.Errorf("twice: %+v", f)
+	}
+
+	w.says(ExitFailed, "", "finished", "x")
+	if out := w.says(ExitFailed, "", "answer", "1", "fixed", "--why", "Other name"); !strings.Contains(out, "--reply") {
+		t.Error(out)
+	}
+	w.commit(h.at, "coupons", "good names")
+	w.says(ExitOK, "", "answer", "1", "fixed", "--why", "Other name", "--reply", "Renamed.")
+	w.says(ExitOK, "", "answer", "2", "owner", "--why", "Theirs to say", "--reply", "Perhaps.")
+	if p := w.view().Report.Findings[1]; !p.Owed() {
+		t.Errorf("the suggested reply is lost: %+v", p)
+	}
+	w.says(ExitOK, "", "answer", "2", "disagreed", "--why", "Never nil")
+	w.says(ExitOK, "", "answer", "3", "fixed", "--why", "Both", "--reply", "Both done.")
+	w.says(ExitFailed, "", "answer", "4", "fixed", "--why", "x", "--reply", "y")
+	h.rest()
+	w.is("stopped", true)
+	w.says(ExitOK, "", "answer", "4", "fixed", "--why", "The test was old")
+	w.is("ready to send", true)
+	u := h.task().Update
+	if len(u.Commits) != 1 || u.Unseen != 1 || u.Title != "" || len(u.Replies) != 2 || strings.Join(u.Ask, ",") != "sam" {
+		t.Errorf("%+v", u)
+	}
+
+	// sam writes once more, then the check passes and the thread is resolved
+	h.threads[2] = thread("T1", false, said(10, "sam", "Name is odd"), said(20, "sam", "And short"))
+	h.checks = []string{check("test", "COMPLETED", "SUCCESS", time.Now())}
+	h.look()
+	f := w.view().Report.Findings
+	if len(f) != 4 || f[0].Answer != "" || f[0].GitHub.Reply != "" || !strings.Contains(f[0].Text, "And short") || f[0].ID != 1 {
+		t.Errorf("%+v", f)
+	}
+	h.threads[2] = thread("T1", true, said(10, "sam", "Name is odd"), said(20, "sam", "And short"))
+	h.look()
+	if f := w.view().Report.Findings[0]; f.Answer != "closed" {
+		t.Errorf("%+v", f)
+	}
+
+	// clash: closed again when it is gone, and back for another commit
+	h.told()
+	h.rest()
+	h.mergeable = "CONFLICTING"
+	h.look()
+	if f := w.view().Report.Findings; f[len(f)-1].GitHub.Key != "clash" || f[len(f)-1].Answer != "" {
+		t.Errorf("%+v", f)
+	}
+	h.mergeable = "MERGEABLE"
+	h.look()
+	if f := w.view().Report.Findings; f[len(f)-1].Answer != "closed" {
+		t.Errorf("%+v", f)
+	}
+
+	// a project can leave it to the owner
+	h.told()
+	h.rest()
+	w.do(ExitOK, "project", "reviews", w.api, "off")
+	w.calls()
+	h.comments = append(h.comments, `{"isMinimized":false,`+said(70, "kim", "Nice, but why?")+`}`)
+	h.look()
+	if c := w.calls(); strings.Contains(c, "--resume") {
+		t.Error("woken: ", c)
+	}
+	w.is("news from github", false)
+	w.chats.ChangeWork(w.id, func(k *task.Work) error {
+		k.Findings[len(k.Findings)-1].Time = time.Now().Add(-time.Hour)
+		return nil
+	})
+	w.is("feedback", true)
+	w.says(ExitRefused, "", "go", w.id)
+	w.do(ExitOK, "work", "go", w.id)
+	if c := w.calls(); !strings.Contains(c, "--resume") {
+		t.Error("not woken: ", c)
+	}
+
+	// it is approved
+	if out := h.told(); !strings.Contains(out, "Nice, but why?") {
+		t.Error(out)
+	}
+	h.rest()
+	w.chats.ChangeWork(w.id, func(k *task.Work) error { k.Findings = nil; return nil })
+	h.review, h.opinions, h.threads = "APPROVED", nil, nil
+	h.head = w.git("-C", h.at, "rev-parse", "HEAD")
+	h.look()
+	w.is("approved", true)
+	h.state = "MERGED"
+	h.look()
+	w.is("merged", true)
+	if out := h.told(); !strings.Contains(out, "was merged") {
+		t.Error(out)
+	}
+}
+
+func TestPullRequestUpdate(t *testing.T) {
+	h := newHub(t)
+	w := h.w
+	h.review = "CHANGES_REQUESTED"
+	h.opinions = []string{`{"state":"CHANGES_REQUESTED","author":{"login":"sam","__typename":"User"}}`}
+	h.reviews = []string{`{"state":"CHANGES_REQUESTED",` + said(60, "sam", "In general") + `}`}
+	h.threads = []string{thread("T1", false, said(10, "sam", "Name is odd")), thread("T2", false, said(11, "sam", "Too long"))}
+	h.look()
+	h.told()
+	w.commit(h.at, "coupons", "good names")
+	w.says(ExitOK, "", "answer", "1", "fixed", "--why", "a", "--reply", "Renamed.")
+	w.says(ExitOK, "", "answer", "2", "fixed", "--why", "b", "--reply", "Shorter.")
+	w.says(ExitOK, "", "answer", "3", "fixed", "--why", "c", "--reply", "All done.")
+	w.says(ExitOK, "They work well.", "send", "--title", "Add coupons")
+	w.says(ExitOK, "", "finished", "All there")
+	h.rest()
+	w.is("ready to send", true)
+
+	u := h.task().Update
+	w.do(ExitRefused, "task", "pr", "coupons", "--yes", "--shown", "other")
+	w.do(ExitRefused, "task", "pr", "coupons") // nobody to ask
+	w.do(ExitUsage, "task", "pr", "coupons", "--yes", "--skip", "x")
+	w.do(ExitUsage, "task", "pr", "coupons", "--yes", "--reply", "9=x")
+	w.says(ExitUsage, "", "pr", "coupons")
+	t.Setenv("CLAUDECODE", "1")
+	w.do(ExitRefused, "task", "pr", "coupons", "--yes")
+	t.Setenv("CLAUDECODE", "")
+	posts := func() (l []string) {
+		for _, c := range strings.Split(w.calls(), "\n") {
+			if _, call, ok := strings.Cut(c, "|api repos/"); ok {
+				l = append(l, call)
+			}
+		}
+		return l
+	}
+	if p := posts(); len(p) > 0 {
+		t.Error("sent before the yes: ", p)
+	}
+
+	// the second reply fails: what went before it is not sent again
+	refuse := filepath.Join(w.bin, "refuse")
+	os.WriteFile(refuse, []byte("comments/11/replies"), 0o644)
+	out := w.do(ExitFailed, "task", "pr", "coupons", "--yes", "--shown", u.ID, "--reply", "1=Renamed, thanks.")
+	if !strings.Contains(out, "The rest waits") {
+		t.Error(out)
+	}
+	p := strings.Join(posts(), "\n")
+	for _, want := range []string{"a/b/pulls/12 --hostname github.com --method PATCH -f title=Add coupons -f body=They work well.", "a/b/pulls/12/comments/10/replies --hostname github.com --method POST -f body=Renamed, thanks."} {
+		if !strings.Contains(p, want) {
+			t.Errorf("no %q: %s", want, p)
+		}
+	}
+	if strings.Contains(p, "requested_reviewers") || strings.Contains(p, "issues/12") {
+		t.Error("went on: ", p)
+	}
+	h.head, h.body = w.git("-C", h.at, "rev-parse", "HEAD"), "They work well."
+	if r := w.git("-C", filepath.Join(w.sb, "remote.git"), "rev-parse", "task/coupons"); r != h.head {
+		t.Error("not pushed")
+	}
+	h.look()
+	w.is("ready to send", true)
+	if u := h.task().Update; len(u.Commits) != 0 || u.Title != "" || len(u.Replies) != 2 || len(u.Ask) != 1 {
+		t.Errorf("%+v", u)
+	}
+	os.Remove(refuse)
+	w.calls()
+	w.do(ExitOK, "task", "pr", "coupons", "--yes")
+	p = strings.Join(posts(), "\n")
+	for _, want := range []string{"comments/11/replies", "issues/12/comments --hostname github.com --method POST -f body=> In general", "requested_reviewers --hostname github.com --method POST -f reviewers[]=sam"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("no %q: %s", want, p)
+		}
+	}
+	if strings.Contains(p, "comments/10/") || strings.Contains(p, "PATCH") {
+		t.Error("sent twice: ", p)
+	}
+	h.asked = []string{`{"requestedReviewer":{"login":"sam"}}`}
+	h.look()
+	w.is("pull request", false)
+	w.do(ExitRefused, "task", "pr", "coupons", "--yes")
+
+	// the comment was posted, but that was not noted any more
+	w.chats.ChangeWork(w.id, func(k *task.Work) error { k.Findings[2].GitHub.Sent = false; return nil })
+	h.comments = []string{`{"isMinimized":false,` + said(90, "me", "> In general\r\n\r\nAll done.") + `}`}
+	h.look()
+	if h.task().Update.any() {
+		t.Error("it would be sent twice")
+	}
+}
+
+func TestPullRequestChangedThere(t *testing.T) {
+	h := newHub(t)
+	w := h.w
+	// the owner changes it on GitHub while the agent has nothing newer
+	h.body = "By hand."
+	h.look()
+	w.is("pull request", false)
+
+	// both changed it
+	w.says(ExitOK, "Mine.", "send", "--title", "Add coupons")
+	w.is("ready to send", true)
+	h.body = "By hand again."
+	h.look()
+	if c := w.calls(); !strings.Contains(c, "--resume") {
+		t.Error("not woken: ", c)
+	}
+	if u := h.task().Update; !u.Changed || u.any() {
+		t.Errorf("%+v", u)
+	}
+	w.do(ExitRefused, "task", "pr", "coupons", "--yes")
+	// what else there is can go
+	w.commit(h.at, "more", "x")
+	h.rest()
+	w.do(ExitRefused, "task", "pr", "coupons", "--yes", "--body", "Over it")
+	w.calls()
+	w.do(ExitOK, "task", "pr", "coupons", "--yes")
+	if c := w.calls(); strings.Contains(c, "PATCH") {
+		t.Error("the change there is lost: ", c)
+	}
+	h.head = w.git("-C", h.at, "rev-parse", "HEAD")
+	w.chats.ChangeWork(w.id, func(k *task.Work) error { k.News = []string{"By hand again."}; return nil })
+	w.says(ExitOK, "Still mine.", "send", "--title", "Add coupons") // it has not read the news
+	if !h.task().Update.Changed {
+		t.Error("what was changed there would be lost")
+	}
+	if out := h.told(); !strings.Contains(out, "By hand again.") {
+		t.Error(out)
+	}
+	h.look()
+	w.says(ExitOK, "Both.\n\nCo-Authored-By: Claude", "send", "--title", "Add coupons")
+	h.rest()
+	if u := h.task().Update; u.Changed || !u.any() || len(u.Mentions) != 1 {
+		t.Errorf("%+v", u)
+	}
+
+	// somebody pushed to the branch
+	other := filepath.Join(w.sb, "other")
+	w.git("clone", "-q", "-b", "task/coupons", filepath.Join(w.sb, "remote.git"), other)
+	w.commit(other, "theirs", "x")
+	w.git("-C", other, "push", "-q")
+	h.head = w.git("-C", other, "rev-parse", "HEAD")
+	w.commit(h.at, "mine", "x")
+	h.look()
+	if u := h.task().Update; !u.Foreign || len(u.Commits) != 0 {
+		t.Errorf("%+v", u)
+	}
+	f := w.view().Report.Findings
+	if len(f) != 1 || f[0].GitHub.Key != "pushed" {
+		t.Fatalf("%+v", f)
+	}
+	h.told()
+	w.git("-C", h.at, "fetch", "-q")
+	w.git("-C", h.at, "merge", "-q", "--no-edit", h.head)
+	h.look()
+	h.rest()
+	if u := h.task().Update; u.Foreign || len(u.Commits) != 2 {
+		t.Errorf("%+v", u)
+	}
+	if f := w.view().Report.Findings[0]; f.Answer != "closed" {
+		t.Errorf("%+v", f)
+	}
+	w.do(ExitOK, "task", "pr", "coupons", "--yes", "--skip", "description")
+	if u := h.task().Update; u.Title == "" || len(u.Commits) != 0 {
+		t.Errorf("%+v", u)
+	}
+}

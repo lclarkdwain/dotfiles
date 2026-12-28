@@ -27,12 +27,13 @@ Singleton {
     }
     // something goes on in it, so its state will change
     function moves(c: var): bool {
-        return c.report ? ["working", "needs permission", "in review", "starting", "can't tell"].includes(c.state) : !!c.state;
+        return c.report ? ["working", "needs permission", "in review", "starting", "can't tell", "news from github"].includes(c.state) : !!c.state;
     }
     function say(c: var): string {
         return ({
             "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
-            "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": "MERGED", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START"
+            "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": "MERGED", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
+            "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT"
         })[c.state] ?? (c.state ?? "").toUpperCase();
     }
     function doing(c: var): string {

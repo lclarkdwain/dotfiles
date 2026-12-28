@@ -674,6 +674,9 @@ type taskView struct {
 	Suggest *task.Suggestion `json:"suggest,omitempty"`  // by the helper, until something else happened
 	Review  *reviewView      `json:"review,omitempty"`
 	Running bool             `json:"running"` // a session at rest starts again when its chat is opened
+	// a work's open pull request, and what it does not have yet
+	GitHub *task.GitHub `json:"github,omitempty"`
+	Update *prUpdate    `json:"update,omitempty"`
 }
 
 // sessionsOf lists the sessions of the accounts these tasks use; nil for one that cannot be told.
@@ -740,6 +743,9 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 	if i := env.projectAt(c, t.Repo); i >= 0 {
 		v.Project, v.Merge = c.Projects[i].Path, c.Projects[i].Merge
 	}
+	if t.Work && t.PR > 0 {
+		v.GitHub, v.Update = env.tasks().GitHub(t.ID), env.updateOf(&t)
+	}
 	v.NeedsYou = v.State.NeedsYou()
 	v.Running = slices.ContainsFunc(s, func(s claude.Session) bool { return s.ID == t.Session && s.PID > 0 })
 	return v
@@ -765,8 +771,15 @@ func taskList(env *Env, args []string) int {
 		tasks = slices.DeleteFunc(tasks, func(t task.Task) bool { return t.Closed != "" })
 	}
 	if *prs {
-		for i := range tasks {
-			env.refreshPR(&tasks[i])
+		for i, t := range tasks {
+			if !t.Work {
+				env.refreshPR(&tasks[i])
+				continue
+			}
+			env.followPR(c, t.ID, 0)
+			if now, err := env.tasks().Load(t.ID); err == nil {
+				tasks[i] = now
+			}
 		}
 	}
 	sessions := env.sessionsOf(c, tasks)
@@ -871,12 +884,14 @@ func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
 }
 
 func taskShow(env *Env, args []string) int {
-	args, code, ok := parseMixed(env.Flags("agent task show"), args)
+	fl := env.Flags("agent task show")
+	fresh := fl.Bool("fresh", false, "look at a work's pull request now, also when that was just done")
+	args, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
 	}
 	if len(args) != 1 {
-		return env.agentUsage("task show TASK")
+		return env.agentUsage("task show TASK [--fresh]")
 	}
 	t, err := env.tasks().Load(args[0])
 	if err != nil {
@@ -886,7 +901,18 @@ func taskShow(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	env.refreshPR(&t)
+	if t.Work {
+		enough := time.Minute
+		if *fresh {
+			enough = 0
+		}
+		env.followPR(c, t.ID, enough)
+		if now, err := env.tasks().Load(t.ID); err == nil {
+			t = now
+		}
+	} else {
+		env.refreshPR(&t)
+	}
 	d, o := env.detail(c, t), env.Out
 	o.Printf("%s  %s\n%s\n\n  folder  %s\n  branch  %s\n", o.paint(cyan, string(d.State)), t.Title, t.Goal, agent.Short(t.Worktree, env.Roots.Home), t.Branch)
 	if t.After != "" {
@@ -1070,8 +1096,7 @@ func (env *Env) refreshPR(t *task.Task) {
 		return
 	}
 	if s := strings.ToLower(pr.State); s != t.PRState {
-		t.PRState = s
-		if err := env.tasks().Save(*t); err != nil {
+		if err := env.prState(t, s); err != nil {
 			env.Out.Note("warning", "%v", err)
 		}
 	}
@@ -1115,10 +1140,14 @@ var urlNumber = regexp.MustCompile(`https?://\S+/pull/([0-9]+)`)
 
 // pushBranch brings the task's branch to the remote as it is here.
 func (env *Env) pushBranch(c *agent.Config, t *task.Task) (int, error) {
+	return env.pushCommit(c, t, "refs/heads/"+t.Branch)
+}
+
+func (env *Env) pushCommit(c *agent.Config, t *task.Task, commit string) (int, error) {
 	if _, err := env.pushesAs(t.Repo); err != nil {
 		return ExitRefused, err
 	}
-	err := env.pushWorktree(c, t, "refs/heads/"+t.Branch+":refs/heads/"+t.Branch)
+	err := env.pushWorktree(c, t, commit+":refs/heads/"+t.Branch)
 	if errors.Is(err, context.Canceled) {
 		return ExitInterrupted, err
 	}
@@ -1160,19 +1189,43 @@ func (env *Env) sendMore(c *agent.Config, t *task.Task, d taskDetail, anyway boo
 // taskPR opens the pull request, or sends later commits to the one that is open.
 func taskPR(env *Env, args []string) int {
 	fl := env.Flags("agent task pr")
+	how := prSend{replies: map[string]string{}}
 	title := fl.String("title", "", "its title; else the builder's, or the task's")
 	body := fl.String("body", "", "its text; else the builder's, or the goal and its last message")
+	fl.StringVar(&how.shown, "shown", "", "a work with an open pull request: the id of the update that you read")
+	fl.Func("skip", "of an update, what waits: push, description, replies or ask; can be given more than once", func(s string) error {
+		if !slices.Contains([]string{"push", "description", "replies", "ask"}, s) {
+			return errors.New("not push, description, replies or ask")
+		}
+		how.skip = append(how.skip, s)
+		return nil
+	})
+	fl.Func("reply", "NUMBER=TEXT, your own words for the reply to a finding; without TEXT it is never sent", func(s string) error {
+		n, text, ok := strings.Cut(s, "=")
+		if !ok {
+			return errors.New("not NUMBER=TEXT")
+		}
+		how.replies[n] = text
+		return nil
+	})
 	anyway := fl.Bool("anyway", false, "also when a command that proves the goal of a work fails")
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
 	}
-	return env.changeTask(words, "task pr TASK [--title TITLE] [--body TEXT] [--anyway]", func(t *task.Task) (int, error) {
+	return env.changeTask(words, "task pr TASK [--title TITLE] [--body TEXT] [--anyway] [--shown ID] [--skip PART] [--reply NUMBER=TEXT]", func(t *task.Task) (int, error) {
 		c, err := env.agentConfig()
 		if err != nil {
 			return ExitFailed, err
 		}
 		env.refreshPR(t)
+		if t.Work && t.PR > 0 && t.PRState == "open" {
+			how.title, how.body, how.anyway = *title, *body, *anyway
+			return env.sendUpdate(c, t, how)
+		}
+		if how.shown != "" {
+			return ExitRefused, errors.New("its pull request is not open any more")
+		}
 		d := env.detail(c, *t)
 		if t.PR > 0 && t.PRState == "open" {
 			if *title != "" || *body != "" {
@@ -1229,7 +1282,16 @@ func taskPR(env *Env, args []string) int {
 		if err := env.tasks().Save(*t); err != nil {
 			return ExitFailed, err
 		}
-		env.workNews(t, "The owner opened the pull request of your task: "+t.URL)
+		if t.Work {
+			env.workNews(t, "The owner opened the pull request of your task: "+t.URL)
+			// what they changed in it is what the agent goes on from
+			if err := env.tasks().Propose(t.ID, task.Proposal{Title: name, Text: text}, d.Merging); err != nil {
+				return ExitFailed, err
+			}
+			if _, _, err := env.lookPR(t); err != nil {
+				env.Out.Note("warning", "how it stands could not be read yet: %v", err)
+			}
+		}
 		o.Printf("opened %s\n", t.URL)
 		return ExitOK, nil
 	})

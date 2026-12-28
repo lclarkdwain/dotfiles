@@ -35,6 +35,7 @@ type Work struct {
 	Handed    time.Time  `json:"handed,omitzero"`   // the start of the review whose findings it has
 	Reviews   int        `json:"reviews,omitempty"` // how many it started since the owner last wrote
 	Said      []string   `json:"said,omitempty"`    // the owner's own messages, for the reviewer
+	Heard     []string   `json:"heard,omitempty"`   // the reviews and comments on GitHub that it knows
 }
 
 // Item is one line of the goal. ID stays the same when its words change, and is never used again.
@@ -116,8 +117,9 @@ type Point struct {
 	Commit string    `json:"commit,omitempty"`
 	Time   time.Time `json:"time"`
 	Finding
-	Answer string `json:"answer,omitempty"` // fixed, disagreed, owner; "" is open
-	Why    string `json:"why,omitempty"`
+	Answer string  `json:"answer,omitempty"` // fixed, disagreed, owner; closed when it went away by itself; "" is open
+	Why    string  `json:"why,omitempty"`
+	GitHub *Remote `json:"github,omitempty"`
 }
 
 // Answers are how a finding can end; "owner" leaves it to them.
@@ -144,13 +146,36 @@ func (w Work) Left(head string) (left []string) {
 	return left
 }
 
-// AnswerPoint notes how a finding ended.
-func (w *Work) AnswerPoint(id int, answer, why string) error {
+// Open is how many findings have no answer.
+func (w Work) Open() (n int) {
+	for _, p := range w.Findings {
+		if p.Answer == "" {
+			n++
+		}
+	}
+	return n
+}
+
+// AnswerPoint notes how a finding ended. reply is what goes to GitHub once the owner sends it.
+func (w *Work) AnswerPoint(id int, answer, why, reply string) error {
 	i := slices.IndexFunc(w.Findings, func(p Point) bool { return p.ID == id })
 	if i < 0 {
 		return fmt.Errorf("there is no finding %d", id)
 	}
-	w.Findings[i].Answer, w.Findings[i].Why = answer, why
+	p := &w.Findings[i]
+	switch {
+	case !p.GitHub.Written():
+		if reply != "" {
+			return fmt.Errorf("nobody on GitHub waits for a reply to finding %d; leave out --reply", id)
+		}
+	case reply == "" && answer != "owner" && !p.GitHub.Bot && !p.GitHub.Sent:
+		return fmt.Errorf("%s wrote finding %d on GitHub: say what to answer there with --reply, or --reply none", p.From, id)
+	}
+	if p.Answer, p.Why = answer, why; p.GitHub != nil && !p.GitHub.Sent {
+		if p.GitHub.Reply = reply; strings.EqualFold(reply, "none") {
+			p.GitHub.Reply = ""
+		}
+	}
 	return nil
 }
 

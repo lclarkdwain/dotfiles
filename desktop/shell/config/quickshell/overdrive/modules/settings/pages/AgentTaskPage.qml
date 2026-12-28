@@ -51,7 +51,8 @@ Page {
     readonly property bool hasPR: (task?.pull_request ?? 0) > 0 && state_ !== "pull request closed"
     readonly property bool canPropose: started && !planning && !closed && !talking && state_ !== "question" && !hasPR && !task.untold && (detail?.pending ?? (detail?.commits.length ?? 0) > 0) && loose.length === 0
     // commits the open pull request does not have
-    readonly property int unsent: state_ === "pull request" && loose.length === 0 ? detail?.unsent ?? 0 : 0
+    // a work sends them with its replies, from its own page
+    readonly property int unsent: !work && state_ === "pull request" && loose.length === 0 ? detail?.unsent ?? 0 : 0
     // the project lets a task into its main branch without a pull request
     readonly property bool canMerge: canPropose && task.merge === true
     readonly property bool mergeOff: canPropose && !canMerge && !!task.project

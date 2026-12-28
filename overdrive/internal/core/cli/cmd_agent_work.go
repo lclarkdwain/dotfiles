@@ -26,13 +26,13 @@ func agentWork(env *Env, args []string) int {
 	if len(args) > 0 && slices.Contains(agents, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
-	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "seen": workSeen, "stop": workStop}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "seen", "stop")...)
+	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "go", "seen", "stop")...)
 }
 
 // ---- for the agent
@@ -47,11 +47,11 @@ func (env *Env) stdinText() (string, error) {
 
 func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
-	title, why, shown, after := new(string), new(string), new(string), new(string)
+	title, why, shown, after, reply := new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME <<'EOF' (what should be different, and why)",
 		"now": "TEXT", "decided": "TEXT [--why WHY]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "finished": "TEXT",
-		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT",
+		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "",
 	}[sub]
 	switch sub {
@@ -65,6 +65,9 @@ func workReport(env *Env, sub string, args []string) int {
 		shown = fl.String("shown", "", "what showed it")
 	case "send":
 		after = fl.String("after", "", "what the owner has to do after the merge")
+	}
+	if sub == "answer" {
+		reply = fl.String("reply", "", "what to answer on GitHub, or none")
 	}
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
@@ -122,7 +125,9 @@ func workReport(env *Env, sub string, args []string) int {
 		if err != nil || !slices.Contains(task.Answers, how) || strings.TrimSpace(*why) == "" {
 			return env.agentUsage("work answer " + usage)
 		}
-		change = func(w *task.Work) error { return w.AnswerPoint(n, how, strings.TrimSpace(*why)) }
+		change = func(w *task.Work) error {
+			return w.AnswerPoint(n, how, strings.TrimSpace(*why), strings.TrimSpace(*reply))
+		}
 	case "task":
 		if name == "" {
 			return env.agentUsage("work task " + usage)
@@ -175,6 +180,15 @@ func workReport(env *Env, sub string, args []string) int {
 		if err := env.tasks().Propose(t.ID, task.Proposal{Title: name, Text: text}, strings.TrimSpace(*after)); err != nil {
 			return env.taskFail(ExitFailed, err)
 		}
+		// written with what GitHub has now, unless it was not told of that yet
+		if g := env.tasks().GitHub(t.ID); g != nil {
+			if w, err := chats.Work(ch.ID); err == nil && len(w.News) == 0 {
+				g.Based = task.Proposal{Title: g.Title, Text: g.Text}
+				if err := env.tasks().SaveGitHub(t.ID, *g); err != nil {
+					return env.taskFail(ExitFailed, err)
+				}
+			}
+		}
 	case "show":
 		w, err := chats.Work(ch.ID)
 		if err != nil {
@@ -212,7 +226,11 @@ func (env *Env) workPlace(chat string) string {
 	case t.Step != task.Ready:
 		return "Your task is not set up yet: overdrive agent work task again."
 	}
-	return "Your task's folder: " + t.Worktree + "\nIts branch: " + t.Branch + ", which goes into " + t.Base
+	place := "Your task's folder: " + t.Worktree + "\nIts branch: " + t.Branch + ", which goes into " + t.Base
+	if t.PR > 0 {
+		place += "\nIts pull request is " + t.PRState + ": " + t.URL
+	}
+	return place
 }
 
 // workTask makes the worktree that the agent works in.
@@ -542,6 +560,11 @@ func (env *Env) signalOf(t task.Task) (task.Signal, bool) {
 const (
 	goalSuggested task.State = "goal suggested"
 	yourTurn      task.State = "your turn"
+	// with an open pull request
+	feedback    task.State = "feedback" // it has news from GitHub that its agent did not take in
+	hearing     task.State = "news from github"
+	readyToSend task.State = "ready to send"
+	mayMerge    task.State = "approved"
 )
 
 // workState is how a work stands. running is what its session does, "" at rest; t its latest task.
@@ -565,11 +588,34 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 	case open && t.PR > 0 && t.PRState == "closed":
 		return task.Declined
 	case open && t.PR > 0:
-		return task.PullRequest
+		return prStateOf(w, t, time.Now())
 	case w.Finished != "":
 		return task.Done
 	case open || slices.ContainsFunc(w.Goal, func(i task.Item) bool { return !i.Done }):
 		return task.Stopped
 	}
 	return yourTurn
+}
+
+// prStateOf is how a work at rest stands whose pull request is open.
+func prStateOf(w task.Work, t *taskView, now time.Time) task.State {
+	newest := time.Time{}
+	for _, p := range w.Findings {
+		if p.GitHub != nil && p.Answer == "" && p.Time.After(newest) {
+			newest = p.Time
+		}
+	}
+	switch {
+	case !newest.IsZero() && len(w.News) > 0 && now.Sub(newest) < time.Minute:
+		return hearing // waking the agent takes a moment
+	case !newest.IsZero() && len(w.News) > 0:
+		return feedback
+	case w.Open() > 0:
+		return task.Stopped
+	case t.Update.any():
+		return readyToSend
+	case t.GitHub != nil && t.GitHub.Approved():
+		return mayMerge
+	}
+	return task.PullRequest
 }

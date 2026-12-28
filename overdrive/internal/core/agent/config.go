@@ -64,6 +64,8 @@ type Project struct {
 	Check string `toml:"check,omitempty" json:"check,omitempty"`
 	// Merge lets a task go into the main branch without a pull request.
 	Merge bool `toml:"merge,omitempty" json:"merge,omitempty"`
+	// Quiet leaves it to the owner when an agent works on what came from GitHub.
+	Quiet bool `toml:"quiet,omitempty" json:"quiet,omitempty"`
 }
 
 var (

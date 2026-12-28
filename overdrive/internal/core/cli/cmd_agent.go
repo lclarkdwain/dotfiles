@@ -875,6 +875,17 @@ func agentProject(env *Env, args []string) int {
 			}
 			return "tasks of " + c.Projects[i].Path + " need a pull request", nil
 		})
+	case len(words) == 3 && words[0] == "reviews" && (words[2] == "on" || words[2] == "off") && *account == "":
+		return env.changeAgents(func(c *agent.Config) (string, error) {
+			i := slices.IndexFunc(c.Projects, func(p agent.Project) bool { return env.samePath(p.Path, words[1]) })
+			if i < 0 {
+				return "", fmt.Errorf("no project %s", words[1])
+			}
+			if c.Projects[i].Quiet = words[2] == "off"; c.Projects[i].Quiet {
+				return "agents in " + c.Projects[i].Path + " wait for you when a review comes or a check fails", nil
+			}
+			return "agents in " + c.Projects[i].Path + " start by themselves on a review or a failed check; nothing is sent without you", nil
+		})
 	case len(words) == 2 && words[0] == "remove" && *account == "":
 		return env.changeAgents(func(c *agent.Config) (string, error) {
 			i := slices.IndexFunc(c.Projects, func(p agent.Project) bool { return env.samePath(p.Path, words[1]) })
@@ -886,7 +897,7 @@ func agentProject(env *Env, args []string) int {
 			return fmt.Sprintf("forgot the project %s; its files stay, and it follows its folder again", gone.Path), nil
 		})
 	}
-	return env.agentUsage("project add DIR [--account NAME] | project setup DIR COMMAND | project check DIR COMMAND | project env DIR COMMAND (one that runs another, such as `direnv allow . && direnv exec .`) | project merge DIR on|off | project remove DIR")
+	return env.agentUsage("project add DIR [--account NAME] | project setup DIR COMMAND | project check DIR COMMAND | project env DIR COMMAND (one that runs another, such as `direnv allow . && direnv exec .`) | project merge DIR on|off | project reviews DIR on|off | project remove DIR")
 }
 
 // agentSettings names the Claude Code settings file every account gets on top of its own.
