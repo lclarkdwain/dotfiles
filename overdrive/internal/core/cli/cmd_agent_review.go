@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -74,8 +75,20 @@ func (env *Env) readOnly(r *claude.Rules, folders ...string) {
 	r.Caches = []string{filepath.Join(env.Roots.Home, ".cache/go-build")} // Go does not test without it
 }
 
-// noWayOut refuses a project whose own settings let a bot's commands out of the sandbox.
+var lookPath = exec.LookPath // swapped in tests
+
+// noWayOut refuses when a bot's commands could not be kept in the sandbox: its programs are missing, or the
+// project's own settings let commands out.
 func noWayOut(t *task.Task) error {
+	var missing []string
+	for name, pkg := range map[string]string{"bwrap": "bubblewrap", "socat": "socat"} {
+		if _, err := lookPath(name); err != nil {
+			missing = append(missing, pkg)
+		}
+	}
+	if slices.Sort(missing); len(missing) > 0 {
+		return fmt.Errorf("not installed: %s. Claude Code needs that to keep this bot from changing files. This installs it: overdrive module enable desktop/apps/claude (when that is on already: overdrive apply)", strings.Join(missing, " and "))
+	}
 	way, err := claude.WayOut(filepath.Join(t.Repo, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.local.json"), filepath.Join(t.Repo, ".claude/settings.local.json"))
 	if err == nil && len(way) > 0 {
 		err = fmt.Errorf("the project's Claude Code settings let commands out of the sandbox (excludedCommands: %s), so this bot could change files", strings.Join(way, ", "))

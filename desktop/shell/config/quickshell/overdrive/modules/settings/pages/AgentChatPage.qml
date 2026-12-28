@@ -11,7 +11,7 @@ Page {
     readonly property var chat: Chats.find(Agents.page.replace(/^chat:/, ""))
     readonly property string task: chat?.task ?? ""
     readonly property var started: Chats.started(chat)
-    readonly property string can: chat?.repo ? " It can read the project, but not change it." : ""
+    readonly property string can: !chat?.repo ? "" : chat.edits ? " It can change the project's files." : " It can read the project, but not change it."
     toast: Chats.error
     toastBad: true
     Component.onCompleted: Chats.load()

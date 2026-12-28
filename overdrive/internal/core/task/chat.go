@@ -17,13 +17,14 @@ import (
 	"overdrive/internal/core/fsops"
 )
 
-// Chat is a talk about a project in which nothing is built, or one without a project: Claude Code as usual.
+// Chat is a talk about a project in which nothing is changed, or, with Edits or without a project, Claude Code as usual.
 type Chat struct {
 	ID      string    `toml:"id" json:"id"`
 	Repo    string    `toml:"repo,omitempty" json:"repo"` // "" without a project
 	Account string    `toml:"account" json:"account"`
 	Created time.Time `toml:"created" json:"created"`
-	Away    bool      `toml:"away,omitempty" json:"away"` // put away; opening it brings it back
+	Edits   bool      `toml:"edits,omitempty" json:"edits"` // it may change the project's files
+	Away    bool      `toml:"away,omitempty" json:"away"`   // put away; opening it brings it back
 }
 
 // ChatSignal is what the chat's hooks said.

@@ -28,7 +28,7 @@ import (
 
 func agentTask(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
-		"new": taskNew, "approve": taskApprove, "change": taskChange, "ask": taskAsk, "list": taskList, "show": taskShow, "chat": taskChat, "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
+		"new": taskNew, "approve": taskApprove, "change": taskChange, "ask": held(taskAsk), "list": taskList, "show": taskShow, "chat": held(taskChat), "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {

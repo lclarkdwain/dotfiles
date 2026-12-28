@@ -66,7 +66,9 @@ func newTaskBox(t *testing.T) *taskBox {
 	b.sessions("[]")
 	rest := stopRest
 	stopRest = 0
-	t.Cleanup(func() { stopRest = rest })
+	look := lookPath
+	lookPath = func(name string) (string, error) { return name, nil } // the sandbox's programs
+	t.Cleanup(func() { stopRest, lookPath = rest, look })
 	t.Setenv("PATH", b.bin+":"+os.Getenv("PATH"))
 	remote := filepath.Join(sb, "remote.git")
 	b.git("init", "-q", "--bare", "-b", "main", remote)

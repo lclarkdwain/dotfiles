@@ -67,8 +67,9 @@ Singleton {
     // nothing tells when its terminal is closed
     Timer { interval: 5000; repeat: true; running: Agents.open && Agents.showing && root.here.some(c => c.open); onTriggered: root.load() }
 
-    function start(project: string): void {
-        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", "--project", Agents.project(project).path]);
+    // edits: Claude as usual, which may change the project's files
+    function start(project: string, edits: bool): void {
+        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", ...(edits ? ["--edits"] : []), "--project", Agents.project(project).path]);
     }
     function startOn(account: string): void {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", "--account", account]);

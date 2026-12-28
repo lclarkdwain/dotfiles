@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"errors"
@@ -20,13 +21,25 @@ import (
 )
 
 func agentChat(env *Env, args []string) int {
-	subs := map[string]func(*Env, []string) int{"new": chatNew, "open": chatOpen, "list": chatList, "away": chatAway}
+	subs := map[string]func(*Env, []string) int{"new": held(chatNew), "open": held(chatOpen), "list": chatList, "away": chatAway}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
 	return UnknownSub(env, "agent chat", args, "new", "open", "list", "away")
+}
+
+// held keeps a terminal that was opened for a chat open when the chat does not start, so the reason can be read.
+func held(open func(*Env, []string) int) func(*Env, []string) int {
+	return func(env *Env, args []string) int {
+		code := open(env, args)
+		if code != ExitOK && slices.Contains(args, "--mark") && IsTTY(env.Stdin) {
+			fmt.Fprint(env.Stderr, "\nPress Enter to close. ")
+			_, _ = bufio.NewReader(env.Stdin).ReadString('\n')
+		}
+		return code
+	}
 }
 
 func (env *Env) chats() task.Chats {
@@ -143,13 +156,14 @@ func chatNew(env *Env, args []string) int {
 	mark := fl.Bool("mark", false, "show the account in the terminal, as agent run does")
 	dir := fl.String("project", ".", "a folder in the project")
 	account := fl.String("account", "", "a chat without a project, on this account")
+	edits := fl.Bool("edits", false, "Claude Code as usual, which may change the project's files")
 	if code, ok := Parse(fl, args); !ok {
 		return code
 	}
 	given := map[string]bool{}
 	fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	if fl.NArg() > 0 || env.Out.JSON() || given["project"] && given["account"] {
-		return env.agentUsage("chat new [--project DIR | --account NAME]")
+	if fl.NArg() > 0 || env.Out.JSON() || (given["project"] || *edits) && given["account"] {
+		return env.agentUsage("chat new [--project DIR [--edits] | --account NAME]")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -175,7 +189,7 @@ func chatNew(env *Env, args []string) int {
 	if a.Account == "" {
 		return env.taskFail(ExitRefused, fmt.Errorf("no account for this project: %s", a.Why))
 	}
-	return env.startChat(c, task.Chat{Repo: place.Repo, Account: a.Account}, *mark)
+	return env.startChat(c, task.Chat{Repo: place.Repo, Account: a.Account, Edits: *edits}, *mark)
 }
 
 func (env *Env) startChat(c *agent.Config, ch task.Chat, mark bool) int {
@@ -229,8 +243,8 @@ func (env *Env) openChat(c *agent.Config, ch task.Chat, mark bool) int {
 	r.Signal = shellQuote(self) + " agent hook chat " + shellQuote(env.chats().Dir(ch.ID))
 	sig, _ := env.chats().Signal(ch.ID)
 	settings, name := env.chats().Settings(ch.ID), "overdrive "+ch.ID
-	if ch.Repo == "" {
-		return env.openTalk(c, ch.Account, r, settings, sig.Session, mark, name)
+	if ch.Repo == "" || ch.Edits {
+		return env.openTalk(c, ch, r, settings, sig.Session, mark, name)
 	}
 	r.Hello = fmt.Sprintf("Ask anything about %s. This chat can't change files. To build something, say: make it a task.", filepath.Base(ch.Repo))
 	r.Allow = []any{"WebSearch", "WebFetch"}
@@ -238,19 +252,23 @@ func (env *Env) openChat(c *agent.Config, ch task.Chat, mark bool) int {
 	return env.openReader(c, at, "chat", r, settings, sig.Session, mark, "--name", name)
 }
 
-// openTalk becomes Claude Code as it is on the account. All such chats share a folder, as Claude Code asks
-// about every new one whether it is trusted; not across accounts, as the files are not for the other.
-func (env *Env) openTalk(c *agent.Config, account string, r claude.Rules, settings, session string, mark bool, name string) int {
-	r.Hello = "Ask anything. This is Claude as usual, on the account " + account + ". To build something in a project, say: make it a task."
-	dir := filepath.Join(env.Roots.Data, "overdrive", "chats", account)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return env.taskFail(ExitFailed, err)
+// openTalk becomes Claude Code as it is on the account. The chats without a project share a folder, as Claude Code
+// asks about every new one whether it is trusted; not across accounts, as the files are not for the other.
+func (env *Env) openTalk(c *agent.Config, ch task.Chat, r claude.Rules, settings, session string, mark bool, name string) int {
+	dir := ch.Repo
+	r.Hello = "This is Claude as usual, in " + filepath.Base(dir) + ". It can change files. To leave the work to a builder, say: make it a task."
+	if dir == "" {
+		r.Hello = "Ask anything. This is Claude as usual, on the account " + ch.Account + ". To build something in a project, say: make it a task."
+		dir = filepath.Join(env.Roots.Data, "overdrive", "chats", ch.Account)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
 	}
 	b, err := claude.Listening(r)
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	return env.becomeChat(c, account, dir, settings, b, session, mark, "--name", name, "--append-system-prompt", task.Talk())
+	return env.becomeChat(c, ch.Account, dir, settings, b, session, mark, "--name", name, "--append-system-prompt", task.Talk(ch.Repo != ""))
 }
 
 // openReader becomes a chat that can change nothing, in the task's main folder. It runs only while its terminal is open.

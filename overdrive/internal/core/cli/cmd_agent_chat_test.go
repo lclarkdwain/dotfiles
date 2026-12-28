@@ -132,6 +132,40 @@ func TestAgentChat(t *testing.T) {
 			t.Errorf("%q: %+v", named, v[0])
 		}
 	}
+	b.do(ExitUsage, "chat", "new", "--account", "personal", "--edits")
+
+	// the same in a project's own folder
+	b.do(ExitOK, "chat", "new", "--project", b.api, "--edits")
+	at := "api-chat-3"
+	for range 2 {
+		if strings.Contains(last(), "--permission-mode") || !strings.Contains(last(), "you may change files") || !strings.Contains(last(), "--name overdrive "+at) {
+			t.Error(last())
+		}
+		if wd, _ := os.Getwd(); wd != b.api {
+			t.Error(wd)
+		}
+		raw, _ = os.ReadFile(filepath.Join(chats, at, "settings.json"))
+		if s := string(raw); strings.Contains(s, "sandbox") || strings.Contains(s, "deny") || !strings.Contains(s, "It can change files") {
+			t.Error(s)
+		}
+		b.do(ExitOK, "chat", "open", at)
+	}
+	b.chatHook(at, map[string]string{"hook_event_name": "UserPromptSubmit", "session_id": "e-1", "prompt": "Fix a word"})
+	if v := b.chatList(); !v[0].Edits || v[0].Project != "~/company/api" || v[1].Edits {
+		t.Errorf("%+v", v)
+	}
+
+	// the sandbox's programs are missing: only the chat that needs none starts, and the reason stays to be read
+	lookPath = func(name string) (string, error) { return "", os.ErrNotExist }
+	if out := b.do(ExitRefused, "chat", "new", "--project", b.api); !strings.Contains(out, "bubblewrap and socat") || strings.Contains(out, "Press Enter") {
+		t.Error(out)
+	}
+	if code, out := typed(t, "\n", "--root", b.sb, "agent", "chat", "new", "--mark", "--project", b.api); code != ExitRefused || !strings.Contains(out, "Press Enter to close") {
+		t.Error(code, out)
+	}
+	b.do(ExitOK, "chat", "new", "--project", b.api, "--edits")
+	lookPath = func(name string) (string, error) { return name, nil }
+
 	b.do(ExitUsage, "chat", "new", "--account", "nobody")
 	b.do(ExitUsage, "chat", "new", "--account", "work", "--project", b.api)
 

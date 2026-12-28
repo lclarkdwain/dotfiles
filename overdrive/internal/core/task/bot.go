@@ -28,8 +28,16 @@ var chat string
 //go:embed talk.md
 var talk string
 
-// Talk is what a chat without a project is told besides being Claude Code as usual.
-func Talk() string { return strings.TrimSpace(talk) }
+//go:embed talk-project.md
+var talkProject string
+
+// Talk is what a chat is told that is Claude Code as usual, in a project or without one.
+func Talk(project bool) string {
+	if project {
+		return strings.TrimSpace(talkProject)
+	}
+	return strings.TrimSpace(talk)
+}
 
 // Bot is a role file: a few settings between two --- lines, then the role in plain text.
 type Bot struct {

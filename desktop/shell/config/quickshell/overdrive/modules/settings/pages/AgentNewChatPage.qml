@@ -28,17 +28,18 @@ Page {
     SettingsSection {
         visible: Agents.projects.length > 0
         title: "ABOUT A PROJECT"
-        Txt { width: parent.width; wrapMode: Text.Wrap; text: "It reads the project and can search the web, but changes nothing. It uses the project's account." }
-        Flow {
-            width: parent.width
-            spacing: Tokens.s4
-            Repeater {
-                model: Agents.projects
-                Button {
-                    required property var modelData
-                    text: Redact.mask(modelData.name.toUpperCase())
-                    enabled: modelData.account !== ""
-                    onClicked: Chats.start(modelData.path)
+        Txt { width: parent.width; wrapMode: Text.Wrap; text: "ASK ONLY reads the project and searches the web, but changes nothing. CLAUDE AS USUAL can change its files, right where you work." }
+        Repeater {
+            model: Agents.projects
+            SettingRow {
+                id: about
+                required property var modelData
+                label: Redact.mask(modelData.name.toUpperCase())
+                description: modelData.account ? modelData.account.toUpperCase() + " ACCOUNT" : "No account yet. Pick one in its settings."
+                Row {
+                    spacing: Tokens.s3
+                    Button { text: "ASK ONLY"; enabled: about.modelData.account !== ""; onClicked: Chats.start(about.modelData.path, false) }
+                    Button { text: "CLAUDE AS USUAL"; enabled: about.modelData.account !== ""; onClicked: Chats.start(about.modelData.path, true) }
                 }
             }
         }
