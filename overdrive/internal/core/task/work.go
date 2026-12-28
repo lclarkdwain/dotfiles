@@ -407,6 +407,9 @@ func (w *Work) Refuse(shown string) error {
 
 // Mark notes that the agent says an item is done, or open again.
 func (w *Work) Mark(id int, done bool, shown string) error {
+	if len(w.Goal) == 0 {
+		return errors.New("no goal is agreed yet; the owner accepts it in Overdrive first")
+	}
 	i := slices.IndexFunc(w.Goal, func(i Item) bool { return i.ID == id })
 	if i < 0 {
 		return fmt.Errorf("the agreed goal has no item %d", id)
