@@ -59,4 +59,14 @@ Page {
             Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.started ? Tasks.say(root.started) : root.can === "" ? (root.chat?.for ? "FOR " + Redact.mask(root.chat.for.split("/").pop().toUpperCase()) + ". YOU CAN STILL CHANGE IT" : "YOU PICK ITS PROJECT NEXT") : root.chat.project ? "YOU CAN CHANGE IT BEFORE IT STARTS" : "ITS PROJECT IS NOT IN OVERDRIVE ANY MORE" }
         }
     }
+
+    SettingsSection {
+        id: made
+        readonly property var them: (root.chat?.tasks ?? []).map(id => Tasks.find(id)).filter(t => t !== null)
+        visible: them.length > 0
+        title: "TASKS FROM THIS CHAT"
+        spacing: 0
+        headerRight: Txt { role: "caption"; text: String(made.them.length) }
+        Repeater { model: made.them; TaskRow {} }
+    }
 }

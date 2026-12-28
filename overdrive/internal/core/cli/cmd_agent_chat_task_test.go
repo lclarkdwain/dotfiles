@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -82,6 +83,12 @@ func TestTaskFromChat(t *testing.T) {
 	b.do(ExitOK, "task", "new", "--project", b.api, "--chat", "api-chat", "Two")
 	if s := started("api-chat"); s != "two" || from("uno") != "api-chat" {
 		t.Error(s, from("uno"))
+	}
+
+	for _, v := range b.chatList("--all") {
+		if v.ID == "api-chat" && !slices.Equal(v.Tasks, []string{"two", "again", "uno"}) {
+			t.Error(v.Tasks)
+		}
 	}
 
 	b.do(ExitOK, "task", "finish", "two", "--yes")

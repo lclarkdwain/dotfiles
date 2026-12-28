@@ -42,6 +42,7 @@ type chatView struct {
 	Task    string    `json:"task,omitempty"`
 	For     string    `json:"for,omitempty"`     // the project Task is for, when the chat has none
 	Started string    `json:"started,omitempty"` // the task that was started from Task
+	Tasks   []string  `json:"tasks,omitempty"`   // all that came from the chat, newest first
 }
 
 func chatList(env *Env, args []string) int {
@@ -66,6 +67,10 @@ func chatList(env *Env, args []string) int {
 			continue
 		}
 		v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Open: env.isOpen(env.chats().Settings(ch.ID))}
+		from, _ := env.chats().Started(ch.ID)
+		for _, st := range slices.Backward(from) {
+			v.Tasks = append(v.Tasks, st.Task)
+		}
 		if v.Started, err = env.startedFrom(ch.ID, sig.Task); err != nil {
 			o.Note("warning", "the tasks started from the chat %s could not be read: %v", ch.ID, err)
 		}
