@@ -11,10 +11,10 @@ Page {
     readonly property var works: Chats.works
     readonly property var working: works.filter(c => ["working", "in review", "starting", "news from github", "can't tell"].includes(c.state))
     readonly property var waiting: works.filter(c => ["pull request", "waits its turn", "waits for the plan"].includes(c.state))
-    readonly property var needing: works.filter(c => c.needs_you && c.state !== "merged")
+    readonly property var needing: works.filter(c => c.needs_you)
     readonly property var resting: works.filter(c => c.state === "your turn")
-    // merged ones until they are put away, and what was put away today
-    readonly property var done: Chats.list.filter(c => c.report && (c.away ? new Date(c.used).toDateString() === new Date().toDateString() : c.state === "merged"))
+    // merged ones with nothing left to do, and what was put away today
+    readonly property var done: Chats.list.filter(c => c.report && (c.away ? new Date(c.used).toDateString() === new Date().toDateString() : c.state === "merged" && !c.needs_you))
     readonly property int atOnce: Agents.config?.together || 2
 
     toast: Agents.said || Tasks.ended["chat:next"]?.bad && Tasks.ended["chat:next"].text || Agents.error || Chats.error

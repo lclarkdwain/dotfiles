@@ -23,7 +23,9 @@ Singleton {
 
     // the newest work that began with what it wrote, until it says something else
     function follows(c: var): var {
-        return list.filter(w => w.report && w.from === c?.id && Date.parse(w.created) + 1000 > Date.parse(c.used)).sort((a, b) => Date.parse(b.created) - Date.parse(a.created))[0] ?? null;
+        if (!c)
+            return null;
+        return list.filter(w => w.report && w.from === c.id && Date.parse(w.created) + 1000 > Date.parse(c.used)).sort((a, b) => Date.parse(b.created) - Date.parse(a.created))[0] ?? null;
     }
     // something goes on in it, so its state will change
     function moves(c: var): bool {
@@ -44,7 +46,7 @@ Singleton {
     }
     // how a work stands, in one line
     function line(c: var): string {
-        const r = c.report, t = c.tasks?.length ? Tasks.find(c.tasks[0]) : null, hub = t?.github, pr = "#" + (t?.pull_request ?? "");
+        const r = c.report, t = (c.tasks ?? []).map(id => Tasks.find(id)).find(t => t?.work && !t.closed) ?? null, hub = t?.github, pr = "#" + (t?.pull_request ?? "");
         const first = text => Tasks.plain(text ?? "").trim().split("\n")[0];
         const many = (n, what) => n + " " + what + (n === 1 ? "" : "s");
         switch (c.away ? "" : c.state) {
@@ -56,7 +58,7 @@ Singleton {
         case "in review": return "A fresh reviewer checks the result";
         case "waits its turn": return "Starts by itself when fewer others work";
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
-        case "merged": return !t?.after_merging || /^nothing\W*$/i.test(t.after_merging) ? "Merged. Nothing left to do" : "Merged. You still have to: " + first(t.after_merging);
+        case "merged": return !t?.after_merging || /^nothing\W*$/i.test(t.after_merging) ? "Merged. Say what is next, or leave it" : "Merged. You still have to: " + first(t.after_merging);
         case "pull request": {
             const checks = ({ "passed": "Checks passed", "running": "Checks are running", "waiting": "A check waits for somebody", "cut off": "A check was cut off, not failed. Run it again there", "failed": "A check failed" })[hub?.ci];
             return (hub?.asked?.length ? hub.asked.join(" and ") + (hub.asked.length === 1 ? " has" : " have") + " to review " + pr : pr + " waits for others") + (checks ? ". " + checks : "");

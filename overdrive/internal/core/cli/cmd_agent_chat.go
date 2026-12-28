@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -115,18 +116,22 @@ func chatList(env *Env, args []string) int {
 				o.Note("warning", "%v", err)
 			}
 			var latest *taskView
+			over := false
 			if t := env.workTaskOf(ch.ID); t != nil {
 				tv := env.view(c, *t, sessions)
 				latest = &tv
+			} else if len(v.Tasks) > 0 {
+				t, err := env.tasks().Load(v.Tasks[0])
+				over = err == nil && t.Work && t.Merged()
 			}
 			head := env.workHead(latest)
 			for i := range w.Goal {
 				w.Goal[i].Vouch, w.Goal[i].Stale = w.Goal[i].Vouched(head)
 			}
 			w.Said = nil // for the reviewer only
-			now := workState(w, sig, v.State, listed[ch.Account], latest)
+			now := workState(w, sig, v.State, listed[ch.Account], latest, over)
 			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
-			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away
+			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && nothingLeft.MatchString(latest.Merging))
 		}
 		views = append(views, v)
 	}
@@ -419,9 +424,19 @@ func (env *Env) stopUnasked(c *agent.Config, account string, sessions []claude.S
 }
 
 // chatAway takes a chat off the list and stops it. Nothing is deleted.
+// nothingLeft is what an agent says when the owner has nothing to do after merging.
+var nothingLeft = regexp.MustCompile(`(?i)^\s*(nothing\W*)?$`)
+
+// chatAway ends a chat for now. A work goes with all its tasks; opening the chat goes on with it.
 func chatAway(env *Env, args []string) int {
+	fl := env.Flags("agent chat away")
+	clean := fl.Bool("clean", false, "for a work: also remove the worktrees and branches of its merged tasks")
+	args, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
 	if len(args) != 1 {
-		return env.agentUsage("chat away CHAT")
+		return env.agentUsage("chat away CHAT [--clean]")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -430,35 +445,78 @@ func chatAway(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	if ch.Work && env.workTaskOf(ch.ID) != nil {
-		return env.taskFail(ExitRefused, errors.New("it has a task; put that away or discard it first"))
-	}
 	c, err := env.agentConfig()
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	if err := env.putAway(c, ch); err != nil {
+	session, err := env.restingChat(c, ch)
+	if err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
+	if open := env.openTasks(ch); len(open) > 0 {
+		if env.Global.DryRun {
+			return env.Out.Finish(ExitOK, nil)
+		}
+		for _, t := range open {
+			if !t.Merged() {
+				env.Out.Note("warning", "%s is not merged; its worktree and branch stay", t.Title)
+			}
+		}
+		if ok, err := env.askYes("away", "Put the work away with its tasks ("+strconv.Itoa(len(open))+")?", false); err != nil {
+			return env.taskFail(ExitRefused, err)
+		} else if !ok {
+			return env.taskFail(ExitInterrupted, errors.New("nothing changed"))
+		}
+		for _, o := range open {
+			t, unlock, code := env.lockTask(o.ID)
+			if unlock == nil {
+				return code
+			}
+			env.refreshPR(&t)
+			err := env.closeTask(c, &t, *clean && t.Merged() && !t.Adopted)
+			unlock()
+			if err != nil {
+				return env.taskFail(ExitFailed, fmt.Errorf("%s: %w", t.Title, err))
+			}
+		}
+	}
+	if err := env.stopSessions(c, ch.Account, session); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
 	ch.Away = true
+	if err := env.chats().Save(ch); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
 	return env.Out.Finish(ExitOK, ch)
 }
 
-func (env *Env) putAway(c *agent.Config, ch task.Chat) error {
-	if sig, asked := env.chats().Signal(ch.ID); asked {
-		sessions, err := env.claudeSessions(c, ch.Account)
-		if err != nil {
-			return fmt.Errorf("the Claude sessions could not be listed: %w", err)
-		}
-		if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 && s.Kind == "background" {
-			if s.Status == "busy" || s.WaitingFor != "" {
-				return errors.New("this chat is still working; open it to stop it, or wait until it is done")
-			}
-			if err := env.stopSessions(c, ch.Account, s.ID); err != nil {
-				return err
-			}
+// openTasks are a work's own that were not put away, newest first.
+func (env *Env) openTasks(ch task.Chat) (open []task.Task) {
+	all, _ := env.chats().Started(ch.ID)
+	for _, st := range slices.Backward(all) {
+		if t, err := env.tasks().Load(st.Task); ch.Work && err == nil && t.Work && t.Closed == "" {
+			open = append(open, t)
 		}
 	}
-	ch.Away = true
-	return env.chats().Save(ch)
+	return open
+}
+
+// restingChat is the background session that a chat has running, "" without one. It refuses one that is busy.
+func (env *Env) restingChat(c *agent.Config, ch task.Chat) (string, error) {
+	sig, asked := env.chats().Signal(ch.ID)
+	if !asked {
+		return "", nil
+	}
+	sessions, err := env.claudeSessions(c, ch.Account)
+	if err != nil {
+		return "", fmt.Errorf("the Claude sessions could not be listed: %w", err)
+	}
+	s := sessionOf(sessions, sig.Session)
+	if s == nil || s.PID == 0 || s.Kind != "background" {
+		return "", nil
+	}
+	if s.Status == "busy" || s.WaitingFor != "" {
+		return "", errors.New("this chat is still working; open it to stop it, or wait until it is done")
+	}
+	return s.ID, nil
 }

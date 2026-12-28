@@ -146,10 +146,10 @@ Page {
         "wants a reviewer": "It would like a reviewer to look at this. Add one, or look at it yourself.",
         "in review": "A reviewer is looking at the work. It changes no files, and nothing can be merged until it is done.",
         "reviewed": root.wantsFix ? "What must be fixed is ticked. Send it back, or decide that it is fine as it is." : "The reviewer is done. What happens next is up to you.",
-        "merged": "Its work is in " + (root.task?.base ?? "") + ". Put the task away; its folder and branch can go with it.",
+        "merged": "Its work is in " + (root.task?.base ?? "") + (root.work ? ". It is done" + (root.task?.adopted ? "." : "; its folder and branch are only in the way now.") : ". Put the task away; its folder and branch can go with it."),
         "pull request": "Its pull request is open. The task stays until that is merged or closed." + (root.unsent > 0 ? " The builder committed more since." : ""),
         "pull request closed": "Its pull request was closed without merging.",
-        "finished": root.task?.undo_commit ? "You put it away, and took its work out of " + root.task.base + " again." : "You put it away.", "discarded": "You discarded it. Anything it had done is on its branch."
+        "finished": root.work && Tasks.merged(root.task) ? "Its work is in " + root.task.base + ", and nothing is left to do for it here." : root.task?.undo_commit ? "You put it away, and took its work out of " + root.task.base + " again." : "You put it away.", "discarded": "You discarded it. Anything it had done is on its branch."
     })[state_] ?? ""
 
     // ---- the builder
@@ -230,13 +230,14 @@ Page {
             Button { visible: root.canChange; text: "CHANGE THE " + root.what + "…"; onClicked: root.form = "change" }
             Button { visible: !root.closed && !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request" && root.unsent === 0; onClicked: Qt.openUrlExternally(root.task.url) }
             Button {
-                visible: !root.closed && root.started && !["working", "in review"].includes(root.state_)
-                text: "PUT AWAY…"
+                // a work is put away as a whole, on its own page
+                visible: !root.closed && root.started && !["working", "in review"].includes(root.state_) && (!root.work || root.state_ === "merged")
+                text: !root.work ? "PUT AWAY…" : root.task.adopted ? "DONE WITH IT…" : "CLEAN UP…"
                 primary: root.state_ === "merged" && !root.canPropose
                 onClicked: root.form = "finish"
             }
             Button { visible: !!root.task?.merge_commit; text: "UNDO THE MERGE…"; danger: true; onClicked: root.form = "undo" }
-            Button { visible: !root.closed && root.state_ !== "starting"; text: "DISCARD…"; danger: true; enabled: root.detail !== null; onClicked: root.form = "discard" }
+            Button { visible: !root.closed && root.state_ !== "starting" && !(root.work && root.state_ === "merged"); text: "DISCARD…"; danger: true; enabled: root.detail !== null; onClicked: root.form = "discard" }
         }
     }
 
@@ -539,10 +540,10 @@ Page {
     SettingsSection {
         visible: root.form === "finish" || root.form === "discard"
         sign: Theme.head
-        title: root.form === "discard" ? "DISCARD THIS TASK?" : "PUT IT AWAY?"
+        title: root.form === "discard" ? "DISCARD THIS TASK?" : !root.work ? "PUT IT AWAY?" : root.task?.adopted ? "DONE WITH THIS TASK?" : "CLEAN UP THIS TASK?"
         Repeater {
             model: root.form === "" ? [] : [
-                root.work ? (root.form === "discard" ? "Its agent stays, and hears of it" : "Its agent is stopped, and the work is put away with it") : "Its builder is stopped",
+                root.work ? (root.form === "discard" ? "Its agent stays, and hears of it" : "Its chat and the work go on") : "Its builder is stopped",
                 ...(root.cleanable ? ["Its folder goes, unless something in it would be lost", "The branch " + root.task.branch + " goes, here and on the remote. Its work is merged"]
                     : root.form === "finish" && root.state_ === "merged" ? ["The worktree was there before the task, so it stays, with its branch"]
                     : root.form === "finish" ? ["Its work is not merged", "The worktree and the branch stay"]
@@ -562,12 +563,12 @@ Page {
             Button { text: "GO BACK"; primary: !root.cleanable; onClicked: root.form = "" }
             Button {
                 visible: root.cleanable
-                text: "PUT AWAY AND CLEAN UP"
+                text: root.work ? "CLEAN UP" : "PUT AWAY AND CLEAN UP"
                 primary: true
                 onClicked: root.act("Cleaning up", ["finish", "--clean", root.ident])
             }
             Button {
-                text: root.form === "discard" ? "DISCARD" : root.cleanable ? "KEEP FOLDER AND BRANCH" : "PUT AWAY"
+                text: root.form === "discard" ? "DISCARD" : root.cleanable ? "KEEP FOLDER AND BRANCH" : root.work ? "DONE" : "PUT AWAY"
                 danger: !root.cleanable && root.state_ !== "merged"
                 onClicked: root.form === "discard" ? root.act("Discarding it", ["discard", root.ident]) : root.act("Putting it away", ["finish", root.ident])
             }

@@ -589,6 +589,11 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 	if t.Work && v.State == task.Gone {
 		v.State = task.Stopped // opening its chat brings it back
 	}
+	if t.Work && t.Merged() && t.Closed == "" {
+		if now := env.workTaskOf(t.Chat); now != nil && now.ID != t.ID {
+			v.State = task.Merged // its agent is busy with a newer one
+		}
+	}
 	v.NoBot = v.State == task.Gone
 	if h, _ := env.tasks().HelperSignal(t.ID); t.Closed == "" && h.Time.After(sig.Time) && (t.Review == nil || h.Time.After(t.Review.Started)) {
 		v.Suggest = h.Suggest
@@ -1162,7 +1167,7 @@ func taskPR(env *Env, args []string) int {
 
 // workRests refuses to take a task's folder away while the agent of its work is busy, which is not stopped for it.
 func (env *Env) workRests(c *agent.Config, t *task.Task) error {
-	if !t.Work || t.Step != task.Ready {
+	if !t.Work || t.Step != task.Ready || t.Merged() { // only what is safe to lose goes of a merged one
 		return nil
 	}
 	if s := env.view(c, *t, env.sessionsOf(c, []task.Task{*t})).State; s == task.Working || s == task.Permission || s == task.Unknown {
@@ -1250,34 +1255,44 @@ func taskFinish(env *Env, args []string) int {
 				return ExitInterrupted, errors.New("nothing changed")
 			}
 		}
-		if err := env.stopBot(c, t); err != nil {
+		if err := env.closeTask(c, t, *clean); err != nil {
 			return ExitFailed, err
 		}
 		if *clean {
-			if err := env.cleanTask(c, t); err != nil {
-				return ExitFailed, err
-			}
-		}
-		t.Closed = string(task.Finished)
-		if err := env.tasks().Save(*t); err != nil {
-			return ExitFailed, err
-		}
-		if t.Work {
-			env.workNews(t, "The owner put your task away. For more changes, make a new one.")
-			if ch, err := env.chats().Load(t.Chat); err != nil {
-				env.Out.Note("warning", "%v", err)
-			} else if err := env.putAway(c, ch); err != nil {
-				env.Out.Note("warning", "its chat stays in the list: %v", err)
-			}
-		}
-		if *clean {
-			env.forgetReviewers(c, t)
 			env.Out.Printf("%s is finished\n", t.ID)
 			return ExitOK, nil
 		}
 		env.Out.Printf("%s is finished; its worktree stays until you remove it: overdrive agent worktree list %s\n", t.ID, agent.Short(t.Repo, env.Roots.Home))
 		return ExitOK, nil
 	})
+}
+
+// closeTask puts a task away. The chat of a work goes on: only chat away ends that.
+func (env *Env) closeTask(c *agent.Config, t *task.Task, clean bool) error {
+	latest := env.workTaskOf(t.Chat)
+	if err := env.stopBot(c, t); err != nil {
+		return err
+	}
+	if clean {
+		if err := env.cleanTask(c, t); err != nil {
+			return err
+		}
+	}
+	t.Closed = string(task.Finished)
+	if err := env.tasks().Save(*t); err != nil {
+		return err
+	}
+	if clean {
+		env.forgetReviewers(c, t)
+	}
+	if t.Work && latest != nil && latest.ID == t.ID {
+		what := "put your task away"
+		if clean {
+			what = "cleaned up your merged task: its folder and branch are gone"
+		}
+		env.workNews(t, "The owner "+what+". For more changes, make a new one.")
+	}
+	return nil
 }
 
 // stopWait is how long a stopped bot may take to leave its worktree. A variable for the tests.
