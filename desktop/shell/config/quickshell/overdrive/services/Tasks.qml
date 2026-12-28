@@ -25,8 +25,8 @@ Singleton {
     function say(t: var): string {
         const who = t.work ? "AGENT" : "BUILDER";
         return ({
-            "working": t.planning ? "PLANNER WORKING" : who + " WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
-            "done": who + " DONE", "plan ready": "PLAN READY", "wants a reviewer": "WANTS A REVIEWER", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
+            "working": who + " WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
+            "done": who + " DONE", "wants a reviewer": "WANTS A REVIEWER", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
             "chat gone": "ITS CHAT IS GONE", "pull request": "PULL REQUEST #" + t.pull_request, "pull request closed": "PULL REQUEST CLOSED"
         })[t.state] ?? t.state.toUpperCase();
     }
@@ -154,7 +154,7 @@ Singleton {
     property var busy: ({})
     // how the last one ended: { text, bad }
     property var ended: ({})
-    // what is typed for a task's bot, by id (and ":change" for a change of its plan), until it was sent
+    // what is typed for a task's bot, by id (and ":change" for a change of it), until it was sent
     property var drafts: ({})
 
     function set(map: string, key: string, value: var): void {
@@ -172,7 +172,7 @@ Singleton {
             return;
         set("ended", key, null);
         set("busy", key, what);
-        action.createObject(root, { key: key, sends: ["send", "approve", "change"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=OOMPolicy=continue", "overdrive", "--json", "--yes", "agent", group, ...args] }).running = true;
+        action.createObject(root, { key: key, sends: ["send", "change"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=OOMPolicy=continue", "overdrive", "--json", "--yes", "agent", group, ...args] }).running = true;
     }
     function chat(id: string, reviewer = false): void {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "chat", "--mark", ...(reviewer ? ["--reviewer"] : []), id]);

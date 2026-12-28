@@ -37,8 +37,6 @@ func taskAsk(env *Env, args []string) int {
 		return env.taskFail(ExitRefused, fmt.Errorf("the task %s is %s", t.ID, t.Closed))
 	case t.Step != task.Ready:
 		return env.taskFail(ExitRefused, errors.New("the task has not started yet"))
-	case t.Planning:
-		return env.taskFail(ExitRefused, errors.New("it is still being planned; ask the planner: overdrive agent task chat "+t.ID))
 	}
 	c, err := env.agentConfig()
 	if err != nil {

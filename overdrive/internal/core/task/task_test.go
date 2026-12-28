@@ -58,9 +58,9 @@ func TestRecord(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	put("ab12-9", `All good.\n\n**STATUS: Plan ready**`)
+	put("ab12-9", `All good.\n\n**STATUS: Reviewer wanted**`)
 	put("ffff", `Something else\nSTATUS: done`)
-	if sig, ok := s.Signal("a-task"); !ok || sig.Status != "plan ready" || sig.Message != "All good." {
+	if sig, ok := s.Signal("a-task"); !ok || sig.Status != "reviewer wanted" || sig.Message != "All good." {
 		t.Errorf("%+v", sig)
 	}
 	put("ab12-9", `The status: done is not a line of its own`)
@@ -91,39 +91,6 @@ func TestAfterMerging(t *testing.T) {
 	}
 	if rest, then := afterMerging("I say after merging: x"); rest != "I say after merging: x" || then != "" {
 		t.Errorf("%q %q", rest, then)
-	}
-}
-
-func TestPlanned(t *testing.T) {
-	rest, plan := planned("The GOAL: is clear.\n\n**GOAL:** Remove coupons\nSTEPS:\n1. a\n2. b\n## FILES: a.go\nRISKS:\nOPEN: nothing")
-	want := []Part{{"GOAL", "Remove coupons"}, {"STEPS", "1. a\n2. b"}, {"FILES", "a.go"}, {"OPEN", "nothing"}}
-	if rest != "The GOAL: is clear." || !slices.Equal(plan, want) {
-		t.Errorf("%q %+v", rest, plan)
-	}
-	if rest, plan := planned("1. Which one?"); rest != "1. Which one?" || plan != nil {
-		t.Errorf("%q %+v", rest, plan)
-	}
-}
-
-func TestPlannedHeadings(t *testing.T) {
-	names := func(plan []Part) (s string) {
-		for _, p := range plan {
-			s += p.Name + "=" + p.Text + ";"
-		}
-		return s
-	}
-	for in, want := range map[string]string{
-		"## Goal\nIt works\n### 2. Steps:\n1. a\n**Files**\nx.go":                "GOAL=It works;STEPS=1. a;FILES=x.go;",
-		"GOAL\nIt works\n**Steps:** a\n**FILES: x.go**":                          "GOAL=It works;STEPS=a;FILES=x.go;",
-		"GOAL: a\nSTEPS:\n1. b\n   FILES: x\nFiles are many\nOpen: the door":     "GOAL=a;STEPS=1. b\n   FILES: x\nFiles are many\nOpen: the door;",
-		"GOAL: a\nSTEPS: b\n```\nGOAL: not this\nFILES: nor this\n```\nRISKS: c": "GOAL=a;STEPS=b\n```\nGOAL: not this\nFILES: nor this\n```;RISKS=c;",
-		"GOAL: old\nSTEPS: old\n\nGOAL: new\nSTEPS: new":                         "GOAL=new;STEPS=new;",
-		"GOAL: a\nSTEPS: b\nFILES: c\nDETAILS:\n### Goal\nx\n### Files\ny":       "GOAL=a;STEPS=b;FILES=c;DETAILS=### Goal\nx\n### Files\ny;",
-		"The goal is clear.\nGoal: maybe":                                        "",
-	} {
-		if _, plan := planned(in); names(plan) != want {
-			t.Errorf("%q:\n got %q\nwant %q", in, names(plan), want)
-		}
 	}
 }
 

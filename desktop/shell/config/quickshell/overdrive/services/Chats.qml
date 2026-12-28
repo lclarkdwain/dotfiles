@@ -21,11 +21,6 @@ Singleton {
         return list.find(c => c.id === id) ?? null;
     }
 
-    // the task started from what it wrote; null when it wrote another since, or that task is gone or discarded
-    function started(c: var): var {
-        const t = c?.started ? Tasks.find(c.started) : null;
-        return t && t.closed !== "discarded" ? t : null;
-    }
     // the newest work that began with what it wrote, until it says something else
     function follows(c: var): var {
         return list.filter(w => w.report && w.from === c?.id && Date.parse(w.created) + 1000 > Date.parse(c.used)).sort((a, b) => Date.parse(b.created) - Date.parse(a.created))[0] ?? null;
@@ -94,7 +89,7 @@ Singleton {
         return c?.report ? say(c) : c?.state === "working" ? "WORKING" : c?.state ? "ASKS PERMISSION" : "";
     }
     function wrote(c: var): string {
-        return !c.task ? "" : follows(c) ? "WORK STARTED" : started(c) ? "TASK STARTED" : "WROTE A TASK";
+        return !c.task ? "" : follows(c) ? "WORK STARTED" : "WROTE A TASK";
     }
 
     property string raw: ""

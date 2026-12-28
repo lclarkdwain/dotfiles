@@ -32,10 +32,8 @@ func taskChange(env *Env, args []string) int {
 			return ExitRefused, errors.New("the builder has every change")
 		case t.Work:
 			return ExitRefused, errors.New("say it to its agent, in the chat")
-		case t.Planning:
-			return ExitRefused, errors.New("it is still being planned; tell the planner: overdrive agent task send")
 		case t.Merged():
-			return ExitRefused, errors.New("its work is merged; start a task that follows it")
+			return ExitRefused, errors.New("its work is merged; start new work for it")
 		case t.Step != task.Ready || d.NoBot:
 			return ExitRefused, errors.New("there is no builder to tell; start one first: overdrive agent task retry " + t.ID)
 		case d.State == task.Unknown:

@@ -42,11 +42,9 @@ type ChatSignal struct {
 	Failed   string    `json:"failed,omitempty"`  // a work's: why Claude Code cut its last turn off, such as rate_limit
 }
 
-// Started is a task that came from a chat, with the text the chat wrote for it. The owner may have
-// changed that text before the start, so the task's goal does not tell which one it was.
+// Started is a task that came from a chat.
 type Started struct {
-	Task  string `json:"task"`
-	Draft string `json:"draft"`
+	Task string `json:"task"`
 }
 
 // Chats is the folder of all chats.

@@ -16,9 +16,6 @@ var builder string
 //go:embed reviewer.md
 var reviewer string
 
-//go:embed planner.md
-var planner string
-
 //go:embed helper.md
 var helper string
 
@@ -49,7 +46,7 @@ type Bot struct {
 
 // LoadBot reads the user's own file from dir, else the one that comes with Overdrive.
 func LoadBot(dir, name string) (Bot, error) {
-	text, from := map[string]string{"builder": builder, "reviewer": reviewer, "planner": planner, "helper": helper, "chat": chat, "work": work}[name], "overdrive's "+name
+	text, from := map[string]string{"builder": builder, "reviewer": reviewer, "helper": helper, "chat": chat, "work": work}[name], "overdrive's "+name
 	b, err := os.ReadFile(filepath.Join(dir, name+".md"))
 	if err == nil {
 		text, from = string(b), filepath.Join(dir, name+".md")

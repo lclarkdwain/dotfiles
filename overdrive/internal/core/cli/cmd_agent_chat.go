@@ -53,9 +53,8 @@ type chatView struct {
 	Open    bool      `json:"open"`            // in a terminal now
 	State   string    `json:"state,omitempty"` // working, needs permission; also without a terminal
 	Task    string    `json:"task,omitempty"`
-	For     string    `json:"for,omitempty"`     // the project Task is for, when the chat has none
-	Started string    `json:"started,omitempty"` // the task that was started from Task
-	Tasks   []string  `json:"tasks,omitempty"`   // all that came from the chat, newest first
+	For     string    `json:"for,omitempty"`   // the project Task is for, when the chat has none
+	Tasks   []string  `json:"tasks,omitempty"` // all that came from the chat, newest first
 	// a piece of work
 	Report   *task.Work `json:"report,omitempty"`
 	Asked    string     `json:"asked,omitempty"`   // what the owner said first
@@ -103,9 +102,6 @@ func chatList(env *Env, args []string) int {
 		from, _ := env.chats().Started(ch.ID)
 		for _, st := range slices.Backward(from) {
 			v.Tasks = append(v.Tasks, st.Task)
-		}
-		if v.Started, err = env.startedFrom(ch.ID, sig.Task); err != nil {
-			o.Note("warning", "the tasks started from the chat %s could not be read: %v", ch.ID, err)
 		}
 		if i := env.projectAt(c, ch.Repo); ch.Repo != "" && i >= 0 {
 			v.Project = c.Projects[i].Path
@@ -158,23 +154,6 @@ func (env *Env) projectOf(c *agent.Config, dir string) string {
 		}
 	}
 	return path
-}
-
-// startedFrom is the task started from what a chat wrote, "" when there is none or it was discarded.
-func (env *Env) startedFrom(chat, draft string) (string, error) {
-	all, err := env.chats().Started(chat)
-	if draft == "" {
-		return "", err
-	}
-	for _, st := range slices.Backward(all) {
-		if st.Draft != draft {
-			continue
-		}
-		if t, err := env.tasks().Load(st.Task); err == nil && t.Closed != string(task.Discarded) {
-			return t.ID, nil
-		}
-	}
-	return "", err
 }
 
 // sessionOf finds a session by its whole id.
