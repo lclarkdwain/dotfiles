@@ -157,11 +157,17 @@ func chatWork(env *Env, args []string) int {
 		w.Start, w.Said = fmt.Sprintf(becomesWork, bot.Role, loose), []string{sig.Question}
 		if old != nil {
 			w.Title, w.Reported, w.CatchUp = old.Title, env.headOf(old), old.PR > 0
+			if old.Review != nil {
+				w.Handed = old.Review.Started
+			}
 		}
 		return nil
 	})
 	if err == nil && old != nil {
 		old.Work, old.Chat, old.Session, old.Heard = true, ch.ID, sig.Session[:min(8, len(sig.Session))], len(old.Changes)
+		if old.Review != nil {
+			old.Review.Past = true
+		}
 		err = env.tasks().Save(*old)
 	}
 	if err == nil {

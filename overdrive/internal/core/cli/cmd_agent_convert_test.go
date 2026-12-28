@@ -308,3 +308,21 @@ func TestChatLeavesWhatIsOver(t *testing.T) {
 		t.Error("a merged task came along")
 	}
 }
+
+// The old task's review is newer than the chat, which must not hide that the work waits.
+func TestChatTakesTaskAndWaits(t *testing.T) {
+	h := takeBox(t)
+	w := h.w
+	w.edit("one", func(t *task.Task) { t.Review.Started = time.Now() })
+	if code, out := w.call(map[string]any{"hook_event_name": "Stop", "session_id": "def67890-1", "last_assistant_message": "FINDING: none\n\nSTATUS: done"}, "signal", w.dir("one"), "reviewer"); code != ExitOK {
+		t.Fatal(out)
+	}
+	h.comments = []string{dated(said(53, "kim", "Also new"), time.Now(), "")}
+	h.save()
+	w.others(2)
+	w.do(ExitOK, "chat", "work", w.id)
+	w.is("waits its turn", false)
+	if k, _ := w.chats.Work(w.id); len(k.News) != 1 || !strings.Contains(k.News[0], "Also new") {
+		t.Errorf("%q", k.News)
+	}
+}
