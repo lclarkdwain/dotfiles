@@ -39,6 +39,7 @@ func newTaskBox(t *testing.T) *taskBox {
 	sb, started := agentBox(t)
 	b := &taskBox{t: t, sb: sb, api: filepath.Join(sb, "home/company/api"), bin: t.TempDir(), started: started}
 	t.Setenv("CLAUDECODE", "")
+	t.Setenv("GIT_CONFIG_COUNT", "0") // a bot's session blocks pushing with it, also between these scratch repositories
 	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org"} {
 		t.Setenv(k, v)
 	}
