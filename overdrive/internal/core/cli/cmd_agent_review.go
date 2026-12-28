@@ -23,7 +23,7 @@ type reviewView struct {
 	Clean     bool           `json:"clean"` // it said there is nothing to report
 	Unchecked []string       `json:"unchecked"`
 	Sent      bool           `json:"sent"`  // the builder has the findings
-	Stale     bool           `json:"stale"` // the branch went on after it
+	Stale     bool           `json:"stale"` // the branch went on after it, or the owner changed the plan
 }
 
 func (env *Env) viewReview(t task.Task, sessions []claude.Session) *reviewView {
@@ -33,6 +33,7 @@ func (env *Env) viewReview(t task.Task, sessions []claude.Session) *reviewView {
 	if at, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
 		r.Stale = strings.TrimSpace(at) != t.Review.Commit
 	}
+	r.Stale = r.Stale || t.Review.Changes != len(t.Changes)
 	return r
 }
 
@@ -40,7 +41,7 @@ func (env *Env) printReview(r *reviewView) {
 	o := env.Out
 	o.Printf("\n%s\n", o.paint(cyan, "review of "+short(r.Commit)+": "+string(r.State)))
 	if r.Stale {
-		o.Printf("  out of date: the branch went on after it\n")
+		o.Printf("  out of date: the branch or the plan changed after it\n")
 	}
 	for i, f := range r.Findings {
 		o.Printf("  %d  %s\n", i+1, f)
@@ -163,7 +164,7 @@ func taskReview(env *Env, args []string) int {
 		if err := env.tasks().ForgetReview(t.ID); err != nil {
 			return ExitFailed, err
 		}
-		t.Review = &task.Review{Commit: strings.TrimSpace(head), Started: time.Now()}
+		t.Review = &task.Review{Commit: strings.TrimSpace(head), Started: time.Now(), Changes: len(t.Changes)}
 		if err := env.tasks().Save(*t); err != nil {
 			return ExitFailed, err
 		}

@@ -57,6 +57,9 @@ type Task struct {
 	Plan     string `toml:"plan,omitempty" json:"plan,omitempty"`         // as the owner approved it
 	Replaced string `toml:"replaced,omitempty" json:"-"`                  // the session before Session, whose last hooks may still come
 
+	Changes []string `toml:"changes,omitempty,multiline" json:"changes,omitempty"` // the owner's, to the plan or the goal, oldest first
+	Heard   int      `toml:"heard,omitempty" json:"-"`                             // how many of them the builder has
+
 	Session string  `toml:"session,omitempty" json:"session,omitempty"`
 	Review  *Review `toml:"review,omitempty" json:"-"`
 	PR      int     `toml:"pull_request,omitempty" json:"pull_request,omitempty"`
@@ -72,7 +75,8 @@ type Review struct {
 	Session string    `toml:"session,omitempty"`
 	Commit  string    `toml:"commit"` // what it looks at
 	Started time.Time `toml:"started"`
-	Sent    string    `toml:"sent,omitempty"` // what went back to the builder
+	Sent    string    `toml:"sent,omitempty"`    // what went back to the builder
+	Changes int       `toml:"changes,omitempty"` // how many of the owner's it knows
 }
 
 // Merged reports whether the work reached the branch it is for.

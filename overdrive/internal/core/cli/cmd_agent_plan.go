@@ -41,10 +41,19 @@ func draftID(plan []task.Part) string {
 
 // approved is the plan as the builder and the reviewer are told it.
 func approved(t *task.Task) string {
-	if t.Plan == "" {
-		return ""
+	var b strings.Builder
+	what := "the task"
+	if t.Plan != "" {
+		what = "the plan"
+		b.WriteString("\n\nThe owner approved this plan for it. Where the plan turns out to be wrong, the builder has to ask instead of building something else.\n\n" + t.Plan)
 	}
-	return "\n\nThe owner approved this plan for it. Where the plan turns out to be wrong, the builder has to ask instead of building something else.\n\n" + t.Plan
+	if len(t.Changes) > 0 {
+		fmt.Fprintf(&b, "\n\nThe owner changed %s since. This wins over what is above, and the newest over the older ones:\n", what)
+		for i, c := range t.Changes {
+			fmt.Fprintf(&b, "\n%d. %s\n", i+1, c)
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // taskApprove ends the planning: the plan stays as it is now, and a builder starts on it, or without one.

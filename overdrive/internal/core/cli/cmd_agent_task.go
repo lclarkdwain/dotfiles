@@ -28,14 +28,14 @@ import (
 
 func agentTask(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
-		"new": taskNew, "approve": taskApprove, "list": taskList, "show": taskShow, "chat": taskChat, "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
+		"new": taskNew, "approve": taskApprove, "change": taskChange, "list": taskList, "show": taskShow, "chat": taskChat, "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent task", args, "new", "approve", "list", "show", "chat", "retry", "pr", "review", "send", "merge", "undo", "finish", "discard")
+	return UnknownSub(env, "agent task", args, "new", "approve", "change", "list", "show", "chat", "retry", "pr", "review", "send", "merge", "undo", "finish", "discard")
 }
 
 func (env *Env) tasks() task.Store {
@@ -547,6 +547,9 @@ func (env *Env) startBuilder(c *agent.Config, t *task.Task) error {
 		return err
 	}
 	t.Session, err = env.launchBot(c, t, claude.Start{Name: name, Settings: env.settingsFile(t), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt, Alone: t.Planning})
+	if err == nil {
+		t.Heard = len(t.Changes) // they are in its prompt
+	}
 	return err
 }
 
@@ -588,7 +591,7 @@ func taskRetry(env *Env, args []string) int {
 		return env.taskFail(ExitFailed, err)
 	}
 	if t.Step == task.Ready {
-		if v := env.view(c, t, env.sessionsOf(c, []task.Task{t})); v.State != task.Gone {
+		if v := env.view(c, t, env.sessionsOf(c, []task.Task{t})); !v.NoBot || v.State == task.Reviewing {
 			return env.taskFail(ExitRefused, fmt.Errorf("nothing to try again: the task is %s", v.State))
 		}
 		t.Step = task.StartBot
@@ -613,6 +616,8 @@ type taskView struct {
 	DraftID string      `json:"draft_id,omitempty"`
 	OldPlan bool        `json:"old_plan,omitempty"` // Draft is not from the last message
 	Missing []string    `json:"missing,omitempty"`  // the parts it does not have
+	Untold  bool        `json:"untold"`             // the builder does not have the owner's last change
+	NoBot   bool        `json:"no_bot"`             // its chat is gone, also while State tells of a review
 	Review  *reviewView `json:"review,omitempty"`
 	Running bool        `json:"running"` // a session at rest starts again when its chat is opened
 }
@@ -637,7 +642,7 @@ func (env *Env) sessionsOf(c *agent.Config, tasks []task.Task) map[string][]clau
 func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.Session) taskView {
 	sig, ok := env.tasks().Signal(t.ID)
 	s := sessions[t.Account]
-	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time, PRTitle: sig.Title, PRText: sig.Text}
+	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time, PRTitle: sig.Title, PRText: sig.Text, Untold: t.Heard < len(t.Changes)}
 	if t.Planning {
 		v.Draft, v.DraftID, v.OldPlan, v.Missing = sig.Plan, draftID(sig.Plan), sig.OldPlan, missing(sig.Plan)
 		if v.State == task.Done {
@@ -647,6 +652,7 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 			v.State = task.Stopped
 		}
 	}
+	v.NoBot = v.State == task.Gone
 	if t.Review != nil && t.Closed == "" {
 		v.Review = env.viewReview(t, s)
 		rs, _ := env.tasks().ReviewSignal(t.ID)
@@ -836,6 +842,12 @@ func taskShow(env *Env, args []string) int {
 	} else if t.Plan != "" {
 		o.Printf("\n%s\n%s\n", o.paint(cyan, "approved plan"), t.Plan)
 	}
+	for i, c := range t.Changes {
+		o.Printf("\n%s\n%s\n", o.paint(cyan, fmt.Sprintf("your change %d", i+1)), c)
+	}
+	if d.Untold {
+		o.Note("warning", "the builder does not have your last change yet: overdrive agent task change %s --again", t.ID)
+	}
 	if d.Review != nil {
 		env.printReview(d.Review)
 	}
@@ -1004,6 +1016,8 @@ func resting(d taskDetail) (int, error) {
 		return ExitRefused, errors.New("the reviewer is still working")
 	case d.State == task.Question:
 		return ExitRefused, errors.New("the builder has a question; answer it in its chat first")
+	case d.Untold:
+		return ExitRefused, fmt.Errorf("the builder does not have your last change yet: overdrive agent task change %s --again", d.ID)
 	case len(d.Uncommitted) > 0:
 		return ExitRefused, fmt.Errorf("not everything is committed (%s); ask the builder to commit: %s", count(len(d.Uncommitted), "file"), strings.Join(d.Uncommitted[:min(3, len(d.Uncommitted))], ", "))
 	case !d.Pending:

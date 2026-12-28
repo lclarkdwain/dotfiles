@@ -18,14 +18,14 @@ Page {
     // "hash subject", newest first
     readonly property var commits: detail?.commits ?? []
     readonly property var loose: closed ? [] : detail?.uncommitted ?? []
-    // what the forms below ask: "bot", "pr", "merge", "undo", "finish", "discard"
+    // what the forms below ask: "change", "bot", "pr", "merge", "undo", "finish", "discard"
     property string form: ""
 
     readonly property bool cleanable: form === "finish" && state_ === "merged" && !task.adopted
     readonly property bool started: task !== null && !["starting", "not started"].includes(state_)
     readonly property bool talking: ["working", "in review", "needs permission", "starting", "can't tell"].includes(state_)
     readonly property bool hasPR: (task?.pull_request ?? 0) > 0 && state_ !== "pull request closed"
-    readonly property bool canPropose: started && !planning && !closed && !talking && state_ !== "question" && !hasPR && (detail?.pending ?? (detail?.commits.length ?? 0) > 0) && loose.length === 0
+    readonly property bool canPropose: started && !planning && !closed && !talking && state_ !== "question" && !hasPR && !task.untold && (detail?.pending ?? (detail?.commits.length ?? 0) > 0) && loose.length === 0
     // commits the open pull request does not have
     readonly property int unsent: state_ === "pull request" && loose.length === 0 ? detail?.unsent ?? 0 : 0
     // the project lets a task into its main branch without a pull request
@@ -45,6 +45,10 @@ Page {
     readonly property bool canApprove: draft.length > 0 && (alone || state_ === "plan ready")
     // what is typed for its bot
     readonly property string typed: (Tasks.drafts[ident] ?? "").trim()
+    // its chat is gone, also when a review is what the state tells of
+    readonly property bool noBot: state_ === "chat gone" || state_ === "reviewed" && task.no_bot === true
+    readonly property bool canChange: started && !planning && !closed && !task.no_bot && !["merged", "can't tell"].includes(state_)
+    readonly property string what: task?.plan ? "PLAN" : "TASK"
     // findings ticked to go back, by their place in the list
     property var picked: []
     readonly property string round: (review?.commit ?? "") + (review?.since ?? "")
@@ -117,6 +121,13 @@ Page {
             text: root.busy || root.task?.untrusted ? "" : Redact.mask(root.task?.problem ?? "")
         }
         Txt {
+            visible: root.task?.untold === true && !root.closed && root.busy === ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: Theme.warn
+            text: "The builder does not have your last change yet." + (root.canChange ? "" : " A new builder gets it.")
+        }
+        Txt {
             visible: text !== ""
             width: parent.width
             wrapMode: Text.Wrap
@@ -136,9 +147,9 @@ Page {
                 onClicked: Agents.claude(root.task.account, root.task.repo)
             }
             Button {
-                visible: ["not started", "chat gone"].includes(root.state_)
-                text: root.state_ === "chat gone" ? (root.planning ? "START A NEW PLANNER" : "START A NEW BUILDER") : "TRY AGAIN"
-                primary: !root.task?.untrusted
+                visible: root.state_ === "not started" || root.noBot
+                text: root.noBot ? (root.planning ? "START A NEW PLANNER" : "START A NEW BUILDER") : "TRY AGAIN"
+                primary: !root.task?.untrusted && !root.reviewed
                 onClicked: root.act("Starting", ["retry", root.ident])
             }
             Button {
@@ -148,15 +159,17 @@ Page {
                 onClicked: root.act("Starting the builder", ["approve", root.ident, "--without-plan"])
             }
             Button {
-                visible: !root.closed && root.started && root.state_ !== "chat gone"
+                visible: !root.closed && root.started && !root.noBot
                 text: root.review ? "BUILDER'S CHAT" : "OPEN CHAT"
                 primary: root.task?.needs_you === true && !root.canPropose && !root.planning && root.state_ !== "merged"
                 onClicked: Tasks.chat(root.ident)
             }
+            Button { visible: root.canChange && root.task.untold === true; text: "SEND THE CHANGE AGAIN"; primary: true; onClicked: root.act("Sending it to the builder", ["change", root.ident, "--again"]) }
             Button { visible: root.canMerge; text: "MERGE INTO " + root.base + "…"; primary: !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "merge" }
             Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge && !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "pr" }
             Button { visible: root.canReview; text: root.review ? "REVIEW AGAIN…" : "+ ADD BOT…"; primary: root.state_ === "wants a reviewer"; onClicked: root.form = "bot" }
             Button { visible: root.unsent > 0; text: "PUSH " + root.many(root.unsent, "NEW COMMIT"); primary: true; onClicked: root.act("Pushing", ["pr", root.ident]) }
+            Button { visible: root.canChange; text: "CHANGE THE " + root.what + "…"; onClicked: root.form = "change" }
             Button { visible: !root.closed && !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request" && root.unsent === 0; onClicked: Qt.openUrlExternally(root.task.url) }
             Button {
                 visible: !root.closed && root.started && !["working", "in review"].includes(root.state_)
@@ -231,7 +244,7 @@ Page {
             width: parent.width
             wrapMode: Text.Wrap
             color: Theme.warn
-            text: root.review?.stale ? "Out of date: the branch went on after this review." + (root.review.sent ? " What you ticked went to the builder." : "")
+            text: root.review?.stale ? "Out of date: the branch or the " + root.what.toLowerCase() + " changed after this review." + (root.review.sent ? " What you ticked went to the builder." : "")
                 : root.review?.sent ? "What you ticked went to the builder." : ""
         }
         Txt {
@@ -357,6 +370,12 @@ Page {
         Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(root.task?.goal ?? "") }
         Txt { visible: !!root.task?.plan; role: "label"; text: "THE PLAN YOU APPROVED" }
         Txt { visible: !!root.task?.plan; width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(Tasks.plain(root.task?.plan ?? "")) }
+        Txt { visible: changed.count > 0; role: "label"; text: "WHAT YOU CHANGED SINCE" }
+        Repeater {
+            id: changed
+            model: root.task?.changes ?? []
+            Txt { required property string modelData; required property int index; width: parent.width; wrapMode: Text.Wrap; text: (index + 1) + ".  " + Redact.mask(modelData) }
+        }
         Link { visible: root.before !== null; word: "FOLLOWS"; to: root.before }
         Repeater {
             model: Tasks.list.filter(t => t.after === root.ident)
@@ -364,6 +383,28 @@ Page {
         }
         Txt { width: parent.width; role: "caption"; text: "BRANCH  " + Redact.mask(root.task?.branch ?? "") }
         Txt { visible: !root.closed; width: parent.width; elide: Text.ElideMiddle; role: "caption"; text: "FOLDER  " + Redact.mask(root.task?.worktree ?? "") }
+    }
+
+    // ---- a change of the plan, or of the goal when there is none
+    SettingsSection {
+        visible: root.form === "change"
+        title: "CHANGE THE " + root.what
+        Txt { width: parent.width; wrapMode: Text.Wrap; text: "Say what should be different. It is kept under the " + root.what.toLowerCase() + ", and the builder and every later reviewer get it." }
+        ToBot { id: change; key: root.ident + ":change"; lines: 5; hint: "In your own words" }
+        Repeater {
+            model: [
+                ...(["working", "needs permission"].includes(root.state_) ? ["The builder is working. It is stopped first, and a command it is running is lost. Its files stay as they are"] : []),
+                ...(root.state_ === "in review" ? ["The reviewer is stopped, as it checks against the old " + root.what.toLowerCase()] : root.review && !root.review.stale ? ["The last review no longer counts. You can still read it"] : []),
+                "If it does not fit the work that is there, the builder asks you before it goes on"
+            ]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+        }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: "SEND TO THE BUILDER"; primary: enabled; enabled: root.canChange && change.text.trim() !== ""; onClicked: root.act("Sending it to the builder", ["change", root.ident, "--note=" + change.text.trim()]) }
+            Button { text: "GO BACK"; onClicked: root.form = "" }
+        }
     }
 
     // ---- another bot, which always waits for the user's yes
@@ -502,13 +543,14 @@ Page {
 
     // a message for the task's bot, kept until it was sent
     component ToBot: Area {
-        readonly property string kept: Tasks.drafts[root.ident] ?? ""
+        property string key: root.ident
+        readonly property string kept: Tasks.drafts[key] ?? ""
         width: parent ? parent.width : 0
         secret: true
         enabled: root.busy === ""
         Component.onCompleted: text = kept
         onKeptChanged: if (text !== kept) text = kept
-        onTextChanged: if (text !== kept) Tasks.set("drafts", root.ident, text)
+        onTextChanged: if (text !== kept) Tasks.set("drafts", key, text)
     }
     // under a list that shows its first rows only: opens the rest, and folds it again
     component More: ListRow {

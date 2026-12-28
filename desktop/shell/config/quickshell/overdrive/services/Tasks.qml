@@ -158,7 +158,7 @@ Singleton {
     property var busy: ({})
     // how the last one ended: { text, bad }
     property var ended: ({})
-    // what is typed for a task's bot, by id, until it was sent
+    // what is typed for a task's bot, by id (and ":change" for a change of its plan), until it was sent
     property var drafts: ({})
 
     function set(map: string, key: string, value: var): void {
@@ -175,7 +175,7 @@ Singleton {
             return;
         set("ended", key, null);
         set("busy", key, what);
-        action.createObject(root, { key: key, sends: ["send", "approve"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "overdrive", "--json", "--yes", "agent", "task", ...args] }).running = true;
+        action.createObject(root, { key: key, sends: ["send", "approve", "change"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "overdrive", "--json", "--yes", "agent", "task", ...args] }).running = true;
     }
     function start(): void {
         run("new", "Starting", ["new", ...(after ? ["--after", after, "--told=" + told] : worktree ? ["--worktree", worktree] : ["--project", project]), ...(planFirst ? ["--plan"] : []), "--", goal]);
@@ -221,8 +221,10 @@ Singleton {
                 // over several lines, unless it told its progress
                 const result = Agents.parse(text), bad = result?.exit !== 0;
                 root.set("busy", key, null);
-                if (sends && !bad)
+                if (sends && !bad) {
                     root.set("drafts", key, null);
+                    root.set("drafts", key + ":change", null);
+                }
                 // a step that failed is told by the task itself
                 if (bad ? !(result?.data?.problem) : true)
                     root.set("ended", key, { text: bad ? Agents.errorsOf(result) : ["Done", ...Agents.notes(result, "warning")].join("\n"), bad: bad });
