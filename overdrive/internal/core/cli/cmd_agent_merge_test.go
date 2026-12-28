@@ -1,10 +1,16 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+
+	"overdrive/internal/core/run"
 )
 
 func TestTaskMergeAndUndo(t *testing.T) {
@@ -160,5 +166,295 @@ func TestTaskMergeLocal(t *testing.T) {
 	b.do(ExitOK, "task", "undo", "one", "--yes")
 	if b.git("-C", b.api, "ls-tree", "--name-only", "main", "one") != "" {
 		t.Error("not undone")
+	}
+}
+
+// the check command, for a project without a remote and for one without a pre-push hook
+func TestTaskMergeCheck(t *testing.T) {
+	for _, remote := range []bool{false, true} {
+		t.Run(map[bool]string{false: "local", true: "remote"}[remote], func(t *testing.T) {
+			b := newTaskBox(t)
+			at, ran := filepath.Join(b.sb, "home/company/.worktrees/api/one"), filepath.Join(b.sb, "ran")
+			put := func(dir, name, text string) {
+				t.Helper()
+				os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644)
+				b.git("-C", dir, "add", "-A")
+				b.git("-C", dir, "commit", "-qm", name)
+			}
+			push := func() {
+				if remote {
+					b.git("-C", b.api, "push", "-q", "origin", "main")
+				}
+			}
+			tip := func() string {
+				here := b.git("-C", b.api, "rev-parse", "main")
+				if remote {
+					if there := b.git("-C", filepath.Join(b.sb, "remote.git"), "rev-parse", "main"); there != here {
+						t.Fatalf("main is %s here and %s on the remote", here, there)
+					}
+				}
+				return here
+			}
+			// how often the check ran since the last time
+			runs := func() int {
+				out, _ := os.ReadFile(ran)
+				os.Remove(ran)
+				return strings.Count(string(out), "ran\n")
+			}
+			check := func(command string) {
+				t.Helper()
+				b.do(ExitOK, "project", "check", b.api, "echo ran >> '"+ran+"'; "+command)
+			}
+			clean := func() {
+				t.Helper()
+				if out := b.git("-C", at, "status", "--porcelain"); out != "" {
+					t.Errorf("the check's changes stayed in the worktree: %s", out)
+				}
+			}
+			if !remote {
+				b.git("-C", b.api, "remote", "remove", "origin")
+			}
+			b.do(ExitOK, "project", "merge", b.api, "on")
+			b.do(ExitOK, "task", "new", "--project", b.api, "One")
+			put(at, "one", "1\n")
+			b.signal("one", "STATUS: done")
+
+			// main has nothing new
+			check("exit 1")
+			if out := b.do(ExitOK, "task", "merge", "one", "--yes"); runs() != 0 || strings.Contains(out, "not checked together") {
+				t.Error("nothing was combined: " + out)
+			}
+
+			// nor when its only news is this task's own merge
+			put(at, "one", "1\n\n")
+			if out := b.do(ExitOK, "task", "merge", "one", "--yes"); runs() != 0 || strings.Contains(out, "not checked together") {
+				t.Error("combined with itself: " + out)
+			}
+			put(at, "one", "1\n")
+
+			put(b.api, "later", "x")
+			push()
+			put(at, "two", "2\n")
+			start := tip()
+			check("ls; echo half > one; echo new > junk; git init -q cloned; echo x > cloned/x; echo tests fail >&2; exit 1")
+			for range 2 {
+				out := b.do(ExitFailed, "task", "merge", "one", "--yes")
+				if runs() != 1 {
+					t.Error("the check did not run")
+				}
+				for _, want := range []string{"later\n", "two\n", "tests fail"} {
+					if !strings.Contains(out, want) {
+						t.Errorf("no %q in: %s", want, out)
+					}
+				}
+				if tip() != start {
+					t.Fatal("main changed after a failed check")
+				}
+				clean()
+				// they may be the owner's
+				_, to, _ := strings.Cut(out, "moved to ~")
+				to, _, _ = strings.Cut(to, "\n")
+				for name, want := range map[string]string{"one": "half\n", "junk": "new\n", "cloned/x": "x\n"} {
+					if got, _ := os.ReadFile(filepath.Join(b.sb, "home", to, name)); string(got) != want {
+						t.Errorf("%s was not kept in %q: %q", name, to, got)
+					}
+				}
+			}
+			// one that takes too long did not find anything
+			prev := slowRunner
+			slowRunner = func() run.Runner { return run.Exec{Timeout: 3 * time.Second} }
+			check("echo so far; exec sleep 60")
+			out := b.do(ExitFailed, "task", "merge", "one", "--yes")
+			slowRunner = prev
+			if !strings.Contains(out, "did not finish") || !strings.Contains(out, "time limit of 3s") || !strings.Contains(out, "so far") || strings.Contains(out, "do not pass") || tip() != start {
+				t.Error("out of time: " + out)
+			}
+			runs()
+			// Ctrl-C
+			check("echo new > junk; kill -INT $PPID; exec sleep 60")
+			if out := b.do(ExitInterrupted, "task", "merge", "one", "--yes"); !strings.Contains(out, "interrupted") || tip() != start {
+				t.Error(out)
+			}
+			clean()
+			runs()
+			// Ctrl-C while tidying up after a check that passed
+			slowRunner = func() run.Runner { return interruptReset{prev()} }
+			check("echo new > junk")
+			out = b.do(ExitInterrupted, "task", "merge", "one", "--yes")
+			slowRunner = prev
+			if !strings.Contains(out, "interrupted") || tip() != start {
+				t.Error(out)
+			}
+			clean()
+			runs()
+			// folders that became links, and files that became folders
+			os.MkdirAll(filepath.Join(at, "dir"), 0o755)
+			os.WriteFile(filepath.Join(at, "dir", "a"), []byte("a\n"), 0o644)
+			put(at, "dir/b", "b\n")
+			outside := filepath.Join(b.sb, "outside")
+			os.MkdirAll(outside, 0o755)
+			os.WriteFile(filepath.Join(outside, "a"), []byte("not the project's"), 0o644)
+			for _, to := range []string{"ln -s '" + outside + "' dir", "echo x > dir"} {
+				check("rm -r dir one; " + to + "; mkdir one; echo x > one/x; echo new > junk; exit 1")
+				if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); strings.Contains(out, "could not all be moved") {
+					t.Error(out)
+				}
+				clean()
+			}
+			if _, err := os.Stat(filepath.Join(outside, "a")); err != nil {
+				t.Error("moved a file outside the worktree")
+			}
+			runs()
+			// a commit the check makes is not the task's
+			check("git commit -q --allow-empty -m sneaky")
+			if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); !strings.Contains(out, "changed while the check ran") || tip() != start {
+				t.Error(out)
+			}
+			b.git("-C", at, "reset", "-q", "--hard", "HEAD^")
+			runs()
+
+			check("test -e later && test -e two && echo half > one && echo new > junk && { sleep 10 & }")
+			if out := b.do(ExitOK, "task", "merge", "one", "--yes"); runs() != 1 || strings.Contains(out, "not checked together") {
+				t.Error("a passing check: " + out)
+			}
+			clean()
+			if got := b.git("-C", b.api, "ls-tree", "--name-only", tip()); !strings.Contains(got, "two") || strings.Contains(got, "junk") {
+				t.Error("merged: " + got)
+			}
+			if b.git("-C", b.api, "show", "main:one") != "1" {
+				t.Error("the check's change was merged")
+			}
+
+			// a clash leaves nothing to test: the builder sorts it out and tests it
+			put(b.api, "one", "main's\n")
+			push()
+			put(at, "one", "the task's\n")
+			check("exit 1")
+			b.do(ExitFailed, "task", "merge", "one", "--yes")
+			b.git("-C", at, "merge", "-q", "-X", "ours", "-m", "sorted out", b.git("-C", b.api, "rev-parse", "main"))
+			b.do(ExitOK, "task", "merge", "one", "--yes")
+			if runs() != 0 {
+				t.Error("checked what the builder had merged")
+			}
+
+			// a pre-push hook takes the check's place, but only when there is a push
+			hooks := filepath.Join(b.api, "hooks")
+			os.MkdirAll(hooks, 0o755)
+			os.WriteFile(filepath.Join(hooks, "pre-push"), []byte("#!/bin/sh\necho hook >> '"+ran+"'\n"), 0o755)
+			b.git("-C", b.api, "config", "core.hooksPath", hooks)
+			b.git("-C", b.api, "config", "core.excludesFile", filepath.Join(b.sb, "ignore"))
+			os.WriteFile(filepath.Join(b.sb, "ignore"), []byte("hooks\n"), 0o644)
+			put(b.api, "later", "y")
+			push()
+			os.Remove(ran)
+			put(at, "three", "3\n")
+			check("true")
+			out = b.do(ExitOK, "task", "merge", "one", "--yes")
+			if got, _ := os.ReadFile(ran); string(got) != map[bool]string{false: "ran\n", true: "hook\n"}[remote] || strings.Contains(out, "not checked together") {
+				t.Errorf("beside a hook: %q, %s", got, out)
+			}
+
+			// neither: git skips a hook that is not executable
+			os.Chmod(filepath.Join(hooks, "pre-push"), 0o644)
+			b.do(ExitOK, "project", "check", b.api, "")
+			put(b.api, "later", "z")
+			push()
+			put(at, "four", "4\n")
+			if out := b.do(ExitOK, "task", "merge", "one", "--yes"); !strings.Contains(out, "not checked together") {
+				t.Error("not told: " + out)
+			}
+			tip()
+		})
+	}
+}
+
+// what the owner does to the main folder while a check runs
+func TestTaskMergeCheckMeanwhile(t *testing.T) {
+	for _, remote := range []bool{false, true} {
+		t.Run(map[bool]string{false: "local", true: "remote"}[remote], func(t *testing.T) {
+			b := newTaskBox(t)
+			at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
+			// both go on, and command runs in between
+			merge := func(want int, name, command string) string {
+				t.Helper()
+				side := filepath.Join(b.sb, "side")
+				b.git("-C", b.api, "worktree", "add", "-q", "--detach", side, "main")
+				os.WriteFile(filepath.Join(side, "later"), []byte(name), 0o644)
+				b.git("-C", side, "add", "later")
+				b.git("-C", side, "commit", "-qm", "later")
+				later := b.git("-C", side, "rev-parse", "HEAD")
+				b.git("-C", b.api, "worktree", "remove", side)
+				if b.git("-C", b.api, "branch", "--show-current") == "main" {
+					b.git("-C", b.api, "merge", "-q", "--ff-only", later)
+				} else {
+					b.git("-C", b.api, "branch", "-f", "main", later)
+				}
+				if remote {
+					b.git("-C", b.api, "push", "-q", "origin", "main")
+				}
+				os.WriteFile(filepath.Join(at, name), nil, 0o644)
+				b.git("-C", at, "add", "-A")
+				b.git("-C", at, "commit", "-qm", name)
+				b.do(ExitOK, "project", "check", b.api, command)
+				return b.do(want, "task", "merge", "one", "--yes")
+			}
+			if !remote {
+				b.git("-C", b.api, "remote", "remove", "origin")
+			}
+			b.do(ExitOK, "project", "merge", b.api, "on")
+			b.do(ExitOK, "task", "new", "--project", b.api, "One")
+			b.signal("one", "STATUS: done")
+
+			// away from main
+			merge(ExitOK, "one", "git -C '"+b.api+"' switch -q -c aside")
+			if b.git("-C", b.api, "ls-tree", "--name-only", "main", "one") != "one" || b.git("-C", b.api, "ls-tree", "--name-only", "aside", "one") != "" {
+				t.Error("the merge went to the branch the main folder is on now")
+			}
+			// and back to it
+			merge(ExitOK, "two", "git -C '"+b.api+"' switch -q main")
+			if _, err := os.Stat(filepath.Join(b.api, "two")); err != nil || b.git("-C", b.api, "status", "--porcelain") != "" {
+				t.Error("the main folder did not follow")
+			}
+			// main in another worktree, whose files would not follow
+			other := filepath.Join(b.sb, "other")
+			want := map[bool]int{false: ExitFailed, true: ExitOK}[remote]
+			out := merge(want, "three", "git -C '"+b.api+"' switch -q aside && git -C '"+b.api+"' worktree add -q '"+other+"' main")
+			if !strings.Contains(out, "another worktree is on main") || b.git("-C", other, "status", "--porcelain") != "" || b.git("-C", b.api, "ls-tree", "--name-only", "main", "three") != "" {
+				t.Error("main moved under another worktree: " + out)
+			}
+		})
+	}
+}
+
+// interruptReset is Ctrl-C at git reset.
+type interruptReset struct{ run.Runner }
+
+func (r interruptReset) Output(ctx context.Context, name string, args ...string) (string, error) {
+	if slices.Contains(args, "reset") {
+		syscall.Kill(os.Getpid(), syscall.SIGINT)
+		time.Sleep(200 * time.Millisecond)
+	}
+	return r.Runner.Output(ctx, name, args...)
+}
+
+// with submodules the check does not run, and that is told
+func TestTaskMergeSubmodules(t *testing.T) {
+	b := newTaskBox(t)
+	b.git("-C", b.api, "remote", "remove", "origin")
+	lib := filepath.Join(b.sb, "lib")
+	b.git("init", "-q", "-b", "main", lib)
+	b.git("-C", lib, "commit", "-q", "--allow-empty", "-m", "1")
+	b.git("-C", b.api, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib, "sub")
+	b.git("-C", b.api, "commit", "-qm", "sub")
+	b.do(ExitOK, "project", "merge", b.api, "on")
+	b.do(ExitOK, "project", "check", b.api, "exit 1")
+	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	b.git("-C", filepath.Join(b.sb, "home/company/.worktrees/api/one"), "commit", "-q", "--allow-empty", "-m", "one")
+	b.signal("one", "STATUS: done")
+	b.write("later", "x")
+	b.git("-C", b.api, "add", "later")
+	b.git("-C", b.api, "commit", "-qm", "later")
+	if out := b.do(ExitOK, "task", "merge", "one", "--yes"); !strings.Contains(out, "not checked together: a check command does not run in a project with submodules") {
+		t.Error(out)
 	}
 }

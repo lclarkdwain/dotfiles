@@ -524,7 +524,7 @@ Page {
             model: root.form === "merge" ? [
                 root.many(root.detail?.commits.length ?? 0, "commit").toLowerCase() + ", " + root.many(root.files.length, "file").toLowerCase(),
                 "The newest " + root.task.base + " is brought into its branch first. If they clash, nothing is merged",
-                "The checks this project runs before a push, if it has any, run on both together",
+                "The project's checks, if it has any, run on both together",
                 "Then " + root.task.base + " changes, here and on the remote",
                 ...(root.merging ? ["What you have to do after that: " + Redact.mask(Tasks.plain(root.merging))] : [])
             ] : root.form === "undo" ? [

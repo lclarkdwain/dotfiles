@@ -69,6 +69,9 @@ type Task struct {
 	Landed  string  `toml:"merge_commit,omitempty" json:"merge_commit,omitempty"`             // it went into Base without a pull request
 	Undone  string  `toml:"undo_commit,omitempty" json:"undo_commit,omitempty"`               // took Landed's work out again
 	Closed  string  `toml:"closed,omitempty" json:"closed,omitempty"`                         // finished, discarded
+
+	// Untested: a newer Base was merged into Branch, and no check has passed on the two together yet
+	Untested bool `toml:"untested,omitempty" json:"-"`
 }
 
 // Review is the latest one.
