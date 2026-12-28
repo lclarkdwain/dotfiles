@@ -449,17 +449,32 @@ func agentRun(env *Env, args []string) int {
 	if len(removed) > 0 {
 		o.Note("info", "not passed on, they would win over the account: %s", strings.Join(removed, ", "))
 	}
-	if s := agent.Expand(c.ClaudeSettings, env.Roots.Home); s != "" {
-		if _, err := os.Stat(s); err == nil {
-			rest = append([]string{"--settings", s}, rest...)
-		} else {
-			o.Note("warning", "the shared settings are left out: %v", err)
-		}
+	if s := env.sharedSettings(c); s != "" {
+		rest = append([]string{"--settings", s}, rest...)
 	}
 	if *mark && !env.Global.DryRun && isTerminal(env.Stderr) {
 		fmt.Fprint(env.Stderr, terminalMark(name, c.Accounts[name].Background, os.Getenv("TERM_PROGRAM")))
 	}
 	return start(rest, environ)
+}
+
+// sharedSettings is the Claude Code settings file every account gets, "" without one.
+func (env *Env) sharedSettings(c *agent.Config) string {
+	s := agent.Expand(c.ClaudeSettings, env.Roots.Home)
+	switch s {
+	case agent.NoSettings:
+		return ""
+	case "":
+		s = filepath.Join(env.Roots.Data, "claude-shared", "settings.shared.json")
+	}
+	if _, err := os.Stat(s); err != nil {
+		// without the claude module there is no such file, and nothing is wrong
+		if c.ClaudeSettings != "" || !errors.Is(err, os.ErrNotExist) {
+			env.Out.Note("warning", "the shared settings are left out: %v", err)
+		}
+		return ""
+	}
+	return s
 }
 
 // terminalMark is the escape codes that tint the terminal and name the account to WezTerm.
@@ -863,7 +878,7 @@ func agentSettings(env *Env, args []string) int {
 	}
 	return env.changeAgents(func(c *agent.Config) (string, error) {
 		if *none {
-			c.ClaudeSettings = ""
+			c.ClaudeSettings = agent.NoSettings
 			return "accounts use only their own settings", nil
 		}
 		full, err := filepath.Abs(agent.Expand(words[1], env.Roots.Home))

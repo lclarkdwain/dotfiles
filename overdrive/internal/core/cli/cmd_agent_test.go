@@ -113,9 +113,23 @@ func TestAgentRun(t *testing.T) {
 		t.Errorf("--version needs no account: exit %d", code)
 	}
 
+	t.Chdir(filepath.Join(home, "me"))
+	hi := func(why string, want ...string) {
+		t.Helper()
+		code, out, errOut := runCLI(t, "--root", sb, "agent", "run", "claude", "hi")
+		if code != ExitOK || !slices.Equal(last().args, append(want, "hi")) || strings.Contains(out+errOut, "shared settings") {
+			t.Errorf("%s: exit %d, %v: %s%s", why, code, last().args, out, errOut)
+		}
+	}
+	hi("the claude module is off")
+	own := filepath.Join(sb, "home/.local/share/claude-shared/settings.shared.json")
+	os.MkdirAll(filepath.Dir(own), 0o755)
+	os.WriteFile(own, []byte("{}"), 0o644)
+	hi("the module's own file", "--settings", own)
+	runCLI(t, "--root", sb, "agent", "settings", "claude", "--none")
+	hi("turned off")
 	os.WriteFile(filepath.Join(home, "shared.json"), []byte("{}"), 0o644)
 	runCLI(t, "--root", sb, "agent", "settings", "claude", "~/shared.json")
-	t.Chdir(filepath.Join(home, "me"))
 	runCLI(t, "--root", sb, "agent", "run", "claude", "hi")
 	if !slices.Equal(last().args, []string{"--settings", filepath.Join(home, "shared.json"), "hi"}) {
 		t.Errorf("shared settings: %v", last().args)

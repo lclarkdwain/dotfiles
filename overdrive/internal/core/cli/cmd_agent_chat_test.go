@@ -107,6 +107,9 @@ func TestAgentChat(t *testing.T) {
 	}
 
 	// without a project: Claude as usual, on the account that is named
+	shared := filepath.Join(b.sb, "home/.local/share/claude-shared/settings.shared.json")
+	os.MkdirAll(filepath.Dir(shared), 0o755)
+	os.WriteFile(shared, []byte(`{"statusLine":{"type":"command","command":"line"}}`), 0o644)
 	b.do(ExitOK, "chat", "new", "--account", "personal")
 	if d := configDir((*b.started)[len(*b.started)-1]); d != ".claude-personal" || strings.Contains(last(), "--permission-mode") || strings.Contains(last(), "--setting-sources") || !strings.Contains(last(), "--name overdrive chat ") {
 		t.Error(d, last())
@@ -115,7 +118,7 @@ func TestAgentChat(t *testing.T) {
 		t.Error(wd)
 	}
 	raw, _ = os.ReadFile(filepath.Join(chats, "chat/settings.json"))
-	if s := string(raw); !strings.Contains(s, "agent hook chat") || strings.Contains(s, "sandbox") || strings.Contains(s, "deny") || strings.Contains(s, "hook guard") || strings.Contains(s, "GIT_CONFIG") {
+	if s := string(raw); !strings.Contains(s, "agent hook chat") || !strings.Contains(s, "statusLine") || strings.Contains(s, "sandbox") || strings.Contains(s, "deny") || strings.Contains(s, "hook guard") || strings.Contains(s, "GIT_CONFIG") {
 		t.Error(s)
 	}
 	b.chatHook("chat", map[string]string{"hook_event_name": "UserPromptSubmit", "session_id": "g-1", "prompt": "What is a monad?"})
