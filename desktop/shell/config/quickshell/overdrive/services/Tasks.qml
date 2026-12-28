@@ -16,7 +16,7 @@ Singleton {
     readonly property var open: list.filter(t => !t.closed)
     readonly property var waiting: open.filter(t => t.needs_you)
     // no signal tells how these end when a session dies or a question is answered
-    readonly property bool moving: open.some(t => ["starting", "working", "needs permission", "can't tell"].includes(t.state))
+    readonly property bool moving: open.some(t => ["starting", "working", "in review", "needs permission", "can't tell"].includes(t.state))
 
     // the NEW TASK form, kept while the window is closed
     property string goal: ""
@@ -29,7 +29,7 @@ Singleton {
     function say(t: var): string {
         return ({
             "working": "BUILDER WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
-            "done": "BUILDER DONE", "plan ready": "PLAN READY", "wants a reviewer": "WANTS A REVIEWER", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
+            "done": "BUILDER DONE", "plan ready": "PLAN READY", "wants a reviewer": "WANTS A REVIEWER", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
             "chat gone": "ITS CHAT IS GONE", "pull request": "PULL REQUEST #" + t.pull_request, "pull request closed": "PULL REQUEST CLOSED"
         })[t.state] ?? t.state.toUpperCase();
     }
@@ -38,7 +38,7 @@ Singleton {
         return text.replace(/^#+ +/gm, "").replace(/^( *)[-*] +/gm, "$1·  ").replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/`([^`\n]+)`/g, "$1");
     }
     function tone(t: var): color {
-        return t.needs_you ? Theme.head : ["working", "starting", "pull request"].includes(t.state) ? Theme.accent : Theme.muted;
+        return t.needs_you ? Theme.head : ["working", "starting", "in review", "pull request"].includes(t.state) ? Theme.accent : Theme.muted;
     }
 
     // ---- reading
@@ -156,8 +156,8 @@ Singleton {
     function start(): void {
         run("new", "Starting", ["new", ...(worktree ? ["--worktree", worktree] : ["--project", project]), "--", goal]);
     }
-    function chat(id: string): void {
-        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "chat", "--mark", id]);
+    function chat(id: string, reviewer = false): void {
+        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "chat", "--mark", ...(reviewer ? ["--reviewer"] : []), id]);
     }
 
     Component {

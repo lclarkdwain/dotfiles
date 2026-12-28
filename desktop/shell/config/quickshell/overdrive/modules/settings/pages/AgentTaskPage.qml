@@ -1,4 +1,4 @@
-// One task: how its builder is doing, what changed, and the ways to finish it
+// One task: how its bots are doing, what the reviewer found, what changed, and the ways to finish it
 import QtQuick
 import qs.components
 import qs.services
@@ -16,16 +16,26 @@ Page {
     readonly property string busy: Tasks.busy[ident] ?? ""
     readonly property var files: detail?.files ?? []
     readonly property var loose: closed ? [] : detail?.uncommitted ?? []
-    // what the forms below ask: "pr", "merge", "undo", "finish", "discard"
+    // what the forms below ask: "bot", "pr", "merge", "undo", "finish", "discard"
     property string form: ""
 
     readonly property bool cleanable: form === "finish" && state_ === "merged" && !task.adopted
     readonly property bool started: task !== null && !["starting", "not started"].includes(state_)
-    readonly property bool talking: ["working", "needs permission", "starting", "can't tell"].includes(state_)
+    readonly property bool talking: ["working", "in review", "needs permission", "starting", "can't tell"].includes(state_)
     readonly property bool hasPR: (task?.pull_request ?? 0) > 0 && state_ !== "pull request closed"
     readonly property bool canPropose: started && !closed && !talking && state_ !== "question" && !hasPR && (detail?.pending ?? (detail?.commits.length ?? 0) > 0) && loose.length === 0
     // the project lets a task into its main branch without a pull request
     readonly property bool canMerge: canPropose && task.merge === true
+    readonly property var review: closed ? null : task?.review ?? null
+    readonly property bool reviewed: state_ === "reviewed"
+    readonly property var findings: review?.findings ?? []
+    readonly property bool wantsFix: reviewed && findings.some(f => f.must)
+    readonly property bool canReview: started && !closed && !talking && state_ !== "question" && detail?.pending === true && loose.length === 0
+        && !(reviewed && review.state === "done" && !review.stale)
+    // findings ticked to go back, by their place in the list
+    property var picked: []
+    readonly property string round: (review?.commit ?? "") + (review?.since ?? "")
+    onRoundChanged: picked = []
     readonly property string base: (task?.base ?? "").toUpperCase()
 
     loading: busy !== "" || detail === null
@@ -65,7 +75,9 @@ Page {
         "can't tell": "Claude Code did not say how it is doing.",
         "not started": root.task?.untrusted ? "Claude Code has to be let into this project once. Open it, answer its question and leave with /exit. New tasks then start by themselves."
             : root.task?.problem ? "" : "It was cut off before the builder started.",
-        "wants a reviewer": "It would like somebody to look at this. Bots cannot do that yet, so it is up to you.",
+        "wants a reviewer": "It would like a reviewer to look at this. Add one, or look at it yourself.",
+        "in review": "A reviewer is looking at the work. It changes no files, and nothing can be merged until it is done.",
+        "reviewed": root.wantsFix ? "Tick what the builder should solve and send it back, or decide that it is fine as it is." : "The reviewer is done. What happens next is up to you.",
         "merged": "Its work is in " + (root.task?.base ?? "") + ". Put the task away; its folder and branch can go with it.",
         "pull request": "Its pull request is open. The task stays until that is merged or closed.",
         "pull request closed": "Its pull request was closed without merging.",
@@ -92,7 +104,7 @@ Page {
             width: parent.width
             wrapMode: Text.Wrap
             color: Theme.bright
-            text: ["working", "starting"].includes(root.state_) ? "" : Redact.mask(Tasks.plain(root.task?.message ?? ""))
+            text: ["working", "starting", "in review", "reviewed"].includes(root.state_) ? "" : Redact.mask(Tasks.plain(root.task?.message ?? ""))
         }
 
         Flow {
@@ -114,15 +126,16 @@ Page {
             }
             Button {
                 visible: !root.closed && root.started && root.state_ !== "chat gone"
-                text: "OPEN CHAT"
+                text: root.review ? "BUILDER'S CHAT" : "OPEN CHAT"
                 primary: root.task?.needs_you === true && !root.canPropose && root.state_ !== "merged"
                 onClicked: Tasks.chat(root.ident)
             }
-            Button { visible: root.canMerge; text: "MERGE INTO " + root.base + "…"; primary: true; onClicked: root.form = "merge" }
-            Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge; onClicked: root.form = "pr" }
+            Button { visible: root.canMerge; text: "MERGE INTO " + root.base + "…"; primary: !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "merge" }
+            Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge && !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "pr" }
+            Button { visible: root.canReview; text: "+ ADD BOT…"; primary: root.state_ === "wants a reviewer"; onClicked: root.form = "bot" }
             Button { visible: !root.closed && !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request"; onClicked: Qt.openUrlExternally(root.task.url) }
             Button {
-                visible: !root.closed && root.started && root.state_ !== "working"
+                visible: !root.closed && root.started && !["working", "in review"].includes(root.state_)
                 text: "PUT AWAY…"
                 primary: root.state_ === "merged" && !root.canPropose
                 onClicked: root.form = "finish"
@@ -130,6 +143,82 @@ Page {
             Button { visible: !!root.task?.merge_commit; text: "UNDO THE MERGE…"; danger: true; onClicked: root.form = "undo" }
             Button { visible: !root.closed && root.state_ !== "starting"; text: "DISCARD…"; danger: true; enabled: root.detail !== null; onClicked: root.form = "discard" }
         }
+    }
+
+    // ---- the review
+    SettingsSection {
+        visible: root.review !== null && !root.inForm
+        sign: root.wantsFix ? Theme.head : Theme.accent
+        title: "REVIEW"
+        headerRight: Txt {
+            role: "caption"
+            text: "COMMIT " + (root.review?.commit ?? "").slice(0, 7) + (root.state_ !== "in review" && root.review?.since ? "   " + Agents.ago(root.review.since) : "")
+        }
+
+        Txt {
+            visible: text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: Theme.warn
+            text: root.review?.stale ? "Out of date: the branch went on after this review." + (root.review.sent ? " What you ticked went to the builder." : "")
+                : root.review?.sent ? "What you ticked went to the builder." : ""
+        }
+        Txt {
+            visible: text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: root.state_ === "in review" ? "It reads the changes and runs the project's tests. That takes a few minutes."
+                : ({ "stopped": "It stopped before it was done.", "interrupted": "It was cut off: the computer restarted, or it was stopped.", "chat gone": "Its chat was removed." })[root.review?.state]
+                ?? (root.review?.clean ? "It found nothing to report." : root.review?.state === "done" && root.findings.length === 0 ? "It did not give a list. Read what it says, or ask it in its chat." : "")
+        }
+        Txt {
+            visible: text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: Theme.bright
+            text: root.state_ === "in review" ? "" : Redact.mask(Tasks.plain(root.review?.message ?? ""))
+        }
+        Repeater {
+            model: root.state_ === "in review" ? [] : root.findings
+            Finding {}
+        }
+        Repeater {
+            model: root.state_ === "in review" ? [] : root.review?.unchecked ?? []
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "Could not check: " + Redact.mask(Tasks.plain(modelData)) }
+        }
+        Txt {
+            visible: root.reviewed && root.loose.length > 0
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: Theme.warn
+            text: "These files changed while it looked: " + Redact.mask(root.loose.slice(0, 5).map(l => l.slice(3)).join(", ")) + (root.loose.length > 5 ? " and " + (root.loose.length - 5) + " more" : "") + ". Unless you did that, move them to git's stash."
+        }
+        Area { id: note; visible: root.reviewed; width: parent.width; lines: 2; secret: true; hint: "A note for the builder, if you like" }
+        Flow {
+            visible: root.busy === ""
+            width: parent.width
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button {
+                visible: root.reviewed
+                text: root.picked.length ? "SEND " + root.picked.length + " BACK" : "SEND BACK"
+                primary: enabled
+                enabled: root.picked.length > 0 || note.text.trim() !== ""
+                onClicked: {
+                    root.act("Sending it to the builder", ["send", root.ident, ...(root.picked.length ? ["--findings", root.picked.map(i => i + 1).join(",")] : []), ...(note.text.trim() ? ["--note=" + note.text.trim()] : [])]);
+                    note.text = "";
+                }
+            }
+            Button { visible: root.reviewed && root.loose.length > 0; text: "MOVE THEM TO THE STASH"; onClicked: root.act("Moving them", ["review", "--stash", root.ident]) }
+            Button { visible: root.review?.state !== "chat gone"; text: "REVIEWER'S CHAT"; onClicked: Tasks.chat(root.ident, true) }
+            Button { visible: root.state_ === "in review"; text: "STOP IT"; danger: true; onClicked: root.act("Stopping the reviewer", ["review", "--stop", root.ident]) }
+        }
+    }
+
+    SettingsSection {
+        visible: ["in review", "reviewed"].includes(root.state_) && !root.inForm && !!root.task?.message
+        title: "WHAT THE BUILDER SAID"
+        Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(Tasks.plain(root.task?.message ?? "")) }
     }
 
     // ---- what changed
@@ -186,6 +275,26 @@ Page {
         Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(root.task?.goal ?? "") }
         Txt { width: parent.width; role: "caption"; text: "BRANCH  " + Redact.mask(root.task?.branch ?? "") }
         Txt { visible: !root.closed; width: parent.width; elide: Text.ElideMiddle; role: "caption"; text: "FOLDER  " + Redact.mask(root.task?.worktree ?? "") }
+    }
+
+    // ---- another bot, which always waits for the user's yes
+    SettingsSection {
+        visible: root.form === "bot"
+        title: "ADD A BOT"
+        SettingRow {
+            label: "REVIEWER"
+            description: "Looks at the finished work with fresh eyes, runs the tests, and lists what is wrong."
+            Button { text: "START"; primary: true; enabled: root.canReview; onClicked: root.act("Starting the reviewer", ["review", root.ident]) }
+        }
+        Repeater {
+            model: ["It gets your task, what the builder says of its work, and the changes. Not the builder's chat", "It runs in a sandbox: it can write only in this task's folder, and has no internet",
+                "It uses the " + (root.task?.account ?? "") + " plan"]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+        }
+        Row {
+            topPadding: Tokens.s3
+            Button { text: "GO BACK"; onClicked: root.form = "" }
+        }
     }
 
     // ---- the pull request, read before it is sent
@@ -299,6 +408,36 @@ Page {
                 danger: !root.cleanable && root.state_ !== "merged"
                 onClicked: root.form === "discard" ? root.act("Discarding it", ["discard", root.ident]) : root.act("Putting it away", ["finish", root.ident])
             }
+        }
+    }
+
+    component Finding: ListRow {
+        id: finding
+        required property var modelData
+        required property int index
+        readonly property bool on: root.picked.includes(index)
+        width: parent ? parent.width : 0
+        height: words.height + Tokens.s4
+        navigable: root.reviewed
+        enabled: root.reviewed
+        onClicked: root.picked = on ? root.picked.filter(i => i !== index) : root.picked.concat([index]).sort((a, b) => a - b)
+        Rectangle {
+            id: box
+            visible: root.reviewed
+            y: words.y + Tokens.px(2)
+            width: Tokens.px(13)
+            height: width
+            color: finding.on ? Theme.accent : "transparent"
+            border.color: finding.on ? Theme.accent : Theme.dim
+        }
+        Txt { id: kind; anchors.left: box.right; anchors.leftMargin: Tokens.s4; y: words.y; width: Tokens.px(70); role: "caption"; color: finding.modelData.must ? Theme.head : Theme.muted; text: finding.modelData.must ? "MUST FIX" : "MINOR" }
+        Column {
+            id: words
+            anchors.left: kind.right
+            anchors.right: parent.right
+            y: Tokens.s2
+            Txt { width: parent.width; wrapMode: Text.Wrap; color: finding.on ? Theme.bright : Theme.fg; text: Redact.mask(Tasks.plain(finding.modelData.text)) }
+            Txt { width: parent.width; elide: Text.ElideMiddle; role: "caption"; text: Redact.mask(finding.modelData.where) }
         }
     }
 }
