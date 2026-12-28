@@ -66,6 +66,15 @@ func TestRecord(t *testing.T) {
 	if sig, _ := s.Signal("a-task"); sig.Status != "" {
 		t.Errorf("%+v", sig)
 	}
+	put("ab12-9", `Did it.\n\n**PULL REQUEST: feat: it**\n\nWhat.\n\n- why\n\nSTATUS: done`)
+	want := Proposal{"feat: it", "What.\n\n- why"}
+	if sig, _ := s.Signal("a-task"); sig.Message != "Did it." || sig.Status != "done" || sig.Proposal != want {
+		t.Errorf("%+v", sig)
+	}
+	put("ab12-9", `No pull request: that is up to you.\nSTATUS: done`)
+	if sig, _ := s.Signal("a-task"); sig.Message != "No pull request: that is up to you." || sig.Proposal != want {
+		t.Errorf("a later message lost or changed it: %+v", sig)
+	}
 	if fi, _ := os.Stat(s.Dir("a-task")); fi.Mode().Perm() != 0o700 {
 		t.Error(fi.Mode())
 	}

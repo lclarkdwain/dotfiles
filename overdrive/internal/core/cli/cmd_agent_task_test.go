@@ -28,6 +28,7 @@ case "$me $1 $2" in
 "ssh -T "*) echo "Hi $(cat "$D/two")! You've successfully authenticated, but" >&2; exit 1 ;;
 "gh pr list") echo '[]' ;;
 "gh pr create") echo https://github.com/a/b/pull/12 ;;
+"gh api graphql") [ -f "$D/head" ] && echo "{\"data\":{\"repository\":{\"c0\":{\"associatedPullRequests\":{\"nodes\":[{\"number\":12,\"merged\":true,\"baseRefName\":\"main\",\"headRefOid\":\"$(cat "$D/head")\"}]}}}}}" ;;
 "gh pr view") echo '{"number":12,"url":"u","state":"MERGED"}' ;;
 *) exit 9 ;;
 esac
@@ -296,6 +297,64 @@ func TestTaskPullRequestAccount(t *testing.T) {
 	}
 	if b.git("-C", remote, "rev-parse", "task/one") != b.git("-C", at, "rev-parse", "HEAD") {
 		t.Error("the branch was not pushed")
+	}
+}
+
+func TestTaskFinishClean(t *testing.T) {
+	b := newTaskBox(t)
+	prev := stopWait
+	stopWait = 0
+	defer func() { stopWait = prev }()
+	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	at, remote := filepath.Join(b.sb, "home/company/.worktrees/api/one"), filepath.Join(b.sb, "remote.git")
+	commit := func(name string) {
+		os.WriteFile(filepath.Join(at, name), nil, 0o644)
+		b.git("-C", at, "add", "-A")
+		b.git("-C", at, "commit", "-qm", name)
+	}
+	commit("one")
+	b.signal("one", "Did it.\n\nPULL REQUEST: feat: one\nWhat it does.\n\nSTATUS: done")
+	b.do(ExitRefused, "task", "finish", "one", "--clean", "--yes") // not merged
+	b.calls()
+	b.do(ExitOK, "task", "pr", "one", "--yes")
+	if c := b.calls(); !strings.Contains(c, "--title feat: one --body What it does.\n") {
+		t.Error("the builder's text was not used: " + c)
+	}
+	merged := func() {
+		os.WriteFile(filepath.Join(b.bin, "head"), []byte(b.git("-C", at, "rev-parse", "HEAD")), 0o644)
+	}
+	there := func(want bool, why string) {
+		t.Helper()
+		_, err := os.Stat(at)
+		here, far := b.git("-C", b.api, "branch", "--list", "task/one"), b.git("-C", remote, "branch", "--list", "task/one")
+		if (err == nil) != want || (here != "") != want || (far != "") != want {
+			t.Fatalf("%s: folder %v, branch %q, on the remote %q", why, err, here, far)
+		}
+	}
+	merged()
+	b.do(ExitRefused, "task", "finish", "one", "--clean") // nobody to ask
+	b.do(ExitOK, "task", "finish", "one", "--clean", "--dry-run")
+	there(true, "without a yes")
+
+	commit("later")
+	b.do(ExitFailed, "task", "finish", "one", "--clean", "--yes")
+	there(true, "work after the merge")
+	b.git("-C", at, "push", "-q", "origin", "task/one")
+	merged()
+	os.MkdirAll(filepath.Join(at, "node_modules/y"), 0o755)
+	os.WriteFile(filepath.Join(at, "node_modules/y/z"), nil, 0o644)
+	if out := b.do(ExitFailed, "task", "finish", "one", "--clean", "--yes"); !strings.Contains(out, "worktree disposable ~/company/api node_modules") {
+		t.Error(out)
+	}
+	there(true, "ignored files")
+	if s := b.state("one"); s != "merged" {
+		t.Error("put away all the same: " + s)
+	}
+	b.do(ExitOK, "worktree", "disposable", b.api, "node_modules")
+	b.do(ExitOK, "task", "finish", "one", "--clean", "--yes")
+	there(false, "cleaned")
+	if s := b.state("one"); s != "finished" {
+		t.Error(s)
 	}
 }
 

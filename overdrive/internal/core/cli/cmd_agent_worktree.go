@@ -62,7 +62,7 @@ func agentWorktreeList(env *Env, args []string) int {
 	if err != nil {
 		return fail(err)
 	}
-	opts := env.worktreeOptions(c, place)
+	opts := env.worktreeOptions(c, place, "")
 	r, err := worktree.List(place.Repo, opts)
 	if err != nil {
 		return fail(err)
@@ -129,7 +129,8 @@ type worktreeListData struct {
 	Suggested []string `json:"suggested"`
 }
 
-func (env *Env) worktreeOptions(c *agent.Config, place agent.Place) worktree.Options {
+// finishing is the task whose own worktree is asked about, else "".
+func (env *Env) worktreeOptions(c *agent.Config, place agent.Place, finishing string) worktree.Options {
 	o := worktree.Options{
 		Git: env.cleanGit, Now: time.Now(), Workers: min(8, max(1, runtime.NumCPU()/2)),
 		Merged: func(base string, commits []string) (map[string]int, error) {
@@ -145,7 +146,7 @@ func (env *Env) worktreeOptions(c *agent.Config, place agent.Place) worktree.Opt
 	}
 	tasks, bad := env.tasks().All()
 	for _, t := range tasks {
-		if t.Closed == "" {
+		if t.Closed == "" && t.ID != finishing {
 			o.Busy[t.Worktree] = "the task " + t.ID
 		}
 	}
@@ -196,7 +197,7 @@ func agentWorktreeRemove(env *Env, args []string) int {
 	if err != nil {
 		return fail(ExitFailed, err)
 	}
-	opts := env.worktreeOptions(c, place)
+	opts := env.worktreeOptions(c, place, "")
 	if !*safe {
 		for _, w := range words {
 			at := env.locateRoot(w)
@@ -258,7 +259,7 @@ func agentWorktreeRemove(env *Env, args []string) int {
 			o.Note("warning", "stopped; %d of %d are still there", len(chosen)-i, len(chosen))
 			break
 		}
-		again := env.worktreeOptions(c, place)
+		again := env.worktreeOptions(c, place, "")
 		again.Git = func(args ...string) (string, error) {
 			argv := slices.Concat([]string{"--ignore-signal=INT"}, env.cleanEnv(), []string{"git"}, args)
 			return slow.Output(env.Ctx, "env", argv...)

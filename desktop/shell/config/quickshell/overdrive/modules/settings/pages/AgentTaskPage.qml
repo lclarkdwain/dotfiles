@@ -19,6 +19,7 @@ Page {
     // what the forms below ask: "pr", "finish", "discard"
     property string form: ""
 
+    readonly property bool cleanable: form === "finish" && state_ === "merged" && !task.adopted
     readonly property bool started: task !== null && !["starting", "not started"].includes(state_)
     readonly property bool talking: ["working", "needs permission", "starting", "can't tell"].includes(state_)
     readonly property bool hasPR: (task?.pull_request ?? 0) > 0 && state_ !== "pull request closed"
@@ -62,7 +63,7 @@ Page {
         "not started": root.task?.untrusted ? "Claude Code has to be let into this project once. Open it, answer its question and leave with /exit. New tasks then start by themselves."
             : root.task?.problem ? "" : "It was cut off before the builder started.",
         "wants a reviewer": "It would like somebody to look at this. Bots cannot do that yet, so it is up to you.",
-        "merged": "Its work is in the main branch. Put the task away, and its worktree can be removed.",
+        "merged": "Its pull request is merged. Put the task away; its folder and branch can go with it.",
         "pull request": "Its pull request is open. The task stays until that is merged or closed.",
         "pull request closed": "Its pull request was closed without merging.",
         "finished": "You put it away.", "discarded": "You discarded it. Anything it had done is on its branch."
@@ -118,9 +119,9 @@ Page {
             Button { visible: !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request"; onClicked: Qt.openUrlExternally(root.task.url) }
             Button {
                 visible: root.started && root.state_ !== "working"
-                text: "PUT AWAY" + (root.state_ === "merged" ? "" : "…")
+                text: "PUT AWAY…"
                 primary: root.state_ === "merged"
-                onClicked: root.state_ === "merged" ? root.act("Putting it away", ["finish", root.ident]) : root.form = "finish"
+                onClicked: root.form = "finish"
             }
             Button { visible: root.state_ !== "starting"; text: "DISCARD…"; danger: true; enabled: root.detail !== null; onClicked: root.form = "discard" }
         }
@@ -128,7 +129,7 @@ Page {
 
     // ---- what changed
     SettingsSection {
-        visible: root.started && !root.inForm && root.detail !== null
+        visible: root.started && !root.inForm && root.detail !== null && !(root.closed && root.files.length === 0)
         title: "CHANGES"
         headerRight: Row {
             spacing: Tokens.s5
@@ -187,10 +188,10 @@ Page {
         visible: root.form === "pr"
         title: "OPEN A PULL REQUEST"
         onVisibleChanged: if (visible) {
-            prTitle.text = root.task.title;
-            prText.text = root.task.goal + (root.task.message ? "\n\n" + root.task.message : "");
+            prTitle.text = root.task.pull_request_title || root.task.title;
+            prText.text = root.task.pull_request_text || root.task.goal + (root.task.message ? "\n\n" + root.task.message : "");
         }
-        Txt { width: parent.width; wrapMode: Text.Wrap; text: "Everybody who can see the project can read this. It starts as your words and the builder's last message." }
+        Txt { width: parent.width; wrapMode: Text.Wrap; text: "Everybody who can see the project can read this. " + (root.task?.pull_request_text ? "The builder wrote it. Change what you like." : "It starts as your words and the builder's last message.") }
         Txt { role: "label"; text: "TITLE" }
         Field { id: prTitle; width: parent.width; secret: true }
         Txt { role: "label"; text: "TEXT" }
@@ -219,7 +220,9 @@ Page {
         Repeater {
             model: root.form === "" ? [] : [
                 "Its builder is stopped",
-                ...(root.form === "finish" ? ["Its work is not merged by a pull request", "The worktree and the branch stay"]
+                ...(root.cleanable ? ["Its folder goes, unless something in it would be lost", "The branch " + root.task.branch + " goes, here and on the remote. Its work is merged"]
+                    : root.form === "finish" && root.state_ === "merged" ? ["The worktree was there before the task, so it stays, with its branch"]
+                    : root.form === "finish" ? ["Its work is not merged by a pull request", "The worktree and the branch stay"]
                     : root.task.adopted ? ["The worktree was there before the task, so it stays as it is"]
                     : [
                         "The folder goes, with everything git ignores in it",
@@ -233,10 +236,16 @@ Page {
         Row {
             topPadding: Tokens.s3
             spacing: Tokens.s4
-            Button { text: "GO BACK"; primary: true; onClicked: root.form = "" }
+            Button { text: "GO BACK"; primary: !root.cleanable; onClicked: root.form = "" }
             Button {
-                text: root.form === "discard" ? "DISCARD" : "PUT AWAY"
-                danger: true
+                visible: root.cleanable
+                text: "PUT AWAY AND CLEAN UP"
+                primary: true
+                onClicked: root.act("Cleaning up", ["finish", "--clean", root.ident])
+            }
+            Button {
+                text: root.form === "discard" ? "DISCARD" : root.cleanable ? "KEEP FOLDER AND BRANCH" : "PUT AWAY"
+                danger: !root.cleanable && root.state_ !== "merged"
                 onClicked: root.form === "discard" ? root.act("Discarding it", ["discard", root.ident]) : root.act("Putting it away", ["finish", root.ident])
             }
         }

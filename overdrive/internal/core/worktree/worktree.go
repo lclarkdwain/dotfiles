@@ -63,6 +63,7 @@ type Options struct {
 	// with * as in a shell.
 	Disposable []string
 	Now        time.Time
+	AnyAge     bool // also one less than a day old
 	Workers    int
 	// Only limits the work to these paths; empty is all.
 	Only []string
@@ -352,7 +353,7 @@ func (j *judge) use(dir string) {
 	// written once, when the worktree is made
 	if fi, err := os.Stat(filepath.Join(dir, "commondir")); err != nil {
 		j.say(Unknown, "its age is not known")
-	} else if j.Now.Sub(fi.ModTime()) < 24*time.Hour {
+	} else if !j.AnyAge && j.Now.Sub(fi.ModTime()) < 24*time.Hour {
 		j.say(InProgress, "it is less than a day old")
 	}
 }

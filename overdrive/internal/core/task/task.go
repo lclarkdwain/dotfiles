@@ -62,7 +62,14 @@ type Signal struct {
 	Time    time.Time `json:"time"`
 	Event   string    `json:"event"`
 	Status  string    `json:"status,omitempty"`  // from the bot's closing line
-	Message string    `json:"message,omitempty"` // its last message, without that line
+	Message string    `json:"message,omitempty"` // its last message, without that line and the proposal
+	Proposal
+}
+
+// Proposal is the pull request as the bot last wrote it.
+type Proposal struct {
+	Title string `json:"pull_request_title,omitempty"`
+	Text  string `json:"pull_request_text,omitempty"`
 }
 
 // Store is the folder of all tasks.
@@ -186,9 +193,14 @@ func Record(dir string, hook []byte, now time.Time) error {
 	if t.Session != "" && !strings.HasPrefix(h.Session, t.Session) {
 		return nil
 	}
-	sig := Signal{Time: now, Event: h.Event}
+	s := Store(filepath.Dir(dir))
+	before, _ := s.Signal(t.ID)
+	sig := Signal{Time: now, Event: h.Event, Proposal: before.Proposal}
 	if h.Event == "Stop" {
 		sig.Status, sig.Message = closing(h.Last)
+		if message, p := proposed(sig.Message); p.Title != "" {
+			sig.Message, sig.Proposal = message, p
+		}
 	}
 	b, err := json.Marshal(sig)
 	if err != nil {
@@ -197,7 +209,7 @@ func Record(dir string, hook []byte, now time.Time) error {
 	if err := fsops.WriteFile(filepath.Join(dir, "signal.json"), b, 0o600); err != nil {
 		return err
 	}
-	return Store(filepath.Dir(dir)).changed()
+	return s.changed()
 }
 
 func closing(message string) (status, rest string) {
@@ -207,6 +219,17 @@ func closing(message string) (status, rest string) {
 		return strings.ToLower(m[1]), strings.TrimSpace(strings.Join(lines[:last], "\n"))
 	}
 	return "", strings.TrimSpace(message)
+}
+
+var proposalRE = regexp.MustCompile(`(?m)^[#* ]*PULL REQUEST:[* ]*(\S.*?)[* ]*$`)
+
+// proposed takes the pull request off the end of a message.
+func proposed(message string) (rest string, p Proposal) {
+	at := proposalRE.FindStringSubmatchIndex(message)
+	if at == nil {
+		return message, p
+	}
+	return strings.TrimSpace(message[:at[0]]), Proposal{Title: message[at[2]:at[3]], Text: strings.TrimSpace(message[at[1]:])}
 }
 
 // State is where a task stands, for the list and the page.

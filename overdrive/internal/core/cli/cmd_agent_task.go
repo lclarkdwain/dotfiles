@@ -21,6 +21,7 @@ import (
 	"overdrive/internal/core/run"
 	"overdrive/internal/core/ssh"
 	"overdrive/internal/core/task"
+	"overdrive/internal/core/worktree"
 )
 
 func agentTask(env *Env, args []string) int {
@@ -544,7 +545,10 @@ type taskView struct {
 	NeedsYou bool       `json:"needs_you"`
 	Message  string     `json:"message,omitempty"` // the bot's last one
 	Since    time.Time  `json:"since,omitzero"`
-	Running  bool       `json:"running"` // a session at rest starts again when its chat is opened
+	// the pull request as the bot last wrote it
+	PRTitle string `json:"pull_request_title,omitempty"`
+	PRText  string `json:"pull_request_text,omitempty"`
+	Running bool   `json:"running"` // a session at rest starts again when its chat is opened
 }
 
 // sessionsOf lists the sessions of the accounts these tasks use; nil for one that cannot be told.
@@ -567,7 +571,7 @@ func (env *Env) sessionsOf(c *agent.Config, tasks []task.Task) map[string][]clau
 func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.Session) taskView {
 	sig, ok := env.tasks().Signal(t.ID)
 	s := sessions[t.Account]
-	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time}
+	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time, PRTitle: sig.Title, PRText: sig.Text}
 	if v.State == task.Unfinished {
 		if unlock, err := env.tasks().Lock(t.ID); errors.Is(err, fsops.ErrLocked) {
 			v.State = task.Starting
@@ -860,8 +864,8 @@ var urlNumber = regexp.MustCompile(`https?://\S+/pull/([0-9]+)`)
 
 func taskPR(env *Env, args []string) int {
 	fl := env.Flags("agent task pr")
-	title := fl.String("title", "", "its title; else the task's")
-	body := fl.String("body", "", "its text; else the goal and the builder's last message")
+	title := fl.String("title", "", "its title; else the builder's, or the task's")
+	body := fl.String("body", "", "its text; else the builder's, or the goal and its last message")
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
@@ -888,8 +892,8 @@ func taskPR(env *Env, args []string) int {
 		if d.MainMoved {
 			env.Out.Note("warning", "%s has commits here that are not on the remote and were not there when this task started; check that they are yours", t.Base)
 		}
-		text := cmp.Or(*body, strings.TrimSpace(t.Goal+"\n\n"+d.Message))
-		name := cmp.Or(*title, t.Title)
+		text := cmp.Or(*body, d.PRText, strings.TrimSpace(t.Goal+"\n\n"+d.Message))
+		name := cmp.Or(*title, d.PRTitle, t.Title)
 		o := env.Out
 		o.Printf("%s\n\n%s\n\n", o.paint(cyan, name), text)
 		for _, l := range d.Commits {
@@ -955,19 +959,40 @@ func (env *Env) stopBot(c *agent.Config, t *task.Task) error {
 	return err
 }
 
-// taskFinish puts a task away. Its worktree stays for `agent worktree`, which knows when it is safe.
+// taskFinish puts a task away. Its worktree and branch stay, unless --clean is asked for and its work
+// is merged.
 func taskFinish(env *Env, args []string) int {
-	args, code, ok := parseMixed(env.Flags("agent task finish"), args)
+	fl := env.Flags("agent task finish")
+	clean := fl.Bool("clean", false, "once it is merged: also remove its worktree and its branch, here and on the remote")
+	args, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
 	}
-	return env.changeTask(args, "task finish TASK", func(t *task.Task) (int, error) {
+	return env.changeTask(args, "task finish TASK [--clean]", func(t *task.Task) (int, error) {
 		c, err := env.agentConfig()
 		if err != nil {
 			return ExitFailed, err
 		}
 		env.refreshPR(t)
-		if t.PRState != "merged" {
+		folder := agent.Short(t.Worktree, env.Roots.Home)
+		switch {
+		case *clean && t.PRState != "merged":
+			return ExitRefused, errors.New("its work is not merged by a pull request, so its worktree and branch stay; leave out --clean")
+		case *clean && t.Adopted:
+			return ExitRefused, errors.New("its worktree was there before the task, so it stays; leave out --clean")
+		case env.Global.DryRun && *clean:
+			env.Out.Printf("would put %s away, and remove %s and the branch %s here and on the remote\n", t.ID, folder, t.Branch)
+			return ExitOK, nil
+		case env.Global.DryRun:
+			env.Out.Printf("would put %s away\n", t.ID)
+			return ExitOK, nil
+		case *clean:
+			if ok, err := env.askYes("clean", fmt.Sprintf("Put it away, and remove %s and the branch %s, here and on the remote?", folder, t.Branch), false); err != nil {
+				return ExitRefused, err
+			} else if !ok {
+				return ExitInterrupted, errors.New("nothing changed")
+			}
+		case t.PRState != "merged":
 			if ok, err := env.askYes("finish", "Its work is not merged by a pull request. Put it away all the same? The worktree and branch stay.", false); err != nil {
 				return ExitRefused, err
 			} else if !ok {
@@ -977,13 +1002,90 @@ func taskFinish(env *Env, args []string) int {
 		if err := env.stopBot(c, t); err != nil {
 			return ExitFailed, err
 		}
+		if *clean {
+			if err := env.cleanTask(c, t); err != nil {
+				return ExitFailed, err
+			}
+		}
 		t.Closed = string(task.Finished)
 		if err := env.tasks().Save(*t); err != nil {
 			return ExitFailed, err
 		}
+		if *clean {
+			env.Out.Printf("%s is finished\n", t.ID)
+			return ExitOK, nil
+		}
 		env.Out.Printf("%s is finished; its worktree stays until you remove it: overdrive agent worktree list %s\n", t.ID, agent.Short(t.Repo, env.Roots.Home))
 		return ExitOK, nil
 	})
+}
+
+// stopWait is how long a stopped bot may take to leave its worktree. A variable for the tests.
+var stopWait = 5 * time.Second
+
+// cleanTask removes a merged task's worktree, by the same rules as `agent worktree remove` but for its
+// age, and then its branch. An error means the worktree stays, and the branch with it.
+func (env *Env) cleanTask(c *agent.Config, t *task.Task) error {
+	place := env.locate(t.Repo)
+	head, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch)
+	if head = strings.TrimSpace(head); err != nil {
+		return fmt.Errorf("the branch %s is gone; leave out --clean", t.Branch)
+	}
+	if _, err := os.Lstat(t.Worktree); err == nil {
+		var r worktree.Report
+		var o worktree.Options
+		for until := time.Now().Add(stopWait); ; time.Sleep(500 * time.Millisecond) {
+			o = env.worktreeOptions(c, place, t.ID)
+			o.AnyAge, o.Only, o.Git = true, []string{t.Worktree}, env.slowGit
+			if r, err = worktree.List(place.Repo, o); err != nil {
+				return err
+			}
+			if len(r.Trees) != 1 {
+				return errors.New("its folder is no longer a worktree of this project; leave out --clean")
+			}
+			if r.Trees[0].Group != worktree.InProgress || time.Now().After(until) {
+				break
+			}
+		}
+		tree := r.Trees[0]
+		if tree.Branch != t.Branch || tree.Head != head {
+			return fmt.Errorf("its worktree is not on %s any more, so it stays; look at it first", t.Branch)
+		}
+		if tree.Group != worktree.Safe {
+			err := fmt.Errorf("the task stays open, as its folder cannot go yet: %s", strings.Join(tree.Reasons, "; "))
+			if names := r.Leftovers(); len(names) > 0 {
+				err = fmt.Errorf("%w\nif a build can always make these again, say so once: overdrive agent worktree disposable %s %s", err, agent.Short(t.Repo, env.Roots.Home), strings.Join(names, " "))
+			}
+			return err
+		}
+		if err := worktree.Remove(place.Repo, tree, o); err != nil {
+			return fmt.Errorf("the task stays open, as its folder could not be removed: %w", err)
+		}
+	} else if merged, err := env.mergedPRs(place, t.Base, []string{head}); err != nil || merged[head] == 0 {
+		return fmt.Errorf("the branch %s has work that its pull request did not merge; leave out --clean", t.Branch)
+	}
+
+	// what is left is only a name for merged work, so the task is finished without it too
+	ref := "refs/heads/" + t.Branch
+	if _, err := env.cleanGit("-C", t.Repo, "branch", "--quiet", "-D", "--", t.Branch); err != nil {
+		env.Out.Note("warning", "the branch %s stays here: %v", t.Branch, err)
+	}
+	there, err := env.cleanGit("-C", t.Repo, "ls-remote", "origin", ref)
+	at, _, _ := strings.Cut(there, "\t")
+	switch {
+	case err == nil && at == "": // GitHub can be set to do it
+	case err == nil && at != head:
+		env.Out.Note("warning", "the branch %s stays on the remote, as it has other commits there", t.Branch)
+	default:
+		if err == nil {
+			// no code is sent, so the project's checks before a push have nothing to look at
+			_, err = env.slowGit("-C", t.Repo, "push", "--quiet", "--no-verify", "--force-with-lease="+ref+":"+head, "origin", ":"+ref)
+		}
+		if err != nil {
+			env.Out.Note("warning", "the branch %s stays on the remote: %v", t.Branch, err)
+		}
+	}
+	return nil
 }
 
 // taskDiscard stops the bot and removes the worktree. Work that was not committed is committed to

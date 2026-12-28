@@ -32,6 +32,9 @@ Page {
     property string expanded: ""
     // build folders ticked to be called disposable
     property var names: []
+    // called disposable until now: they stay in sight, to be ticked again
+    property var unticked: []
+    readonly property var folders: project.disposable.concat(unticked.filter(n => !project.disposable.includes(n))).sort()
 
     loading: scanning || Agents.changing
     toast: Agents.said || answer?.error || ""
@@ -390,20 +393,21 @@ Page {
         }
         SettingRow {
             label: "BUILD FOLDERS"
-            description: root.project.disposable.length ? "A worktree may lose these. Press one to protect it again." : "None. A worktree with ignored files of its own never counts as safe."
+            description: root.folders.length ? "A worktree may lose the ticked ones. Press one to change that." : "None. A worktree with ignored files of its own never counts as safe."
         }
         Flow {
             width: parent.width
             spacing: Tokens.s4
             Repeater {
-                model: root.project.disposable
+                model: root.folders
                 Tick {
                     required property string modelData
                     text: modelData
-                    on: true
+                    on: root.project.disposable.includes(modelData)
                     onClicked: {
-                        const left = root.project.disposable.filter(n => n !== modelData);
+                        const left = root.flip(root.project.disposable, modelData), kept = root.unticked.filter(n => n !== modelData).concat(on ? [modelData] : []);
                         Agents.change(["worktree", "disposable", root.path, ...(left.length ? left : ["--none"])], "", false);
+                        root.unticked = kept; // last, as it makes this row anew
                     }
                 }
             }
