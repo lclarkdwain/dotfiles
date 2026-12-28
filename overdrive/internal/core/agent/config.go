@@ -20,12 +20,15 @@ import (
 
 // Config is $XDG_CONFIG_HOME/overdrive/agents.toml. Paths under the home directory start with ~/.
 type Config struct {
-	// ClaudeSettings is a Claude Code settings file every account gets on top of its own.
+	// ClaudeSettings is a Claude Code settings file every account gets on top of its own: "" for the one
+	// the claude module installs, NoSettings for none.
 	ClaudeSettings string             `toml:"claude_settings,omitempty" json:"claude_settings,omitempty"`
 	Accounts       map[string]Account `toml:"accounts,omitempty" json:"accounts"`
 	Folders        []Folder           `toml:"folders,omitempty" json:"folders"`
 	Projects       []Project          `toml:"projects,omitempty" json:"projects"`
 }
+
+const NoSettings = "none"
 
 type Account struct {
 	Claude string `toml:"claude,omitempty" json:"claude,omitempty"` // Claude Code's config directory; "" without one
@@ -153,7 +156,7 @@ func (c *Config) Validate(home string) error {
 			clues[g] = n
 		}
 	}
-	if c.ClaudeSettings != "" && !filepath.IsAbs(Expand(c.ClaudeSettings, home)) {
+	if c.ClaudeSettings != "" && c.ClaudeSettings != NoSettings && !filepath.IsAbs(Expand(c.ClaudeSettings, home)) {
 		bad("claude_settings %q: the path must be absolute or start with ~/", c.ClaudeSettings)
 	}
 	for _, f := range c.Folders {

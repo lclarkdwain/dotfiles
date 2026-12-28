@@ -510,14 +510,7 @@ func (env *Env) rules(c *agent.Config, t *task.Task) (claude.Rules, error) {
 		return claude.Rules{}, err
 	}
 	store, home := env.tasks(), env.Roots.Home
-	r := claude.Rules{Guard: shellQuote(self) + " agent hook guard", Signal: shellQuote(self) + " agent hook signal " + shellQuote(store.Dir(t.ID))}
-	if s := agent.Expand(c.ClaudeSettings, home); s != "" {
-		if _, err := os.Stat(s); err == nil {
-			r.Shared = s
-		} else {
-			env.Out.Note("warning", "the shared settings are left out: %v", err)
-		}
-	}
+	r := claude.Rules{Guard: shellQuote(self) + " agent hook guard", Signal: shellQuote(self) + " agent hook signal " + shellQuote(store.Dir(t.ID)), Shared: env.sharedSettings(c)}
 	if t.Repo != "" { // a chat may have none
 		out, err := env.cleanGit("-C", t.Repo, "remote")
 		if err != nil {
