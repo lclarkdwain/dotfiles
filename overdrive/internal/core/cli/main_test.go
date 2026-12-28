@@ -17,6 +17,7 @@ import (
 // TestMain runs every test against a throwaway home, so a test that runs a command without
 // --root never reads the real host file or writes to the real home.
 func TestMain(m *testing.M) {
+	os.Unsetenv("GIT_SSH_COMMAND") // Claude Code's sandbox sets it, and gitEnv respects it
 	home, err := os.MkdirTemp("", "overdrive-cli-test-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
