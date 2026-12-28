@@ -24,11 +24,13 @@ PanelWindow {
     readonly property bool rec: mock || Recorder.recording
     readonly property bool mic: mock || Privacy.mic
     readonly property bool shared: mock || Privacy.screen
-    readonly property bool alerts: rec || mic || shared
+    // a bot waits for the user; not worth covering a fullscreen window
+    readonly property int needing: mock ? 1 : fullscreen ? 0 : Tasks.waiting.length
+    readonly property bool alerts: rec || mic || shared || needing > 0
     readonly property bool media: !fullscreen && (mock || Config.bar.media && Media.player !== null)
     readonly property bool active: !Session.locked && (alerts || media)
     // the clock's header-bar segments, one per active island in its colour
-    readonly property var dots: [rec ? Theme.alert : "", mic ? Theme.warn : "", shared ? Theme.warn : "", media ? Theme.sign.audio : ""].filter(c => c !== "")
+    readonly property var dots: [rec ? Theme.alert : "", mic ? Theme.warn : "", shared ? Theme.warn : "", needing ? Theme.head : "", media ? Theme.sign.audio : ""].filter(c => c !== "")
     readonly property string screenName: screen ? screen.name : ""
     readonly property bool opened: Panels.rowScreen === screenName
     property bool fresh: false
@@ -42,10 +44,10 @@ PanelWindow {
     readonly property real bottom: reveal > 0 ? stage.y + row.y + row.height : 0
 
     // an island that starts shows the row for a while
-    property var was: [false, false, false, false]
-    readonly property var now: [rec, mic, shared, media]
+    property var was: [false, false, false, 0, false]
+    readonly property var now: [rec, mic, shared, needing, media]
     onNowChanged: {
-        if (now.some((n, i) => n && !was[i])) {
+        if (now.some((n, i) => n > was[i])) {
             fresh = true;
             freshTimer.restart();
         }
@@ -132,6 +134,15 @@ PanelWindow {
                 sign: Theme.warn
                 Key { text: "SCREEN" }
                 Value { text: "SHARED"; color: Theme.warn }
+            }
+
+            Island {
+                visible: root.needing > 0
+                interactive: true
+                sign: Theme.head
+                onClicked: if (!root.mock) Agents.show("task:" + Tasks.waiting[0].id)
+                Key { text: "AGENTS" }
+                Value { text: root.needing + (root.needing === 1 ? " NEEDS YOU" : " NEED YOU"); color: Theme.head }
             }
 
             Island {

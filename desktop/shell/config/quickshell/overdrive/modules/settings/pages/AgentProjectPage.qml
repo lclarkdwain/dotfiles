@@ -1,4 +1,4 @@
-// One project: its worktrees sorted by what removing them would lose (ADR 0026), and its settings
+// One project: its tasks, its worktrees sorted by what removing them would lose (ADR 0026), and its settings
 import QtQuick
 import qs.components
 import qs.services
@@ -18,6 +18,11 @@ Page {
     readonly property bool removing: removal !== null && Agents.removing
 
     property int tab: 0
+    readonly property var tasks: Tasks.list.filter(t => t.project === path)
+    // finished tasks shown
+    property int shownDone: 5
+    readonly property bool looking: tab === 1
+    onLookingChanged: if (looking && answer === null && !removing) Agents.scan(path)
     // paths ticked for removal; only safe ones can be
     property var ticked: []
     readonly property var picked: trees.filter(t => t.group === "safe" && ticked.includes(t.path))
@@ -40,7 +45,6 @@ Page {
             confirming = false;
     }
 
-    Component.onCompleted: if (!removing) Agents.scan(path)
     Component.onDestruction: { Agents.said = ""; Agents.asked = null; }
 
     // what counts as safe depends on these names
@@ -54,13 +58,6 @@ Page {
     function flip(list, x) {
         return list.includes(x) ? list.filter(y => y !== x) : list.concat([x]);
     }
-    function ago(iso) {
-        const h = (Date.now() - Date.parse(iso)) / 3600000;
-        if (!(h < 24 * 365 * 20))
-            return "";
-        const [n, unit] = h < 1 ? [0, ""] : h < 24 ? [h, "HOUR"] : h < 24 * 14 ? [h / 24, "DAY"] : [h / 24 / 7, "WEEK"];
-        return n === 0 ? "JUST NOW" : Math.floor(n) + " " + unit + (Math.floor(n) === 1 ? "" : "S");
-    }
     function nameOf(path) {
         return path.split("/").pop();
     }
@@ -70,9 +67,39 @@ Page {
     Tabs {
         visible: !root.inForm
         keys: true
-        labels: ["WORKTREES", "SETTINGS"]
+        labels: ["TASKS", "WORKTREES", "SETTINGS"]
         current: root.tab
         onPicked: i => root.tab = i
+    }
+
+    // ---- tasks
+    SettingsSection {
+        id: active
+        readonly property var them: root.tasks.filter(t => !t.closed)
+        visible: root.tab === 0 && !root.inForm
+        title: "ACTIVE"
+        spacing: 0
+        headerRight: Button {
+            text: "NEW TASK HERE"
+            primary: true
+            onClicked: {
+                Tasks.project = root.path;
+                Tasks.worktree = "";
+                Agents.page = "new";
+            }
+        }
+        Txt { visible: active.them.length === 0; width: parent.width; wrapMode: Text.Wrap; text: "Nothing is running here. Give this project a task to start." }
+        Repeater { model: active.them; TaskRow {} }
+    }
+    SettingsSection {
+        id: doneTasks
+        readonly property var them: root.tasks.filter(t => t.closed)
+        visible: root.tab === 0 && !root.inForm && them.length > 0
+        title: "FINISHED"
+        spacing: 0
+        headerRight: Txt { role: "caption"; text: String(doneTasks.them.length) }
+        Repeater { model: doneTasks.them.slice(0, root.shownDone); TaskRow {} }
+        Button { visible: doneTasks.them.length > root.shownDone; text: (doneTasks.them.length - root.shownDone) + " OLDER"; onClicked: root.shownDone = 1000 }
     }
 
     // ---- removing: the question, the progress, the outcome
@@ -118,7 +145,7 @@ Page {
     }
 
     SettingsSection {
-        visible: root.removal !== null && root.tab === 0 && !root.inForm
+        visible: root.removal !== null && root.tab === 1 && !root.inForm
         title: root.removing ? "REMOVING" : "LAST REMOVAL"
         headerRight: Button {
             text: root.removing ? "STOP AFTER THIS ONE" : "CLOSE"
@@ -144,7 +171,7 @@ Page {
     // ---- build folders, asked once
     SettingsSection {
         readonly property var suggested: (root.report?.suggested ?? []).slice(0, 12)
-        visible: suggested.length > 0 && root.tab === 0 && !root.inForm
+        visible: suggested.length > 0 && root.tab === 1 && !root.inForm
         title: "CAN THESE ALWAYS BE MADE AGAIN?"
         headerRight: Button {
             text: root.names.length ? "YES, THESE " + root.names.length : "TICK SOME"
@@ -175,7 +202,7 @@ Page {
 
     // ---- the list
     SettingsSection {
-        visible: root.tab === 0 && !root.inForm
+        visible: root.tab === 1 && !root.inForm
         title: "WORKTREES"
         spacing: 0
         headerRight: Row {
@@ -287,7 +314,7 @@ Page {
                                 color: Theme.muted
                                 text: row.modelData.reasons[0] ?? ""
                             }
-                            Txt { id: age; anchors.right: parent.right; anchors.rightMargin: Tokens.s4; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.ago(row.modelData.used) }
+                            Txt { id: age; anchors.right: parent.right; anchors.rightMargin: Tokens.s4; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(row.modelData.used) }
                         }
 
                         Column {
@@ -307,6 +334,20 @@ Page {
                                 spacing: Tokens.s3
                                 Button { text: "TERMINAL"; onClicked: Projects.terminal(Agents.project(row.modelData.path)) }
                                 Button { text: "EDITOR"; onClicked: Projects.edit(Agents.project(row.modelData.path)) }
+                                Button {
+                                    readonly property var task: Tasks.open.find(t => t.worktree === row.modelData.path) ?? null
+                                    visible: row.modelData.branch !== ""
+                                    text: task ? "OPEN ITS TASK" : "CONTINUE AS TASK"
+                                    onClicked: {
+                                        if (task) {
+                                            Agents.page = "task:" + task.id;
+                                            return;
+                                        }
+                                        Tasks.project = root.path;
+                                        Tasks.worktree = row.modelData.path;
+                                        Agents.page = "new";
+                                    }
+                                }
                             }
                         }
                     }
@@ -317,7 +358,7 @@ Page {
 
     // ---- settings
     SettingsSection {
-        visible: root.tab === 1 && !root.inForm
+        visible: root.tab === 2 && !root.inForm
         title: "SETTINGS"
 
         SettingRow {
@@ -375,6 +416,19 @@ Page {
         Note { text: "SAVED ON THIS COMPUTER ONLY, NOT IN THE PROJECT" }
     }
 
+    component TaskRow: ListRow {
+        id: taskRow
+        required property var modelData
+        width: parent ? parent.width : 0
+        height: Tokens.px(34)
+        navigable: true
+        onClicked: Agents.page = "task:" + modelData.id
+        Rectangle { anchors.fill: parent; color: Qt.alpha(Theme.accent, taskRow.hovered ? 0.05 : 0) }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(Theme.line, 0.6) }
+        Txt { width: parent.width * 0.5; anchors.verticalCenter: parent.verticalCenter; font.bold: true; text: Redact.mask(taskRow.modelData.title) }
+        Txt { x: parent.width * 0.53; width: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; role: "caption"; color: Tasks.tone(taskRow.modelData); text: Tasks.say(taskRow.modelData) }
+        Txt { anchors.right: parent.right; anchors.rightMargin: Tokens.s4; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(taskRow.modelData.since ?? taskRow.modelData.created) }
+    }
     component Box: Rectangle {
         property bool on: false
         width: Tokens.px(13)

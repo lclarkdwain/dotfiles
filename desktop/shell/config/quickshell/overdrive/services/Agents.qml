@@ -4,12 +4,13 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.theme
 
 Singleton {
     id: root
 
     property bool open: false
-    // "accounts", "add" or "project:" and its path
+    // "accounts", "add", "new", "project:" and its path, or "task:" and its id
     property string page: "accounts"
 
     // what `agent list` says: { accounts, folders, projects, uses }
@@ -23,11 +24,22 @@ Singleton {
         path: p.path, name: p.path.split("/").pop(), account: (config.uses || {})[p.path] || p.account || "", disposable: p.disposable || []
     }))
 
+    function taskPage(t: var): var {
+        return { id: "task:" + t.id, file: "AgentTaskPage", name: Redact.mask(t.title.toUpperCase()), label: Redact.mask(t.title), status: Tasks.say(t), tone: Tasks.tone(t),
+            sub: Redact.mask(t.repo.split("/").pop() + " / " + t.id), words: Redact.active ? "" : t.goal };
+    }
+    // a task's place in the list: with the ones that need the user, else under its project; a closed one only while it is open here
+    readonly property string closedOne: Tasks.list.some(t => t.closed && "task:" + t.id === page) ? page : ""
+    readonly property var calm: Tasks.list.filter(t => t.closed ? "task:" + t.id === closedOne : !t.needs_you)
+
     readonly property var groups: [
-        { name: "PROJECTS", pages: projects.map((p, i) => ({
+        { name: "", pages: projects.length ? [{ id: "new", file: "AgentNewPage", name: "NEW TASK", code: "+", sub: "", words: "start bot builder" }] : [] },
+        { name: "NEEDS YOU", tone: Theme.head, pages: Tasks.waiting.map(taskPage) },
+        { name: "PROJECTS", pages: projects.reduce((all, p, i) => all.concat([{
             id: "project:" + p.path, file: "AgentProjectPage", name: Redact.mask(p.name.toUpperCase()), code: String(i + 1).padStart(2, "0"),
             note: p.account.toUpperCase() || "NO ACCOUNT", sub: "project / " + (p.account || "no") + " account"
-        })) },
+        }, ...calm.filter(t => t.project === p.path).map(taskPage)]), []) },
+        { name: "OTHER TASKS", pages: calm.filter(t => !projects.some(p => p.path === t.project)).map(taskPage) },
         { name: "SETUP", pages: [
             { id: "accounts", file: "AgentAccountsPage", name: "AGENT ACCOUNTS", sub: "", words: "claude login folder work personal" },
             { id: "add", file: "AgentAddPage", name: "ADD PROJECT", sub: "", words: "new repository folder" }
@@ -40,6 +52,7 @@ Singleton {
         if (id)
             page = id;
         load();
+        Tasks.load(true);
         open = true;
         Panels.open = "";
     }
@@ -84,13 +97,27 @@ Singleton {
                 } else {
                     root.error = root.errorsOf(env);
                 }
-                if (root.next !== "") {
+                if (root.next !== "" && !root.next.startsWith("task:")) {
                     root.page = root.next;
                     root.next = "";
                 }
-                if (root.config && root.index < 0)
-                    root.page = "accounts";
+                root.settle();
             }
+        }
+    }
+    // a page that is gone
+    function settle(): void {
+        if (config && Tasks.known && next === "" && index < 0)
+            page = "accounts";
+    }
+    Connections {
+        target: Tasks
+        function onListChanged() {
+            if (root.next.startsWith("task:") && Tasks.find(root.next.slice(5))) {
+                root.page = root.next;
+                root.next = "";
+            }
+            Qt.callLater(root.settle);
         }
     }
 
@@ -230,8 +257,15 @@ Singleton {
     }
 
     // ---- terminals
-    function claude(account: string): void {
-        Jobs.openApart("Claude", [...Config.terminal, "overdrive", "agent", "run", "--mark", "--account", account, "claude"]);
+    function claude(account: string, folder: string): void {
+        Jobs.openApart("Claude", [...Config.terminal, "env", "-C", folder || Quickshell.env("HOME"), "overdrive", "agent", "run", "--mark", "--account", account, "claude"]);
+    }
+    function ago(iso: string): string {
+        const h = (Date.now() - Date.parse(iso)) / 3600000;
+        if (!(h < 24 * 365 * 20))
+            return "";
+        const [n, unit] = h < 1 ? [h * 60, "MIN"] : h < 24 ? [h, "HOUR"] : h < 24 * 14 ? [h / 24, "DAY"] : [h / 24 / 7, "WEEK"];
+        return n < 1 ? "JUST NOW" : Math.floor(n) + " " + unit + (unit === "MIN" || Math.floor(n) === 1 ? "" : "S");
     }
     function project(path: string): var {
         return { name: path.split("/").pop(), path: path.replace(/^~(?=\/|$)/, Quickshell.env("HOME")) };

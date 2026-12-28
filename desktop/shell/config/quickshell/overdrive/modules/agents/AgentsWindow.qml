@@ -1,4 +1,4 @@
-// Agents window: accounts for coding agents, projects and their worktrees, shaped like Settings
+// Agents window: tasks for coding agents, their projects, worktrees and accounts, shaped like Settings
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -11,6 +11,7 @@ Scope {
     IpcHandler {
         target: "agents"
         function toggle(): void { Agents.toggle(); }
+        function show(page: string): void { Agents.show(page); }
     }
 
     LazyLoader {

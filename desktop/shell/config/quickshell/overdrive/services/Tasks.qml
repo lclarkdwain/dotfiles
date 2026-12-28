@@ -1,0 +1,201 @@
+pragma Singleton
+// The tasks bots work on (ADR 0026). Reads and writes only through `overdrive agent task`; loaded with the
+// shell, as the bar and the notifications say when one needs the user.
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.theme
+
+Singleton {
+    id: root
+
+    // newest first, finished ones too
+    property var list: []
+    property bool known: false
+    property string error: ""
+    readonly property var open: list.filter(t => !t.closed)
+    readonly property var waiting: open.filter(t => t.needs_you)
+    // no signal tells how these end when a session dies or a question is answered
+    readonly property bool moving: open.some(t => ["starting", "working", "needs permission", "can't tell"].includes(t.state))
+
+    // the NEW TASK form, kept while the window is closed
+    property string goal: ""
+    property string project: ""
+    property string worktree: ""
+
+    function find(id: string): var {
+        return list.find(t => t.id === id) ?? null;
+    }
+    function say(t: var): string {
+        return ({
+            "working": "BUILDER WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
+            "done": "BUILDER DONE", "plan ready": "PLAN READY", "wants a reviewer": "WANTS A REVIEWER", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
+            "chat gone": "ITS CHAT IS GONE", "pull request": "PULL REQUEST #" + t.pull_request, "pull request closed": "PULL REQUEST CLOSED"
+        })[t.state] ?? t.state.toUpperCase();
+    }
+    function tone(t: var): color {
+        return t.needs_you ? Theme.head : ["working", "starting", "pull request"].includes(t.state) ? Theme.accent : Theme.muted;
+    }
+
+    // ---- reading
+    property string raw: ""
+    property bool again: false
+    function load(prs: bool): void {
+        if (listP.running) {
+            again = true;
+            return;
+        }
+        listP.command = ["overdrive", "--json", "agent", "task", "list", "--all", ...(prs ? ["--pr"] : [])];
+        listP.running = true;
+    }
+
+    Process {
+        id: listP
+        stdout: StdioCollector { onStreamFinished: root.took(text) }
+        onRunningChanged: if (!running && root.again) {
+            root.again = false;
+            Qt.callLater(() => root.load(false));
+        }
+    }
+
+    function took(text: string): void {
+        const env = Agents.parse(text);
+        if (!env || env.exit !== 0) {
+            error = Agents.errorsOf(env);
+            return;
+        }
+        error = Agents.notes(env, "warning").join("\n");
+        // the same answer again must not rebuild the lists under the user's hands
+        const now = JSON.stringify(env.data);
+        if (now === raw && known)
+            return;
+        const key = t => t.state + t.since, before = {};
+        for (const t of list)
+            before[t.id] = key(t);
+        const news = known ? env.data.filter(t => t.needs_you && before[t.id] !== key(t)) : [];
+        raw = now;
+        list = env.data.sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+        known = true;
+        for (const t of news)
+            if (!(Agents.open && Agents.page === "task:" + t.id))
+                Quickshell.execDetached(["sh", "-c", '[ "$(notify-send -a overdrive -A open=Open -- "$1" "$2")" = open ] && exec qs -c overdrive ipc call agents show "task:$3"', "sh",
+                    t.title, say(t).charAt(0) + say(t).slice(1).toLowerCase(), t.id]);
+    }
+
+    // written by every change to a task and by the bots' hooks
+    FileView {
+        path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/overdrive/tasks.changed"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: {
+            reload();
+            root.load(false);
+            settle.restart();
+        }
+    }
+    // a hook runs while its session still counts as busy
+    Timer { id: settle; interval: 3000; onTriggered: root.load(false) }
+    Timer { interval: Agents.open ? 10000 : 30000; repeat: true; running: root.moving; onTriggered: root.load(false) }
+    Timer { interval: 600000; repeat: true; running: root.open.some(t => t.state === "pull request"); onTriggered: root.load(true) }
+    Component.onCompleted: load(false)
+
+    // ---- one task's changes, by id
+    property var details: ({})
+    function inspect(id: string): void {
+        if (showP.running) {
+            showP.next = id;
+            return;
+        }
+        showP.ident = id;
+        showP.command = ["overdrive", "--json", "agent", "task", "show", id];
+        showP.running = true;
+    }
+    Process {
+        id: showP
+        property string ident: ""
+        property string next: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const env = Agents.parse(text);
+                if (env && env.exit === 0)
+                    root.details = Object.assign({}, root.details, { [showP.ident]: env.data });
+            }
+        }
+        onRunningChanged: if (!running && next !== "") {
+            const id = next;
+            next = "";
+            Qt.callLater(() => root.inspect(id));
+        }
+    }
+
+    // ---- changes. What runs per task, "new" for one that has no name yet
+    property var busy: ({})
+    // how the last one ended: { text, bad }
+    property var ended: ({})
+
+    function set(map: string, key: string, value: var): void {
+        const m = Object.assign({}, root[map]);
+        if (value === null)
+            delete m[key];
+        else
+            m[key] = value;
+        root[map] = m;
+    }
+    // in a scope of its own: Claude Code's background service may start here, and has to outlive the shell
+    function run(key: string, what: string, args: var): void {
+        if (busy[key])
+            return;
+        set("ended", key, null);
+        set("busy", key, what);
+        action.createObject(root, { key: key, command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "overdrive", "--json", "--yes", "agent", "task", ...args] }).running = true;
+    }
+    function start(): void {
+        run("new", "Starting", ["new", ...(worktree ? ["--worktree", worktree] : ["--project", project]), "--", goal]);
+    }
+    function chat(id: string): void {
+        Jobs.openApart("the chat", [...Config.terminal, "overdrive", "agent", "task", "chat", "--mark", id]);
+    }
+
+    Component {
+        id: action
+        Process {
+            id: proc
+            property string key: ""
+            property string text: ""
+            stdout: SplitParser {
+                onRead: line => {
+                    proc.text += line + "\n";
+                    const l = Agents.parse(line);
+                    if (l?.event === "created") {
+                        // it has a page of its own now, and the form is free for the next
+                        root.set("busy", proc.key, null);
+                        root.set("busy", l.message, "Starting");
+                        proc.key = l.message;
+                        root.goal = "";
+                        root.worktree = "";
+                        if (Agents.page === "new" && root.find(l.message))
+                            Agents.page = "task:" + l.message;
+                        else if (Agents.page === "new")
+                            Agents.next = "task:" + l.message;
+                        root.load(false);
+                    } else if (l?.event) {
+                        root.set("busy", proc.key, l.message);
+                    }
+                }
+            }
+            onRunningChanged: {
+                if (running)
+                    return;
+                // over several lines, unless it told its progress
+                const result = Agents.parse(text), bad = result?.exit !== 0;
+                root.set("busy", key, null);
+                // a step that failed is told by the task itself
+                if (bad ? !(result?.data?.problem) : true)
+                    root.set("ended", key, { text: bad ? Agents.errorsOf(result) : ["Done", ...Agents.notes(result, "warning")].join("\n"), bad: bad });
+                root.load(false);
+                root.inspect(key);
+                destroy();
+            }
+        }
+    }
+}

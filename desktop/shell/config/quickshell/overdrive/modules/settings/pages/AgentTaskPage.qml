@@ -1,0 +1,242 @@
+// One task: how its builder is doing, what changed, and the ways to finish it
+import QtQuick
+import qs.components
+import qs.services
+import qs.theme
+import ".."
+
+Page {
+    id: root
+
+    readonly property string ident: Agents.page.replace(/^task:/, "")
+    readonly property var task: Tasks.find(ident)
+    readonly property string state_: task?.state ?? ""
+    readonly property bool closed: !!task?.closed
+    readonly property var detail: Tasks.details[ident] ?? null
+    readonly property string busy: Tasks.busy[ident] ?? ""
+    readonly property var files: detail?.files ?? []
+    readonly property var loose: closed ? [] : detail?.uncommitted ?? []
+    // what the forms below ask: "pr", "finish", "discard"
+    property string form: ""
+
+    readonly property bool started: task !== null && !["starting", "not started"].includes(state_)
+    readonly property bool talking: ["working", "needs permission", "starting", "can't tell"].includes(state_)
+    readonly property bool hasPR: (task?.pull_request ?? 0) > 0 && state_ !== "pull request closed"
+    readonly property bool canPropose: started && !closed && !talking && !hasPR && (detail?.commits.length ?? 0) > 0 && loose.length === 0
+
+    loading: busy !== "" || detail === null
+    toast: Tasks.ended[ident]?.text ?? Tasks.error
+    toastBad: Tasks.ended[ident]?.bad ?? true
+    inForm: form !== ""
+    leaveText: "GO BACK"
+    function leaveForm() { form = ""; }
+
+    // the changes follow the builder
+    readonly property string moment: state_ + (task?.since ?? "")
+    onMomentChanged: if (task) Tasks.inspect(ident)
+    Component.onDestruction: Tasks.set("ended", ident, null)
+
+    function act(what, args) {
+        form = "";
+        contentY = -topMargin;
+        Tasks.run(ident, what, args);
+    }
+    function sum(key) {
+        return files.reduce((n, f) => n + Math.max(0, f[key]), 0);
+    }
+    function many(n, what) {
+        return n + " " + what + (n === 1 ? "" : "S");
+    }
+
+    readonly property string meaning: ({
+        "starting": "Its worktree is being made and set up. A big project takes a minute or more.",
+        "working": "You can watch it, or tell it something, in its chat.",
+        "needs permission": "It wants to do something and asks you first. Answer in its chat.",
+        "question": "It cannot go on without an answer. Give it in its chat.",
+        "stopped": "It stopped without saying why. Its chat shows how far it got.",
+        "interrupted": "It was in the middle of something: the computer restarted, or it was stopped. Open its chat and tell it to go on.",
+        "chat gone": "Its chat was removed. The work is still here, and a new builder can go on with it.",
+        "can't tell": "Claude Code did not say how it is doing.",
+        "not started": root.task?.untrusted ? "Claude Code has to be let into this project once. Open it, answer its question and leave with /exit. New tasks then start by themselves."
+            : root.task?.problem ? "" : "It was cut off before the builder started.",
+        "wants a reviewer": "It would like somebody to look at this. Bots cannot do that yet, so it is up to you.",
+        "merged": "Its work is in the main branch. Put the task away, and its worktree can be removed.",
+        "pull request": "Its pull request is open. The task stays until that is merged or closed.",
+        "pull request closed": "Its pull request was closed without merging.",
+        "finished": "You put it away.", "discarded": "You discarded it. Anything it had done is on its branch."
+    })[state_] ?? ""
+
+    // ---- the builder
+    SettingsSection {
+        visible: root.task !== null && !root.inForm
+        sign: root.task ? Tasks.tone(root.task) : Theme.accent
+        title: root.task ? Tasks.say(root.task) : ""
+        headerRight: Txt { role: "caption"; text: (root.task?.account ?? "").toUpperCase() + (root.task?.since ? "   " + Agents.ago(root.task.since) : "") }
+
+        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; text: root.busy ? root.busy + "…" : root.meaning }
+        Txt {
+            visible: text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: Theme.warn
+            text: root.busy || root.task?.untrusted ? "" : Redact.mask(root.task?.problem ?? "")
+        }
+        Txt {
+            visible: text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: Theme.bright
+            text: ["working", "starting"].includes(root.state_) ? "" : Redact.mask(root.task?.message ?? "")
+        }
+
+        Flow {
+            visible: !root.closed && root.busy === ""
+            width: parent.width
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button {
+                visible: root.state_ === "not started" && !!root.task?.untrusted
+                text: "OPEN CLAUDE THERE"
+                primary: true
+                onClicked: Agents.claude(root.task.account, root.task.repo)
+            }
+            Button {
+                visible: ["not started", "chat gone"].includes(root.state_)
+                text: root.state_ === "chat gone" ? "START A NEW BUILDER" : "TRY AGAIN"
+                primary: !root.task?.untrusted
+                onClicked: root.act("Starting", ["retry", root.ident])
+            }
+            Button {
+                visible: root.started && root.state_ !== "chat gone"
+                text: "OPEN CHAT"
+                primary: root.task?.needs_you === true && !root.canPropose && root.state_ !== "merged"
+                onClicked: Tasks.chat(root.ident)
+            }
+            Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: true; onClicked: root.form = "pr" }
+            Button { visible: !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request"; onClicked: Qt.openUrlExternally(root.task.url) }
+            Button {
+                visible: root.started && root.state_ !== "working"
+                text: "PUT AWAY" + (root.state_ === "merged" ? "" : "…")
+                primary: root.state_ === "merged"
+                onClicked: root.state_ === "merged" ? root.act("Putting it away", ["finish", root.ident]) : root.form = "finish"
+            }
+            Button { visible: root.state_ !== "starting"; text: "DISCARD…"; danger: true; enabled: root.detail !== null; onClicked: root.form = "discard" }
+        }
+    }
+
+    // ---- what changed
+    SettingsSection {
+        visible: root.started && !root.inForm && root.detail !== null
+        title: "CHANGES"
+        headerRight: Row {
+            spacing: Tokens.s5
+            Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.files.length ? root.many(root.files.length, "FILE") + "   +" + root.sum("added") + "  −" + root.sum("removed") : "" }
+            Button {
+                visible: root.files.length > 0
+                text: "VIEW CHANGES"
+                onClicked: Jobs.openApart("the changes", [...Config.terminal, "git", "-C", root.task.repo, "-c", "core.pager=less -R", "diff", root.task.from, "refs/heads/" + root.task.branch])
+            }
+        }
+        Txt { visible: root.files.length === 0 && root.loose.length === 0; text: "Nothing yet." }
+        Txt {
+            visible: root.loose.length > 0
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: Theme.warn
+            text: "Not committed yet: " + Redact.mask(root.loose.slice(0, 5).map(l => l.slice(3)).join(", ")) + (root.loose.length > 5 ? " and " + (root.loose.length - 5) + " more" : "")
+                + (root.talking ? "" : ". Ask the builder to commit before a pull request.")
+        }
+        Txt {
+            visible: !!root.detail?.main_moved
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: Theme.warn
+            text: "The branch " + (root.task?.base ?? "") + " has commits here that are not on the remote and were not there when this task started. Check that they are yours."
+        }
+        Repeater {
+            model: root.files.slice(0, 15)
+            Item {
+                required property var modelData
+                width: parent.width
+                height: Tokens.px(22)
+                Txt { width: parent.width - counts.width - Tokens.s5; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; text: Redact.mask(modelData.path) }
+                Txt { id: counts; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: modelData.added < 0 ? "BINARY" : "+" + modelData.added + "  −" + modelData.removed }
+            }
+        }
+        Txt { visible: root.files.length > 15; role: "caption"; text: "AND " + (root.files.length - 15) + " MORE" }
+    }
+
+    SettingsSection {
+        visible: root.task !== null && !root.inForm
+        title: "THE TASK"
+        headerRight: Row {
+            visible: !root.closed && root.started
+            spacing: Tokens.s3
+            Button { text: "TERMINAL"; onClicked: Projects.terminal(Agents.project(root.task.worktree)) }
+            Button { text: "EDITOR"; onClicked: Projects.edit(Agents.project(root.task.worktree)) }
+        }
+        Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(root.task?.goal ?? "") }
+        Txt { width: parent.width; role: "caption"; text: "BRANCH  " + Redact.mask(root.task?.branch ?? "") }
+        Txt { visible: !root.closed; width: parent.width; elide: Text.ElideMiddle; role: "caption"; text: "FOLDER  " + Redact.mask(root.task?.worktree ?? "") }
+    }
+
+    // ---- the pull request, read before it is sent
+    SettingsSection {
+        visible: root.form === "pr"
+        title: "OPEN A PULL REQUEST"
+        onVisibleChanged: if (visible) {
+            prTitle.text = root.task.title;
+            prText.text = root.task.goal + (root.task.message ? "\n\n" + root.task.message : "");
+        }
+        Txt { width: parent.width; wrapMode: Text.Wrap; text: "Everybody who can see the project can read this. It starts as your words and the builder's last message." }
+        Txt { role: "label"; text: "TITLE" }
+        Field { id: prTitle; width: parent.width; secret: true }
+        Txt { role: "label"; text: "TEXT" }
+        Area { id: prText; width: parent.width; lines: 8; secret: true }
+        Repeater {
+            model: ["Pushes the branch " + (root.task?.branch ?? "") + ", then opens a pull request into " + (root.task?.base ?? ""), root.many(root.detail?.commits.length ?? 0, "commit").toLowerCase() + ", " + root.many(root.files.length, "file").toLowerCase(), "Nothing is merged here"]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+        }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button {
+                text: "OPEN PULL REQUEST"
+                primary: true
+                enabled: root.canPropose && prTitle.text.trim() !== "" && prText.text.trim() !== ""
+                onClicked: root.act("Opening the pull request", ["pr", root.ident, "--title", prTitle.text.trim(), "--body", prText.text.trim()])
+            }
+            Button { text: "GO BACK"; onClicked: root.form = "" }
+        }
+    }
+
+    SettingsSection {
+        visible: root.form === "finish" || root.form === "discard"
+        sign: Theme.head
+        title: root.form === "discard" ? "DISCARD THIS TASK?" : "PUT IT AWAY?"
+        Repeater {
+            model: root.form === "" ? [] : [
+                "Its builder is stopped",
+                ...(root.form === "finish" ? ["Its work is not merged by a pull request", "The worktree and the branch stay"]
+                    : root.task.adopted ? ["The worktree was there before the task, so it stays as it is"]
+                    : [
+                        "The folder goes, with everything git ignores in it",
+                        ...(root.loose.length ? [root.many(root.loose.length, "file").toLowerCase() + " not committed: saved on the branch first"] : []),
+                        ...(root.files.length || root.loose.length ? ["The branch " + root.task.branch + " stays, with the work on it"] : ["It changed nothing, so nothing is lost"])
+                    ]),
+                ...(root.state_ === "pull request" ? ["The pull request stays open"] : [])
+            ]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+        }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: "GO BACK"; primary: true; onClicked: root.form = "" }
+            Button {
+                text: root.form === "discard" ? "DISCARD" : "PUT AWAY"
+                danger: true
+                onClicked: root.form === "discard" ? root.act("Discarding it", ["discard", root.ident]) : root.act("Putting it away", ["finish", root.ident])
+            }
+        }
+    }
+}

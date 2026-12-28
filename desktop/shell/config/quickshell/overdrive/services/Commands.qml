@@ -86,7 +86,7 @@ Singleton {
             state: () => "", run: () => Panels.openSettings() },
         { id: "system", name: "Overdrive", sub: "Open the Overdrive window: modules, updates, services", words: "system modules updates", group: "SETTINGS", glyph: "\u{f0493}",
             state: () => "", run: () => Panels.openSystem() },
-        { id: "agents", name: "Agents", sub: "Accounts for coding agents, projects and worktrees", words: "claude worktrees projects accounts", group: "SETTINGS", glyph: "\u{f06a9}",
+        { id: "agents", name: "Agents", sub: "Tasks for coding agents, projects, worktrees and accounts", words: "claude tasks bots worktrees projects accounts", group: "SETTINGS", glyph: "\u{f06a9}",
             state: () => "", run: () => Agents.show("") }
     ]
 

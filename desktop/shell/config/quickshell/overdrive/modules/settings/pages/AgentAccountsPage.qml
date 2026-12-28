@@ -46,7 +46,7 @@ Page {
                         color: row.it.color || "transparent"
                     }
                     Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.count(row.folders, "FOLDER") + "  ·  " + root.count(row.projects, "PROJECT") }
-                    Button { text: "OPEN CLAUDE"; enabled: !!row.it.claude; onClicked: Agents.claude(row.modelData) }
+                    Button { text: "OPEN CLAUDE"; enabled: !!row.it.claude; onClicked: Agents.claude(row.modelData, "") }
                     Button {
                         visible: row.folders + row.projects === 0
                         text: "FORGET"
