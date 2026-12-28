@@ -283,7 +283,7 @@ func TestTaskMergeCheck(t *testing.T) {
 			os.WriteFile(filepath.Join(outside, "a"), []byte("not the project's"), 0o644)
 			for _, to := range []string{"ln -s '" + outside + "' dir", "echo x > dir"} {
 				check("rm -r dir one; " + to + "; mkdir one; echo x > one/x; echo new > junk; exit 1")
-				if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); strings.Contains(out, "could not all be moved") {
+				if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); strings.Contains(out, "could not all be taken back") {
 					t.Error(out)
 				}
 				clean()
@@ -486,7 +486,7 @@ func mergeCheckSubmodule(t *testing.T, ignore string) {
 			b.do(ExitOK, "project", "check", b.api, "test -e sub/second || echo old; "+does+"; exit 1")
 			for range 2 {
 				out := b.do(ExitFailed, "task", "merge", "one", "--yes")
-				if !strings.Contains(out, "do not pass") || strings.Contains(out, "old\n") || strings.Contains(out, "could not all be moved") {
+				if !strings.Contains(out, "do not pass") || strings.Contains(out, "old\n") || strings.Contains(out, "could not all be taken back") {
 					t.Errorf("%s: %s", does, out)
 				}
 				clean()
@@ -502,7 +502,7 @@ func mergeCheckSubmodule(t *testing.T, ignore string) {
 		for _, does := range []string{"rm -r sub", "git -C sub checkout -q HEAD^", "git -C sub checkout -q HEAD^; git add -f sub"} {
 			b.do(ExitOK, "project", "check", b.api, "test -e sub/second || echo old; "+does+"; exit 1")
 			for range 2 {
-				if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); strings.Contains(out, "old\n") || strings.Contains(out, "could not all be moved") {
+				if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); strings.Contains(out, "old\n") || strings.Contains(out, "could not all be taken back") {
 					t.Errorf("%s: %s", does, out)
 				}
 				clean()
@@ -535,6 +535,33 @@ func mergeCheckSubmodule(t *testing.T, ignore string) {
 			b.git("-C", b.api, "push", "-q", "origin", "main")
 		}
 		b.git("-C", at, "commit", "-q", "--allow-empty", "-m", "more")
+		if moves {
+			for _, on := range []string{"mine", ""} {
+				if on == "" {
+					b.git("-C", sub, "checkout", "-q", "--detach")
+				}
+				for _, does := range []string{"rm -r sub", "rm -r sub; mkdir sub", "git -C sub checkout -q HEAD^"} {
+					b.do(ExitOK, "project", "check", b.api, "test -e sub/mine || echo lost; "+does+"; exit 1")
+					for range 2 {
+						out := b.do(ExitFailed, "task", "merge", "one", "--yes")
+						if strings.Contains(out, "lost\n") || strings.Contains(out, "could not all be taken back") {
+							t.Errorf("%s: %s", does, out)
+						}
+						if b.git("-C", sub, "rev-parse", "HEAD") != mine || b.git("-C", sub, "branch", "--show-current") != on {
+							t.Errorf("%s: not put back on %q", does, on)
+						}
+					}
+				}
+			}
+			b.git("-C", sub, "checkout", "-q", "mine")
+			// a commit on its branch may be the owner's
+			b.do(ExitOK, "project", "check", b.api, "git -C sub -c user.name=t -c user.email=t@example.org commit -q --allow-empty -m new; exit 1")
+			if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); !strings.Contains(out, "the branch mine in the submodule sub is not at") || b.git("-C", sub, "rev-parse", "HEAD^") != mine {
+				t.Error("a commit in the submodule: " + out)
+			}
+			b.git("-C", sub, "reset", "-q", "--hard", mine)
+			b.do(ExitOK, "project", "check", b.api, "true")
+		}
 		out := b.do(ExitOK, "task", "merge", "one", "--yes")
 		if strings.Contains(out, "runs with sub at another commit") != moves {
 			t.Errorf("main moves it: %v: %s", moves, out)
