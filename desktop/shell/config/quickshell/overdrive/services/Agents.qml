@@ -27,14 +27,17 @@ Singleton {
         path: p.path, name: p.path.split("/").pop(), account: (config.uses || {})[p.path] || p.account || "", disposable: p.disposable || [], merge: p.merge === true, quiet: p.quiet === true
     }))
 
-    readonly property var quiet: Chats.list.filter(c => c.report && (!c.away || "chat:" + c.id === page))
+    // the work that is open here, or whose task is
+    readonly property string within: page.startsWith("chat:") ? page.slice(5) : page.startsWith("task:") ? (Tasks.find(page.slice(5))?.chat ?? "") : ""
+    readonly property var quiet: Chats.list.filter(c => c.report && (!c.away || c.id === within))
 
     function taskPage(t: var): var {
         return { id: "task:" + t.id, file: "AgentTaskPage", name: Redact.mask(t.title.toUpperCase()), label: Redact.mask(t.title), status: Tasks.say(t), tone: Tasks.tone(t),
             sub: Redact.mask(t.repo.split("/").pop() + " / " + t.id), words: Redact.active ? "" : t.goal };
     }
-    // a task's place in the list is under its project; a closed one or a work's only while it is open here
-    readonly property var calm: Tasks.list.filter(t => t.closed || t.work ? "task:" + t.id === page : true)
+    // an old task's place in the list is under its project, a closed one's only while it is open here. A work's own are
+    // under the work; one whose work is gone is not lost
+    readonly property var calm: Tasks.list.filter(t => t.work && quiet.some(c => c.id === t.chat) ? false : t.closed || t.work ? "task:" + t.id === page : true)
 
     // pages of what needs the user
     readonly property var needing: [...Chats.needing.map(c => "chat:" + c.id), ...Tasks.waiting.map(t => "task:" + t.id)]
@@ -42,6 +45,11 @@ Singleton {
     function workPage(c: var): var {
         return { id: "chat:" + c.id, file: "AgentWorkPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: c.away ? "PUT AWAY" : Chats.say(c), tone: c.needs_you ? Theme.head : Chats.moves(c) ? Theme.accent : Theme.muted,
             sub: Redact.mask(c.repo.split("/").pop()), words: Redact.active ? "" : c.asked ?? "" };
+    }
+    // a work, and under the open one the tasks that still matter
+    function workPages(all: var, c: var): var {
+        const own = c.id !== within ? [] : (c.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work && (!t.closed || "task:" + t.id === page));
+        return [...all, workPage(c), ...own.map(t => Object.assign(taskPage(t), { under: true }))];
     }
     function chatPage(c: var): var {
         if (c.report)
@@ -59,8 +67,8 @@ Singleton {
         { name: "PROJECTS", pages: projects.reduce((all, p, i) => all.concat([{
             id: "project:" + p.path, file: "AgentProjectPage", name: Redact.mask(p.name.toUpperCase()), code: String(i + 1).padStart(2, "0"),
             note: p.account.toUpperCase() || "NO ACCOUNT", sub: "project / " + (p.account || "no") + " account"
-        }, ...quiet.filter(c => c.project === p.path).map(workPage), ...calm.filter(t => t.project === p.path).map(taskPage)]), []) },
-        { name: "OTHER WORK", pages: quiet.filter(c => !projects.some(p => p.path === c.project)).map(workPage) },
+        }, ...quiet.filter(c => c.project === p.path).reduce(workPages, []), ...calm.filter(t => t.project === p.path).map(taskPage)]), []) },
+        { name: "OTHER WORK", pages: quiet.filter(c => !projects.some(p => p.path === c.project)).reduce(workPages, []) },
         { name: "OTHER TASKS", pages: calm.filter(t => !projects.some(p => p.path === t.project)).map(taskPage) },
         { name: "CHATS", pages: Chats.list.filter(c => !c.report && (!c.away || "chat:" + c.id === page)).map(chatPage) },
         { name: "SETUP", pages: [

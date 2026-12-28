@@ -15,7 +15,7 @@ FocusScope {
     property bool shown: true
     // the window's page groups, the current page's index, and how it is labelled. Pages that share a file have
     // an id; one with a code is drawn as a blueprint row, with its note on the right; one with a status, such as a
-    // task, has it under its label, in its tone. A group can have a tone too
+    // task, has it under its label, in its tone; one with under belongs to the page above it. A group can have a tone too
     property var groups: SettingsPages.groups
     property int current: Panels.settingsPage
     property string heading: "// SETTINGS"
@@ -315,6 +315,7 @@ FocusScope {
                                 sub: modelData.status ?? ""
                                 tone: modelData.tone ?? Theme.muted
                                 inset: modelData.status !== undefined
+                                under: modelData.under === true
                                 code: modelData.code ?? ""
                                 note: modelData.note ?? ""
                                 active: root.current === pageIndex
@@ -417,8 +418,10 @@ FocusScope {
         property color tone: Theme.muted
         // under a blueprint row, in line with its text
         property bool inset: false
+        // under a row like that, smaller and joined to it
+        property bool under: false
         width: parent ? parent.width : 0
-        height: sub || code ? Tokens.px(40) : Tokens.px(30)
+        height: under ? Tokens.px(35) : sub || code ? Tokens.px(40) : Tokens.px(30)
         navigable: true
 
         Rectangle {
@@ -431,6 +434,13 @@ FocusScope {
             width: 2
             height: parent.height
             color: Theme.accent
+        }
+        Loader {
+            active: row.under
+            sourceComponent: Item {
+                Rectangle { x: Tokens.px(44); y: -Tokens.s2; width: 1; height: row.height * 0.5 + 2 * Tokens.s2; color: Qt.alpha(Theme.muted, 0.6) }
+                Rectangle { x: Tokens.px(44) - Tokens.s1; y: row.height * 0.5; width: Tokens.px(10); height: 1; color: Theme.muted }
+            }
         }
         // hairlines that cross and run past each other, as SettingsSection draws them
         Loader {
@@ -456,7 +466,7 @@ FocusScope {
             text: row.note
         }
         Column {
-            x: row.code || row.inset ? Tokens.px(40) : Tokens.s5
+            x: row.under ? Tokens.px(60) : row.code || row.inset ? Tokens.px(40) : Tokens.s5
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: row.code ? Tokens.s2 : 0
             width: parent.width - x - Tokens.s3 - (row.note ? noteText.width + Tokens.s4 : 0)
@@ -464,8 +474,9 @@ FocusScope {
                 width: parent.width
                 elide: Text.ElideRight
                 role: "body"
-                font.bold: true
-                font.letterSpacing: 1
+                font.bold: !row.under
+                font.letterSpacing: row.under ? 0 : 1
+                font.pixelSize: row.under ? Tokens.small : Tokens.body
                 color: row.active ? Theme.bright : Theme.fg
                 text: row.text
             }
