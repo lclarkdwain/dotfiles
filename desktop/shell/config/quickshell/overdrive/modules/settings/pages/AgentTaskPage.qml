@@ -15,11 +15,11 @@ Page {
     readonly property var detail: Tasks.details[ident] ?? null
     readonly property string busy: Tasks.busy[ident] ?? ""
     readonly property var files: detail?.files ?? []
+    // "hash subject", newest first
+    readonly property var commits: detail?.commits ?? []
     readonly property var loose: closed ? [] : detail?.uncommitted ?? []
     // what the forms below ask: "bot", "pr", "merge", "undo", "finish", "discard"
     property string form: ""
-    // CHANGES lists every file, not only the first 15
-    property bool allFiles: false
 
     readonly property bool cleanable: form === "finish" && state_ === "merged" && !task.adopted
     readonly property bool started: task !== null && !["starting", "not started"].includes(state_)
@@ -229,7 +229,7 @@ Page {
 
     // ---- what changed
     SettingsSection {
-        visible: root.started && !root.inForm && root.detail !== null && !(root.closed && root.files.length === 0)
+        visible: root.started && !root.inForm && root.detail !== null && !(root.closed && root.files.length === 0 && root.commits.length === 0)
         title: "CHANGES"
         headerRight: Row {
             spacing: Tokens.s5
@@ -240,7 +240,7 @@ Page {
                 onClicked: Jobs.openApart("the changes", [...Config.agentTerminal, "git", "-C", root.task.repo, "-c", "core.pager=less -R", "diff", root.detail.since_commit || root.task.from, "refs/heads/" + root.task.branch])
             }
         }
-        Txt { visible: root.files.length === 0 && root.loose.length === 0; text: "Nothing yet." }
+        Txt { visible: root.files.length === 0 && root.commits.length === 0 && root.loose.length === 0; text: "Nothing yet." }
         Txt {
             visible: root.loose.length > 0
             width: parent.width
@@ -256,8 +256,22 @@ Page {
             color: Theme.warn
             text: "The branch " + (root.task?.base ?? "") + " has commits here that are not on the remote and were not there when this task started. Check that they are yours."
         }
+        Txt { visible: root.commits.length > 0; role: "label"; text: "COMMITS" }
         Repeater {
-            model: root.allFiles ? root.files : root.files.slice(0, 15)
+            model: moreCommits.open ? root.commits : root.commits.slice(0, moreCommits.first)
+            Item {
+                required property string modelData
+                readonly property int cut: modelData.indexOf(" ")
+                width: parent.width
+                height: Tokens.px(22)
+                Txt { width: parent.width - hash.width - Tokens.s5; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: Redact.mask(modelData.slice(cut + 1)) }
+                Txt { id: hash; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: modelData.slice(0, cut) }
+            }
+        }
+        More { id: moreCommits; first: 5; total: root.commits.length }
+        Txt { visible: root.files.length > 0; topPadding: root.commits.length ? Tokens.s4 : 0; role: "label"; text: "FILES" }
+        Repeater {
+            model: moreFiles.open ? root.files : root.files.slice(0, moreFiles.first)
             Item {
                 required property var modelData
                 width: parent.width
@@ -266,24 +280,7 @@ Page {
                 Txt { id: counts; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: modelData.added < 0 ? "BINARY" : "+" + modelData.added + "  −" + modelData.removed }
             }
         }
-        ListRow {
-            id: more
-            // folding moves this row up, maybe out of sight: follow it once it has moved
-            property bool folding: false
-            visible: root.files.length > 15
-            width: parent.width
-            height: Tokens.px(24)
-            navigable: true
-            onClicked: {
-                folding = root.allFiles;
-                root.allFiles = !root.allFiles;
-            }
-            onYChanged: if (folding) {
-                folding = false;
-                KeyNav.show(more);
-            }
-            Txt { x: Tokens.s2; anchors.verticalCenter: parent.verticalCenter; role: "caption"; color: more.hovered ? Theme.bright : Theme.muted; text: root.allFiles ? "⌄ SHOW FEWER" : "› AND " + (root.files.length - 15) + " MORE" }
-        }
+        More { id: moreFiles; first: 15; total: root.files.length }
     }
 
     SettingsSection {
@@ -439,6 +436,28 @@ Page {
         }
     }
 
+    // under a list that shows its first rows only: opens the rest, and folds it again
+    component More: ListRow {
+        id: more
+        required property int first
+        required property int total
+        property bool open: false
+        // folding moves this row up, maybe out of sight: follow it once it has moved
+        property bool folding: false
+        visible: total > first
+        width: parent ? parent.width : 0
+        height: Tokens.px(24)
+        navigable: true
+        onClicked: {
+            folding = open;
+            open = !open;
+        }
+        onYChanged: if (folding) {
+            folding = false;
+            KeyNav.show(more);
+        }
+        Txt { x: Tokens.s2; anchors.verticalCenter: parent.verticalCenter; role: "caption"; color: more.hovered ? Theme.bright : Theme.muted; text: more.open ? "⌄ SHOW FEWER" : "› AND " + (more.total - more.first) + " MORE" }
+    }
     component Link: ListRow {
         id: link
         property string word
