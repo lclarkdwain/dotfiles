@@ -16,6 +16,7 @@ Page {
     toast: Tasks.ended["new"]?.text ?? ""
     toastBad: true
     Component.onCompleted: {
+        Agents.load();
         if (!project)
             Tasks.project = Agents.projects.length === 1 ? Agents.projects[0].path : "";
     }
@@ -94,6 +95,15 @@ Page {
             color: root.project && root.project.account === "" ? Theme.warn : Theme.muted
             text: !root.project ? "PICK ONE" : root.project.account === "" ? "THIS PROJECT HAS NO ACCOUNT YET. PICK ONE IN ITS SETTINGS"
                 : "CLAUDE ACCOUNT: " + root.project.account.toUpperCase() + (Tasks.worktree ? "" : "   ·   NEW WORKTREE AND BRANCH, FROM THE LATEST MAIN")
+        }
+        Txt {
+            readonly property var limits: Agents.limits(root.project?.account ?? "")
+            visible: text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            role: "caption"
+            color: limits.high ? Theme.warn : Theme.muted
+            text: limits.text
         }
     }
 

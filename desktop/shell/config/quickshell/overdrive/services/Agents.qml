@@ -295,6 +295,23 @@ Singleton {
         const [n, unit] = h < 1 ? [h * 60, "MIN"] : h < 24 ? [h, "HOUR"] : h < 24 * 14 ? [h / 24, "DAY"] : [h / 24 / 7, "WEEK"];
         return n < 1 ? "JUST NOW" : Math.floor(n) + " " + unit + (unit === "MIN" || Math.floor(n) === 1 ? "" : "S");
     }
+    // an account's Claude limits: { text, high }; no text for one without a Claude login
+    function limits(account: string): var {
+        clock.date;
+        if (!config?.accounts?.[account]?.claude)
+            return { text: "", high: false };
+        const l = config.limits?.[account], now = Date.now() / 1000;
+        const windows = [["5H", l?.five_hour], ["WEEK", l?.seven_day]].filter(w => w[1]);
+        if (windows.length === 0)
+            return { text: "LIMITS SHOW AFTER THE FIRST CHAT", high: false };
+        const left = s => s >= 2 * 86400 ? Math.floor(s / 86400) + "D" : (s >= 3600 ? Math.floor(s / 3600) + "H " : "") + Math.floor(s % 3600 / 60) + "M";
+        const seen = ago(new Date(Math.max(...windows.map(w => w[1].seen)) * 1000).toISOString());
+        return {
+            text: [...windows.map(([name, w]) => w.resets_at <= now ? name + " RESET SINCE" : name + " " + w.used + "% · RESETS IN " + left(w.resets_at - now)),
+                "SEEN " + seen + (seen === "JUST NOW" ? "" : " AGO")].join("   ·   "),
+            high: windows.some(([, w]) => w.resets_at > now && w.used >= 80)
+        };
+    }
     function project(path: string): var {
         return { name: path.split("/").pop(), path: path.replace(/^~(?=\/|$)/, Quickshell.env("HOME")) };
     }

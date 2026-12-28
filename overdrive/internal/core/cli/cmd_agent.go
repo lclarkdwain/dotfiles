@@ -12,29 +12,31 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"overdrive/internal/core/agent"
 	"overdrive/internal/core/fsops"
 )
 
 func init() {
-	Register(Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, account, folder, project, worktree, task, settings)", Run: cmdAgent})
+	Register(Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, account, folder, project, worktree, task, settings, limits)", Run: cmdAgent})
 }
 
 func cmdAgent(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
 		"list": agentList, "which": agentWhich, "run": agentRun,
 		"account": agentAccount, "folder": agentFolder, "project": agentProject, "worktree": agentWorktree, "settings": agentSettings,
-		"task": agentTask, "hook": agentHook,
+		"task": agentTask, "hook": agentHook, "limits": agentLimits,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent", args, "list", "which", "run", "account", "folder", "project", "worktree", "task", "settings")
+	return UnknownSub(env, "agent", args, "list", "which", "run", "account", "folder", "project", "worktree", "task", "settings", "limits")
 }
 
 func (env *Env) agentPath() string {
@@ -171,9 +173,14 @@ func agentList(env *Env, args []string) int {
 	if len(c.Accounts) == 0 {
 		o.Printf("no accounts yet: overdrive agent account add NAME --claude DIR\n")
 	}
+	limits := map[string]agent.Limits{}
 	for _, n := range c.Names() {
 		a := c.Accounts[n]
 		o.Printf("%s  %s\n", o.paint(cyan, n), claudeOr(a))
+		if l := agent.ReadLimits(env.limitsDir(), n); l != (agent.Limits{}) {
+			limits[n] = l
+			o.Printf("  limits   %s\n", limitsLine(l, time.Now()))
+		}
 		for _, g := range a.Git {
 			o.Printf("  git      %s\n", g)
 		}
@@ -199,13 +206,98 @@ func agentList(env *Env, args []string) int {
 			uses[p.Path] = p.Account
 		}
 	}
-	return o.Finish(ExitOK, agentListData{c, uses})
+	return o.Finish(ExitOK, agentListData{c, uses, limits})
 }
 
 type agentListData struct {
 	*agent.Config
 	// Uses is the account of every project, also of those that follow their folder.
 	Uses map[string]string `json:"uses"`
+	// Limits has only the accounts whose limits were seen.
+	Limits map[string]agent.Limits `json:"limits"`
+}
+
+func (env *Env) limitsDir() string {
+	return filepath.Join(env.Roots.State, "overdrive", "agent-limits")
+}
+
+func limitsLine(l agent.Limits, now time.Time) string {
+	var parts []string
+	var seen int64
+	add := func(name string, w *agent.Window) {
+		if w == nil {
+			return
+		}
+		seen = max(seen, w.Seen)
+		if w.ResetsAt <= now.Unix() {
+			parts = append(parts, name+" reset since")
+			return
+		}
+		parts = append(parts, fmt.Sprintf("%s %d%%, resets %s", name, w.Used, time.Unix(w.ResetsAt, 0).Format("Jan 2 15:04")))
+	}
+	add("5h", l.FiveHour)
+	add("week", l.SevenDay)
+	return strings.Join(append(parts, "seen "+time.Unix(seen, 0).Format("Jan 2 15:04")), "; ")
+}
+
+// agentLimits saves what Claude Code told an account's status line about its limits.
+func agentLimits(env *Env, args []string) int {
+	fl := env.Flags("agent limits")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	usage := func() int {
+		return env.agentUsage(`limits save ACCOUNT FIVE_PCT FIVE_RESET WEEK_PCT WEEK_RESET (whole percent and epoch seconds, "" "" for a window that is missing)`)
+	}
+	if len(words) != 6 || words[0] != "save" {
+		return usage()
+	}
+	window := func(used, reset string) (*agent.Window, error) {
+		if used == "" && reset == "" {
+			return nil, nil
+		}
+		u, err := strconv.Atoi(used)
+		if err != nil {
+			return nil, err
+		}
+		r, err := strconv.ParseInt(reset, 10, 64)
+		return &agent.Window{Used: u, ResetsAt: r}, err
+	}
+	five, err := window(words[2], words[3])
+	week, err2 := window(words[4], words[5])
+	if err != nil || err2 != nil {
+		return usage()
+	}
+	o, name := env.Out, words[1]
+	fail := func(err error) int {
+		o.Note("error", "%v", err)
+		return o.Finish(ExitRefused, nil)
+	}
+	if err := env.sshWritable(); err != nil {
+		return env.RefuseOrFail(err)
+	}
+	c, err := env.agentConfig()
+	if err != nil {
+		return fail(err)
+	}
+	if _, ok := c.Accounts[name]; !ok {
+		return fail(fmt.Errorf("no account named %q", name))
+	}
+	if env.Global.DryRun {
+		o.Printf("would save the limits of %s\n", name)
+		return o.Finish(ExitOK, nil)
+	}
+	changed, err := agent.SaveLimits(env.limitsDir(), name, agent.Limits{FiveHour: five, SevenDay: week}, time.Now())
+	if err != nil {
+		return fail(err)
+	}
+	if changed {
+		o.Printf("saved the limits of %s\n", name)
+	} else {
+		o.Printf("nothing newer for %s\n", name)
+	}
+	return o.Finish(ExitOK, nil)
 }
 
 func claudeOr(a agent.Account) string {

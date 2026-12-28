@@ -13,6 +13,7 @@ Page {
     inForm: Agents.asked !== null
     leaveText: "GO BACK"
     function leaveForm() { Agents.answer(false); }
+    Component.onCompleted: Agents.load()
     Component.onDestruction: { Agents.said = ""; Agents.asked = null; }
 
     function count(n, what) {
@@ -27,34 +28,47 @@ Page {
         Repeater {
             model: Agents.accounts
 
-            SettingRow {
+            Column {
                 id: row
                 required property string modelData
                 readonly property var it: Agents.config.accounts[modelData] ?? {}
                 readonly property int folders: Agents.folders.filter(f => f.account === modelData).length
                 readonly property int projects: Agents.projects.filter(p => p.account === modelData).length
+                readonly property var limits: Agents.limits(modelData)
+                width: parent.width
+                spacing: Tokens.s3
 
-                label: modelData.toUpperCase()
-                description: [it.claude || "no Claude Code login", ...(it.git || []).map(g => Redact.mask(g))].join("   ·   ")
+                SettingRow {
+                    label: row.modelData.toUpperCase()
+                    description: [row.it.claude || "no Claude Code login", ...(row.it.git || []).map(g => Redact.mask(g))].join("   ·   ")
 
-                Row {
-                    spacing: Tokens.s4
-                    Rectangle {
-                        visible: !!row.it.color
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Tokens.px(10); height: width
-                        color: row.it.color || "transparent"
+                    Row {
+                        spacing: Tokens.s4
+                        Rectangle {
+                            visible: !!row.it.color
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Tokens.px(10); height: width
+                            color: row.it.color || "transparent"
+                        }
+                        Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.count(row.folders, "FOLDER") + "  ·  " + root.count(row.projects, "PROJECT") }
+                        Button { text: "OPEN CLAUDE"; enabled: !!row.it.claude; onClicked: Agents.claude(row.modelData, "") }
+                        Button {
+                            visible: row.folders + row.projects === 0
+                            text: "FORGET"
+                            danger: true
+                            confirm: true
+                            enabled: !Agents.changing
+                            onClicked: Agents.change(["account", "remove", row.modelData], "", false)
+                        }
                     }
-                    Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.count(row.folders, "FOLDER") + "  ·  " + root.count(row.projects, "PROJECT") }
-                    Button { text: "OPEN CLAUDE"; enabled: !!row.it.claude; onClicked: Agents.claude(row.modelData, "") }
-                    Button {
-                        visible: row.folders + row.projects === 0
-                        text: "FORGET"
-                        danger: true
-                        confirm: true
-                        enabled: !Agents.changing
-                        onClicked: Agents.change(["account", "remove", row.modelData], "", false)
-                    }
+                }
+                Txt {
+                    visible: text !== ""
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    role: "caption"
+                    color: row.limits.high ? Theme.warn : Theme.muted
+                    text: row.limits.text
                 }
             }
         }

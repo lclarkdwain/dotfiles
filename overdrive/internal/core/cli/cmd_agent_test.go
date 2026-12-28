@@ -6,8 +6,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 type agentStart struct{ args, env []string }
@@ -208,5 +210,46 @@ func TestTerminalMark(t *testing.T) {
 	}
 	if got := terminalMark("work", "", "foot"); got != "" {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestAgentLimits(t *testing.T) {
+	sb, _ := agentBox(t)
+	run := func(want int, args ...string) string {
+		t.Helper()
+		code, out, errOut := runCLI(t, append([]string{"--root", sb, "agent"}, args...)...)
+		if code != want {
+			t.Errorf("%v: exit %d, want %d: %s%s", args, code, want, out, errOut)
+		}
+		return out
+	}
+	at := func(d time.Duration) string { return strconv.FormatInt(time.Now().Add(d).Unix(), 10) }
+	soon, past := at(2*time.Hour), at(-time.Hour)
+	if out := run(ExitOK, "list", "--json"); !strings.Contains(out, `"limits": {}`) {
+		t.Errorf("none seen: %s", out)
+	}
+	run(ExitRefused, "limits", "save", "nobody", "1", soon, "", "")
+	run(ExitRefused, "limits", "save", "../work", "1", soon, "", "")
+	run(ExitRefused, "limits", "save", "work", "101", soon, "", "")
+	run(ExitUsage, "limits", "save", "work", "1.5", soon, "", "")
+	run(ExitUsage, "limits", "save", "work", "1", "", "", "")
+	run(ExitUsage, "limits", "save", "work", "1", soon)
+	run(ExitOK, "limits", "save", "work", "1", soon, "", "", "--dry-run")
+	files := filepath.Join(sb, "home/.local/state/overdrive/agent-limits")
+	if _, err := os.Stat(files); err == nil {
+		t.Error("a refused or dry run wrote something")
+	}
+
+	run(ExitOK, "limits", "save", "work", "23", soon, "41", past)
+	run(ExitOK, "limits", "save", "work", "5", soon, "", "")
+	if out := run(ExitOK, "list"); !strings.Contains(out, "5h 23%, resets ") || !strings.Contains(out, "week reset since") {
+		t.Errorf("list: %s", out)
+	}
+	if out := run(ExitOK, "list", "--json"); !strings.Contains(out, `"used": 23`) || !strings.Contains(out, `"resets_at": `+soon) || strings.Contains(out, `"personal": {}`) {
+		t.Errorf("list --json: %s", out)
+	}
+	os.WriteFile(filepath.Join(files, "work.json"), []byte("{"), 0o600)
+	if out := run(ExitOK, "list"); !strings.Contains(out, "work") || strings.Contains(out, "limits") {
+		t.Errorf("a broken file: %s", out)
 	}
 }

@@ -83,6 +83,12 @@ eval "$(printf '%s' "$payload" | jq -r '
   } | to_entries[] | "\(.key)=\(.value | s | @sh)"
 ' 2>/dev/null)"
 
+# For the agents window. An `overdrive` without this command must not cost the status line.
+if [[ -n ${OVERDRIVE_ACCOUNT:-} && -n $rl5_pct$rl7_pct ]]; then
+  overdrive agent limits save "$OVERDRIVE_ACCOUNT" "${rl5_at:+$rl5_pct}" "${rl5_pct:+$rl5_at}" \
+    "${rl7_at:+$rl7_pct}" "${rl7_pct:+$rl7_at}" </dev/null >/dev/null 2>&1 || :
+fi
+
 now=$(date +%s)
 
 # 7260 -> 2h1m, 90000 -> 1d1h
