@@ -54,7 +54,7 @@ func TestRecord(t *testing.T) {
 	}
 	put := func(session, last string) {
 		t.Helper()
-		if err := Record(s.Dir("a-task"), false, []byte(`{"hook_event_name":"Stop","session_id":"`+session+`","last_assistant_message":"`+last+`"}`), time.Now()); err != nil {
+		if err := Record(s.Dir("a-task"), "", []byte(`{"hook_event_name":"Stop","session_id":"`+session+`","last_assistant_message":"`+last+`"}`), time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}

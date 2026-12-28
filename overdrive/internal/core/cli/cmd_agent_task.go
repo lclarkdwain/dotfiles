@@ -28,14 +28,14 @@ import (
 
 func agentTask(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
-		"new": taskNew, "approve": taskApprove, "change": taskChange, "list": taskList, "show": taskShow, "chat": taskChat, "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
+		"new": taskNew, "approve": taskApprove, "change": taskChange, "ask": taskAsk, "list": taskList, "show": taskShow, "chat": taskChat, "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent task", args, "new", "approve", "change", "list", "show", "chat", "retry", "pr", "review", "send", "merge", "undo", "finish", "discard")
+	return UnknownSub(env, "agent task", args, "new", "approve", "change", "ask", "list", "show", "chat", "retry", "pr", "review", "send", "merge", "undo", "finish", "discard")
 }
 
 func (env *Env) tasks() task.Store {
@@ -610,17 +610,18 @@ type taskView struct {
 	Message  string     `json:"message,omitempty"` // the bot's last one
 	Since    time.Time  `json:"since,omitzero"`
 	// the pull request as the bot last wrote it
-	PRTitle string      `json:"pull_request_title,omitempty"`
-	PRText  string      `json:"pull_request_text,omitempty"`
-	Merging string      `json:"after_merging,omitempty"` // what the owner has to do then, says the builder
-	Draft   []task.Part `json:"draft,omitempty"`         // the plan, until it is approved
-	DraftID string      `json:"draft_id,omitempty"`
-	OldPlan bool        `json:"old_plan,omitempty"` // Draft is not from the last message
-	Missing []string    `json:"missing,omitempty"`  // the parts it does not have
-	Untold  bool        `json:"untold"`             // the builder does not have the owner's last change
-	NoBot   bool        `json:"no_bot"`             // its chat is gone, also while State tells of a review
-	Review  *reviewView `json:"review,omitempty"`
-	Running bool        `json:"running"` // a session at rest starts again when its chat is opened
+	PRTitle string           `json:"pull_request_title,omitempty"`
+	PRText  string           `json:"pull_request_text,omitempty"`
+	Merging string           `json:"after_merging,omitempty"` // what the owner has to do then, says the builder
+	Draft   []task.Part      `json:"draft,omitempty"`         // the plan, until it is approved
+	DraftID string           `json:"draft_id,omitempty"`
+	OldPlan bool             `json:"old_plan,omitempty"` // Draft is not from the last message
+	Missing []string         `json:"missing,omitempty"`  // the parts it does not have
+	Untold  bool             `json:"untold"`             // the builder does not have the owner's last change
+	NoBot   bool             `json:"no_bot"`             // its chat is gone, also while State tells of a review
+	Suggest *task.Suggestion `json:"suggest,omitempty"`  // by the helper, until something else happened
+	Review  *reviewView      `json:"review,omitempty"`
+	Running bool             `json:"running"` // a session at rest starts again when its chat is opened
 }
 
 // sessionsOf lists the sessions of the accounts these tasks use; nil for one that cannot be told.
@@ -654,6 +655,9 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 		}
 	}
 	v.NoBot = v.State == task.Gone
+	if h, _ := env.tasks().HelperSignal(t.ID); t.Closed == "" && h.Time.After(sig.Time) && (t.Review == nil || h.Time.After(t.Review.Started)) {
+		v.Suggest = h.Suggest
+	}
 	if t.Review != nil && t.Closed == "" {
 		v.Review = env.viewReview(t, s)
 		rs, _ := env.tasks().ReviewSignal(t.ID)
@@ -1426,9 +1430,15 @@ func agentHook(env *Env, args []string) int {
 			return 2
 		}
 		return ExitOK
-	case (len(args) == 2 || len(args) == 3 && args[2] == "reviewer") && args[0] == "signal" && filepath.IsAbs(args[1]):
+	case (len(args) == 2 || len(args) == 3 && (args[2] == "reviewer" || args[2] == "helper")) && args[0] == "signal" && filepath.IsAbs(args[1]):
 		if err == nil {
-			err = task.Record(filepath.Clean(args[1]), len(args) == 3, in, time.Now())
+			err = task.Record(filepath.Clean(args[1]), strings.Join(args[2:], ""), in, time.Now())
+		}
+		var h struct {
+			Event string `json:"hook_event_name"`
+		}
+		if err == nil && len(args) == 3 && args[2] == "helper" && json.Unmarshal(in, &h) == nil && h.Event == "UserPromptSubmit" {
+			err = env.tellHelper(filepath.Base(filepath.Clean(args[1])))
 		}
 		if err != nil {
 			fmt.Fprintln(env.Stderr, "Overdrive:", err)
@@ -1436,5 +1446,5 @@ func agentHook(env *Env, args []string) int {
 		}
 		return ExitOK
 	}
-	return env.agentUsage("hook guard | hook signal DIR [reviewer] (called by a bot's settings)")
+	return env.agentUsage("hook guard | hook signal DIR [reviewer | helper] (called by a bot's settings)")
 }

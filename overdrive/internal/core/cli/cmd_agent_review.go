@@ -76,7 +76,7 @@ func (env *Env) readOnly(r *claude.Rules, folders ...string) {
 
 // noWayOut refuses a project whose own settings let a bot's commands out of the sandbox.
 func noWayOut(t *task.Task) error {
-	way, err := claude.WayOut(filepath.Join(t.Worktree, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.local.json"), filepath.Join(t.Repo, ".claude/settings.local.json"))
+	way, err := claude.WayOut(filepath.Join(t.Repo, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.local.json"), filepath.Join(t.Repo, ".claude/settings.local.json"))
 	if err == nil && len(way) > 0 {
 		err = fmt.Errorf("the project's Claude Code settings let commands out of the sandbox (excludedCommands: %s), so this bot could change files", strings.Join(way, ", "))
 	}

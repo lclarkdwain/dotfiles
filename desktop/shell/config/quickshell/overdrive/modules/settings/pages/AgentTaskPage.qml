@@ -48,6 +48,22 @@ Page {
     // what the builder says has to be done then
     readonly property string merging: (task?.after_merging ?? "").trim()
     readonly property bool untold: !closed && task?.untold === true
+    // from the chat about it; no longer once a follow-up has taken it
+    readonly property var idea: started && !talking && task.suggest && !Tasks.list.some(t => t.after === ident) ? task.suggest : null
+    function take() {
+        if (idea.who === "reviewer") {
+            form = "bot";
+        } else if (idea.who === "builder" && canChange) {
+            const key = ident + ":change", now = Tasks.drafts[key] ?? "";
+            if (!now.includes(idea.text))
+                Tasks.set("drafts", key, now ? now + "\n\n" + idea.text : idea.text);
+            form = "change";
+        } else {
+            if (!Tasks.goal.includes(idea.text))
+                Tasks.goal = Tasks.goal ? Tasks.goal + "\n\n" + idea.text : idea.text;
+            Tasks.follow(task);
+        }
+    }
     // its chat is gone, also when a review is what the state tells of
     readonly property bool noBot: state_ === "chat gone" || state_ === "reviewed" && task.no_bot === true
     readonly property bool canChange: started && !planning && !closed && !task.no_bot && !["merged", "can't tell"].includes(state_)
@@ -175,6 +191,7 @@ Page {
                 onClicked: Tasks.chat(root.ident)
             }
             Button { visible: root.canChange && root.task.untold === true; text: "SEND THE CHANGE AGAIN"; primary: true; onClicked: root.act("Sending it to the builder", ["change", root.ident, "--again"]) }
+            Button { visible: !root.closed && root.started && !root.planning; text: "ASK ABOUT THIS"; onClicked: Tasks.ask(root.ident) }
             Button { visible: root.canMerge; text: "MERGE INTO " + root.base + "…"; primary: !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "merge" }
             Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge && !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "pr" }
             Button { visible: root.canReview; text: root.review ? "REVIEW AGAIN…" : "+ ADD BOT…"; primary: root.state_ === "wants a reviewer"; onClicked: root.form = "bot" }
@@ -190,6 +207,24 @@ Page {
             Button { visible: root.canFollow; text: "FOLLOW-UP…"; primary: root.closed; onClicked: Tasks.follow(root.task) }
             Button { visible: !!root.task?.merge_commit; text: "UNDO THE MERGE…"; danger: true; onClicked: root.form = "undo" }
             Button { visible: !root.closed && root.state_ !== "starting"; text: "DISCARD…"; danger: true; enabled: root.detail !== null; onClicked: root.form = "discard" }
+        }
+    }
+
+    // ---- what came out of the owner's questions
+    SettingsSection {
+        visible: root.idea !== null && !root.inForm
+        title: "SUGGESTED IN YOUR CHAT"
+        Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.bright; text: Redact.mask(Tasks.plain(root.idea?.text ?? "")) }
+        Flow {
+            visible: root.busy === ""
+            width: parent.width
+            topPadding: Tokens.s3
+            Button {
+                readonly property string who: root.idea?.who ?? ""
+                visible: who === "reviewer" ? root.canReview : who === "builder" && root.canChange || root.canFollow
+                text: who === "reviewer" ? "ADD A REVIEWER…" : who === "builder" && root.canChange ? "SEND IT TO THE BUILDER…" : "FOLLOW-UP…"
+                onClicked: root.take()
+            }
         }
     }
 

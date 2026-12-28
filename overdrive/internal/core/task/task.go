@@ -94,9 +94,19 @@ type Signal struct {
 	Findings  []Finding `json:"findings,omitempty"`
 	Clean     bool      `json:"clean,omitempty"` // it said there are none
 	Unchecked []string  `json:"unchecked,omitempty"`
+	// the helper's, which answers questions in a chat that is not a background session
+	Session string      `json:"session,omitempty"`
+	Told    string      `json:"told,omitempty"` // a hash of what it was last told of the task
+	Suggest *Suggestion `json:"suggest,omitempty"`
 	// a planner's
 	Plan    []Part `json:"plan,omitempty"`
 	OldPlan bool   `json:"old_plan,omitempty"` // there was a prompt or a message after Plan, without a new one
+}
+
+// Suggestion is what the bot that answers questions about a task would do next. The owner decides.
+type Suggestion struct {
+	Who  string `json:"who"` // builder, reviewer, follow-up
+	Text string `json:"text"`
 }
 
 // Part is one of a plan's, in the order of PlanParts.
@@ -133,6 +143,25 @@ func (s Store) Settings(id string) string { return filepath.Join(s.Dir(id), "set
 
 // PlannerSettings stay after the approval: they are what holds the planner back when its old chat is opened.
 func (s Store) PlannerSettings(id string) string { return filepath.Join(s.Dir(id), "planner.json") }
+
+func (s Store) HelperSettings(id string) string { return filepath.Join(s.Dir(id), "helper.json") }
+
+// HelperSignal is there once a question was asked.
+func (s Store) HelperSignal(id string) (Signal, bool) { return readSignal(s.helperSignal(id)) }
+func (s Store) helperSignal(id string) string         { return filepath.Join(s.Dir(id), "ask.json") }
+
+// Known is a folder of its own, as the helper may read all of it.
+func (s Store) Known(id string) string { return filepath.Join(s.Dir(id), "known") }
+
+// HelperTold notes what the helper has just been told, and is false when that is nothing new.
+func (s Store) HelperTold(id, hash string) (bool, error) {
+	sig, ok := s.HelperSignal(id)
+	if !ok || sig.Told == hash {
+		return false, nil
+	}
+	sig.Told = hash
+	return true, s.write(s.helperSignal(id), sig)
+}
 
 // ReviewerSettings and reviewSignal are apart from the builder's, which rests but stays.
 func (s Store) ReviewerSettings(id string) string { return filepath.Join(s.Dir(id), "reviewer.json") }
@@ -258,8 +287,9 @@ func readSignal(file string) (sig Signal, ok bool) {
 var statusRE = regexp.MustCompile(`(?i)^\W*status:\W*(done|question|plan ready|reviewer wanted)\W*$`)
 
 // Record writes a hook's event, as Claude Code gives it on stdin, into the task's folder. Events of
-// another session, one the user started in the same worktree, are not the bot's.
-func Record(dir string, reviewer bool, hook []byte, now time.Time) error {
+// another session, one the user started in the same worktree, are not the bot's. bot is "" for the one in
+// the task's Session.
+func Record(dir, bot string, hook []byte, now time.Time) error {
 	var h struct {
 		Event   string `json:"hook_event_name"`
 		Session string `json:"session_id"`
@@ -274,6 +304,18 @@ func Record(dir string, reviewer bool, hook []byte, now time.Time) error {
 	}
 	// the first signals may come before the id is known here
 	s := Store(filepath.Dir(dir))
+	if bot == "helper" {
+		// whichever session it is: only that chat has these hooks
+		sig := Signal{Time: now, Event: h.Event, Session: h.Session}
+		if before, _ := s.HelperSignal(t.ID); before.Session == h.Session {
+			sig.Told = before.Told
+		}
+		if h.Event == "Stop" {
+			sig.Suggest = suggested(h.Last)
+		}
+		return s.write(s.helperSignal(t.ID), sig)
+	}
+	reviewer := bot == "reviewer"
 	session, file := t.Session, filepath.Join(dir, "signal.json")
 	if !reviewer && session == "" && t.Replaced != "" && strings.HasPrefix(h.Session, t.Replaced) {
 		return nil
@@ -311,6 +353,10 @@ func Record(dir string, reviewer bool, hook []byte, now time.Time) error {
 			}
 		}
 	}
+	return s.write(file, sig)
+}
+
+func (s Store) write(file string, sig Signal) error {
 	b, err := json.Marshal(sig)
 	if err != nil {
 		return err
@@ -319,6 +365,17 @@ func Record(dir string, reviewer bool, hook []byte, now time.Time) error {
 		return err
 	}
 	return s.changed()
+}
+
+var suggestRE = regexp.MustCompile(`(?im)^[#*> ]*SUGGESTS:[* ]*(builder|reviewer|follow-up)[* ]*\|[* ]*(\S.*?)[* ]*$`)
+
+func suggested(message string) *Suggestion {
+	all := suggestRE.FindAllStringSubmatch(message, -1)
+	if all == nil {
+		return nil
+	}
+	m := all[len(all)-1]
+	return &Suggestion{strings.ToLower(m[1]), m[2]}
 }
 
 func closing(message string) (status, rest string) {

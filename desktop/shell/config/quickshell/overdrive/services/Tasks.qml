@@ -184,6 +184,11 @@ Singleton {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "chat", "--mark", ...(reviewer ? ["--reviewer"] : []), id]);
     }
 
+    // a chat about the task that changes nothing
+    function ask(id: string): void {
+        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "ask", "--mark", id]);
+    }
+
     Component {
         id: action
         Process {
