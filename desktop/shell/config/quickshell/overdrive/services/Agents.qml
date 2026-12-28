@@ -108,7 +108,8 @@ Singleton {
         asked = null;
         changeP.args = args;
         changeP.then = then;
-        changeP.command = ["overdrive", "--json", ...(yes ? ["--yes"] : []), "agent", ...args];
+        // an empty stdin: a question then ends the command and is asked here, else it would wait for an answer
+        changeP.command = ["sh", "-c", 'exec "$@" </dev/null', "sh", "overdrive", "--json", ...(yes ? ["--yes"] : []), "agent", ...args];
         changeP.running = true;
     }
     function answer(yes: bool): void {
