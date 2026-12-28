@@ -1195,10 +1195,13 @@ func (env *Env) stopBot(c *agent.Config, t *task.Task) error {
 	if t.Review != nil {
 		ids = append(ids, t.Review.Session)
 	}
+	if h, ok := env.tasks().HelperSignal(t.ID); ok {
+		ids = append(ids, h.Session)
+	}
 	return env.stopSessions(c, t.Account, ids...)
 }
 
-// stopSessions stops those that run; "" is none.
+// stopSessions stops those that run, by their short or whole ids; "" is none.
 func (env *Env) stopSessions(c *agent.Config, account string, ids ...string) error {
 	ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" })
 	if len(ids) == 0 {
@@ -1209,7 +1212,7 @@ func (env *Env) stopSessions(c *agent.Config, account string, ids ...string) err
 		return fmt.Errorf("the list of Claude sessions does not say whether the bot is still working: %w", err)
 	}
 	for _, s := range sessions {
-		if s.PID == 0 || !slices.Contains(ids, s.ID) {
+		if s.PID == 0 || s.Kind != "background" || !slices.Contains(ids, s.ID) && !slices.Contains(ids, s.SessionID) {
 			continue
 		}
 		if _, err := env.Run.Output(env.Ctx, "env", append(env.claudeEnv(c, account, "/"), "claude", "stop", s.ID)...); err != nil {

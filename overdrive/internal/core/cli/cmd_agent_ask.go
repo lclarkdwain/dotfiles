@@ -65,7 +65,7 @@ func taskAsk(env *Env, args []string) int {
 	if sig, ok := env.tasks().HelperSignal(t.ID); ok && !*fresh {
 		session = sig.Session
 	}
-	return env.openReader(c, &t, "helper", r, env.tasks().HelperSettings(t.ID), session, *mark, append(argv, "--name", "overdrive "+t.ID+" questions")...)
+	return env.openReader(c, &t, "helper", r, env.tasks().HelperSettings(t.ID), session, *mark, append([]string{"--name", "overdrive " + t.ID + " questions"}, argv...)...)
 }
 
 // hookOutput is a little less than what Claude Code takes from a hook before it cuts it.

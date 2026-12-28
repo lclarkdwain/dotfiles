@@ -34,10 +34,10 @@ func TestTaskAsk(t *testing.T) {
 	ask := func() string {
 		t.Helper()
 		b.do(ExitOK, "task", "ask", "one")
-		return strings.Join((*b.started)[len(*b.started)-1].args, " ")
+		return b.lastStart()
 	}
 	args := ask()
-	for _, want := range []string{"--add-dir " + at + " --name", "--settings " + b.dir("one") + "/helper.json", "--permission-mode dontAsk", "--setting-sources project,local", "You answer questions"} {
+	for _, want := range []string{"--add-dir " + at + " --setting-sources", "--settings " + b.dir("one") + "/helper.json", "--permission-mode dontAsk", "--setting-sources project,local", "You answer questions"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("no %q: %s", want, args)
 		}
@@ -71,11 +71,12 @@ func TestTaskAsk(t *testing.T) {
 	if v := b.view("one"); v.State != "done" || v.Message != "Did it." || v.Suggest == nil || v.Suggest.Who != "builder" || v.Suggest.Text != "Recount it" {
 		t.Errorf("%+v", v)
 	}
-	if args := ask(); !strings.Contains(args, "--resume eee-1") {
-		t.Error(args)
+	b.calls()
+	if args := ask(); args != "" || b.shown() != "attach eee00001" {
+		t.Error("started again: "+args, b.shown())
 	}
 	b.do(ExitOK, "task", "ask", "one", "--new")
-	if a := (*b.started)[len(*b.started)-1].args; strings.Contains(strings.Join(a, " "), "--resume") {
+	if a := b.lastStart(); strings.Contains(a, "--resume") {
 		t.Error(a)
 	}
 	b.signal("one", "Did it again.\n\nSTATUS: done")
@@ -92,6 +93,10 @@ func TestTaskAsk(t *testing.T) {
 	if text, _ := os.ReadFile(filepath.Join(b.dir("one"), "known/task.md")); len(out) > hookOutput || !strings.Contains(out, "known/task.md") || !strings.Contains(string(text), "long long") {
 		t.Errorf("%d: %.200s", len(out), out)
 	}
+	b.calls()
 	b.do(ExitOK, "task", "finish", "one")
+	if c := b.calls(); !strings.Contains(c, "|stop eee00001") {
+		t.Error("its chat still runs: " + c)
+	}
 	b.do(ExitRefused, "task", "ask", "one")
 }

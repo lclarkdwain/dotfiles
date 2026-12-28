@@ -459,7 +459,7 @@ Page {
         Rectangle { anchors.fill: parent; color: Qt.alpha(Theme.accent, chatRow.hovered ? 0.05 : 0) }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(Theme.line, 0.6) }
         Txt { width: parent.width * 0.5; anchors.verticalCenter: parent.verticalCenter; font.bold: true; text: Redact.mask(chatRow.modelData.title) }
-        Txt { x: parent.width * 0.53; width: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: [chatRow.modelData.edits ? "CAN EDIT" : "", chatRow.modelData.away ? "PUT AWAY" : Chats.wrote(chatRow.modelData) || (chatRow.modelData.open ? "OPEN" : "")].filter(s => s).join("  ·  ") }
+        Txt { x: parent.width * 0.53; width: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: [chatRow.modelData.edits ? "CAN EDIT" : "", chatRow.modelData.away ? "PUT AWAY" : Chats.doing(chatRow.modelData) || Chats.wrote(chatRow.modelData) || (chatRow.modelData.open ? "OPEN" : "")].filter(s => s).join("  ·  ") }
         Txt { anchors.right: parent.right; anchors.rightMargin: Tokens.s4; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(chatRow.modelData.used) }
     }
     component Box: Rectangle {

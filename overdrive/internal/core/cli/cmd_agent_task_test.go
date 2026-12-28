@@ -28,11 +28,15 @@ case "$me $1 $2" in
     [ -f "$D/nosandbox" ] && { echo "Error: sandbox required but unavailable: socat not installed" >&2; exit 1; }
     sed -i "s|]\$|,{\"id\":\"def67890\",\"pid\":8,\"kind\":\"background\",\"cwd\":\"$PWD\",\"name\":\"$3\",\"status\":\"busy\"}]|" "$D/sessions"
     echo "backgrounded · def67890 · x"; exit ;;
+  *" questions")
+    sed -i "s|]\$|,{\"id\":\"eee00001\",\"pid\":9,\"sessionId\":\"eee-1\",\"kind\":\"background\",\"status\":\"idle\"}]|" "$D/sessions"
+    echo "backgrounded · eee00001 · x"; exit ;;
   esac
   [ -f "$D/untrusted" ] && { echo "Workspace not trusted. Run claude in $PWD once"; exit 1; }
   printf '[{"id":"abc12345","pid":7,"sessionId":"abc12345-1","kind":"background","cwd":"%s","name":"%s","status":"busy"}]' "$PWD" "$3" > "$D/sessions"
   echo "backgrounded · abc12345 · x" ;;
 "claude stop abc12345") sed -i 's/"pid":7,//' "$D/sessions" ;;
+"claude stop eee00001") sed -i 's/"pid":9,//' "$D/sessions" ;;
 "claude stop def67890") sed -i 's/"pid":8,//' "$D/sessions" ;;
 "claude rm "*)
   [ $# = 2 ] || exit 9

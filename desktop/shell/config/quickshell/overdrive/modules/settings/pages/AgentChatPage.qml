@@ -17,13 +17,13 @@ Page {
     Component.onCompleted: Chats.load()
 
     SettingsSection {
-        title: root.chat?.away ? "PUT AWAY" : root.chat?.open ? "OPEN IN A TERMINAL" : "CHAT"
+        title: root.chat?.away ? "PUT AWAY" : Chats.doing(root.chat) || (root.chat?.open ? "OPEN IN A TERMINAL" : "CHAT")
         headerRight: Txt { role: "caption"; text: (root.chat?.account ?? "").toUpperCase() + "   " + Agents.ago(root.chat?.used ?? "") }
 
         Txt {
             width: parent.width
             wrapMode: Text.Wrap
-            text: root.chat?.open ? "Go on in its terminal." + root.can : "It goes on where you left it." + root.can
+            text: root.chat?.open ? "Go on in its terminal. You can close that: the chat keeps working." + root.can : root.chat?.state === "working" ? "It works in the background. Open it to watch." + root.can : root.chat?.state ? "It wants to do something and asks you first. Open it to answer." : "It goes on where you left it." + root.can
         }
         Flow {
             width: parent.width
@@ -31,7 +31,7 @@ Page {
             spacing: Tokens.s4
             Button { visible: !root.chat?.open; text: "OPEN CHAT"; primary: root.task === ""; onClicked: Chats.resume(root.chat.id) }
             Button {
-                visible: !!root.chat && !root.chat.away
+                visible: !!root.chat && !root.chat.away && !root.chat.state
                 text: "PUT AWAY"
                 onClicked: {
                     const to = root.chat.project;

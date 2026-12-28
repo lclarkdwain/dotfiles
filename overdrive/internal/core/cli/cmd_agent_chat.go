@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bufio"
-	"bytes"
 	"cmp"
 	"errors"
 	"flag"
@@ -51,7 +50,8 @@ type chatView struct {
 	Title   string    `json:"title"`
 	Project string    `json:"project"` // its path as in agents.toml; "" without one, or when that is gone
 	Used    time.Time `json:"used"`
-	Open    bool      `json:"open"` // in a terminal now
+	Open    bool      `json:"open"`            // in a terminal now
+	State   string    `json:"state,omitempty"` // working, needs permission; also without a terminal
 	Task    string    `json:"task,omitempty"`
 	For     string    `json:"for,omitempty"`     // the project Task is for, when the chat has none
 	Started string    `json:"started,omitempty"` // the task that was started from Task
@@ -73,13 +73,27 @@ func chatList(env *Env, args []string) int {
 	for _, err := range bad {
 		o.Note("warning", "%v", err)
 	}
+	sessions, attached := map[string][]claude.Session{}, env.attached()
 	views := []chatView{}
 	for _, ch := range all {
 		sig, asked := env.chats().Signal(ch.ID)
 		if !asked || ch.Away && !*away {
 			continue
 		}
-		v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Open: env.isOpen(env.chats().Settings(ch.ID))}
+		v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task}
+		if _, done := sessions[ch.Account]; !done {
+			if sessions[ch.Account], err = env.claudeSessions(c, ch.Account); err != nil {
+				o.Note("warning", "the Claude sessions of %s could not be listed: %v", ch.Account, err)
+			}
+		}
+		if s := sessionOf(sessions[ch.Account], sig.Session); s != nil && s.PID > 0 {
+			v.Open = s.Kind != "background" || attached[s.ID]
+			if s.WaitingFor != "" {
+				v.State = string(task.Permission)
+			} else if s.Status == "busy" {
+				v.State = string(task.Working)
+			}
+		}
 		from, _ := env.chats().Started(ch.ID)
 		for _, st := range slices.Backward(from) {
 			v.Tasks = append(v.Tasks, st.Task)
@@ -138,17 +152,28 @@ func (env *Env) startedFrom(chat, draft string) (string, error) {
 	return "", err
 }
 
-// isOpen reports whether a Claude Code with these settings runs. Two would write to one chat.
-func (env *Env) isOpen(settings string) bool {
-	proc := env.Roots.SysPath("proc")
+// sessionOf finds a session by its whole id.
+func sessionOf(all []claude.Session, id string) *claude.Session {
+	if i := slices.IndexFunc(all, func(s claude.Session) bool { return id != "" && s.SessionID == id }); i >= 0 {
+		return &all[i]
+	}
+	return nil
+}
+
+// attached are the background sessions that a terminal shows now.
+func (env *Env) attached() map[string]bool {
+	proc, ids := env.Roots.SysPath("proc"), map[string]bool{}
 	entries, _ := os.ReadDir(proc)
-	return slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+	for _, e := range entries {
 		if _, err := strconv.Atoi(e.Name()); err != nil {
-			return false
+			continue
 		}
 		line, _ := os.ReadFile(filepath.Join(proc, e.Name(), "cmdline"))
-		return slices.ContainsFunc(bytes.Split(line, []byte{0}), func(arg []byte) bool { return string(arg) == settings })
-	})
+		if args := strings.Split(string(line), "\x00"); len(args) > 2 && filepath.Base(args[0]) == "claude" && args[1] == "attach" {
+			ids[args[2]] = true
+		}
+	}
+	return ids
 }
 
 func chatNew(env *Env, args []string) int {
@@ -242,7 +267,7 @@ func (env *Env) openChat(c *agent.Config, ch task.Chat, mark bool) int {
 	}
 	r.Signal = shellQuote(self) + " agent hook chat " + shellQuote(env.chats().Dir(ch.ID))
 	sig, _ := env.chats().Signal(ch.ID)
-	settings, name := env.chats().Settings(ch.ID), "overdrive "+ch.ID
+	settings, name := env.chats().Settings(ch.ID), chatName(ch.ID)
 	if ch.Repo == "" || ch.Edits {
 		return env.openTalk(c, ch, r, settings, sig.Session, mark, name)
 	}
@@ -271,7 +296,7 @@ func (env *Env) openTalk(c *agent.Config, ch task.Chat, r claude.Rules, settings
 	return env.becomeChat(c, ch.Account, dir, settings, b, session, mark, "--name", name, "--append-system-prompt", task.Talk(ch.Repo != ""))
 }
 
-// openReader becomes a chat that can change nothing, in the task's main folder. It runs only while its terminal is open.
+// openReader becomes a chat that can change nothing, in the task's main folder.
 func (env *Env) openReader(c *agent.Config, t *task.Task, role string, r claude.Rules, settings, session string, mark bool, argv ...string) int {
 	if err := noWayOut(t); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -291,36 +316,86 @@ func (env *Env) openReader(c *agent.Config, t *task.Task, role string, r claude.
 	return env.becomeChat(c, t.Account, t.Repo, settings, b, session, mark, argv...)
 }
 
-// becomeChat replaces this process with a chat that is not open yet: session, or a new one.
+// becomeChat shows a chat in this terminal: session, or a new one. The chat itself is a background session, so it goes
+// on when the terminal is closed.
 func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules []byte, session string, mark bool, argv ...string) int {
 	if c.ClaudeFolder(account, env.Roots.Home) == "" {
 		return env.taskFail(ExitRefused, fmt.Errorf("the account %s has no Claude Code login", account))
 	}
-	if env.isOpen(settings) {
-		return env.taskFail(ExitRefused, errors.New("this chat is open in another terminal"))
+	sessions, err := env.claudeSessions(c, account)
+	if err != nil {
+		return env.taskFail(ExitFailed, fmt.Errorf("the Claude sessions could not be listed: %w", err))
 	}
+	attached, id := env.attached(), ""
+	if s := sessionOf(sessions, session); s != nil {
+		// two would write to one chat
+		if s.PID > 0 && (s.Kind != "background" || attached[s.ID]) {
+			return env.taskFail(ExitRefused, errors.New("this chat is open in another terminal"))
+		}
+		if s.Kind == "background" {
+			id = s.ID
+		}
+	}
+	// a session at rest reads them again when it starts
 	if err := fsops.WriteFile(settings, rules, 0o600); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	argv = append(argv, "--settings", settings)
-	if session != "" {
-		argv = append(argv, "--resume", session)
-	}
 	environ, _ := c.Environ(os.Environ(), account, env.Roots.Home)
-	if mark && isTerminal(env.Stderr) {
-		fmt.Fprint(env.Stderr, terminalMark(account, c.Accounts[account].Background, os.Getenv("TERM_PROGRAM")))
-	}
 	// Claude Code finds a chat again only from the folder it was in
 	if err := os.Chdir(dir); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	if err := execClaude(argv, environ); err != nil {
+	show := []string{"attach", id}
+	if id == "" {
+		env.stopUnasked(c, account, sessions, attached)
+		argv = append(argv, "--settings", settings)
+		if session != "" {
+			argv = append(argv, "--resume", session)
+		}
+		out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, account, dir), []string{"claude", "--bg"}, argv)...)
+		if err != nil {
+			out += "\n" + err.Error()
+		}
+		switch id, ierr := claude.Started(out); {
+		case errors.Is(ierr, claude.ErrNotTrusted):
+			show = argv // only a chat in the terminal itself can ask the owner about the folder; the next time it is let in
+		case ierr != nil:
+			return env.taskFail(ExitFailed, cmp.Or(err, ierr))
+		default:
+			show[1] = id
+		}
+	}
+	if mark && isTerminal(env.Stderr) {
+		fmt.Fprint(env.Stderr, terminalMark(account, c.Accounts[account].Background, os.Getenv("TERM_PROGRAM")))
+	}
+	if err := execClaude(show, environ); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
 	return ExitOK
 }
 
-// chatAway takes a chat off the list. Nothing is deleted.
+func chatName(id string) string { return "overdrive " + id }
+
+// stopUnasked stops the chats that were closed before anything was asked. They are in no list, so nobody else would.
+func (env *Env) stopUnasked(c *agent.Config, account string, sessions []claude.Session, attached map[string]bool) {
+	all, _ := env.chats().All()
+	var ids []string
+	for _, ch := range all {
+		if _, asked := env.chats().Signal(ch.ID); asked || ch.Account != account {
+			continue
+		}
+		for _, s := range sessions {
+			if s.Kind == "background" && s.Name == chatName(ch.ID) && s.Status == "idle" && !attached[s.ID] {
+				ids = append(ids, s.ID)
+			}
+		}
+	}
+	if err := env.stopSessions(c, account, ids...); err != nil {
+		env.Out.Note("warning", "a chat nobody asked anything in still runs: %v", err)
+	}
+}
+
+// chatAway takes a chat off the list and stops it. Nothing is deleted.
 func chatAway(env *Env, args []string) int {
 	if len(args) != 1 {
 		return env.agentUsage("chat away CHAT")
@@ -331,6 +406,24 @@ func chatAway(env *Env, args []string) int {
 	ch, err := env.chats().Load(args[0])
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
+	}
+	if sig, asked := env.chats().Signal(ch.ID); asked {
+		c, err := env.agentConfig()
+		if err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+		sessions, err := env.claudeSessions(c, ch.Account)
+		if err != nil {
+			return env.taskFail(ExitFailed, fmt.Errorf("the Claude sessions could not be listed: %w", err))
+		}
+		if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 && s.Kind == "background" {
+			if s.Status == "busy" || s.WaitingFor != "" {
+				return env.taskFail(ExitRefused, errors.New("this chat is still working; open it to stop it, or wait until it is done"))
+			}
+			if err := env.stopSessions(c, ch.Account, s.ID); err != nil {
+				return env.taskFail(ExitFailed, err)
+			}
+		}
 	}
 	ch.Away = true
 	if err := env.chats().Save(ch); err != nil {

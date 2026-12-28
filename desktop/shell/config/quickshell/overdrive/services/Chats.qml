@@ -22,6 +22,9 @@ Singleton {
         const t = c?.started ? Tasks.find(c.started) : null;
         return t && t.closed !== "discarded" ? t : null;
     }
+    function doing(c: var): string {
+        return c?.state === "working" ? "WORKING" : c?.state ? "ASKS PERMISSION" : "";
+    }
     function wrote(c: var): string {
         return !c.task ? "" : started(c) ? "TASK STARTED" : "WROTE A TASK";
     }
@@ -44,6 +47,7 @@ Singleton {
                 // the same answer again must not rebuild the lists under the user's hands
                 const now = ok ? JSON.stringify(env.data) : root.raw;
                 if (now !== root.raw) {
+                    root.tell(root.known && ok ? env.data : []);
                     root.raw = now;
                     root.list = env.data;
                 }
@@ -55,6 +59,15 @@ Singleton {
             Qt.callLater(root.load);
         }
     }
+    // a chat goes on without its terminal, so it has to say when it is done or asks something
+    function tell(now: var): void {
+        for (const c of now) {
+            const before = find(c.id);
+            if (before?.state && before.state !== c.state && c.state !== "working" && !c.open && !c.away)
+                Quickshell.execDetached(["sh", "-c", '[ "$(notify-send -a overdrive -A open=Open -- "$1" "$2")" = open ] && exec qs -c overdrive ipc call agents show "chat:$3"', "sh",
+                    c.title, c.state ? "Asks permission" : "Your turn", c.id]);
+        }
+    }
     FileView {
         path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/overdrive/chats.changed"
         watchChanges: true
@@ -62,10 +75,15 @@ Singleton {
         onFileChanged: {
             reload();
             root.load();
+            settle.restart();
         }
     }
-    // nothing tells when its terminal is closed
-    Timer { interval: 5000; repeat: true; running: Agents.open && Agents.showing && root.here.some(c => c.open); onTriggered: root.load() }
+    // a hook runs while its session still counts as busy
+    Timer { id: settle; interval: 3000; onTriggered: root.load() }
+    // nothing tells when its terminal is closed, or when a session dies
+    Timer { interval: 5000; repeat: true; running: Agents.open && Agents.showing && root.here.some(c => c.open || c.state); onTriggered: root.load() }
+    Timer { interval: 30000; repeat: true; running: root.here.some(c => c.state); onTriggered: root.load() }
+    Component.onCompleted: load()
 
     // edits: Claude as usual, which may change the project's files
     function start(project: string, edits: bool): void {

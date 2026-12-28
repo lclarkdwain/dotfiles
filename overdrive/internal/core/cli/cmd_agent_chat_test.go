@@ -20,6 +20,20 @@ func (b *taskBox) chatHook(id string, h map[string]string) {
 	}
 }
 
+// lastStart is how Claude Code was last started in the background, without the settings around it.
+func (b *taskBox) lastStart() string {
+	raw, _ := os.ReadFile(filepath.Join(b.bin, "calls"))
+	i := strings.LastIndex(string(raw), "|--bg ")
+	if i < 0 {
+		return ""
+	}
+	how, _, _ := strings.Cut(string(raw[i+1:]), "\nclaude|")
+	return how
+}
+
+// shown is what the terminal became.
+func (b *taskBox) shown() string { return strings.Join((*b.started)[len(*b.started)-1].args, " ") }
+
 func (b *taskBox) chatList(args ...string) (v []chatView) {
 	b.t.Helper()
 	code, out, errOut := runCLI(b.t, append([]string{"--root", b.sb, "--json", "agent", "chat", "list"}, args...)...)
@@ -33,7 +47,7 @@ func (b *taskBox) chatList(args ...string) (v []chatView) {
 func TestAgentChat(t *testing.T) {
 	t.Chdir(t.TempDir()) // it is put back at the end
 	b := newTaskBox(t)
-	last := func() string { return strings.Join((*b.started)[len(*b.started)-1].args, " ") }
+	last := b.lastStart
 	chats := filepath.Join(filepath.Dir(filepath.Dir(b.dir("x"))), "chats")
 
 	b.do(ExitOK, "chat", "new", "--project", b.api)
@@ -45,8 +59,8 @@ func TestAgentChat(t *testing.T) {
 	if d := configDir((*b.started)[len(*b.started)-1]); strings.Contains(last(), "--resume") || strings.Contains(last(), "--add-dir") || d == ".claude-personal" {
 		t.Error(d, last())
 	}
-	if wd, _ := os.Getwd(); wd != b.api {
-		t.Error(wd)
+	if wd, _ := os.Getwd(); wd != b.api || b.shown() != "attach abc12345" {
+		t.Error(wd, b.shown())
 	}
 	raw, _ := os.ReadFile(filepath.Join(chats, "api-chat/settings.json"))
 	if s := strings.Join(strings.Fields(string(raw)), ""); !strings.Contains(s, `"denyWrite":["`+b.api+`"]`) || !strings.Contains(s, "agenthookchat") || strings.Contains(s, "hooksignal") || !strings.Contains(s, "Askanythingaboutapi") {
@@ -81,14 +95,65 @@ func TestAgentChat(t *testing.T) {
 		t.Error("opening it does not bring it back")
 	}
 
+	// it goes on without a terminal, and is only shown again
+	b.chatHook("api-chat", map[string]string{"hook_event_name": "UserPromptSubmit", "session_id": "abc12345-1", "prompt": "More"})
+	if v := b.chatList(); v[0].Open || v[0].State != "working" {
+		t.Errorf("%+v", v[0])
+	}
+	b.calls()
+	b.do(ExitOK, "chat", "open", "api-chat")
+	if last() != "" || b.shown() != "attach abc12345" {
+		t.Error("started again: "+last(), b.shown())
+	}
+	b.do(ExitRefused, "chat", "away", "api-chat")
+
 	// the same chat twice
 	proc := filepath.Join(b.sb, "sysroot/proc/42")
 	os.MkdirAll(proc, 0o755)
-	os.WriteFile(filepath.Join(proc, "cmdline"), []byte("claude\x00--settings\x00"+chats+"/api-chat/settings.json\x00"), 0o644)
+	os.WriteFile(filepath.Join(proc, "cmdline"), []byte("claude\x00attach\x00abc12345\x00"), 0o644)
 	if v := b.chatList(); !v[0].Open {
 		t.Error("it is open")
 	}
 	b.do(ExitRefused, "chat", "open", "api-chat")
+	os.RemoveAll(proc)
+	b.sessions(`[{"pid":9,"sessionId":"abc12345-1","kind":"interactive","status":"idle"}]`)
+	if v := b.chatList(); !v[0].Open {
+		t.Error("it is open in a terminal of its own")
+	}
+	b.do(ExitRefused, "chat", "open", "api-chat")
+
+	// put away, it stops
+	b.sessions(`[{"id":"abc12345","pid":7,"sessionId":"abc12345-1","kind":"background","status":"idle"}]`)
+	b.do(ExitOK, "chat", "away", "api-chat")
+	if c := b.calls(); !strings.Contains(c, "|stop abc12345") {
+		t.Error(c)
+	}
+	b.do(ExitOK, "chat", "open", "api-chat")
+	if last() != "" || b.shown() != "attach abc12345" {
+		t.Error(last(), b.shown())
+	}
+
+	// Claude Code asks about a new folder only in a terminal
+	os.WriteFile(filepath.Join(b.bin, "untrusted"), nil, 0o644)
+	b.do(ExitOK, "chat", "new", "--project", b.api)
+	if s := b.shown(); !strings.HasPrefix(s, "--name overdrive api-chat-2 ") || !strings.Contains(s, "--settings ") {
+		t.Error(s)
+	}
+	os.Remove(filepath.Join(b.bin, "untrusted"))
+	os.RemoveAll(filepath.Join(chats, "api-chat-2"))
+
+	// closed before anything was asked: the next one stops it
+	b.sessions("[]")
+	b.do(ExitOK, "chat", "new", "--project", b.api)
+	raw, _ = os.ReadFile(filepath.Join(b.bin, "sessions"))
+	b.sessions(strings.Replace(string(raw), "busy", "idle", 1))
+	b.calls()
+	b.do(ExitOK, "chat", "new", "--project", b.api)
+	if c := b.calls(); !strings.Contains(c, "|stop abc12345") {
+		t.Error(c)
+	}
+	os.RemoveAll(filepath.Join(chats, "api-chat-2"))
+	os.RemoveAll(filepath.Join(chats, "api-chat-3"))
 
 	// one nobody asked anything in goes after a day
 	b.do(ExitOK, "chat", "new", "--project", b.api)
