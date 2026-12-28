@@ -475,3 +475,26 @@ func TestWorkAwayWithItsTasks(t *testing.T) {
 		t.Error("the agent is not told of its task: ", out)
 	}
 }
+
+func TestOpenChatTexts(t *testing.T) {
+	w := newWorkBox(t)
+	open := func(what, text string) {
+		t.Helper()
+		if !strings.Contains(text, "open in a terminal") || !strings.Contains(text, `write "go on" here`) {
+			t.Errorf("%s: %s", what, text)
+		}
+	}
+	bot, err := (&Env{}).workBot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	open("instructions", bot.Role)
+	if n := strings.Count(bot.Role, `but see "When this chat is open"`); n != 2 || !strings.Contains(bot.Role, "\n## When this chat is open\n") {
+		t.Errorf("%d promises point to it", n)
+	}
+	open("goal", w.says(ExitOK, "- Coupons work | a test", "goal", "--title", "Coupons"))
+	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+	w.says(ExitOK, "Add them", "task", "--title", "Coupons")
+	w.commit(filepath.Join(w.sb, "home/company/.worktrees/api/coupons"), "coupons", "good")
+	open("review", w.says(ExitOK, "", "review"))
+}

@@ -159,6 +159,8 @@ Page {
         case "interrupted":
             return { head: "CUT OFF", text: "It was in the middle of something. Open its chat and tell it to go on." };
         case "stopped":
+            if (chat?.open && report.news?.length)
+                return { head: "TELL IT TO GO ON", text: "Its chat is open in a terminal, so it has not heard the latest yet. Write \"go on\" there." };
             return { head: "STOPPED, TAKE A LOOK", text: said || "It stopped without saying why." };
         case "your turn":
             return { head: "YOUR TURN", text: said, calm: true };

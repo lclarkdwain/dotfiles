@@ -97,7 +97,7 @@ func workReport(env *Env, sub string, args []string) int {
 	change := func(w *task.Work) error { return nil }
 	switch sub {
 	case "goal":
-		say = "the owner sees it in Overdrive now. It counts once they accept it there, and you are told when they did.\nIf nothing is left that does not depend on it: " + endTurn
+		say = "the owner sees it in Overdrive now. It counts once they accept it there, and you are told when they did. " + ifOpen + "\nIf nothing is left that does not depend on it: " + endTurn
 		change = func(w *task.Work) error {
 			w.Title = cmp.Or(name, w.Title)
 			if err := w.Suggest(text, *why, now); err != nil {
