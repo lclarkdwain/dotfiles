@@ -137,7 +137,7 @@ Page {
             }
             Button { visible: root.canMerge; text: "MERGE INTO " + root.base + "…"; primary: !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "merge" }
             Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge && !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "pr" }
-            Button { visible: root.canReview; text: "+ ADD BOT…"; primary: root.state_ === "wants a reviewer"; onClicked: root.form = "bot" }
+            Button { visible: root.canReview; text: root.review ? "REVIEW AGAIN…" : "+ ADD BOT…"; primary: root.state_ === "wants a reviewer"; onClicked: root.form = "bot" }
             Button { visible: !root.closed && !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request"; onClicked: Qt.openUrlExternally(root.task.url) }
             Button {
                 visible: !root.closed && root.started && !["working", "in review"].includes(root.state_)
@@ -305,14 +305,14 @@ Page {
     // ---- another bot, which always waits for the user's yes
     SettingsSection {
         visible: root.form === "bot"
-        title: "ADD A BOT"
+        title: root.review ? "REVIEW AGAIN" : "ADD A BOT"
         SettingRow {
             label: "REVIEWER"
             description: "Looks at the finished work with fresh eyes, runs the tests, and lists what is wrong."
             Button { text: "START"; primary: true; enabled: root.canReview; onClicked: root.act("Starting the reviewer", ["review", root.ident]) }
         }
         Repeater {
-            model: ["It gets your task, what the builder says of its work, and the changes. Not the builder's chat", "It runs in a sandbox: it can write only in this task's folder, and has no internet",
+            model: [...(root.review ? ["A new reviewer looks at everything again, and checks what you sent back"] : []), "It gets your task, what the builder says of its work, and the changes. Not the builder's chat", "It runs in a sandbox: it can write only in this task's folder, and has no internet",
                 "It uses the " + (root.task?.account ?? "") + " plan"]
             Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
         }
