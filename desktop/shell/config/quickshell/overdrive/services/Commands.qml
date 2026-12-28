@@ -38,6 +38,8 @@ Singleton {
             state: () => Toggles.redact ? "ON" : "OFF", run: () => Toggles.redact = !Toggles.redact },
         { id: "vpn", name: "VPN", sub: "Connect or disconnect the default VPN", words: "vpn tunnel wireguard", group: "TOGGLE", glyph: "\u{f0582}", stay: true,
             state: () => Vpn.active !== null ? "ON" : Vpn.unchecked !== null ? "NOT CHECKED" : "OFF", run: () => Vpn.toggle() },
+        { id: "night", name: "Night Light", sub: "Turn the warmer evening colours on or off", words: "gammastep redshift blue light warm", group: "TOGGLE", glyph: "\u{f0594}", stay: true,
+            state: () => NightLight.on ? "ON" : "OFF", run: () => NightLight.toggle() },
         { id: "record", name: "Record Screen", sub: "Start or stop a screen recording", words: "record capture video", group: "TOGGLE", glyph: "\u{f044b}",
             state: () => Recorder.recording ? "REC" : "", run: () => Recorder.run([]) },
         { id: "recordSound", name: "Record Screen With Sound", sub: "Start a screen recording with desktop audio", words: "record capture video audio", group: "TOGGLE", glyph: "\u{f044b}",
