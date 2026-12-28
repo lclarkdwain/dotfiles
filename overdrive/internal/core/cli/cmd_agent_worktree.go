@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"overdrive/internal/core/agent"
+	"overdrive/internal/core/run"
 	"overdrive/internal/core/worktree"
 )
 
@@ -21,11 +23,13 @@ func agentWorktree(env *Env, args []string) int {
 		switch args[0] {
 		case "list":
 			return agentWorktreeList(env, args[1:])
+		case "remove":
+			return agentWorktreeRemove(env, args[1:])
 		case "disposable":
 			return agentWorktreeDisposable(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent worktree", args, "list", "disposable")
+	return UnknownSub(env, "agent worktree", args, "list", "remove", "disposable")
 }
 
 var worktreeTitles = map[worktree.Group]string{
@@ -36,7 +40,7 @@ var worktreeTitles = map[worktree.Group]string{
 // nothing, in the repository or elsewhere.
 func agentWorktreeList(env *Env, args []string) int {
 	fl := env.Flags("agent worktree list")
-	size := fl.Bool("size", false, "measure each one on disk (slow)")
+	size := fl.Bool("size", false, "measure each one on disk (slow); files shared with others are counted too")
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
@@ -56,20 +60,7 @@ func agentWorktreeList(env *Env, args []string) int {
 	if err != nil {
 		return fail(err)
 	}
-	var project agent.Project
-	if i := env.projectAt(c, place.Repo); i >= 0 {
-		project = c.Projects[i]
-	}
-	busy, busyErr := env.busyDirs(c)
-	opts := worktree.Options{
-		Git: env.cleanGit, Busy: busy, Disposable: project.Disposable, Now: time.Now(), Workers: min(8, max(1, runtime.NumCPU()/2)),
-		Merged: func(base string, commits []string) (map[string]int, error) {
-			return env.mergedPRs(place, base, commits)
-		},
-	}
-	if busyErr != nil {
-		opts.BusyUnknown = busyErr.Error()
-	}
+	opts := env.worktreeOptions(c, place)
 	r, err := worktree.List(place.Repo, opts)
 	if err != nil {
 		return fail(err)
@@ -101,7 +92,7 @@ func agentWorktreeList(env *Env, args []string) int {
 				at = rel
 			}
 			if t.Size > 0 {
-				at += fmt.Sprintf("  %.1f GB", float64(t.Size)/1e9)
+				at += fmt.Sprintf("  up to %.1f GB", float64(t.Size)/1e9)
 			}
 			why := t.Reasons
 			if env.Global.Verbose == 0 {
@@ -128,6 +119,157 @@ func agentWorktreeList(env *Env, args []string) int {
 		o.Printf("  overdrive agent worktree disposable %s %s\n", agent.Short(place.Repo, env.Roots.Home), strings.Join(quoted, " "))
 	}
 	return o.Finish(ExitOK, r)
+}
+
+func (env *Env) worktreeOptions(c *agent.Config, place agent.Place) worktree.Options {
+	o := worktree.Options{
+		Git: env.cleanGit, Now: time.Now(), Workers: min(8, max(1, runtime.NumCPU()/2)),
+		Merged: func(base string, commits []string) (map[string]int, error) {
+			return env.mergedPRs(place, base, commits)
+		},
+	}
+	if i := env.projectAt(c, place.Repo); i >= 0 {
+		o.Disposable = c.Projects[i].Disposable
+	}
+	var err error
+	if o.Busy, err = env.busyDirs(c); err != nil {
+		o.BusyUnknown = err.Error()
+	}
+	return o
+}
+
+// slowRunner is for removing: a worktree with node_modules takes git longer than the usual limit,
+// and stopping it half-way leaves half a folder. A variable for the tests.
+var slowRunner = func() run.Runner { return run.Exec{Timeout: 15 * time.Minute} }
+
+type worktreeRemoveData struct {
+	Removed []string          `json:"removed"`
+	Kept    map[string]string `json:"kept"` // path to reason
+}
+
+// agentWorktreeRemove removes worktrees the user names, or all safe ones with --safe. Only safe
+// ones go; each is checked again right before.
+func agentWorktreeRemove(env *Env, args []string) int {
+	fl := env.Flags("agent worktree remove")
+	safe := fl.Bool("safe", false, "all that are safe, in the repository of DIR")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	if (*safe && len(words) > 1) || (!*safe && len(words) == 0) {
+		return env.agentUsage("worktree remove PATH... | worktree remove --safe [DIR]")
+	}
+	o := env.Out
+	fail := func(code int, err error) int {
+		o.Note("error", "%v", err)
+		return o.Finish(code, nil)
+	}
+	// a guard rail: a bot must not clean up after others
+	if os.Getenv("CLAUDECODE") != "" {
+		return fail(ExitRefused, errors.New("not from inside a Claude session: run it in a terminal of your own"))
+	}
+	if err := env.sshWritable(); err != nil {
+		return env.RefuseOrFail(err)
+	}
+	dir := "."
+	if len(words) > 0 {
+		dir = words[0]
+	}
+	c, place, err := env.repoAt(dir)
+	if err != nil {
+		return fail(ExitFailed, err)
+	}
+	opts := env.worktreeOptions(c, place)
+	if !*safe {
+		for _, w := range words {
+			at := env.locateRoot(w)
+			if at.Repo != place.Repo {
+				return fail(ExitRefused, fmt.Errorf("%s is not in the same repository as %s", w, words[0]))
+			}
+			if at.Top == place.Repo {
+				return fail(ExitRefused, fmt.Errorf("%s is the main folder, not a worktree", w))
+			}
+			opts.Only = append(opts.Only, at.Top)
+		}
+	}
+	r, err := worktree.List(place.Repo, opts)
+	if err != nil {
+		return fail(ExitFailed, err)
+	}
+	for _, n := range r.Notes {
+		o.Note("warning", "%s", n)
+	}
+	d := worktreeRemoveData{Removed: []string{}, Kept: map[string]string{}}
+	var chosen []worktree.Tree
+	merged := map[string]int{}
+	for _, t := range r.Trees {
+		if t.Group == worktree.Safe {
+			chosen = append(chosen, t)
+			o.Printf("  %s  %s\n", agent.Short(t.Path, env.Roots.Home), o.paint(dim, strings.Join(t.Reasons, "; ")))
+			if t.PR > 0 {
+				merged[t.Head] = t.PR
+			}
+		} else if !*safe {
+			d.Kept[t.Path] = strings.Join(t.Reasons, "; ")
+			o.Note("warning", "%s stays: %s", agent.Short(t.Path, env.Roots.Home), d.Kept[t.Path])
+		}
+	}
+	if len(chosen) == 0 {
+		o.Printf("nothing to remove\n")
+		if len(d.Kept) > 0 {
+			return o.Finish(ExitRefused, d)
+		}
+		return o.Finish(ExitOK, d)
+	}
+	if env.Global.DryRun {
+		o.Printf("would remove %d; their branches stay\n", len(chosen))
+		return o.Finish(ExitOK, d)
+	}
+	if ok, err := env.askYes("remove", fmt.Sprintf("Remove these %d? Their branches stay.", len(chosen)), false); err != nil {
+		return fail(ExitRefused, err)
+	} else if !ok {
+		return fail(ExitInterrupted, errors.New("nothing removed"))
+	}
+
+	// Ctrl-C stops after the one being removed: git itself does not see it
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt)
+	defer signal.Stop(stop)
+	slow := slowRunner()
+	for i, t := range chosen {
+		if len(stop) > 0 {
+			o.Note("warning", "stopped; %d of %d are still there", len(chosen)-i, len(chosen))
+			break
+		}
+		again := env.worktreeOptions(c, place)
+		again.Git = func(args ...string) (string, error) {
+			argv := slices.Concat([]string{"--ignore-signal=INT"}, env.cleanEnv(), []string{"git"}, args)
+			return slow.Output(env.Ctx, "env", argv...)
+		}
+		// a pull request merged at this commit stays merged; another commit is not in the list
+		again.Merged = func(string, []string) (map[string]int, error) { return merged, nil }
+		if err := worktree.Remove(place.Repo, t, again); err != nil {
+			d.Kept[t.Path] = err.Error()
+			o.Note("warning", "%s stays: %v", agent.Short(t.Path, env.Roots.Home), err)
+			continue
+		}
+		d.Removed = append(d.Removed, t.Path)
+		env.event("removed", "removed %d of %d  %s", i+1, len(chosen), agent.Short(t.Path, env.Roots.Home))
+	}
+	o.Printf("%d removed; their branches stay. Disk space comes back once no snapshot holds the files.\n", len(d.Removed))
+	if len(d.Kept) > 0 {
+		return o.Finish(ExitFailed, d)
+	}
+	return o.Finish(ExitOK, d)
+}
+
+// locateRoot is locate for an argument.
+func (env *Env) locateRoot(arg string) agent.Place {
+	full, _, err := env.agentDir(arg)
+	if err != nil {
+		return agent.Place{Problem: err.Error()}
+	}
+	return env.locate(full)
 }
 
 // repoAt is the main repository of a directory, and the accounts file.

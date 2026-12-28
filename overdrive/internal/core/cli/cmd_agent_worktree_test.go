@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"overdrive/internal/core/agent"
 	"overdrive/internal/core/root"
@@ -76,5 +77,102 @@ func gitInit(t *testing.T, dir string) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWorktreeRemove(t *testing.T) {
+	sb, _ := agentBox(t)
+	t.Setenv("CLAUDECODE", "")
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org"} {
+		t.Setenv(k, v)
+	}
+	// no Claude Code sessions, whatever runs on this machine
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho '[]'\n"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	api := filepath.Join(sb, "home/company/api")
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := (run.Exec{}).Output(t.Context(), "git", args...)
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(out)
+	}
+	git("init", "-q", "-b", "main", api)
+	os.WriteFile(filepath.Join(api, ".gitignore"), []byte("node_modules\nsecret\n"), 0o644)
+	git("-C", api, "add", "-A")
+	git("-C", api, "commit", "-qm", "1")
+	old := time.Now().Add(-72 * time.Hour)
+	at := func(n string) string { return filepath.Join(sb, "home/company/trees", n) }
+	for _, n := range []string{"one", "two", "three", "dirty", "open"} {
+		git("-C", api, "worktree", "add", "-q", at(n), "-b", n)
+		os.WriteFile(filepath.Join(at(n), n), nil, 0o644)
+		os.MkdirAll(filepath.Join(at(n), "node_modules/x"), 0o755)
+		os.WriteFile(filepath.Join(at(n), "node_modules/x/y"), nil, 0o644)
+		git("-C", at(n), "add", "-A")
+		git("-C", at(n), "commit", "-qm", n)
+		if n != "open" {
+			git("-C", api, "merge", "-q", "--no-ff", "-m", n, n)
+		}
+		os.Chtimes(git("-C", at(n), "rev-parse", "--absolute-git-dir")+"/commondir", old, old)
+	}
+	os.WriteFile(filepath.Join(at("dirty"), "dirty"), []byte("work"), 0o644)
+	there := func(want string) {
+		t.Helper()
+		var got []string
+		for _, n := range []string{"one", "two", "three", "dirty", "open"} {
+			if _, err := os.Stat(at(n)); err == nil {
+				got = append(got, n)
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Fatalf("there: %v, want %s", got, want)
+		}
+	}
+	do := func(want int, args ...string) string {
+		t.Helper()
+		code, out, errOut := runCLI(t, append([]string{"--root", sb, "agent", "worktree"}, args...)...)
+		if code != want {
+			t.Errorf("%v: exit %d, want %d: %s%s", args, code, want, out, errOut)
+		}
+		return out + errOut
+	}
+	all := "one two three dirty open"
+	do(ExitRefused, "remove", at("one"), "--yes") // node_modules not confirmed
+	do(ExitOK, "remove", "--safe", api, "--yes")
+	there(all)
+	runCLI(t, "--root", sb, "agent", "project", "add", api)
+	do(ExitOK, "disposable", api, "node_modules")
+
+	t.Setenv("CLAUDECODE", "1")
+	do(ExitRefused, "remove", at("one"), "--yes")
+	t.Setenv("CLAUDECODE", "")
+	do(ExitUsage, "remove")
+	do(ExitRefused, "remove", at("one")) // nobody to ask
+	do(ExitOK, "remove", at("one"), "--dry-run")
+	do(ExitRefused, "remove", api, "--yes") // the main folder
+	do(ExitRefused, "remove", at("dirty"), at("open"), "--yes")
+	if code, _ := typed(t, "n\n", "--root", sb, "agent", "worktree", "remove", "--safe", api); code != ExitInterrupted {
+		t.Errorf("declined: exit %d", code)
+	}
+	there(all)
+
+	do(ExitOK, "remove", at("one"), "--yes")
+	there("two three dirty open")
+	// work that appears after the list, before its turn
+	prev := slowRunner
+	slowRunner = func() run.Runner {
+		os.WriteFile(filepath.Join(at("two"), "secret"), []byte("ignored, so git would delete it"), 0o644)
+		return prev()
+	}
+	defer func() { slowRunner = prev }()
+	if out := do(ExitFailed, "remove", "--safe", api, "--yes"); !strings.Contains(out, "two stays") {
+		t.Errorf("changed after the list: %s", out)
+	}
+	there("two dirty open")
+	for _, n := range []string{"one", "three"} {
+		git("-C", api, "rev-parse", "--verify", "refs/heads/"+n)
 	}
 }

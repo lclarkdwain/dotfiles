@@ -1,5 +1,5 @@
-// Package worktree sorts a repository's worktrees by what removing them would lose (ADR 0026). It
-// only reads.
+// Package worktree sorts a repository's worktrees by what removing them would lose, and removes the
+// safe ones (ADR 0026).
 package worktree
 
 import (
@@ -38,6 +38,7 @@ type Tree struct {
 	Used    time.Time `json:"used"`
 	Group   Group     `json:"group"`
 	Reasons []string  `json:"reasons"`
+	PR      int       `json:"pull_request,omitempty"` // the merged one that ends in Head
 	// Ignored are the ignored files and folders that kept it from being safe.
 	Ignored []string `json:"ignored,omitempty"`
 	Size    int64    `json:"size,omitempty"` // bytes, when asked for
@@ -63,6 +64,8 @@ type Options struct {
 	Disposable []string
 	Now        time.Time
 	Workers    int
+	// Only limits the work to these paths; empty is all.
+	Only []string
 }
 
 type Report struct {
@@ -74,7 +77,7 @@ type Report struct {
 	Notes   []string  `json:"notes"`
 }
 
-// List sorts every linked worktree of the repository at repo, its main folder.
+// List sorts the linked worktrees of the repository at repo, its main folder. It only reads.
 func List(repo string, o Options) (Report, error) {
 	r := Report{Repo: repo, Trees: []Tree{}, Notes: []string{}}
 	out, err := o.Git("-C", repo, "worktree", "list", "--porcelain", "-z")
@@ -85,7 +88,10 @@ func List(repo string, o Options) (Report, error) {
 	if len(all) == 0 {
 		return r, errors.New("git lists no worktrees")
 	}
-	trees := all[1:] // the first one is the main folder
+	trees := slices.Clone(all[1:]) // the first one is the main folder
+	if len(o.Only) > 0 {
+		trees = slices.DeleteFunc(trees, func(t Tree) bool { return !slices.Contains(o.Only, t.Path) })
+	}
 	base, name := baseOf(o.Git, repo)
 	r.Base = base
 	if fi, err := os.Stat(filepath.Join(repo, ".git", "FETCH_HEAD")); err == nil {
@@ -120,7 +126,7 @@ func List(repo string, o Options) (Report, error) {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			j := judge{Options: o, repo: repo, base: base, all: all, mergedUnknown: mergedUnknown, t: &trees[i]}
-			j.pr = merged[trees[i].Head]
+			trees[i].PR = merged[trees[i].Head]
 			j.run()
 		}()
 	}
@@ -176,7 +182,6 @@ type judge struct {
 	Options
 	repo, base    string
 	all           []Tree
-	pr            int // the merged pull request that ends in this commit, 0 without one
 	mergedUnknown string
 	t             *Tree
 }
@@ -287,8 +292,8 @@ func (j *judge) commits() {
 		j.say(Unknown, "there is no main branch to compare with")
 		return
 	}
-	if j.pr > 0 {
-		j.t.Reasons = append(j.t.Reasons, fmt.Sprintf("merged in pull request #%d", j.pr))
+	if j.t.PR > 0 {
+		j.t.Reasons = append(j.t.Reasons, fmt.Sprintf("merged in pull request #%d", j.t.PR))
 		return
 	}
 	n, err := j.git("rev-list", "--count", "HEAD", "^"+j.base)
@@ -350,6 +355,34 @@ func (j *judge) use(dir string) {
 	} else if j.Now.Sub(fi.ModTime()) < 24*time.Hour {
 		j.say(InProgress, "it is less than a day old")
 	}
+}
+
+// Remove removes one worktree if it is still safe, and still on the commit it was chosen for. o must
+// be fresh: what is busy may have changed since the list. git runs the removal itself, never with
+// --force, and the branch stays.
+func Remove(repo string, chosen Tree, o Options) error {
+	o.Only = []string{chosen.Path}
+	r, err := List(repo, o)
+	if err != nil {
+		return err
+	}
+	if len(r.Trees) != 1 {
+		return errors.New("it is no longer a worktree of this repository")
+	}
+	now := r.Trees[0]
+	if now.Head != chosen.Head || now.Branch != chosen.Branch {
+		return errors.New("it changed since it was listed")
+	}
+	if now.Group != Safe {
+		return errors.New(strings.Join(now.Reasons, "; "))
+	}
+	if _, err := o.Git("-C", repo, "worktree", "remove", "--", chosen.Path); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(chosen.Path); err == nil {
+		return errors.New("git removed it, but its folder is still there")
+	}
+	return nil
 }
 
 // disposable reports whether an ignored path, or a folder it is in, is on the list.
