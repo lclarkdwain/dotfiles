@@ -2,5 +2,8 @@
 # Go vet and tests before anything leaves the machine.
 set -eu
 cd "$(git rev-parse --show-toplevel)/overdrive"
+# in a linked worktree git points these at this repository, and the tests' own git commands would change it
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 go vet ./...
 go test ./...
