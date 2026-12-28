@@ -40,6 +40,15 @@ func TestTaskMergeAndUndo(t *testing.T) {
 
 	b.do(ExitRefused, "task", "merge", "one", "--yes") // the project takes pull requests
 	b.do(ExitOK, "project", "merge", b.api, "on")
+	// the list of sessions cannot be read, so the builder may be working
+	known, _ := os.ReadFile(filepath.Join(b.bin, "sessions"))
+	b.sessions("oops")
+	for _, how := range []string{"merge", "pr"} {
+		if out := b.do(ExitRefused, "task", how, "one", "--yes"); !strings.Contains(out, "no word from Claude Code") {
+			t.Error(how, out)
+		}
+	}
+	b.sessions(string(known))
 	b.do(ExitRefused, "task", "merge", "one") // nobody to ask
 	b.do(ExitOK, "task", "merge", "one", "--dry-run")
 	b.do(ExitRefused, "task", "undo", "one", "--yes")

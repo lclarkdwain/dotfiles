@@ -97,3 +97,58 @@ func TestSettingsReadOnly(t *testing.T) {
 		t.Errorf("%v %v", out, err)
 	}
 }
+
+func TestBlockPush(t *testing.T) {
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+		t.Setenv(k, "") // a commit hook sets them
+		os.Unsetenv(k)
+	}
+	dir := t.TempDir()
+	env := append(os.Environ(), "HOME="+dir, "XDG_CONFIG_HOME="+dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT=0",
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.org", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.org")
+	git := func(env []string, args ...string) (string, error) {
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	must := func(args ...string) {
+		t.Helper()
+		if out, err := git(env, args...); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	must("init", "-q", "-b", "main")
+	must("commit", "-q", "--allow-empty", "-m", "1")
+	remotes := []string{"plain", "pushurl", "longer", "with.dot"}
+	for _, r := range remotes {
+		must("init", "-q", "--bare", r+".git")
+		must("remote", "add", r, filepath.Join(dir, r+".git"))
+	}
+	must("remote", "set-url", "--push", "pushurl", filepath.Join(dir, "pushurl.git"))
+	must("remote", "set-url", "longer", "short:longer.git")
+	must("config", "url."+dir+"/.insteadOf", "short:")
+	must("config", "url."+dir+"/.pushInsteadOf", "short:")
+
+	b, err := Settings(Rules{Remotes: remotes})
+	var s struct{ Env map[string]string }
+	if err != nil || json.Unmarshal(b, &s) != nil {
+		t.Fatal(err, string(b))
+	}
+	bot := append([]string{}, env...)
+	for k, v := range s.Env {
+		bot = append(bot, k+"="+v)
+	}
+	for _, r := range remotes {
+		if out, err := git(bot, "push", r, "main"); err == nil || !strings.Contains(out, "blocked-by-overdrive") {
+			t.Errorf("%s: a bot's push was not stopped by the block: %v %s", r, err, out)
+		}
+		must("push", "-q", r, "main") // it would have worked without the block
+		if out, err := git(bot, "fetch", r); err != nil {
+			t.Errorf("%s: a bot cannot fetch: %s", r, out)
+		}
+	}
+	if out, err := git(bot, "push", filepath.Join(dir, "plain.git"), "main:other"); err == nil {
+		t.Error("pushed to an address: " + out)
+	}
+}

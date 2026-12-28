@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -75,9 +76,10 @@ var signals = []string{"UserPromptSubmit", "PermissionRequest", "Stop", "StopFai
 
 // Rules is what one bot's settings are made of.
 type Rules struct {
-	Shared   string // the settings file every account gets; "" without one
-	Signal   string // the command that records a hook's event
-	Guard    string // the command that refuses a shell command
+	Shared   string   // the settings file every account gets; "" without one
+	Signal   string   // the command that records a hook's event
+	Guard    string   // the command that refuses a shell command
+	Remotes  []string // the project's git remotes, which a bot cannot push to
 	Outside  []string
 	DenyMore []string
 	// ReadOnly are the folders a bot that changes no files cannot write to, none for a builder. Its
@@ -110,10 +112,7 @@ func Settings(r Rules) ([]byte, error) {
 	merge(all, map[string]any{
 		"hooks":       map[string]any{"PreToolUse": []any{guard}},
 		"permissions": map[string]any{"deny": deny},
-		// every push goes to an address that does not exist
-		"env": map[string]any{
-			"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.blocked-by-overdrive:.pushInsteadOf", "GIT_CONFIG_VALUE_0": "",
-		},
+		"env":         blockPush(r.Remotes),
 	})
 	if len(r.ReadOnly) > 0 {
 		all["sandbox"] = map[string]any{
@@ -136,6 +135,23 @@ func Listening(r Rules) ([]byte, error) {
 		return nil, err
 	}
 	return json.MarshalIndent(all, "", "  ")
+}
+
+// blockPush is an environment in which git pushes to an address that does not exist. Git skips pushInsteadOf
+// for a remote with a pushurl, and prefers a longer one, so each remote gets a pushurl of its own; the empty
+// value first drops those it has.
+func blockPush(remotes []string) map[string]any {
+	const nowhere = "blocked-by-overdrive:"
+	set := [][2]string{{"url." + nowhere + ".pushInsteadOf", ""}}
+	for _, r := range remotes {
+		key := "remote." + r + ".pushurl"
+		set = append(set, [2]string{key, ""}, [2]string{key, nowhere})
+	}
+	env := map[string]any{"GIT_CONFIG_COUNT": strconv.Itoa(len(set))}
+	for i, kv := range set {
+		env[fmt.Sprintf("GIT_CONFIG_KEY_%d", i)], env[fmt.Sprintf("GIT_CONFIG_VALUE_%d", i)] = kv[0], kv[1]
+	}
+	return env
 }
 
 func hook(command string) map[string]any {

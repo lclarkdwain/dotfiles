@@ -518,6 +518,13 @@ func (env *Env) rules(c *agent.Config, t *task.Task) (claude.Rules, error) {
 			env.Out.Note("warning", "the shared settings are left out: %v", err)
 		}
 	}
+	if t.Repo != "" { // a chat may have none
+		out, err := env.cleanGit("-C", t.Repo, "remote")
+		if err != nil {
+			return r, fmt.Errorf("the project's git remotes could not be read, so pushing could not be blocked: %w", err)
+		}
+		r.Remotes = strings.Fields(out)
+	}
 	for _, f := range c.Folders {
 		if full := agent.Real(agent.Expand(f.Path, home)); f.Account != t.Account && !agent.Within(t.Worktree, full) {
 			r.Outside = append(r.Outside, full)
@@ -1039,6 +1046,8 @@ func resting(d taskDetail) (int, error) {
 		return ExitRefused, errors.New("the task has not started yet")
 	case d.Planning:
 		return ExitRefused, errors.New("it is still being planned")
+	case d.State == task.Unknown:
+		return ExitRefused, errors.New("no word from Claude Code whether the builder is working")
 	case d.State == task.Working || d.State == task.Permission:
 		return ExitRefused, errors.New("the builder is still working")
 	case d.State == task.Reviewing || d.Review != nil && (d.Review.State == task.Working || d.Review.State == task.Permission):
