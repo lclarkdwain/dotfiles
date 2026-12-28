@@ -46,10 +46,10 @@ Singleton {
         return { id: "chat:" + c.id, file: "AgentWorkPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: c.away ? "PUT AWAY" : Chats.say(c), tone: c.needs_you ? Theme.head : Chats.moves(c) ? Theme.accent : Theme.muted,
             sub: Redact.mask(c.repo.split("/").pop()), words: Redact.active ? "" : c.asked ?? "" };
     }
-    // a work, and under the open one the tasks that still matter
+    // a work, and under it the task that is open here: its page lists the others
     function workPages(all: var, c: var): var {
-        const own = c.id !== within ? [] : (c.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work && (!t.closed || "task:" + t.id === page));
-        return [...all, workPage(c), ...own.map(t => Object.assign(taskPage(t), { under: true }))];
+        const t = c.id === within && page.startsWith("task:") ? Tasks.find(page.slice(5)) : null;
+        return [...all, workPage(c), ...(t?.work ? [Object.assign(taskPage(t), { under: true })] : [])];
     }
     function chatPage(c: var): var {
         if (c.report)
