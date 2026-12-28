@@ -1237,6 +1237,9 @@ func taskFinish(env *Env, args []string) int {
 // stopWait is how long a stopped bot may take to leave its worktree. A variable for the tests.
 var stopWait = 5 * time.Second
 
+// stopRest is how long after the end of its process Claude Code may still count a session as running.
+var stopRest = 2 * time.Second
+
 // cleanTask removes a merged task's worktree, by the same rules as `agent worktree remove` but for its
 // age, and then its branch. An error means the worktree stays, and the branch with it.
 func (env *Env) cleanTask(c *agent.Config, t *task.Task) error {

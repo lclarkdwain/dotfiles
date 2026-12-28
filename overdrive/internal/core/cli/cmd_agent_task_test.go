@@ -19,6 +19,7 @@ case "$me $*" in "ssh "*git-receive-pack*) exec git-receive-pack 'REMOTE' ;; esa
 case "$me $1 $2" in
 "claude agents "*) cat "$D/sessions" ;;
 "claude --bg --resume")
+  [ -f "$D/early" ] && { rm "$D/early"; echo "backgrounded · c0c0c0c0 · a copy"; exit; }
   [ "$3" = abc12345-1 ] && [ $# = 5 ] && ! grep -q '"pid":7,' "$D/sessions" || { echo "backgrounded · c0c0c0c0 · a copy"; exit; }
   sed -i 's/"id":"abc12345",/&"pid":7,/; s/idle/busy/' "$D/sessions"
   echo "backgrounded · abc12345 · x" ;;
@@ -63,6 +64,9 @@ func newTaskBox(t *testing.T) *taskBox {
 		os.WriteFile(filepath.Join(b.bin, n), []byte(strings.NewReplacer("'DIR'", b.bin, "REMOTE", filepath.Join(sb, "remote.git")).Replace(fakeTools)), 0o755)
 	}
 	b.sessions("[]")
+	rest := stopRest
+	stopRest = 0
+	t.Cleanup(func() { stopRest = rest })
 	t.Setenv("PATH", b.bin+":"+os.Getenv("PATH"))
 	remote := filepath.Join(sb, "remote.git")
 	b.git("init", "-q", "--bare", "-b", "main", remote)

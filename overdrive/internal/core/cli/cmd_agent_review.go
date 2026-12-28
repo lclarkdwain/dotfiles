@@ -324,36 +324,39 @@ func pickFindings(r *reviewView, which string) ([]task.Finding, error) {
 // tell says something to the builder, or the planner before it. Its session has to have stopped: Claude Code answers for one
 // that runs with a copy, without the settings that hold a bot back.
 func (env *Env) tell(c *agent.Config, t *task.Task, text string) error {
-	full, err := env.settle(c, t)
-	if err != nil {
-		return err
+	for try := 1; ; try++ {
+		full, err := env.settle(c, t)
+		if err != nil {
+			return err
+		}
+		if full == "" {
+			return errors.New("the bot's chat is gone")
+		}
+		if err := env.writeSettings(c, t); err != nil {
+			return err
+		}
+		out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, t.Account, t.Worktree), []string{"claude"}, claude.Continue(full, text))...)
+		if err != nil {
+			return err
+		}
+		id, err := claude.Started(out)
+		if err != nil || id == t.Session {
+			return err
+		}
+		if err := env.stopSessions(c, t.Account, id); err != nil {
+			return errors.Join(errors.New("a copy of the bot was started instead of going on with it"), err)
+		}
+		if try == 3 {
+			return errors.New("a copy of the bot was started instead of going on with it, and stopped again; try again in a moment")
+		}
+		time.Sleep(stopRest)
 	}
-	if full == "" {
-		return errors.New("the bot's chat is gone")
-	}
-	if err := env.writeSettings(c, t); err != nil {
-		return err
-	}
-	out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, t.Account, t.Worktree), []string{"claude"}, claude.Continue(full, text))...)
-	if err != nil {
-		return err
-	}
-	id, err := claude.Started(out)
-	if err != nil {
-		return err
-	}
-	if id != t.Session {
-		return errors.Join(errors.New("a copy of the bot was started instead of going on with it, and stopped again"), env.stopSessions(c, t.Account, id))
-	}
-	return nil
 }
 
 // settle stops the task's bot, waits until it has, and gives its session's whole id, "" when that is gone.
 func (env *Env) settle(c *agent.Config, t *task.Task) (string, error) {
-	if err := env.stopSessions(c, t.Account, t.Session); err != nil {
-		return "", err
-	}
-	for until := time.Now().Add(stopWait); ; time.Sleep(500 * time.Millisecond) {
+	stopped := false
+	for until := time.Now().Add(stopWait + stopRest); ; time.Sleep(min(stopRest, 500*time.Millisecond)) {
 		sessions, err := env.claudeSessions(c, t.Account)
 		if err != nil {
 			return "", err
@@ -362,10 +365,18 @@ func (env *Env) settle(c *agent.Config, t *task.Task) (string, error) {
 		switch {
 		case i < 0:
 			return "", nil
+		case sessions[i].PID == 0 && stopped:
+			stopped = false
+			time.Sleep(stopRest)
 		case sessions[i].PID == 0 && sessions[i].SessionID == "":
 			return "", errors.New("no whole id from Claude Code for the bot's session")
 		case sessions[i].PID == 0:
 			return sessions[i].SessionID, nil
+		case !stopped:
+			stopped = true
+			if err := env.stopSessions(c, t.Account, t.Session); err != nil {
+				return "", err
+			}
 		case time.Now().After(until):
 			return "", errors.New("the bot's session does not stop; try again in a moment")
 		}
