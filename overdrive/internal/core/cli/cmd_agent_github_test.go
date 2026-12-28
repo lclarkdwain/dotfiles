@@ -40,7 +40,7 @@ func check(name, status, conclusion string, ended time.Time) string {
 func (h *hub) save() {
 	h.w.t.Helper()
 	list := func(s []string) string { return `{"nodes":[` + strings.Join(s, ",") + `]}` }
-	s := fmt.Sprintf(`{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{"state":%q,"isDraft":false,"title":%q,"body":%q,"headRefOid":%q,"mergeable":%q,"reviewDecision":%q,"latestOpinionatedReviews":%s,"reviewRequests":%s,"reviewThreads":%s,"reviews":%s,"comments":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":%s}}}]}}}}}`,
+	s := fmt.Sprintf(`{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{"state":%q,"isDraft":false,"title":%q,"body":%q,"headRefOid":%q,"baseRefName":"main","mergeable":%q,"reviewDecision":%q,"latestOpinionatedReviews":%s,"reviewRequests":%s,"reviewThreads":%s,"reviews":%s,"comments":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":%s}}}]}}}}}`,
 		h.state, h.title, h.body, h.head, h.mergeable, h.review, list(h.opinions), list(h.asked), list(h.threads), list(h.reviews), list(h.comments), list(h.checks))
 	if !json.Valid([]byte(s)) {
 		h.w.t.Fatal(s)

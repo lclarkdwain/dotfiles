@@ -26,6 +26,21 @@ type Config struct {
 	Accounts       map[string]Account `toml:"accounts,omitempty" json:"accounts"`
 	Folders        []Folder           `toml:"folders,omitempty" json:"folders"`
 	Projects       []Project          `toml:"projects,omitempty" json:"projects"`
+	// Together is how many agents Overdrive lets work at the same time; 0 is DefaultTogether.
+	Together int `toml:"together,omitempty" json:"together,omitempty"`
+}
+
+const (
+	DefaultTogether = 2
+	mostTogether    = 9
+)
+
+// AtOnce is how many agents may work at the same time.
+func (c *Config) AtOnce() int {
+	if c.Together == 0 {
+		return DefaultTogether
+	}
+	return c.Together
 }
 
 const NoSettings = "none"
@@ -112,6 +127,9 @@ func (c *Config) Encode() ([]byte, error) {
 func (c *Config) Names() []string { return slices.Sorted(maps.Keys(c.Accounts)) }
 
 func (c *Config) Validate(home string) error {
+	if c.Together < 0 || c.Together > mostTogether {
+		return fmt.Errorf("together = %d: use 1 to %d", c.Together, mostTogether)
+	}
 	var errs []error
 	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	unique := func(what string) func(string) {

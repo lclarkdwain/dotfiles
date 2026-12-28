@@ -4,6 +4,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.theme
 
 Singleton {
     id: root
@@ -33,8 +34,57 @@ Singleton {
         return ({
             "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
             "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": "MERGED", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
-            "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT"
+            "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT",
+            "agent suggested": "SUGGESTS ANOTHER AGENT", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN"
         })[c.state] ?? (c.state ?? "").toUpperCase();
+    }
+    // when one that waits for the plan is tried again
+    function until(c: var): string {
+        const at = new Date(c.report?.waits_until ?? 0), today = at.toDateString() === new Date().toDateString();
+        return Qt.formatDateTime(at, today ? "HH:mm" : "dddd HH:mm");
+    }
+    // how a work stands, in one line
+    function line(c: var): string {
+        const r = c.report, t = c.tasks?.length ? Tasks.find(c.tasks[0]) : null, hub = t?.github, pr = "#" + (t?.pull_request ?? "");
+        const first = text => Tasks.plain(text ?? "").trim().split("\n")[0];
+        const many = (n, what) => n + " " + what + (n === 1 ? "" : "s");
+        switch (c.away ? "" : c.state) {
+        case "working": return (r.now || "At work") + (r.helpers?.length ? ". " + many(r.helpers.length, "helper") : "");
+        case "needs permission": return "It wants to do something and asks you first";
+        case "goal suggested": return r.goal?.length ? "It wants to change the goal" + (r.suggested?.why ? ": " + r.suggested.why : "") : "It suggests a goal with " + many(r.suggested?.items?.length ?? 0, "point");
+        case "agent suggested": return "It suggests a separate agent: " + (r.wants ?? []).map(w => w.title).join(", ");
+        case "question": return r.asks || "";
+        case "in review": return "A fresh reviewer checks the result";
+        case "waits its turn": return "Starts by itself when fewer others work";
+        case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
+        case "merged": return !t?.after_merging || /^nothing\W*$/i.test(t.after_merging) ? "Merged. Nothing left to do" : "Merged. You still have to: " + first(t.after_merging);
+        case "pull request": {
+            const checks = ({ "passed": "Checks passed", "running": "Checks are running", "waiting": "A check waits for somebody", "cut off": "A check was cut off, not failed. Run it again there", "failed": "A check failed" })[hub?.ci];
+            return (hub?.asked?.length ? hub.asked.join(" and ") + (hub.asked.length === 1 ? " has" : " have") + " to review " + pr : pr + " waits for others") + (checks ? ". " + checks : "");
+        }
+        case "ready to send": return "Work and replies for " + pr + " are ready. Send them?";
+        case "feedback": case "news from github": return many((r.findings ?? []).filter(f => !f.answer).length, "new finding") + " on " + pr;
+        case "approved": return pr + " is approved. Merge it on GitHub";
+        case "pull request closed": return pr + " was closed without merging";
+        case "interrupted": return "It was cut off. Tell it to go on";
+        case "starting": return "It is being set up";
+        case "not started": return first(t?.problem) || "Its task could not start";
+        }
+        return first(r.finished || c.message);
+    }
+    // who stands for a point of the goal, for the small squares: { tone, fill }
+    function square(i: var): var {
+        const good = ["proven", "reviewer", "seen"].includes(i.vouch);
+        return i.stale ? { tone: Theme.muted, fill: false } : good ? { tone: Theme.accent, fill: true } : ["failed", "not met"].includes(i.vouch) ? { tone: Theme.alert, fill: false }
+            : ["agent", "you"].includes(i.vouch) ? { tone: Theme.warn, fill: false } : { tone: Theme.dim, fill: false };
+    }
+    // those that Overdrive starts by itself. A hook says when a place is free; this covers the rest, such as the end of a limit
+    readonly property var inLine: works.filter(c => ["waits its turn", "waits for the plan"].includes(c.state))
+    Timer {
+        interval: 60000
+        repeat: true
+        running: root.inLine.length > 0
+        onTriggered: if (root.inLine.some(c => c.state === "waits its turn" || Date.parse(c.report.waits_until) < Date.now())) Tasks.run("chat:next", "Starting", ["next"], "work")
     }
     function doing(c: var): string {
         return c?.report ? say(c) : c?.state === "working" ? "WORKING" : c?.state ? "ASKS PERMISSION" : "";

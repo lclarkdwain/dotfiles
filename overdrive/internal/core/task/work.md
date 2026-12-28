@@ -38,6 +38,13 @@ Before "finished", write what would be sent. Follow the project's template if it
   What changes and why, and what was not tried.
   EOF
 
+## An agent of its own, for something else
+Your own subagents are for parts of this work. When the talk brings up something bigger that stands on its own, the owner can give it to a separate agent, which works beside you with a chat, a task and a pull request of its own. Suggest that, and do not do both:
+  overdrive agent work separate --title "A short name" <<'EOF'
+  What should be different afterwards, what was decided and why, and where to look. That agent has not read this chat.
+  EOF
+It starts from the main branch, so it does not have what you did here. The owner starts it in Overdrive or says no, and you hear of that. Do not wait for it.
+
 ## A fresh look
 Before you finish something bigger than a small fix, commit it and have it reviewed:
   overdrive agent work review

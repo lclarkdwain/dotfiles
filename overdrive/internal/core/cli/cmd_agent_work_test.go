@@ -25,7 +25,9 @@ func newWorkBox(t *testing.T) *workBox {
 	t.Cleanup(func() { stopWait = prev })
 	later := wakeLater
 	wakeLater = func(env *Env, dir string) error { return env.wakeWork(filepath.Base(dir)) }
-	t.Cleanup(func() { wakeLater = later })
+	next := nextLater
+	nextLater = func(env *Env) error { return nil } // a test says when
+	t.Cleanup(func() { wakeLater, nextLater = later, next })
 	w := &workBox{b, task.Chats(filepath.Join(b.sb, "home/.local/state/overdrive/chats")), "api-work"}
 	b.do(ExitOK, "chat", "new", "--work", "--project", b.api)
 	w.hook("UserPromptSubmit", "prompt", "Add coupons, please")

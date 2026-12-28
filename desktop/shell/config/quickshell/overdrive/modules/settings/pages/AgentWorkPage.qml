@@ -121,6 +121,12 @@ Page {
             return { head: "ASKS PERMISSION", text: "It wants to do something and asks you first. Answer in its chat." };
         case "goal suggested":
             return goal.length ? { head: "IT WANTS TO CHANGE THE GOAL", text: wish?.why || "" } : { head: "IT SUGGESTS A GOAL", text: many(wish?.items?.length ?? 0, "point").toLowerCase() + ". Nothing is agreed until you accept it." + (report.asks ? "\nIt also asks: " + report.asks : "") };
+        case "agent suggested":
+            return { head: "IT SUGGESTS ANOTHER AGENT", text: "For something that stands on its own. Read it below." };
+        case "waits its turn":
+            return { head: "WAITS ITS TURN", text: "Enough others work now. It starts by itself when one is done.", calm: true };
+        case "waits for the plan":
+            return { head: "WAITS FOR THE PLAN", text: "The plan of this account is used up. It goes on by itself after " + Chats.until(chat) + ".", calm: true };
         case "question":
             return { head: "HAS A QUESTION", text: report.asks || "" };
         case "done":
@@ -132,7 +138,7 @@ Page {
         case "merged":
             return { head: "MERGED INTO " + (t?.base ?? "").toUpperCase(), text: !t?.after_merging || /^nothing\W*$/i.test(t.after_merging) ? "It is done. Put it away when you like." : "What you still have to do: " + Tasks.plain(t.after_merging) };
         case "pull request":
-            return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: hub?.asked?.length ? "It waits for a review by " + hub.asked.join(" and ") + "." : hub?.ci === "running" ? "Its checks are running." : "It waits for others.", calm: true };
+            return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: hub?.asked?.length ? "It waits for a review by " + hub.asked.join(" and ") + "." : hub?.ci === "running" ? "Its checks are running." : hub?.ci === "cut off" ? "A check was cut off, which says nothing about the code. You can run it again on GitHub." : "It waits for others.", calm: true };
         case "ready to send":
             return { head: "READY TO SEND", text: (report.finished ? report.finished + "\n" : "") + "Not on GitHub yet: " + unsent.join(", ") + "." };
         case "feedback":
@@ -209,6 +215,7 @@ Page {
                 }
                 Button { visible: root.state_ === "ready to send"; text: "LOOK AND SEND"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "send"; } }
                 Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }
+                Button { visible: ["waits its turn", "waits for the plan"].includes(root.state_); text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
                 Button { visible: ["pull request", "approved"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Qt.openUrlExternally(root.task.url) }
                 Button { visible: root.state_ === "merged" || root.state_ === "done" && root.task === null; text: "PUT AWAY"; primary: true; onClicked: root.away() }
             }
@@ -226,6 +233,26 @@ Page {
         const to = chat.project;
         Chats.putAway(ident);
         Agents.page = to ? "project:" + to : "newwork";
+    }
+
+    // ---- another agent, when it suggests one
+    Repeater {
+        model: root.form === "" ? root.report.wants ?? [] : []
+        SettingsSection {
+            id: want
+            required property var modelData
+            sign: Theme.head
+            title: "A SEPARATE AGENT?"
+            spacing: Tokens.s4
+            Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; font.bold: true; text: Redact.mask(want.modelData.title) }
+            Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(Tasks.plain(want.modelData.text)) }
+            Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "It gets exactly this text, a chat of its own and its own copy of the project, and starts from the main branch." }
+            Row {
+                spacing: Tokens.s4
+                Button { text: "START IT"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Starting it", ["start", root.ident, "--shown=" + want.modelData.id]) }
+                Button { text: "NO, THANKS"; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["drop", root.ident, "--shown=" + want.modelData.id]) }
+            }
+        }
     }
 
     // ---- how it goes
@@ -340,7 +367,7 @@ Page {
                 title: "NOW"
                 spacing: Tokens.s2
                 headerRight: Txt { role: "caption"; text: root.working && root.report.now_at ? Agents.ago(root.report.now_at) : root.working ? "" : "RESTING" }
-                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
+                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
                 Repeater {
                     model: root.working ? root.report.helpers ?? [] : []
                     Item {
@@ -349,6 +376,23 @@ Page {
                         height: Tokens.px(22)
                         Txt { width: parent.width - since.width - Tokens.s4; anchors.verticalCenter: parent.verticalCenter; text: "› Helper: " + modelData.kind }
                         Txt { id: since; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(modelData.since) }
+                    }
+                }
+            }
+            SettingsSection {
+                id: kin
+                // the one that suggested it, and those it suggested
+                readonly property var them: [...(root.chat?.from ? [Chats.find(root.chat.from)] : []), ...Chats.works.filter(c => c.from === root.ident)].filter(c => c)
+                visible: them.length > 0
+                title: "BELONGS WITH"
+                spacing: Tokens.s2
+                Repeater {
+                    model: kin.them
+                    Column {
+                        required property var modelData
+                        width: parent.width
+                        Go { text: Redact.mask(parent.modelData.title); onClicked: Agents.page = "chat:" + parent.modelData.id }
+                        Txt { width: parent.width; role: "caption"; text: parent.modelData.away ? "PUT AWAY" : Chats.say(parent.modelData) }
                     }
                 }
             }
@@ -393,6 +437,24 @@ Page {
                 Fact { name: "REVIEW"; text: root.hub?.review === "approved" ? "Approved" : root.hub?.review === "changes requested" ? "Changes requested" : root.hub?.by?.length ? "Commented" : "None yet"; warns: root.hub?.review === "changes requested" }
                 Fact { visible: !!root.hub?.asked?.length; name: "WAITS FOR"; text: Redact.mask((root.hub?.asked ?? []).join(", ")) }
                 Fact { name: "CHECKS"; text: ({ "passed": "Passed", "failed": (root.hub?.checks ?? []).filter(c => ["failed", "timed out"].includes(c.state)).length + " failed", "running": "Running", "waiting": "Wait for somebody", "cut off": "Cut off, not failed" })[root.hub?.ci] ?? "None"; warns: ["failed", "cut off"].includes(root.hub?.ci) }
+                Repeater {
+                    model: (root.hub?.checks ?? []).filter(c => ["failed", "timed out", "lost", "cancelled"].includes(c.state) || c.again && c.state === "running").slice(0, 5)
+                    Column {
+                        id: check
+                        required property var modelData
+                        width: parent.width
+                        bottomPadding: Tokens.s3
+                        Go { width: parent.width; text: Redact.mask(check.modelData.name); onClicked: Qt.openUrlExternally(check.modelData.url) }
+                        Txt {
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 6
+                            elide: Text.ElideRight
+                            color: Theme.muted
+                            text: check.modelData.state === "running" ? "Runs again" : Redact.mask(check.modelData.why || "Overdrive could not find out why") + (check.modelData.told && !check.modelData.sure ? ". Not certain" : "") + (check.modelData.main ? "\nIt fails on " + (root.hub?.base ?? "main") + " too" : "")
+                        }
+                    }
+                }
                 Fact { visible: root.hub?.clash === true; name: "MERGE"; text: "Clashes with " + (root.task?.base ?? ""); warns: true }
                 Fact { visible: root.hub?.draft === true; name: "STATE"; text: "Draft" }
                 Fact { visible: root.unsent.length > 0; name: "ONLY HERE"; text: root.unsent.join(", "); warns: true }

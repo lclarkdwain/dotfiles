@@ -140,7 +140,7 @@ PanelWindow {
                 visible: root.needing > 0
                 interactive: true
                 sign: Theme.head
-                onClicked: if (!root.mock) Agents.show(Agents.needing[0])
+                onClicked: if (!root.mock) Agents.show(root.needing === 1 ? Agents.needing[0] : "overview")
                 Key { text: "AGENTS" }
                 Value { text: root.needing + (root.needing === 1 ? " NEEDS YOU" : " NEED YOU"); color: Theme.head }
             }

@@ -1637,6 +1637,15 @@ func agentHook(env *Env, args []string) int {
 			return ExitFailed
 		}
 		return ExitOK
+	case len(args) == 1 && args[0] == "next":
+		// the session whose end called this still counts as busy for a moment
+		for range 6 {
+			time.Sleep(stopRest)
+			if left, err := env.nextWork(); err != nil || left == 0 {
+				break
+			}
+		}
+		return ExitOK
 	case len(args) == 2 && (args[0] == "chat" || args[0] == "work") && filepath.IsAbs(args[1]):
 		if err == nil && args[0] == "work" {
 			err = env.workHook(filepath.Clean(args[1]), in)
@@ -1649,5 +1658,5 @@ func agentHook(env *Env, args []string) int {
 		}
 		return ExitOK
 	}
-	return env.agentUsage("hook guard [DIR] | hook signal DIR [reviewer | helper] | hook chat DIR | hook work DIR | hook wake DIR (called by a bot's settings)")
+	return env.agentUsage("hook guard [DIR] | hook signal DIR [reviewer | helper] | hook chat DIR | hook work DIR | hook wake DIR | hook next (called by a bot's settings)")
 }

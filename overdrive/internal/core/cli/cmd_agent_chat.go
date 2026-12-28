@@ -322,7 +322,7 @@ func (env *Env) openTalk(c *agent.Config, ch task.Chat, r claude.Rules, settings
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	return env.becomeChat(c, ch.Account, dir, settings, b, session, mark, "--name", name, "--append-system-prompt", task.Talk(ch.Repo != ""))
+	return env.becomeChat(c, ch.Account, dir, settings, b, session, "", mark, "--name", name, "--append-system-prompt", task.Talk(ch.Repo != ""))
 }
 
 // openReader becomes a chat that can change nothing, in the task's main folder.
@@ -342,12 +342,12 @@ func (env *Env) openReader(c *agent.Config, t *task.Task, role string, r claude.
 	if bot.Model != "" {
 		argv = append(argv, "--model", bot.Model)
 	}
-	return env.becomeChat(c, t.Account, t.Repo, settings, b, session, mark, argv...)
+	return env.becomeChat(c, t.Account, t.Repo, settings, b, session, "", mark, argv...)
 }
 
 // becomeChat shows a chat in this terminal: session, or a new one. The chat itself is a background session, so it goes
 // on when the terminal is closed.
-func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules []byte, session string, mark bool, argv ...string) int {
+func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules []byte, session, first string, mark bool, argv ...string) int {
 	if c.ClaudeFolder(account, env.Roots.Home) == "" {
 		return env.taskFail(ExitRefused, fmt.Errorf("the account %s has no Claude Code login", account))
 	}
@@ -380,6 +380,9 @@ func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules
 		argv = append(argv, "--settings", settings)
 		if session != "" {
 			argv = append(argv, "--resume", session)
+		}
+		if first != "" {
+			argv = append(argv, "--", first)
 		}
 		out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, account, dir), []string{"claude", "--bg"}, argv)...)
 		if err != nil {

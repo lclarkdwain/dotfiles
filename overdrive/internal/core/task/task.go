@@ -565,11 +565,14 @@ const (
 	Declined    State = "pull request closed"
 	Finished    State = "finished"
 	Discarded   State = "discarded"
+	// a work that Overdrive starts later by itself
+	Queued  State = "waits its turn"
+	Limited State = "waits for the plan"
 )
 
 // NeedsYou reports whether the task waits for the user.
 func (s State) NeedsYou() bool {
-	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded}, s)
+	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded, Queued, Limited}, s)
 }
 
 // Now is a task's state. sessions is nil when Claude Code's list could not be read.

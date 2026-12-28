@@ -49,6 +49,16 @@ func (w *Window) merge(got *Window, now time.Time) *Window {
 	return fresh
 }
 
+// Full is when the limits that are used up to at least percent are over, the latest of them; zero when none is.
+func (l Limits) Full(percent int, now time.Time) (until time.Time) {
+	for _, w := range []*Window{l.FiveHour, l.SevenDay} {
+		if w != nil && w.Used >= percent && w.ResetsAt > now.Unix() && w.ResetsAt > until.Unix() {
+			until = time.Unix(w.ResetsAt, 0)
+		}
+	}
+	return until
+}
+
 func limitsPath(dir, account string) string { return filepath.Join(dir, account+".json") }
 
 // ReadLimits reads an account's file in dir. A missing or broken one is no limits: the next chat

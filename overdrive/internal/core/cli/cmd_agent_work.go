@@ -22,17 +22,17 @@ import (
 // agentWork is a piece of work (ADR 0027). Its agent reports and suggests with some of these, in its own session; the
 // owner decides with the others, which refuse there.
 func agentWork(env *Env, args []string) int {
-	agents := []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "show"}
+	agents := []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "separate", "show"}
 	if len(args) > 0 && slices.Contains(agents, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
-	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "start": workStart, "drop": workDrop, "next": workNext, "together": workTogether}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "go", "seen", "stop")...)
+	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "go", "seen", "stop", "start", "drop", "next", "together")...)
 }
 
 // ---- for the agent
@@ -53,9 +53,10 @@ func workReport(env *Env, sub string, args []string) int {
 		"now": "TEXT", "decided": "TEXT [--why WHY]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "",
+		"separate": "--title NAME <<'EOF' (what should be different, what was decided and why)",
 	}[sub]
 	switch sub {
-	case "goal", "task", "send":
+	case "goal", "task", "send", "separate":
 		title = fl.String("title", "", "a short name")
 	}
 	switch sub {
@@ -168,6 +169,12 @@ func workReport(env *Env, sub string, args []string) int {
 			w.Finished, w.Asks = text, ""
 			return nil
 		}
+	case "separate":
+		if name == "" {
+			return env.agentUsage("work separate " + usage)
+		}
+		say = "the owner sees it in Overdrive and starts that agent, or not. Go on with your own work"
+		change = func(w *task.Work) error { return w.Want(name, text) }
 	case "send":
 		t := env.workTaskOf(ch.ID)
 		switch {
@@ -200,6 +207,15 @@ func workReport(env *Env, sub string, args []string) int {
 	}
 	if err := chats.ChangeWork(ch.ID, change); err != nil {
 		return env.taskFail(ExitFailed, err)
+	}
+	if sub == "finished" && ch.From != "" {
+		// for its next turn; it is not woken for this
+		if err := chats.ChangeWork(ch.From, func(w *task.Work) error {
+			w.News = append(w.News, "The separate agent you suggested says that it is finished: "+text)
+			return nil
+		}); err != nil {
+			env.Out.Note("warning", "the agent that suggested this work does not hear of it: %v", err)
+		}
 	}
 	env.Out.Printf("%s\n", say)
 	return env.Out.Finish(ExitOK, nil)
@@ -366,7 +382,7 @@ func (env *Env) workAnswer(sub string, args []string, answer func(w *task.Work, 
 	if err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
-	how, err := env.wake(c, ch)
+	how, err := env.wake(c, ch, false)
 	if err != nil {
 		return env.taskFail(ExitFailed, fmt.Errorf("your answer is saved, but the agent could not be told now; it hears of it with your next message: %w", err))
 	}
@@ -375,23 +391,49 @@ func (env *Env) workAnswer(sub string, args []string, answer func(w *task.Work, 
 }
 
 // wake makes a work's agent take in its news. While it works, the end of its turn brings them; a chat that is open in a
-// terminal is left alone, as going on with it from here would end it there.
-func (env *Env) wake(c *agent.Config, ch task.Chat) (string, error) {
+// terminal is left alone, as going on with it from here would end it there. When enough others work or the plan is used up,
+// it waits, unless anyway.
+func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error) {
+	// two at once would both see the last free place
+	unlock, err := env.lockWaking()
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	sig, _ := env.chats().Signal(ch.ID)
+	w, err := env.chats().Work(ch.ID)
+	if err != nil {
+		return "", err
+	}
+	if w.Start != "" && sig.Session == "" {
+		if time.Since(w.Woken) < startWait {
+			return "It is starting.", nil
+		}
+		if how, err := env.mustWait(c, ch, anyway); how != "" || err != nil {
+			return how, err
+		}
+		return "The agent starts.", env.goOn(ch, func() error { return env.startWork(c, ch, w.Start) })
+	}
 	sessions, err := env.claudeSessions(c, ch.Account)
 	if err != nil {
 		return "", err
 	}
 	s := sessionOf(sessions, sig.Session)
+	alone := func(how string) (string, error) {
+		return how, env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Leave(); return nil })
+	}
 	switch {
 	case s == nil:
-		return "The agent hears of it when you open its chat and write to it.", nil
+		return alone("The agent hears of it when you open its chat and write to it.")
 	case s.PID > 0 && sig.Event != "Stop" && sig.Event != "StopFailure" && (s.Status == "busy" || s.WaitingFor != ""):
-		return "The agent hears of it as soon as it is done with what it does now.", nil
+		return alone("The agent hears of it as soon as it is done with what it does now.")
 	case s.PID > 0 && (s.Kind != "background" || env.attached()[s.ID]):
-		return "Its chat is open in a terminal. Say there that it can go on.", nil
+		return alone("Its chat is open in a terminal. Say there that it can go on.")
 	}
-	return "The agent goes on.", env.tellWork(c, ch, s.ID, env.newsText(ch))
+	if how, err := env.mustWait(c, ch, anyway); how != "" || err != nil {
+		return how, err
+	}
+	return "The agent goes on.", env.goOn(ch, func() error { return env.tellWork(c, ch, s.ID, env.newsText(ch)) })
 }
 
 // tellWork says something to a work's agent at rest.
@@ -428,7 +470,7 @@ func workStop(env *Env, args []string) int {
 		return env.taskFail(ExitFailed, err)
 	}
 	// the shell reads it again
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Helpers = nil; return nil }); err != nil {
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Helpers = nil; w.Leave(); return nil }); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
 	return env.Out.Finish(ExitOK, nil)
@@ -460,24 +502,40 @@ func (env *Env) workRules(c *agent.Config, ch task.Chat) (claude.Rules, error) {
 }
 
 func (env *Env) openWork(c *agent.Config, ch task.Chat, mark bool) int {
-	r, err := env.workRules(c, ch)
+	b, argv, err := env.workArgs(c, ch)
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
+	}
+	sig, _ := env.chats().Signal(ch.ID)
+	first := ""
+	if w, err := env.chats().Work(ch.ID); err == nil && sig.Session == "" && w.Start != "" {
+		if time.Since(w.Woken) < startWait {
+			return env.taskFail(ExitRefused, errors.New("it is starting; try again in a moment"))
+		}
+		first = w.Start
+	}
+	return env.becomeChat(c, ch.Account, ch.Repo, env.chats().Settings(ch.ID), b, sig.Session, first, mark, argv...)
+}
+
+// workArgs are the settings of a work's session, and what Claude Code is started with.
+func (env *Env) workArgs(c *agent.Config, ch task.Chat) ([]byte, []string, error) {
+	r, err := env.workRules(c, ch)
+	if err != nil {
+		return nil, nil, err
 	}
 	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "work")
 	if err != nil {
-		return env.taskFail(ExitFailed, err)
+		return nil, nil, err
 	}
 	b, err := claude.Settings(r)
 	if err != nil {
-		return env.taskFail(ExitFailed, err)
+		return nil, nil, err
 	}
 	argv := []string{"--name", chatName(ch.ID), "--permission-mode", bot.Mode, "--append-system-prompt", bot.Role}
 	if bot.Model != "" {
 		argv = append(argv, "--model", bot.Model)
 	}
-	sig, _ := env.chats().Signal(ch.ID)
-	return env.becomeChat(c, ch.Account, ch.Repo, env.chats().Settings(ch.ID), b, sig.Session, mark, argv...)
+	return b, argv, nil
 }
 
 // workGuard says why the agent of a work may not use a tool like this.
@@ -524,6 +582,15 @@ func (env *Env) workHook(dir string, in []byte) error {
 	if err != nil {
 		return err
 	}
+	if h.Event == "StopFailure" && h.Error == "rate_limit" {
+		err = env.hitLimit(id)
+	}
+	if h.Event == "StopFailure" || h.Event == "Stop" && tell == "" {
+		err = errors.Join(err, env.placeFree())
+	}
+	if err != nil {
+		return err
+	}
 	if h.Event == "SessionStart" && (tell != "" || t != nil) {
 		tell = strings.TrimSpace("From Overdrive, what is agreed and noted about this work:\n\n" + tell + "\n\n" + env.workPlace(id))
 	}
@@ -559,6 +626,7 @@ func (env *Env) signalOf(t task.Task) (task.Signal, bool) {
 // The states of a work, besides those of a task.
 const (
 	goalSuggested task.State = "goal suggested"
+	agentWanted   task.State = "agent suggested"
 	yourTurn      task.State = "your turn"
 	// with an open pull request
 	feedback    task.State = "feedback" // it has news from GitHub that its agent did not take in
@@ -581,6 +649,12 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return task.Question
 	case open && (t.State == task.Reviewing || t.State == task.Reviewed || t.State == task.Unfinished || t.State == task.Starting):
 		return t.State
+	case w.Waits != "":
+		return w.Waits
+	case w.Start != "" && time.Since(w.Woken) < startWait:
+		return task.Starting
+	case len(w.Wants) > 0:
+		return agentWanted
 	case sig.Event != "Stop" && sig.Event != "StopFailure":
 		return task.Interrupted
 	case open && t.Merged():
