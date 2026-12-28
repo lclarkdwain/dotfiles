@@ -46,10 +46,11 @@ Singleton {
         return { id: "chat:" + c.id, file: "AgentWorkPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: c.away ? "PUT AWAY" : Chats.say(c), tone: c.needs_you ? Theme.head : Chats.moves(c) ? Theme.accent : Theme.muted,
             sub: Redact.mask(c.repo.split("/").pop()), words: Redact.active ? "" : c.asked ?? "" };
     }
-    // a work, and under it the task that is open here: its page lists the others
+    // a work, and under it the task that is not finished and the one that is open here: its page lists the others. A task with
+    // the work's own name would only say it twice
     function workPages(all: var, c: var): var {
-        const t = c.id === within && page.startsWith("task:") ? Tasks.find(page.slice(5)) : null;
-        return [...all, workPage(c), ...(t?.work ? [Object.assign(taskPage(t), { under: true })] : [])];
+        const own = (c.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work && ("task:" + t.id === page || !t.closed && !Tasks.merged(t) && t.title !== c.title));
+        return [...all, workPage(c), ...own.map(t => Object.assign(taskPage(t), { under: true }))];
     }
     function chatPage(c: var): var {
         if (c.report)
