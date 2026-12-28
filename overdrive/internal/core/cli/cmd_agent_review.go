@@ -126,8 +126,6 @@ func taskReview(env *Env, args []string) int {
 			return env.stashReview(t, d)
 		case t.Step != task.Ready:
 			return ExitRefused, errors.New("the task has not started yet")
-		case t.Planning:
-			return ExitRefused, errors.New("it is still being planned")
 		case d.State == task.Reviewing:
 			return ExitRefused, errors.New("a reviewer is already working")
 		case d.State == task.Working || d.State == task.Permission || d.State == task.Question || d.State == task.Unknown:
@@ -351,10 +349,6 @@ func taskSend(env *Env, args []string) int {
 			return ExitRefused, fmt.Errorf("not now; the task is: %s", d.State)
 		}
 		var b strings.Builder
-		who, end := "builder", "Then run the checks, commit, and write the pull request again if it changed."
-		if t.Planning {
-			who, end = "planner", "Then ask what is still open, or write the whole plan again."
-		}
 		if len(picked) > 0 {
 			b.WriteString("A reviewer looked at your work, and the owner wants these findings solved:\n\n")
 			for _, f := range picked {
@@ -365,13 +359,13 @@ func taskSend(env *Env, args []string) int {
 		if extra != "" {
 			fmt.Fprintf(&b, "\nThe owner says: %s\n", extra)
 		}
-		b.WriteString("\n" + end)
+		b.WriteString("\nThen run the checks, commit, and write the pull request again if it changed.")
 		text := strings.TrimSpace(b.String())
 		env.Out.Printf("%s\n\n", text)
 		if env.Global.DryRun {
 			return ExitOK, nil
 		}
-		if ok, err := env.askYes("send", "Send this to the "+who+"?", false); err != nil {
+		if ok, err := env.askYes("send", "Send this to the builder?", false); err != nil {
 			return ExitRefused, err
 		} else if !ok {
 			return ExitInterrupted, errors.New("nothing was sent")
@@ -385,7 +379,7 @@ func taskSend(env *Env, args []string) int {
 				return ExitFailed, err
 			}
 		}
-		env.Out.Printf("the %s is working on it\n", who)
+		env.Out.Printf("the builder is working on it\n")
 		return ExitOK, nil
 	})
 }
@@ -413,7 +407,7 @@ func pickFindings(r *reviewView, which string) ([]task.Finding, error) {
 	return picked, nil
 }
 
-// tell says something to the builder, or the planner before it. Its session has to have stopped: Claude Code answers for one
+// tell says something to the builder. Its session has to have stopped: Claude Code answers for one
 // that runs with a copy, without the settings that hold a bot back.
 func (env *Env) tell(c *agent.Config, t *task.Task, text string) error {
 	if t.Work {

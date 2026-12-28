@@ -18,7 +18,7 @@ func TestTaskMergeAndUndo(t *testing.T) {
 	prev := stopWait
 	stopWait = 0
 	defer func() { stopWait = prev }()
-	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	b.old(ExitOK, "--project", b.api, "One")
 	at, remote := filepath.Join(b.sb, "home/company/.worktrees/api/one"), filepath.Join(b.sb, "remote.git")
 	put := func(dir, name, text string) {
 		t.Helper()
@@ -151,7 +151,7 @@ func TestTaskMergeAndUndo(t *testing.T) {
 func TestTaskMergeLocal(t *testing.T) {
 	b := newTaskBox(t)
 	b.do(ExitOK, "project", "merge", b.api, "on")
-	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	b.old(ExitOK, "--project", b.api, "One")
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
 	os.WriteFile(filepath.Join(at, "one"), nil, 0o644)
 	b.git("-C", at, "add", "-A")
@@ -215,7 +215,7 @@ func TestTaskMergeCheck(t *testing.T) {
 				b.git("-C", b.api, "remote", "remove", "origin")
 			}
 			b.do(ExitOK, "project", "merge", b.api, "on")
-			b.do(ExitOK, "task", "new", "--project", b.api, "One")
+			b.old(ExitOK, "--project", b.api, "One")
 			put(at, "one", "1\n")
 			b.signal("one", "STATUS: done")
 
@@ -402,7 +402,7 @@ func TestTaskMergeCheckMeanwhile(t *testing.T) {
 				b.git("-C", b.api, "remote", "remove", "origin")
 			}
 			b.do(ExitOK, "project", "merge", b.api, "on")
-			b.do(ExitOK, "task", "new", "--project", b.api, "One")
+			b.old(ExitOK, "--project", b.api, "One")
 			b.signal("one", "STATUS: done")
 
 			// away from main
@@ -452,7 +452,7 @@ func TestTaskMergeSubmodules(t *testing.T) {
 	b.git("-C", b.api, "commit", "-qm", "sub")
 	b.do(ExitOK, "project", "merge", b.api, "on")
 	b.do(ExitOK, "project", "check", b.api, "exit 1")
-	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	b.old(ExitOK, "--project", b.api, "One")
 	b.git("-C", filepath.Join(b.sb, "home/company/.worktrees/api/one"), "commit", "-q", "--allow-empty", "-m", "one")
 	b.signal("one", "STATUS: done")
 	b.write("later", "x")

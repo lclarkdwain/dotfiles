@@ -28,7 +28,7 @@ func TestTaskReview(t *testing.T) {
 	stopWait = 0
 	defer func() { stopWait = prev }()
 	b.do(ExitOK, "project", "merge", b.api, "on")
-	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	b.old(ExitOK, "--project", b.api, "One")
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
 	put := func(name, text string) { os.WriteFile(filepath.Join(at, name), []byte(text), 0o644) }
 	commit := func(name string) {
@@ -174,9 +174,9 @@ func TestTaskForgetsReviewers(t *testing.T) {
 			if c.adopted {
 				at, branch = filepath.Join(b.sb, "home/company/mine"), "mine"
 				b.git("-C", b.api, "worktree", "add", "-q", "-b", branch, at)
-				b.do(ExitOK, "task", "new", "--worktree", at, "One")
+				b.old(ExitOK, "--worktree", at, "One")
 			} else {
-				b.do(ExitOK, "task", "new", "--project", b.api, "One")
+				b.old(ExitOK, "--project", b.api, "One")
 			}
 			os.WriteFile(filepath.Join(at, "one"), nil, 0o644)
 			b.git("-C", at, "add", "-A")

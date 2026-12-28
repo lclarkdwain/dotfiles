@@ -61,7 +61,7 @@ func (b *envBox) sent() bool {
 
 func (b *envBox) start() string {
 	b.t.Helper()
-	out := b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	out := b.old(ExitOK, "--project", b.api, "One")
 	b.commit("one")
 	b.signal("one", "STATUS: done")
 	return out
