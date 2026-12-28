@@ -1208,7 +1208,7 @@ func (env *Env) stopSessions(c *agent.Config, account string, ids ...string) err
 // is merged.
 func taskFinish(env *Env, args []string) int {
 	fl := env.Flags("agent task finish")
-	clean := fl.Bool("clean", false, "once it is merged: also remove its worktree and its branch, here and on the remote")
+	clean := fl.Bool("clean", false, "once it is merged: also remove its worktree, its branch here and on the remote, and its reviewers from Claude Code's list")
 	args, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
@@ -1257,6 +1257,7 @@ func taskFinish(env *Env, args []string) int {
 			return ExitFailed, err
 		}
 		if *clean {
+			env.forgetReviewers(c, t)
 			env.Out.Printf("%s is finished\n", t.ID)
 			return ExitOK, nil
 		}
@@ -1391,6 +1392,7 @@ func taskDiscard(env *Env, args []string) int {
 		if err := env.tasks().Save(*t); err != nil {
 			return ExitFailed, err
 		}
+		env.forgetReviewers(c, t)
 		o.Printf("discarded %s\n", t.ID)
 		return ExitOK, nil
 	})

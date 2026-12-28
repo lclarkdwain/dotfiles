@@ -34,6 +34,11 @@ case "$me $1 $2" in
   echo "backgrounded · abc12345 · x" ;;
 "claude stop abc12345") sed -i 's/"pid":7,//' "$D/sessions" ;;
 "claude stop def67890") sed -i 's/"pid":8,//' "$D/sessions" ;;
+"claude rm "*)
+  [ $# = 2 ] || exit 9
+  [ -e "$(cat "$D/folder" 2>/dev/null)" ] && echo "rm before the folder was gone" >> "$D/calls"
+  [ "$2" = "$(cat "$D/stuck" 2>/dev/null)" ] && { echo "worktree not removed" >&2; exit 1; }
+  sed -i "s/{\"id\":\"$2\"[^}]*},*//; s/,]/]/" "$D/sessions" ;;
 "gh auth status") [ -f "$D/two" ] && echo '{"hosts":{"github.com":[{"login":"other","active":true},{"login":"me"}]}}' ;;
 "gh auth token") echo "token-of-$6" ;;
 "ssh -T "*) echo "Hi $(cat "$D/two")! You've successfully authenticated, but" >&2; exit 1 ;;
