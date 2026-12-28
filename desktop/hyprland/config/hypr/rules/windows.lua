@@ -29,7 +29,6 @@ local kinds = {
             "blueman-manager",
             "com.github.GradienceTeam.Gradience",
             "feh|imv|swappy",
-            "org.quickshell",
         },
         title = {
             "File (Operation|Upload)( Progress)?", -- copy, move and upload progress
@@ -37,6 +36,8 @@ local kinds = {
             'Rename ".*"',
         },
         match = {
+            -- the agents window tiles in a special workspace of its own, below
+            { class = "org.quickshell", title = "negative:Overdrive Agents" },
             { class = "steam", title = "Friends List" },
             { class = "com-atlauncher-App", title = "ATLauncher Console" },
             { class = "PandoraLauncher", title = "Minecraft Game Output" },
@@ -104,6 +105,13 @@ local kinds = {
         rule = { workspace = "special:communication" },
         class = { "discord|equibop|vesktop", "whatsapp" },
     },
+    -- the shell's agents window and the chats it opens
+    {
+        tag = "agents",
+        rule = { workspace = "special:agents" },
+        class = { "overdrive-agents" },
+        match = { { class = "org.quickshell", title = "Overdrive Agents" } },
+    },
     { tag = "todo_app", rule = { workspace = "special:todo" }, class = { "todoist" } },
 }
 
@@ -162,8 +170,6 @@ hl.window_rule({
     center = true,
     size = "1240 800",
 })
--- the agents window is worked in next to a terminal, so it tiles; every other shell window floats
-hl.window_rule({ match = { title = "^Overdrive Agents$" }, tile = true })
 
 -- yazi's image previews (ueberzugpp) overlay the terminal without taking focus
 hl.window_rule({ match = { class = "ueberzugpp_.*" }, float = true, no_initial_focus = true })

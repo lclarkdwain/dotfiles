@@ -58,15 +58,11 @@ func (env *Env) changeTask(args []string, usage string, change func(t *task.Task
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
-	unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "tasks.lock"))
-	if err != nil {
-		return env.taskFail(ExitLocked, err)
+	t, unlock, code := env.lockTask(args[0])
+	if unlock == nil {
+		return code
 	}
 	defer unlock()
-	t, err := env.tasks().Load(args[0])
-	if err != nil {
-		return env.taskFail(ExitFailed, err)
-	}
 	if t.Closed != "" {
 		return env.taskFail(ExitRefused, fmt.Errorf("the task %s is %s", t.ID, t.Closed))
 	}
@@ -74,6 +70,21 @@ func (env *Env) changeTask(args []string, usage string, change func(t *task.Task
 		return env.taskFail(code, err)
 	}
 	return env.Out.Finish(ExitOK, t)
+}
+
+// lockTask reads a task that nothing else changes until unlock; without unlock, code says what went wrong.
+func (env *Env) lockTask(id string) (t task.Task, unlock func(), code int) {
+	unlock, err := env.tasks().Lock(id)
+	if errors.Is(err, fsops.ErrLocked) {
+		return t, nil, env.taskFail(ExitLocked, fmt.Errorf("something else is changing the task %s right now", id))
+	}
+	if err == nil {
+		if t, err = env.tasks().Load(id); err == nil {
+			return t, unlock, ExitOK
+		}
+		unlock()
+	}
+	return t, nil, env.taskFail(ExitFailed, err)
 }
 
 // claudeEnv starts an `env` command line that runs Claude Code on an account, in dir.
@@ -139,7 +150,12 @@ func taskNew(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitLocked, err)
 	}
-	defer unlock()
+	creating := true
+	defer func() {
+		if creating {
+			unlock()
+		}
+	}()
 	if *in != "" {
 		*dir = *in
 	}
@@ -196,6 +212,17 @@ func taskNew(env *Env, args []string) int {
 	}
 	if err := store.Save(t); err != nil {
 		return env.taskFail(ExitFailed, err)
+	}
+	done, err := store.Lock(t.ID)
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	defer done()
+	// the setup may take minutes, which keeps no other task from starting
+	creating = false
+	unlock()
+	if env.Out.JSON() {
+		env.event("created", "%s", t.ID)
 	}
 	return env.finishStart(c, &t)
 }
@@ -288,8 +315,9 @@ func (env *Env) finishStart(c *agent.Config, t *task.Task) int {
 			continue
 		}
 		env.event(string(s.step), "%s", s.say)
+		t.Problem, t.Untrusted = "", false
 		if err := s.do(); err != nil {
-			t.Problem = err.Error()
+			t.Problem, t.Untrusted = err.Error(), errors.Is(err, claude.ErrNotTrusted)
 			if serr := store.Save(*t); serr != nil {
 				o.Note("error", "%v", serr)
 			}
@@ -297,7 +325,7 @@ func (env *Env) finishStart(c *agent.Config, t *task.Task) int {
 			o.Note("info", "to try again: overdrive agent task retry %s; to drop it: overdrive agent task discard %s", t.ID, t.ID)
 			return o.Finish(ExitFailed, t)
 		}
-		t.Problem, t.Step = "", task.Ready
+		t.Step = task.Ready
 		if i+1 < len(steps) {
 			t.Step = steps[i+1].step
 		}
@@ -466,7 +494,7 @@ func (env *Env) startBuilder(c *agent.Config, t *task.Task) error {
 	}
 	id, ierr := claude.Started(out)
 	if errors.Is(ierr, claude.ErrNotTrusted) {
-		at := agent.Short(t.Worktree, env.Roots.Home)
+		at := agent.Short(t.Repo, env.Roots.Home) // its worktrees follow it
 		return fmt.Errorf("%w. Open it once, answer its question and leave: cd %s && overdrive agent run --account %s claude", ierr, at, t.Account)
 	}
 	if ierr != nil {
@@ -487,21 +515,17 @@ func taskRetry(env *Env, args []string) int {
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
-	unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "tasks.lock"))
-	if err != nil {
-		return env.taskFail(ExitLocked, err)
+	t, unlock, code := env.lockTask(args[0])
+	if unlock == nil {
+		return code
 	}
 	defer unlock()
-	t, err := env.tasks().Load(args[0])
-	if err != nil {
-		return env.taskFail(ExitFailed, err)
-	}
 	c, err := env.agentConfig()
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
 	if t.Step == task.Ready {
-		if v := env.view(t, env.sessionsOf(c, []task.Task{t})); v.State != task.Gone {
+		if v := env.view(c, t, env.sessionsOf(c, []task.Task{t})); v.State != task.Gone {
 			return env.taskFail(ExitRefused, fmt.Errorf("nothing to try again: the task is %s", v.State))
 		}
 		t.Step = task.StartBot
@@ -514,6 +538,7 @@ func taskRetry(env *Env, args []string) int {
 type taskView struct {
 	task.Task
 	State    task.State `json:"state"`
+	Project  string     `json:"project"` // as the accounts file spells its folder
 	NeedsYou bool       `json:"needs_you"`
 	Message  string     `json:"message,omitempty"` // the bot's last one
 	Since    time.Time  `json:"since,omitzero"`
@@ -537,10 +562,20 @@ func (env *Env) sessionsOf(c *agent.Config, tasks []task.Task) map[string][]clau
 	return all
 }
 
-func (env *Env) view(t task.Task, sessions map[string][]claude.Session) taskView {
+func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.Session) taskView {
 	sig, ok := env.tasks().Signal(t.ID)
 	s := sessions[t.Account]
 	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time}
+	if v.State == task.Unfinished {
+		if unlock, err := env.tasks().Lock(t.ID); errors.Is(err, fsops.ErrLocked) {
+			v.State = task.Starting
+		} else if err == nil {
+			unlock()
+		}
+	}
+	if i := env.projectAt(c, t.Repo); i >= 0 {
+		v.Project = c.Projects[i].Path
+	}
 	v.NeedsYou = v.State.NeedsYou()
 	v.Running = slices.ContainsFunc(s, func(s claude.Session) bool { return s.ID == t.Session && s.PID > 0 })
 	return v
@@ -549,6 +584,7 @@ func (env *Env) view(t task.Task, sessions map[string][]claude.Session) taskView
 func taskList(env *Env, args []string) int {
 	fl := env.Flags("agent task list")
 	all := fl.Bool("all", false, "finished and discarded ones too")
+	prs := fl.Bool("pr", false, "ask GitHub how their pull requests stand")
 	if code, ok := Parse(fl, args); !ok {
 		return code
 	}
@@ -564,10 +600,15 @@ func taskList(env *Env, args []string) int {
 	if !*all {
 		tasks = slices.DeleteFunc(tasks, func(t task.Task) bool { return t.Closed != "" })
 	}
+	if *prs {
+		for i := range tasks {
+			env.refreshPR(&tasks[i])
+		}
+	}
 	sessions := env.sessionsOf(c, tasks)
 	views := []taskView{}
 	for _, t := range tasks {
-		views = append(views, env.view(t, sessions))
+		views = append(views, env.view(c, t, sessions))
 	}
 	slices.SortStableFunc(views, func(a, b taskView) int {
 		if a.NeedsYou == b.NeedsYou {
@@ -592,13 +633,20 @@ func taskList(env *Env, args []string) int {
 
 type taskDetail struct {
 	taskView
-	Uncommitted []string `json:"uncommitted"`
-	Commits     []string `json:"commits"` // since it started, newest first
-	MainMoved   bool     `json:"main_moved"`
+	Uncommitted []string   `json:"uncommitted"`
+	Commits     []string   `json:"commits"` // since it started, newest first
+	Files       []taskFile `json:"files"`   // what they change
+	MainMoved   bool       `json:"main_moved"`
+}
+
+type taskFile struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added"` // -1 for a binary file
+	Removed int    `json:"removed"`
 }
 
 func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
-	d := taskDetail{taskView: env.view(t, env.sessionsOf(c, []task.Task{t})), Uncommitted: []string{}, Commits: []string{}}
+	d := taskDetail{taskView: env.view(c, t, env.sessionsOf(c, []task.Task{t})), Uncommitted: []string{}, Commits: []string{}, Files: []taskFile{}}
 	lines := func(out string) []string {
 		return slices.DeleteFunc(strings.Split(out, "\n"), func(s string) bool { return s == "" })
 	}
@@ -607,6 +655,18 @@ func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
 	}
 	if out, err := env.cleanGit("-C", t.Repo, "log", "--format=%h %s", t.From+"..refs/heads/"+t.Branch, "--"); err == nil {
 		d.Commits = append(d.Commits, lines(out)...)
+	}
+	if out, err := env.cleanGit("-C", t.Repo, "diff", "--numstat", "--no-renames", "-z", t.From, "refs/heads/"+t.Branch, "--"); err == nil {
+		for _, l := range strings.Split(out, "\x00") {
+			if f := strings.SplitN(l, "\t", 3); len(f) == 3 {
+				one := taskFile{f[2], -1, -1}
+				if n, err := strconv.Atoi(f[0]); err == nil {
+					one.Added = n
+					one.Removed, _ = strconv.Atoi(f[1])
+				}
+				d.Files = append(d.Files, one)
+			}
+		}
 	}
 	// a pull moves main too, but only to commits the remote has
 	if now, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Base); err == nil && t.Main != "" && strings.TrimSpace(now) != t.Main {
@@ -679,7 +739,7 @@ func taskChat(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	switch v := env.view(t, env.sessionsOf(c, []task.Task{t})); v.State {
+	switch v := env.view(c, t, env.sessionsOf(c, []task.Task{t})); v.State {
 	case task.Unfinished, task.Gone:
 		return env.taskFail(ExitRefused, fmt.Errorf("the task is %q; try: overdrive agent task retry %s", v.State, t.ID))
 	case task.Finished, task.Discarded:
@@ -815,7 +875,7 @@ func (env *Env) stopBot(c *agent.Config, t *task.Task) error {
 	if t.Session == "" {
 		return nil
 	}
-	v := env.view(*t, env.sessionsOf(c, []task.Task{*t}))
+	v := env.view(c, *t, env.sessionsOf(c, []task.Task{*t}))
 	if v.State == task.Unknown {
 		return errors.New("the list of Claude sessions does not say whether the bot is still working")
 	}

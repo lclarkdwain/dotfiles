@@ -33,12 +33,13 @@ const (
 )
 
 type Task struct {
-	ID      string    `toml:"id" json:"id"`
-	Title   string    `toml:"title" json:"title"`
-	Goal    string    `toml:"goal" json:"goal"`
-	Created time.Time `toml:"created" json:"created"`
-	Step    Step      `toml:"step,omitempty" json:"step,omitempty"`
-	Problem string    `toml:"problem,omitempty" json:"problem,omitempty"` // why the step failed
+	ID        string    `toml:"id" json:"id"`
+	Title     string    `toml:"title" json:"title"`
+	Goal      string    `toml:"goal" json:"goal"`
+	Created   time.Time `toml:"created" json:"created"`
+	Step      Step      `toml:"step,omitempty" json:"step,omitempty"`
+	Problem   string    `toml:"problem,omitempty" json:"problem,omitempty"`     // why the step failed
+	Untrusted bool      `toml:"untrusted,omitempty" json:"untrusted,omitempty"` // it failed as Claude Code has to be let into Repo first
 
 	Repo     string `toml:"repo" json:"repo"` // the project's main folder
 	Account  string `toml:"account" json:"account"`
@@ -78,7 +79,23 @@ func (s Store) Save(t Task) error {
 	if err := os.MkdirAll(s.Dir(t.ID), 0o700); err != nil {
 		return err
 	}
-	return fsops.WriteFile(filepath.Join(s.Dir(t.ID), "task.toml"), b, 0o600)
+	if err := fsops.WriteFile(filepath.Join(s.Dir(t.ID), "task.toml"), b, 0o600); err != nil {
+		return err
+	}
+	return s.changed()
+}
+
+// changed touches the one file the shell watches to read the tasks again.
+func (s Store) changed() error {
+	return fsops.WriteFile(string(s)+".changed", []byte(time.Now().Format(time.RFC3339Nano)+"\n"), 0o600)
+}
+
+// Lock keeps two changes to one task apart.
+func (s Store) Lock(id string) (unlock func(), err error) {
+	if _, err := s.Load(id); err != nil {
+		return nil, err // locking would make its folder
+	}
+	return fsops.Lock(filepath.Join(s.Dir(id), "lock"))
 }
 
 var idRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -177,7 +194,10 @@ func Record(dir string, hook []byte, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return fsops.WriteFile(filepath.Join(dir, "signal.json"), b, 0o600)
+	if err := fsops.WriteFile(filepath.Join(dir, "signal.json"), b, 0o600); err != nil {
+		return err
+	}
+	return Store(filepath.Dir(dir)).changed()
 }
 
 func closing(message string) (status, rest string) {
@@ -194,6 +214,7 @@ type State string
 
 const (
 	Unfinished  State = "not started" // a step before the bot failed
+	Starting    State = "starting"
 	Working     State = "working"
 	Permission  State = "needs permission"
 	Question    State = "question"
@@ -213,7 +234,7 @@ const (
 
 // NeedsYou reports whether the task waits for the user.
 func (s State) NeedsYou() bool {
-	return !slices.Contains([]State{Working, Unknown, PullRequest, Finished, Discarded}, s)
+	return !slices.Contains([]State{Starting, Working, Unknown, PullRequest, Finished, Discarded}, s)
 }
 
 // Now is a task's state. sessions is nil when Claude Code's list could not be read.

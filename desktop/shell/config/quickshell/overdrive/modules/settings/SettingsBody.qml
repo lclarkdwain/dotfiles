@@ -14,7 +14,8 @@ FocusScope {
 
     property bool shown: true
     // the window's page groups, the current page's index, and how it is labelled. Pages that share a file have
-    // an id; one with a code is drawn as a blueprint row, with its note on the right
+    // an id; one with a code is drawn as a blueprint row, with its note on the right; one with a status, such as a
+    // task, has it under its label, in its tone. A group can have a tone too
     property var groups: SettingsPages.groups
     property int current: Panels.settingsPage
     property string heading: "// SETTINGS"
@@ -304,13 +305,16 @@ FocusScope {
                         required property var modelData
                         width: list.width
                         spacing: Tokens.s1
-                        Txt { topPadding: Tokens.s4; bottomPadding: Tokens.s2; role: "label"; text: group.modelData.name }
+                        Txt { topPadding: Tokens.s4; bottomPadding: Tokens.s2; role: "label"; text: group.modelData.name; visible: text !== ""; color: group.modelData.tone ?? Theme.muted }
                         Repeater {
                             model: group.modelData.pages
                             NavRow {
                                 required property var modelData
                                 readonly property int pageIndex: root.pages.findIndex(p => root.key(p) === root.key(modelData))
-                                text: modelData.name
+                                text: modelData.label ?? modelData.name
+                                sub: modelData.status ?? ""
+                                tone: modelData.tone ?? Theme.muted
+                                inset: modelData.status !== undefined
                                 code: modelData.code ?? ""
                                 note: modelData.note ?? ""
                                 active: root.current === pageIndex
@@ -401,6 +405,9 @@ FocusScope {
         property string sub: ""
         property string code: ""
         property string note: ""
+        property color tone: Theme.muted
+        // under a blueprint row, in line with its text
+        property bool inset: false
         width: parent ? parent.width : 0
         height: sub || code ? Tokens.px(40) : Tokens.px(30)
         navigable: true
@@ -440,7 +447,7 @@ FocusScope {
             text: row.note
         }
         Column {
-            x: row.code ? Tokens.px(40) : Tokens.s5
+            x: row.code || row.inset ? Tokens.px(40) : Tokens.s5
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: row.code ? Tokens.s2 : 0
             width: parent.width - x - Tokens.s3 - (row.note ? noteText.width + Tokens.s4 : 0)
@@ -458,6 +465,7 @@ FocusScope {
                 width: parent.width
                 elide: Text.ElideRight
                 role: "caption"
+                color: row.tone
                 text: row.sub
             }
         }
