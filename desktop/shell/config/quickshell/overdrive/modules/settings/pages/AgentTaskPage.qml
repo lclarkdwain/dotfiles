@@ -28,6 +28,23 @@ Page {
     readonly property bool work: task?.work === true
     readonly property string who: work ? "agent" : "builder"
 
+    readonly property var report: work ? chat?.report ?? null : null
+    // a command that proves the goal failed on the newest commit
+    readonly property bool unproven: (report?.goal ?? []).some(i => i.vouch === "failed")
+    // what is still loose about a work, read before it goes to others
+    readonly property var loosely: {
+        const goal = report?.goal ?? [], open = (report?.findings ?? []).filter(f => !f.answer || f.answer === "owner").length;
+        const n = who => goal.filter(i => !i.stale && who.includes(i.vouch)).length;
+        const all = [];
+        if (goal.some(i => i.run))
+            all.push("The goal's commands run again where the code changed. If one fails, it stops there");
+        if (goal.length)
+            all.push("Of " + many(goal.length, "point").toLowerCase() + " of the goal: " + [[n(["proven"]), "proven"], [n(["reviewer"]), "seen by the reviewer"], [n(["seen"]), "checked by you"], [n(["agent"]), "only the agent says so"], [n(["you"]), "you still have to check"], [goal.filter(i => !i.stale && ["failed", "not met"].includes(i.vouch)).length, "failed"], [goal.filter(i => i.stale || i.vouch === "open").length, "not shown yet"]].filter(p => p[0]).map(p => p[0] + " " + p[1]).join(", "));
+        if (open)
+            all.push(many(open, "finding").toLowerCase() + (open === 1 ? " is" : " are") + " still open");
+        return all;
+    }
+
     readonly property bool cleanable: form === "finish" && state_ === "merged" && !task.adopted
     readonly property bool started: task !== null && !["starting", "not started"].includes(state_)
     readonly property bool talking: ["working", "in review", "needs permission", "starting", "can't tell"].includes(state_)
@@ -39,7 +56,8 @@ Page {
     readonly property bool canMerge: canPropose && task.merge === true
     readonly property bool mergeOff: canPropose && !canMerge && !!task.project
     readonly property var review: closed ? null : task?.review ?? null
-    readonly property bool reviewed: state_ === "reviewed"
+    // a work's agent takes up what a reviewer found by itself
+    readonly property bool reviewed: !work && state_ === "reviewed"
     readonly property var findings: review?.findings ?? []
     readonly property bool wantsFix: reviewed && findings.some(f => f.must)
     readonly property bool canReview: started && !planning && !closed && !talking && state_ !== "question" && detail?.pending === true && loose.length === 0
@@ -225,6 +243,7 @@ Page {
             Button { visible: root.mergeOff; text: "PROJECT SETTINGS"; onClicked: Agents.page = "project:" + root.task.project }
             Button { visible: root.canReview; text: root.review ? "REVIEW AGAIN…" : "+ ADD BOT…"; primary: root.state_ === "wants a reviewer"; onClicked: root.form = "bot" }
             Button { visible: root.unsent > 0; text: "PUSH " + root.many(root.unsent, "NEW COMMIT"); primary: true; onClicked: root.act("Pushing", ["pr", root.ident]) }
+            Button { visible: root.unsent > 0 && root.unproven; text: "PUSH ANYWAY"; confirm: true; onClicked: root.act("Pushing", ["pr", root.ident, "--anyway"]) }
             Button { visible: root.canChange; text: "CHANGE THE " + root.what + "…"; onClicked: root.form = "change" }
             Button { visible: !root.closed && !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request" && root.unsent === 0; onClicked: Qt.openUrlExternally(root.task.url) }
             Button {
@@ -509,7 +528,7 @@ Page {
         Txt { role: "label"; text: "TEXT" }
         Area { id: prText; width: parent.width; lines: 8; secret: true }
         Repeater {
-            model: ["Pushes the branch " + (root.task?.branch ?? "") + ", then opens a pull request into " + (root.task?.base ?? ""), root.many(root.detail?.commits.length ?? 0, "commit").toLowerCase() + ", " + root.many(root.files.length, "file").toLowerCase(), "Nothing is merged here"]
+            model: ["Pushes the branch " + (root.task?.branch ?? "") + ", then opens a pull request into " + (root.task?.base ?? ""), root.many(root.detail?.commits.length ?? 0, "commit").toLowerCase() + ", " + root.many(root.files.length, "file").toLowerCase(), ...root.loosely, "Nothing is merged here"]
             Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
         }
         Row {
@@ -520,6 +539,13 @@ Page {
                 primary: true
                 enabled: root.canPropose && prTitle.text.trim() !== "" && prText.text.trim() !== ""
                 onClicked: root.act("Opening the pull request", ["pr", root.ident, "--title", prTitle.text.trim(), "--body", prText.text.trim()])
+            }
+            Button {
+                visible: root.unproven
+                text: "OPEN IT ANYWAY"
+                confirm: true
+                enabled: root.canPropose && prTitle.text.trim() !== "" && prText.text.trim() !== ""
+                onClicked: root.act("Opening the pull request", ["pr", root.ident, "--anyway", "--title", prTitle.text.trim(), "--body", prText.text.trim()])
             }
             Button { text: "GO BACK"; onClicked: root.form = "" }
         }
@@ -542,6 +568,7 @@ Page {
                 "The newest " + root.task.base + " is brought into its branch first. If they clash, nothing is merged",
                 "The project's checks, if it has any, run on both together",
                 "Then " + root.task.base + " changes, here and on the remote",
+                ...root.loosely,
                 ...(root.merging ? ["What you have to do after that: " + Redact.mask(Tasks.plain(root.merging))] : [])
             ] : root.form === "undo" ? [
                 "A new commit reverses the work, here and on the remote. Nothing is erased",
@@ -567,6 +594,7 @@ Page {
                 enabled: root.canMerge
                 onClicked: root.act("Merging", ["merge", root.ident])
             }
+            Button { visible: root.form === "merge" && root.unproven; text: "MERGE ANYWAY"; confirm: true; enabled: root.canMerge; onClicked: root.act("Merging", ["merge", root.ident, "--anyway"]) }
             Button { text: "GO BACK"; primary: root.form === "undo"; onClicked: root.form = "" }
             Button { visible: root.form === "undo"; text: "UNDO THE MERGE"; danger: true; onClicked: root.act("Undoing it", ["undo", root.ident]) }
         }

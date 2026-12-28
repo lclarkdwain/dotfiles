@@ -31,6 +31,10 @@ type Work struct {
 	Helpers   []Helper   `json:"helpers,omitempty"`
 	News      []string   `json:"news,omitempty"`     // what it does not know yet
 	Reported  string     `json:"reported,omitempty"` // the commit that was the newest when it last ended a turn
+	Findings  []Point    `json:"findings,omitempty"`
+	Handed    time.Time  `json:"handed,omitzero"`   // the start of the review whose findings it has
+	Reviews   int        `json:"reviews,omitempty"` // how many it started since the owner last wrote
+	Said      []string   `json:"said,omitempty"`    // the owner's own messages, for the reviewer
 }
 
 // Item is one line of the goal. ID stays the same when its words change, and is never used again.
@@ -38,11 +42,167 @@ type Item struct {
 	ID    int    `json:"id"`
 	Text  string `json:"text"`
 	Proof string `json:"proof,omitempty"`
+	Run   string `json:"run,omitempty"`  // the command that proves it, which Overdrive runs
+	You   bool   `json:"you,omitempty"`  // only the owner can judge it
 	Done  bool   `json:"done,omitempty"` // the agent says so
 	Shown string `json:"shown,omitempty"`
+
+	Passed *Proof `json:"passed,omitempty"` // Run's last result
+	Judged *Proof `json:"judged,omitempty"` // the reviewer's
+	Seen   *Proof `json:"seen,omitempty"`   // the owner's
+	// for the page only, by Vouched
+	Vouch string `json:"vouch,omitempty"`
+	Stale bool   `json:"stale,omitempty"`
 }
 
-func (i Item) same(o Item) bool { return i.ID == o.ID && i.Text == o.Text && i.Proof == o.Proof }
+// Proof is what somebody found out about an item, on one commit.
+type Proof struct {
+	Commit string    `json:"commit"`
+	Time   time.Time `json:"time"`
+	OK     bool      `json:"ok"`
+	Text   string    `json:"text,omitempty"`
+}
+
+func (i Item) same(o Item) bool {
+	return i.ID == o.ID && i.Text == o.Text && i.Proof == o.Proof && i.Run == o.Run && i.You == o.You
+}
+
+// Line is the item as the agent writes it.
+func (i Item) Line() string {
+	s := fmt.Sprintf("%d. %s | %s", i.ID, i.Text, i.Proof)
+	if i.Run != "" {
+		s += " | run: " + i.Run
+	} else if i.You {
+		s += " | you"
+	}
+	return s
+}
+
+// Vouched says who stands for an item at head, the newest commit, "" when that does not matter any more. stale is a
+// proof from another commit.
+func (i Item) Vouched(head string) (who string, stale bool) {
+	fresh := func(p *Proof) bool { return p != nil && (head == "" || p.Commit == head) }
+	ok := func(p *Proof) bool { return p != nil && p.OK }
+	switch {
+	case fresh(i.Judged) && !i.Judged.OK:
+		return "not met", false
+	case fresh(i.Passed) && i.Run != "":
+		if i.Passed.OK {
+			return "proven", false
+		}
+		return "failed", false
+	case i.You && ok(i.Seen):
+		return "seen", !fresh(i.Seen)
+	case i.You && i.Done:
+		return "you", false
+	case i.You:
+		return "open", false
+	case ok(i.Judged) && fresh(i.Judged):
+		return "reviewer", false
+	case ok(i.Passed) && i.Run != "":
+		return "proven", true
+	case ok(i.Judged):
+		return "reviewer", true
+	case i.Done:
+		return "agent", false
+	}
+	return "open", false
+}
+
+// Point is a finding the agent has to answer. Its ID is never used again.
+type Point struct {
+	ID     int       `json:"id"`
+	From   string    `json:"from"`
+	Commit string    `json:"commit,omitempty"`
+	Time   time.Time `json:"time"`
+	Finding
+	Answer string `json:"answer,omitempty"` // fixed, disagreed, owner; "" is open
+	Why    string `json:"why,omitempty"`
+}
+
+// Answers are how a finding can end; "owner" leaves it to them.
+var Answers = []string{"fixed", "disagreed", "owner"}
+
+// Left is what the agent still has to do before it can say it is finished.
+func (w Work) Left(head string) (left []string) {
+	for _, i := range w.Goal {
+		who, stale := i.Vouched(head)
+		switch {
+		case i.Run != "" && (who != "proven" || stale):
+			left = append(left, fmt.Sprintf("point %d of the goal is not proven on the newest commit: overdrive agent work check %d", i.ID, i.ID))
+		case who == "not met":
+			left = append(left, fmt.Sprintf("the reviewer says point %d of the goal is not met: %s", i.ID, i.Judged.Text))
+		case i.Run == "" && !i.Done:
+			left = append(left, fmt.Sprintf("point %d of the goal is open", i.ID))
+		}
+	}
+	for _, p := range w.Findings {
+		if p.Answer == "" {
+			left = append(left, fmt.Sprintf("finding %d has no answer: %s", p.ID, p.Text))
+		}
+	}
+	return left
+}
+
+// AnswerPoint notes how a finding ended.
+func (w *Work) AnswerPoint(id int, answer, why string) error {
+	i := slices.IndexFunc(w.Findings, func(p Point) bool { return p.ID == id })
+	if i < 0 {
+		return fmt.Errorf("there is no finding %d", id)
+	}
+	w.Findings[i].Answer, w.Findings[i].Why = answer, why
+	return nil
+}
+
+// Hand gives the agent what a reviewer said of commit, once for each review. goal is the goal as the reviewer had it: what
+// it says of an item counts only while the words are the same. news is false when there is nothing for the agent to do.
+func (w *Work) Hand(r Review, sig Signal, now time.Time) (news bool) {
+	if !w.Handed.Before(r.Started) {
+		return false
+	}
+	var b strings.Builder
+	if sig.Event != "Stop" {
+		w.News = append(w.News, "The reviewer was cut off before it was done, so there is no review of "+r.Commit[:min(7, len(r.Commit))]+". Start one again if it is still needed.")
+		return true
+	}
+	w.Handed = r.Started
+	fmt.Fprintf(&b, "A reviewer who does not know this chat looked at your commit %s. It says:\n%s\n", r.Commit[:min(7, len(r.Commit))], sig.Message)
+	missed := false
+	for n := range w.Goal {
+		i := &w.Goal[n]
+		at := slices.IndexFunc(sig.Points, func(p Judged) bool { return p.ID == i.ID })
+		if at < 0 || !slices.Contains(strings.Split(r.Goal, "\n"), i.Line()) {
+			continue
+		}
+		p := sig.Points[at]
+		i.Judged = &Proof{r.Commit, now, p.Met, p.Why}
+		if !p.Met {
+			i.Done, missed = false, true
+			fmt.Fprintf(&b, "\nIt says point %d of the goal is not met: %s\n", i.ID, p.Why)
+		}
+	}
+	last := 0
+	for _, p := range w.Findings {
+		last = max(last, p.ID)
+	}
+	for _, f := range sig.Findings {
+		last++
+		w.Findings = append(w.Findings, Point{ID: last, From: "reviewer", Commit: r.Commit, Time: now, Finding: f})
+		fmt.Fprintf(&b, "\nFinding %d: %s", last, f)
+	}
+	if len(sig.Findings) > 0 {
+		b.WriteString("\n\nCheck each finding yourself. Solve it, or say why not, and then answer every one with overdrive agent work answer. One that wants something other than what was agreed is the owner's to decide.")
+	} else if !sig.Clean {
+		b.WriteString("\nIt gave no list of findings, so read what it says.")
+	} else if !missed {
+		if w.Finished != "" {
+			return false
+		}
+		b.WriteString("\nIt found nothing to report. Go on, or say that you are finished.")
+	}
+	w.News = append(w.News, strings.TrimSpace(b.String()))
+	return true
+}
 
 // Proposed is a whole goal as the agent wants it. ID stands for its exact words.
 type Proposed struct {
@@ -142,7 +302,16 @@ func (w *Work) Suggest(text, why string, now time.Time) error {
 			return fmt.Errorf("not an item of a goal: %q; write each on one line: - what is true afterwards | what proves it", line)
 		}
 		what, proof, _ := strings.Cut(m[2], " | ")
-		it := Item{Text: strings.TrimSpace(what), Proof: strings.TrimSpace(proof)}
+		it := Item{Text: strings.TrimSpace(what)}
+		if at := strings.Index(proof+" ", " | run: "); at >= 0 {
+			it.Run = strings.TrimSpace(proof[at+len(" | run:"):])
+			if proof = proof[:at]; it.Run == "" {
+				return fmt.Errorf("item %q has nothing after run", it.Text)
+			}
+		} else if rest, ok := strings.CutSuffix(strings.TrimSpace(proof), " | you"); ok {
+			proof, it.You = rest, true
+		}
+		it.Proof = strings.TrimSpace(proof)
 		if n, _ := strconv.Atoi(m[1]); n > 0 && len(w.Goal) > 0 {
 			if !slices.ContainsFunc(w.Goal, func(i Item) bool { return i.ID == n }) {
 				return fmt.Errorf("the agreed goal has no item %d; start a new one with -", n)
@@ -217,15 +386,23 @@ func (w *Work) Mark(id int, done bool, shown string) error {
 	if i < 0 {
 		return fmt.Errorf("the agreed goal has no item %d", id)
 	}
-	w.Goal[i].Done, w.Goal[i].Shown = done, shown
+	it := &w.Goal[i]
+	if done && it.Run != "" {
+		return fmt.Errorf("item %d is proven by its command, which Overdrive runs: overdrive agent work check %d", id, id)
+	}
+	if it.Done, it.Shown = done, shown; !done {
+		it.Passed, it.Judged, it.Seen = nil, nil, nil
+	}
 	return nil
 }
 
 func goalText(items []Item) string {
 	var b strings.Builder
 	for _, i := range items {
-		fmt.Fprintf(&b, "%d. %s | %s", i.ID, i.Text, i.Proof)
-		if i.Done {
+		b.WriteString(i.Line())
+		if i.Run != "" && i.Done && i.Passed != nil {
+			b.WriteString("  (its command passed on " + i.Passed.Commit[:min(7, len(i.Passed.Commit))] + ")")
+		} else if i.Done {
 			b.WriteString("  (you said it is done)")
 		}
 		b.WriteString("\n")
@@ -234,7 +411,13 @@ func goalText(items []Item) string {
 }
 
 // GoalText is the goal in the words the agent wrote it in.
-func (w Work) GoalText() string { return strings.TrimSpace(goalText(w.Goal)) }
+func (w Work) GoalText() string {
+	var lines []string
+	for _, i := range w.Goal {
+		lines = append(lines, i.Line())
+	}
+	return strings.Join(lines, "\n")
+}
 
 // Text is all of it for the agent, whose chat may have lost it; "" when there is nothing yet.
 func (w Work) Text() string {
@@ -244,6 +427,11 @@ func (w Work) Text() string {
 	}
 	if w.Suggested != nil {
 		b.WriteString("You suggested this goal, and the owner has not answered yet:\n" + goalText(w.Suggested.Items) + "\n")
+	}
+	for _, p := range w.Findings {
+		if p.Answer == "" {
+			fmt.Fprintf(&b, "Finding %d has no answer yet: %s\n\n", p.ID, p.Finding)
+		}
 	}
 	if len(w.Decisions) > 0 {
 		b.WriteString("Decisions you noted:\n")
@@ -261,6 +449,9 @@ func (w Work) Text() string {
 	}
 	return strings.TrimSpace(b.String())
 }
+
+// NewsText begins the message that wakes an agent, so it is not taken for the owner's.
+const NewsText = "Overdrive has news for you"
 
 // WorkHook is one event of the agent's session.
 type WorkHook struct {
@@ -300,6 +491,11 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 			return nil
 		case "UserPromptSubmit":
 			w.Asks, w.Finished = "", ""
+			if said := strings.TrimSpace(h.Prompt); said != "" && !strings.HasPrefix(said, "/goal ") && !strings.HasPrefix(said, NewsText) {
+				w.Reviews = 0
+				w.Said = append(w.Said, string([]rune(said)[:min(2000, len([]rune(said)))]))
+				w.Said = w.Said[max(0, len(w.Said)-20):]
+			}
 			news()
 		case "Stop":
 			// before the end of the turn is written: whoever adds news later sees that it has ended
@@ -309,7 +505,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 			if commit != "" && commit != w.Reported {
 				w.Reported = commit
 				if !h.Again && w.Finished == "" && w.Asks == "" {
-					tell = "There are new commits, and the owner sees nothing of what they bring. Report with overdrive agent work: decided, done, now, and finished or ask when it fits. Then end your turn."
+					tell = "There are new commits, and the owner sees nothing of what they bring. Report with overdrive agent work: decided, done, check, now, and finished or ask when it fits. Then end your turn."
 					return nil
 				}
 			}

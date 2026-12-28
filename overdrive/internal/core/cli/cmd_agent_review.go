@@ -148,56 +148,63 @@ func taskReview(env *Env, args []string) int {
 			return ExitInterrupted, errors.New("nothing was started")
 		}
 
-		if err := noWayOut(t); err != nil {
-			return ExitRefused, err
-		}
-		bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "reviewer")
-		if err != nil {
-			return ExitFailed, err
-		}
-		sessions, err := env.claudeSessions(c, t.Account)
-		if err != nil {
-			return ExitFailed, fmt.Errorf("the Claude sessions could not be listed: %w", err)
-		}
-		// an earlier one, also from just before a crash
-		if err := env.stopSessions(c, t.Account, reviewersOf(t, sessions)...); err != nil {
-			return ExitFailed, err
-		}
-
-		head, err := env.cleanGit("-C", t.Worktree, "rev-parse", "HEAD")
-		if err != nil {
-			return ExitFailed, err
-		}
-		prompt := reviewPrompt(t, d)
-		if t.Work {
-			w, err := env.chats().Work(t.Chat)
-			if err != nil {
-				return ExitFailed, err
-			}
-			if goal := w.GoalText(); goal != "" {
-				prompt += "\n\nThe owner agreed on this goal, each item with what proves it. It wins over what the builder says of its work, so check the work against it:\n" + goal
-			}
-		}
-		if err := env.tasks().ForgetReview(t.ID); err != nil {
-			return ExitFailed, err
-		}
-		t.Review = &task.Review{Commit: strings.TrimSpace(head), Started: time.Now(), Changes: len(t.Changes)}
-		if err := env.tasks().Save(*t); err != nil {
-			return ExitFailed, err
-		}
-		if err = env.writeReviewerSettings(c, t); err == nil {
-			t.Review.Session, err = env.launchBot(c, t, claude.Start{Name: reviewerName(t), Settings: env.tasks().ReviewerSettings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt, Alone: true})
-		}
-		if err != nil {
-			t.Review = nil
-			return ExitFailed, errors.Join(err, env.tasks().Save(*t))
-		}
-		if err := env.tasks().Save(*t); err != nil {
-			return ExitFailed, err
+		if code, err := env.startReview(c, t, d); err != nil {
+			return code, err
 		}
 		o.Printf("a reviewer is looking at %s\n  its chat: overdrive agent task chat --reviewer %s\n", t.Branch, t.ID)
 		return ExitOK, nil
 	})
+}
+
+// startReview starts a reviewer on the task's newest commit, in place of an earlier one.
+func (env *Env) startReview(c *agent.Config, t *task.Task, d taskDetail) (int, error) {
+	if err := noWayOut(t); err != nil {
+		return ExitRefused, err
+	}
+	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "reviewer")
+	if err != nil {
+		return ExitFailed, err
+	}
+	sessions, err := env.claudeSessions(c, t.Account)
+	if err != nil {
+		return ExitFailed, fmt.Errorf("the Claude sessions could not be listed: %w", err)
+	}
+	// an earlier one, also from just before a crash
+	if err := env.stopSessions(c, t.Account, reviewersOf(t, sessions)...); err != nil {
+		return ExitFailed, err
+	}
+
+	head, err := env.cleanGit("-C", t.Worktree, "rev-parse", "HEAD")
+	if err != nil {
+		return ExitFailed, err
+	}
+	prompt, goal := reviewPrompt(t, d), ""
+	if t.Work {
+		w, err := env.chats().Work(t.Chat)
+		if err != nil {
+			return ExitFailed, err
+		}
+		goal = w.GoalText()
+		prompt += workPrompt(w)
+	}
+	if err := env.tasks().ForgetReview(t.ID); err != nil {
+		return ExitFailed, err
+	}
+	t.Review = &task.Review{Commit: strings.TrimSpace(head), Started: time.Now(), Changes: len(t.Changes), Goal: goal}
+	if err := env.tasks().Save(*t); err != nil {
+		return ExitFailed, err
+	}
+	if err = env.writeReviewerSettings(c, t); err == nil {
+		t.Review.Session, err = env.launchBot(c, t, claude.Start{Name: reviewerName(t), Settings: env.tasks().ReviewerSettings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt, Alone: true})
+	}
+	if err != nil {
+		t.Review = nil
+		return ExitFailed, errors.Join(err, env.tasks().Save(*t))
+	}
+	if err := env.tasks().Save(*t); err != nil {
+		return ExitFailed, err
+	}
+	return ExitOK, nil
 }
 
 func reviewerName(t *task.Task) string { return "overdrive " + t.ID + " reviewer" }
@@ -245,6 +252,39 @@ func reviewPrompt(t *task.Task, d taskDetail) string {
 		fmt.Fprintf(&b, "\nAfter an earlier review the builder was asked to do this. Check that it is done:\n%s\n", t.Review.Sent)
 	}
 	fmt.Fprintf(&b, "\nThe changes are committed on the branch %s, which goes into %s: git diff %s HEAD, git log %s..HEAD", t.Branch, t.Base, short(d.Since), short(d.Since))
+	return b.String()
+}
+
+// workPrompt is what was agreed with the owner of a work, in their words and not in its agent's.
+func workPrompt(w task.Work) string {
+	var b strings.Builder
+	if len(w.Said) > 0 {
+		b.WriteString("\n\nWhat the owner wrote to the agent, oldest first. It wins over how the agent tells it:\n")
+		for _, s := range w.Said {
+			b.WriteString("> " + strings.ReplaceAll(s, "\n", "\n> ") + "\n\n")
+		}
+	}
+	if len(w.Goal) > 0 {
+		b.WriteString("\n\nThe owner agreed on this goal, each point with what proves it. It wins over everything above, so check the work against it:\n" + w.GoalText() + `
+A command after "run:" was run by Overdrive itself. It can pass and still not show the point: look whether it really tests it.
+Before your findings, write one line for each point that you could judge, in exactly one of these forms. Points that end in "you" are for the owner; judge them only when they are clearly not met.
+GOAL 1: met | how you saw it, in plain words
+GOAL 1: not met | what is missing, in plain words
+Write an UNCHECKED line for a point you could not judge. A point that is not met is a must fix finding too, once.`)
+	} else {
+		b.WriteString("\n\nNo goal was agreed, so compare the work with what the owner wrote.")
+	}
+	var old []string
+	for _, p := range w.Findings {
+		how := map[string]string{"": "not answered", "fixed": "the agent says it is fixed", "disagreed": "the agent disagrees", "owner": "left to the owner"}[p.Answer]
+		if p.Why != "" {
+			how += ": " + p.Why
+		}
+		old = append(old, "- "+p.Finding.String()+"\n  "+how)
+	}
+	if len(old) > 0 {
+		b.WriteString("\n\nEarlier findings, and what became of them. Check that what is fixed really is. Report one again only when it is still wrong and must be fixed:\n" + strings.Join(old[max(0, len(old)-30):], "\n"))
+	}
 	return b.String()
 }
 

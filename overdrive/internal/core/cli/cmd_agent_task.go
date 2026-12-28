@@ -99,6 +99,7 @@ func (env *Env) claudeEnv(c *agent.Config, account, dir string) []string {
 	next, _ := c.Environ(environ, account, env.Roots.Home)
 	argv := []string{"-C", dir}
 	keep := map[string]bool{}
+	inside := os.Getenv("CLAUDECODE") != "" // a session starts another one, which is not its child
 	for _, kv := range next {
 		if slices.Contains(environ, kv) {
 			k, _, _ := strings.Cut(kv, "=")
@@ -106,7 +107,7 @@ func (env *Env) claudeEnv(c *agent.Config, account, dir string) []string {
 		}
 	}
 	for _, kv := range environ {
-		if k, _, _ := strings.Cut(kv, "="); !keep[k] || strings.HasPrefix(k, "GIT_") {
+		if k, _, _ := strings.Cut(kv, "="); !keep[k] || strings.HasPrefix(k, "GIT_") || inside && (k == "CLAUDECODE" || k == "CLAUDE_PID" || strings.HasPrefix(k, "CLAUDE_CODE_")) {
 			argv = append(argv, "-u", k)
 		}
 	}
@@ -724,6 +725,10 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 		if now := t.WithReview(v.State, v.Review.State, sig, rs); now != v.State {
 			v.State, v.Since = now, cmp.Or(rs.Time, t.Review.Started)
 		}
+		if t.Work {
+			w, _ := env.chats().Work(t.Chat)
+			v.State = task.Handing(v.State, w, sig, rs, time.Now())
+		}
 	}
 	if v.State == task.Unfinished {
 		if unlock, err := env.tasks().Lock(t.ID); errors.Is(err, fsops.ErrLocked) {
@@ -1121,7 +1126,7 @@ func (env *Env) pushBranch(c *agent.Config, t *task.Task) (int, error) {
 }
 
 // sendMore brings later commits to the pull request that is open.
-func (env *Env) sendMore(c *agent.Config, t *task.Task, d taskDetail) (int, error) {
+func (env *Env) sendMore(c *agent.Config, t *task.Task, d taskDetail, anyway bool) (int, error) {
 	if code, err := resting(d); err != nil {
 		return code, err
 	}
@@ -1142,6 +1147,9 @@ func (env *Env) sendMore(c *agent.Config, t *task.Task, d taskDetail) (int, erro
 	} else if !ok {
 		return ExitInterrupted, errors.New("nothing was sent")
 	}
+	if code, err := env.proveHead(c, t, anyway); err != nil {
+		return code, err
+	}
 	if code, err := env.pushBranch(c, t); err != nil {
 		return code, err
 	}
@@ -1154,11 +1162,12 @@ func taskPR(env *Env, args []string) int {
 	fl := env.Flags("agent task pr")
 	title := fl.String("title", "", "its title; else the builder's, or the task's")
 	body := fl.String("body", "", "its text; else the builder's, or the goal and its last message")
+	anyway := fl.Bool("anyway", false, "also when a command that proves the goal of a work fails")
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
 	}
-	return env.changeTask(words, "task pr TASK [--title TITLE] [--body TEXT]", func(t *task.Task) (int, error) {
+	return env.changeTask(words, "task pr TASK [--title TITLE] [--body TEXT] [--anyway]", func(t *task.Task) (int, error) {
 		c, err := env.agentConfig()
 		if err != nil {
 			return ExitFailed, err
@@ -1169,7 +1178,7 @@ func taskPR(env *Env, args []string) int {
 			if *title != "" || *body != "" {
 				return ExitRefused, fmt.Errorf("it has a pull request already; change its title and text there: %s", t.URL)
 			}
-			return env.sendMore(c, t, d)
+			return env.sendMore(c, t, d, *anyway)
 		}
 		if code, err := unready(d); err != nil {
 			return code, err
@@ -1192,6 +1201,9 @@ func taskPR(env *Env, args []string) int {
 			return ExitRefused, err
 		} else if !ok {
 			return ExitInterrupted, errors.New("nothing was sent")
+		}
+		if code, err := env.proveHead(c, t, *anyway); err != nil {
+			return code, err
 		}
 		if code, err := env.pushBranch(c, t); err != nil {
 			return code, err
@@ -1549,7 +1561,16 @@ func agentHook(env *Env, args []string) int {
 		if err == nil && len(args) == 3 && args[2] == "helper" && json.Unmarshal(in, &h) == nil && h.Event == "UserPromptSubmit" {
 			err = env.tellHelper(filepath.Base(filepath.Clean(args[1])))
 		}
+		if err == nil && len(args) == 3 && args[2] == "reviewer" {
+			err = env.handReview(filepath.Base(filepath.Clean(args[1])), in)
+		}
 		if err != nil {
+			fmt.Fprintln(env.Stderr, "Overdrive:", err)
+			return ExitFailed
+		}
+		return ExitOK
+	case len(args) == 2 && args[0] == "wake" && filepath.IsAbs(args[1]):
+		if err = env.wakeWork(filepath.Base(filepath.Clean(args[1]))); err != nil {
 			fmt.Fprintln(env.Stderr, "Overdrive:", err)
 			return ExitFailed
 		}
@@ -1566,5 +1587,5 @@ func agentHook(env *Env, args []string) int {
 		}
 		return ExitOK
 	}
-	return env.agentUsage("hook guard [DIR] | hook signal DIR [reviewer | helper] | hook chat DIR | hook work DIR (called by a bot's settings)")
+	return env.agentUsage("hook guard [DIR] | hook signal DIR [reviewer | helper] | hook chat DIR | hook work DIR | hook wake DIR (called by a bot's settings)")
 }

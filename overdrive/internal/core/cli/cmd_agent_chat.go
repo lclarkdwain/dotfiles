@@ -123,6 +123,11 @@ func chatList(env *Env, args []string) int {
 				tv := env.view(c, *t, sessions)
 				latest = &tv
 			}
+			head := env.workHead(latest)
+			for i := range w.Goal {
+				w.Goal[i].Vouch, w.Goal[i].Stale = w.Goal[i].Vouched(head)
+			}
+			w.Said = nil // for the reviewer only
 			now := workState(w, sig, v.State, listed[ch.Account], latest)
 			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
 			v.NeedsYou = now.NeedsYou() && now != yourTurn && !ch.Away

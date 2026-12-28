@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"overdrive/internal/core/agent"
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/run"
 	"overdrive/internal/core/task"
 )
@@ -149,7 +150,7 @@ func (env *Env) pushHook(t *task.Task) string {
 
 // checkCombined runs the project's check in the task's worktree, which is at head, and leaves the
 // worktree as it was.
-func (env *Env) checkCombined(c *agent.Config, t *task.Task, command, head string) error {
+func (env *Env) checkCombined(c *agent.Config, t *task.Task, command, head, fails string, extra ...string) error {
 	in := func(args ...string) (string, error) {
 		return env.slowGit(append([]string{"-C", t.Worktree}, args...)...)
 	}
@@ -162,7 +163,7 @@ func (env *Env) checkCombined(c *agent.Config, t *task.Task, command, head strin
 	// Ctrl-C ends the check, not the tidying up after it
 	ctx, stop := signal.NotifyContext(env.Ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	argv := slices.Concat([]string{"-C", t.Worktree}, env.cleanEnv(), []string{"sh", "-c", "exec 2>&1\n" + command})
+	argv := slices.Concat([]string{"-C", t.Worktree}, env.cleanEnv(), extra, []string{"sh", "-c", "exec 2>&1\n" + command})
 	e := env.loadEnv(ctx, c, t)
 	if ctx.Err() == nil {
 		env.warnEnv(e, "the check")
@@ -172,7 +173,7 @@ func (env *Env) checkCombined(c *agent.Config, t *task.Task, command, head strin
 		failed = nil // it passed, and a program it started is still running
 	}
 	if failed != nil && ctx.Err() == nil {
-		why := "its newest work and this task's do not pass the check together"
+		why := fails
 		if exit := (*run.ExitError)(nil); errors.As(failed, &exit) && exit.Limit > 0 {
 			why = "the check did not finish"
 		}
@@ -249,14 +250,22 @@ func (env *Env) moveChanges(t *task.Task, head string) error {
 	return err
 }
 
+// noPush is what keeps a command that an agent wrote from pushing.
+func (env *Env) noPush(t *task.Task) []string {
+	out, _ := env.cleanGit("-C", t.Repo, "remote")
+	return claude.BlockedPush(strings.Fields(out))
+}
+
 // taskMerge puts a task's work into its main branch without a pull request: main goes into the task's
 // branch first, so a conflict or a failed check stays there.
 func taskMerge(env *Env, args []string) int {
-	args, code, ok := parseMixed(env.Flags("agent task merge"), args)
+	fl := env.Flags("agent task merge")
+	anyway := fl.Bool("anyway", false, "also when a command that proves the goal of a work fails")
+	args, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
 	}
-	return env.changeTask(args, "task merge TASK", func(t *task.Task) (int, error) {
+	return env.changeTask(args, "task merge TASK [--anyway]", func(t *task.Task) (int, error) {
 		c, err := env.agentConfig()
 		if err != nil {
 			return ExitFailed, err
@@ -346,7 +355,7 @@ func taskMerge(env *Env, args []string) int {
 		submodules := was == nil || is == nil
 		if t.Untested && !hook && check != "" && !submodules {
 			env.event("check", "Running the project's check on the newest %s and this work together", t.Base)
-			if err := env.checkCombined(c, t, check, head); errors.Is(err, context.Canceled) {
+			if err := env.checkCombined(c, t, check, head, "its newest work and this task's do not pass the check together"); errors.Is(err, context.Canceled) {
 				return ExitInterrupted, err
 			} else if err != nil {
 				return ExitFailed, err
@@ -355,6 +364,11 @@ func taskMerge(env *Env, args []string) int {
 			if err := env.tasks().Save(*t); err != nil {
 				return ExitFailed, err
 			}
+		}
+		if submodules && t.Work && !*anyway {
+			o.Note("warning", "the commands that prove the goal did not run again, as the project has submodules")
+		} else if code, err := env.prove(c, t, head, *anyway); err != nil {
+			return code, err
 		}
 		untested := t.Untested && !hook
 		// one commit that can be taken out again as a whole

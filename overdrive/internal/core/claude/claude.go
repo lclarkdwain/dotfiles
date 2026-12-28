@@ -167,6 +167,14 @@ func blockPush(remotes []string) map[string]any {
 	return env
 }
 
+// BlockedPush is the same for a command that Overdrive runs itself, as NAME=value.
+func BlockedPush(remotes []string) (env []string) {
+	for k, v := range blockPush(remotes) {
+		env = append(env, fmt.Sprintf("%s=%v", k, v))
+	}
+	return env
+}
+
 func hook(command string) map[string]any {
 	return map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command}}}
 }

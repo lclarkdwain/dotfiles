@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -22,6 +23,9 @@ func newWorkBox(t *testing.T) *workBox {
 	prev := stopWait
 	stopWait = 0
 	t.Cleanup(func() { stopWait = prev })
+	later := wakeLater
+	wakeLater = func(env *Env, dir string) error { return env.wakeWork(filepath.Base(dir)) }
+	t.Cleanup(func() { wakeLater = later })
 	w := &workBox{b, task.Chats(filepath.Join(b.sb, "home/.local/state/overdrive/chats")), "api-work"}
 	b.do(ExitOK, "chat", "new", "--work", "--project", b.api)
 	w.hook("UserPromptSubmit", "prompt", "Add coupons, please")
@@ -45,7 +49,7 @@ func (w *workBox) hook(event string, kv ...string) string {
 		now = "busy"
 	}
 	if now != "" {
-		w.sessions(strings.NewReplacer(`"busy"`, `"`+now+`"`, `"idle"`, `"`+now+`"`).Replace(string(s)))
+		w.sessions(regexp.MustCompile(`("id":"abc12345"[^}]*"status":)"[a-z]*"`).ReplaceAllString(string(s), `${1}"`+now+`"`))
 	}
 	return out
 }
@@ -165,7 +169,7 @@ func TestWorkGoal(t *testing.T) {
 	w.do(ExitRefused, "work", "accept", w.id, "--shown=other")
 	w.calls()
 	w.do(ExitOK, "work", "accept", w.id, shown)
-	if c := w.calls(); !strings.Contains(c, "--bg --resume abc12345-1 -- Overdrive has news") {
+	if c := w.calls(); !strings.Contains(c, "--bg --resume abc12345-1 -- /goal ") {
 		t.Error("the agent was not woken: ", c)
 	}
 	if out := w.hook("UserPromptSubmit", "prompt", "Overdrive has news"); !strings.Contains(out, "The owner accepted the goal") || !strings.Contains(out, "1. Coupons work | a test") || !strings.Contains(out, "Cents or euros?") {
@@ -295,17 +299,22 @@ func TestWorkTask(t *testing.T) {
 	if code, out := w.call(map[string]any{"hook_event_name": "Stop", "session_id": "def67890-1", "last_assistant_message": "FINDING: must fix | coupons | It is empty"}, "signal", w.dir("add-coupons"), "reviewer"); code != ExitOK {
 		t.Fatal(out)
 	}
-	w.is("reviewed", true)
-	w.calls()
-	w.do(ExitOK, "task", "send", "add-coupons", "--findings", "all", "--yes")
-	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1 -- A reviewer looked at your work") {
+	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1 -- Overdrive has news") {
 		t.Error(c)
 	}
+	w.is("working", false)
 	raw, _ := os.ReadFile(w.chats.Settings(w.id))
 	if !strings.Contains(string(raw), "hook work") {
 		t.Error("it lost its settings")
 	}
-	w.hook("UserPromptSubmit", "prompt", "A reviewer looked")
+	if out := w.hook("UserPromptSubmit", "prompt", "Overdrive has news for you"); !strings.Contains(out, "Finding 1: must fix | coupons | It is empty") {
+		t.Error(out)
+	}
+	w.says(ExitFailed, "", "finished", "All there")
+	w.says(ExitUsage, "", "answer", "1", "fixed")
+	w.says(ExitFailed, "", "answer", "2", "fixed", "--why", "x")
+	w.says(ExitOK, "", "answer", "1", "disagreed", "--why", "It has an x")
+	w.says(ExitOK, "", "finished", "All there")
 	w.hook("Stop", "last_assistant_message", "x")
 
 	w.do(ExitOK, "project", "merge", w.api, "on")

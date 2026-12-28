@@ -22,17 +22,17 @@ import (
 // agentWork is a piece of work (ADR 0027). Its agent reports and suggests with some of these, in its own session; the
 // owner decides with the others, which refuse there.
 func agentWork(env *Env, args []string) int {
-	agents := []string{"goal", "task", "now", "decided", "done", "open", "ask", "finished", "send", "show"}
+	agents := []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "show"}
 	if len(args) > 0 && slices.Contains(agents, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
-	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "stop": workStop}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "seen": workSeen, "stop": workStop}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "stop")...)
+	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "seen", "stop")...)
 }
 
 // ---- for the agent
@@ -51,6 +51,7 @@ func workReport(env *Env, sub string, args []string) int {
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME <<'EOF' (what should be different, and why)",
 		"now": "TEXT", "decided": "TEXT [--why WHY]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "finished": "TEXT",
+		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "",
 	}[sub]
 	switch sub {
@@ -58,7 +59,7 @@ func workReport(env *Env, sub string, args []string) int {
 		title = fl.String("title", "", "a short name")
 	}
 	switch sub {
-	case "goal", "decided":
+	case "goal", "decided", "answer":
 		why = fl.String("why", "", "the reason")
 	case "done":
 		shown = fl.String("shown", "", "what showed it")
@@ -71,7 +72,7 @@ func workReport(env *Env, sub string, args []string) int {
 	}
 	text := strings.TrimSpace(strings.Join(words, " "))
 	fromStdin := usage != "" && strings.Contains(usage, "<<")
-	if (text == "") != (fromStdin || sub == "show") {
+	if (text == "") != (fromStdin || sub == "show" || sub == "review") && sub != "check" {
 		return env.agentUsage("work " + sub + " " + usage)
 	}
 	if err := env.sshWritable(); err != nil {
@@ -92,11 +93,36 @@ func workReport(env *Env, sub string, args []string) int {
 	change := func(w *task.Work) error { return nil }
 	switch sub {
 	case "goal":
-		say = "the owner sees it in Overdrive now. It counts once they accept it there, and you are told when they did"
+		say = "the owner sees it in Overdrive now. It counts once they accept it there, and you are told when they did.\nIf nothing is left that does not depend on it: " + endTurn
 		change = func(w *task.Work) error {
 			w.Title = cmp.Or(name, w.Title)
-			return w.Suggest(text, *why, now)
+			if err := w.Suggest(text, *why, now); err != nil {
+				return err
+			}
+			for _, i := range w.Suggested.Items {
+				if no := claude.Refuse(i.Run); i.Run != "" && no != "" {
+					return fmt.Errorf("the command of %q cannot be a proof: %s", i.Text, no)
+				}
+			}
+			return nil
 		}
+	case "check":
+		n := 0
+		if text != "" {
+			if n, err = strconv.Atoi(text); err != nil {
+				return env.agentUsage("work check " + usage)
+			}
+		}
+		return env.workCheck(ch, n)
+	case "review":
+		return env.workReview(ch)
+	case "answer":
+		num, how, _ := strings.Cut(text, " ")
+		n, err := strconv.Atoi(num)
+		if err != nil || !slices.Contains(task.Answers, how) || strings.TrimSpace(*why) == "" {
+			return env.agentUsage("work answer " + usage)
+		}
+		change = func(w *task.Work) error { return w.AnswerPoint(n, how, strings.TrimSpace(*why)) }
 	case "task":
 		if name == "" {
 			return env.agentUsage("work task " + usage)
@@ -116,10 +142,10 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		change = func(w *task.Work) error { return w.Mark(n, sub == "done", strings.TrimSpace(*shown)) }
 	case "ask":
-		say = "the owner sees the question once you end your turn"
+		say = "the owner sees the question. " + endTurn
 		change = func(w *task.Work) error { w.Asks, w.Finished = text, ""; return nil }
 	case "finished":
-		say = "the owner is told once you end your turn"
+		head := ""
 		if t := env.workTaskOf(ch.ID); t != nil {
 			if out, err := env.cleanGit("-C", t.Worktree, "--no-optional-locks", "status", "--porcelain"); err == nil && strings.TrimSpace(out) != "" {
 				return env.taskFail(ExitRefused, errors.New("not everything is committed yet: git status in "+t.Worktree))
@@ -127,8 +153,16 @@ func workReport(env *Env, sub string, args []string) int {
 			if sig, _ := env.tasks().Signal(t.ID); sig.Title == "" && !t.Merged() {
 				say += ". You have not written what would be sent yet: overdrive agent work send"
 			}
+			head = env.headOf(t)
 		}
-		change = func(w *task.Work) error { w.Finished, w.Asks = text, ""; return nil }
+		say += ". The owner is told. " + endTurn
+		change = func(w *task.Work) error {
+			if left := w.Left(head); len(left) > 0 {
+				return errors.New("not finished yet:\n- " + strings.Join(left, "\n- ") + "\nIf that cannot be done, ask the owner or suggest a change of the goal")
+			}
+			w.Finished, w.Asks = text, ""
+			return nil
+		}
 	case "send":
 		t := env.workTaskOf(ch.ID)
 		switch {
@@ -339,7 +373,7 @@ func (env *Env) wake(c *agent.Config, ch task.Chat) (string, error) {
 	case s.PID > 0 && (s.Kind != "background" || env.attached()[s.ID]):
 		return "Its chat is open in a terminal. Say there that it can go on.", nil
 	}
-	return "The agent goes on.", env.tellWork(c, ch, s.ID, "Overdrive has news for you, which comes with this message. If you do not see it, run: overdrive agent work show")
+	return "The agent goes on.", env.tellWork(c, ch, s.ID, env.newsText(ch))
 }
 
 // tellWork says something to a work's agent at rest.
@@ -462,6 +496,10 @@ func (env *Env) workHook(dir string, in []byte) error {
 	if t != nil && !t.Merged() {
 		if out, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
 			commit = strings.TrimSpace(out)
+		}
+		// while it is looked at, there is nothing to report yet
+		if w, err := env.chats().Work(id); err == nil && t.Review != nil && t.Review.Commit == commit && w.Handed.Before(t.Review.Started) {
+			commit = ""
 		}
 	}
 	h, tell, err := env.chats().RecordWork(id, in, commit, time.Now())

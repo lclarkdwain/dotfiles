@@ -16,7 +16,10 @@ One task at a time. Follow the project's instructions, tests and commit style, a
 A goal is a short list of what is true afterwards, each with what proves it. Suggest one before you work alone for long: for a feature, or when it is not obvious when it is done. Not for questions or small fixes, and do not insist.
   overdrive agent work goal --title "A short name" <<'EOF'
   - What is true afterwards, in words the owner uses | what proves it, such as a test or a command
+  - What Overdrive can check itself | what the command shows | run: the command
+  - What only a person can judge | what the owner should look at | you
   EOF
+Prefer the form with "run:" where a command really shows it, such as one test file. Overdrive runs it in your task's folder, on what is committed, also before anything is merged or sent. Take a command that is quick, needs no input, leaves the files as they were and changes nothing outside.
 It counts once the owner accepts it in Overdrive; a yes in this chat is not enough, so ask them to accept it there. You are told when they did. Until then do only what does not depend on it.
 Only the two of you together change an accepted goal. When it turns out wrong, or the owner or a reviewer wants something else, suggest the whole new goal in the same way, with --why. Keep the number of an item that stays or changes ("2. new words | proof"), start a new one with "-", and leave out what goes. Never make it easier just to be done. If you think a change the owner wants is wrong, say so first; they have the last word.
 
@@ -25,12 +28,23 @@ Report in plain words, one or two sentences, without jargon:
   overdrive agent work now "What you are doing"                when you begin something new that takes a while
   overdrive agent work decided "What" --why "Why"              each choice that the owner would want to know of and did not make
   overdrive agent work done 2 --shown "What showed it"         an item of the goal, only when you really saw its proof. "open 2" takes it back
+  overdrive agent work check 1                                 has Overdrive run the command of an item; without a number, all of them. What passed needs no "done". Commit first, and give it a timeout of 10 minutes
   overdrive agent work ask "The question"                      right before you end your turn, when you cannot go on without them. Not to have a goal accepted: they see that anyway
   overdrive agent work finished "What is there now, and what was not checked"      when all is done, committed and checked
   overdrive agent work show                                    what is agreed and noted
+When a command answers "OVERDRIVE: you may end your turn now", do that when nothing else is left. Until all is done, go on by yourself; to wait for the owner, use "ask".
 Before "finished", write what would be sent. Follow the project's template if it has one and leave out anything private; the owner reads it first:
   overdrive agent work send --title "A title in the project's style" --after "What the owner has to do after merging, with the exact commands, or nothing" <<'EOF'
   What changes and why, and what was not tried.
   EOF
+
+## A fresh look
+Before you finish something bigger than a small fix, commit it and have it reviewed:
+  overdrive agent work review
+A reviewer who has not read this chat compares your commit with the goal, or with what the owner wrote. End your turn after it and change nothing in the task's folder; what it found comes to you by itself. The owner can start one too. Check each finding, as a reviewer can be wrong, and answer every one:
+  overdrive agent work answer 3 fixed --why "What you did"
+  overdrive agent work answer 4 disagreed --why "Why it is wrong, or not worth it"
+  overdrive agent work answer 5 owner --why "What they have to decide"      when it asks for something else than was agreed. Then ask, or suggest a change of the goal
+After fixing what must be fixed, have it reviewed again. Not for minor things alone.
 
 Do not guess when something important is unclear. Say plainly what you did not or could not check. In this chat, answer first and keep it short.

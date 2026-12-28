@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -80,8 +81,9 @@ type Review struct {
 	Session string    `toml:"session,omitempty"`
 	Commit  string    `toml:"commit"` // what it looks at
 	Started time.Time `toml:"started"`
-	Sent    string    `toml:"sent,omitempty"`    // what went back to the builder
-	Changes int       `toml:"changes,omitempty"` // how many of the owner's it knows
+	Sent    string    `toml:"sent,omitempty"`           // what went back to the builder
+	Changes int       `toml:"changes,omitempty"`        // how many of the owner's it knows
+	Goal    string    `toml:"goal,omitempty,multiline"` // a work's, as the reviewer got it
 }
 
 // Merged reports whether the work reached the branch it is for.
@@ -99,6 +101,7 @@ type Signal struct {
 	Findings  []Finding `json:"findings,omitempty"`
 	Clean     bool      `json:"clean,omitempty"` // it said there are none
 	Unchecked []string  `json:"unchecked,omitempty"`
+	Points    []Judged  `json:"points,omitempty"`
 	// the helper's, which answers questions in a chat that is not a background session
 	Session string      `json:"session,omitempty"`
 	Told    string      `json:"told,omitempty"` // a hash of what it was last told of the task
@@ -118,6 +121,13 @@ type Suggestion struct {
 type Part struct {
 	Name string `json:"name"`
 	Text string `json:"text"`
+}
+
+// Judged is what a reviewer says of an item of the goal.
+type Judged struct {
+	ID  int    `json:"id"`
+	Met bool   `json:"met"`
+	Why string `json:"why"`
 }
 
 type Finding struct {
@@ -342,13 +352,16 @@ func Record(dir, bot string, hook []byte, now time.Time) error {
 		return nil
 	}
 	before, _ := readSignal(file)
-	sig := Signal{Time: now, Event: h.Event, Proposal: before.Proposal, Merging: before.Merging, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked, Plan: before.Plan}
+	sig := Signal{Time: now, Event: h.Event, Proposal: before.Proposal, Merging: before.Merging, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked, Points: before.Points, Plan: before.Plan}
 	sig.OldPlan = len(sig.Plan) > 0 && (before.OldPlan || h.Event == "UserPromptSubmit" || h.Event == "Stop")
 	if h.Event == "Stop" {
 		sig.Status, sig.Message = closing(h.Last)
 		// only what this bot is asked for: the others' headings may stand in its text
 		switch {
 		case reviewer:
+			if message, points := judged(sig.Message); len(points) > 0 {
+				sig.Message, sig.Points = message, points
+			}
 			if message, found, clean, unchecked := findings(sig.Message); clean || len(found) > 0 {
 				sig.Message, sig.Findings, sig.Clean, sig.Unchecked = message, found, clean && len(found) == 0, unchecked
 			}
@@ -443,6 +456,18 @@ func findings(message string) (rest string, found []Finding, clean bool, uncheck
 		}
 	}
 	return strings.TrimSpace(strings.Join(keep, "\n")), found, clean, unchecked
+}
+
+var judgedRE = regexp.MustCompile(`(?im)^[-*>\s]*GOAL ([0-9]+):[*\s]*(met|not met)[*\s]*\|(.*)$\n?`)
+
+// judged takes what a reviewer says of the goal's items out of its message.
+func judged(message string) (rest string, points []Judged) {
+	for _, m := range judgedRE.FindAllStringSubmatch(message, -1) {
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			points = append(points, Judged{n, strings.EqualFold(m[2], "met"), strings.TrimSpace(m[3])})
+		}
+	}
+	return strings.TrimSpace(judgedRE.ReplaceAllString(message, "")), points
 }
 
 // PlanParts are what a plan has to have. It may have DETAILS too.
@@ -592,10 +617,24 @@ func (t Task) WithReview(s, review State, builder, reviewer Signal) State {
 	switch {
 	case review == Working || review == Permission:
 		return Reviewing
+	case t.Work: // its agent hears of it by itself; see Handing
+		return s
 	case t.Review.Sent != "" || builder.Time.After(t.Review.Started):
 		return s
 	case review == Unknown:
 		return Unknown
+	}
+	return Reviewed
+}
+
+// Handing is the state of a work's task after a review, while its agent has not heard of it. Waking it takes a moment; when
+// that does not work, as with a chat that is open in a terminal, the owner has to.
+func Handing(s State, w Work, agent, reviewer Signal, now time.Time) State {
+	switch {
+	case len(w.News) == 0 || agent.Time.After(reviewer.Time) || !slices.Contains([]State{Done, Stopped, Interrupted}, s):
+		return s
+	case now.Sub(reviewer.Time) < time.Minute:
+		return Reviewing
 	}
 	return Reviewed
 }

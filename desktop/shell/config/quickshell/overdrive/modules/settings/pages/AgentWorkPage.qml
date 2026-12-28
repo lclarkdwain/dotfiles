@@ -23,6 +23,28 @@ Page {
     readonly property var detail: task ? Tasks.details[task.id] ?? null : null
     readonly property var files: detail?.files ?? []
     readonly property var loose: detail?.uncommitted ?? []
+    readonly property var review: task?.review ?? null
+    // what the agent did not answer and what it leaves to the owner first, then the newest
+    readonly property var findings: (report.findings ?? []).slice().sort((a, b) => rank(a) - rank(b) || (a.answer ? 0 : b.must - a.must) || b.id - a.id)
+    function rank(f) {
+        return !f.answer ? 0 : f.answer === "owner" ? 1 : 2;
+    }
+    readonly property bool canReview: task !== null && detail?.pending === true && loose.length === 0 && ["done", "stopped", "your turn", "interrupted", "pull request"].includes(state_)
+    // who stands for a point of the goal
+    function vouch(i) {
+        const now = i.vouch ?? (i.done ? "agent" : "open");
+        const how = {
+            "proven": { tag: "PROVEN", tone: Theme.accent, fill: true, text: "Overdrive ran: " + i.run },
+            "reviewer": { tag: "THE REVIEWER SAYS SO", tone: Theme.accent, text: i.judged?.text },
+            "seen": { tag: "YOU CHECKED IT", tone: Theme.accent, fill: true, text: i.proof },
+            "you": { tag: "YOU CHECK THIS", tone: Theme.head, text: "Look at: " + i.proof },
+            "agent": { tag: "THE AGENT SAYS SO", tone: Theme.warn, text: i.shown },
+            "failed": { tag: "FAILED", tone: Theme.alert, text: "Overdrive ran: " + i.run + (i.passed?.text ? "\n" + i.passed.text : "") },
+            "not met": { tag: "NOT MET", tone: Theme.alert, text: "The reviewer: " + (i.judged?.text ?? "") }
+        }[now] ?? { tag: "OPEN", tone: Theme.dim, text: i.you ? "You will check: " + i.proof : "Proof: " + i.proof };
+        const counts = how.tag !== "OPEN" && !i.stale && !["you", "failed", "not met"].includes(now);
+        return Object.assign(how, { counts: counts }, i.stale ? { tag: "BEFORE THE LAST CHANGE", tone: Theme.muted, fill: false } : {});
+    }
     readonly property bool sendable: task !== null && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "in review", "merged", "pull request"].includes(state_)
     readonly property string busy: Tasks.busy[Agents.page] ?? ""
     // "goal": reading what it suggests
@@ -91,9 +113,9 @@ Page {
         case "done":
             return { head: sendable ? "READY" : "DONE", text: report.finished || "" };
         case "in review":
-            return { head: "A REVIEWER IS LOOKING", text: "It checks the work with fresh eyes. That takes a few minutes.", calm: true };
+            return { head: "A REVIEWER IS LOOKING", text: "It checks the work with fresh eyes. The agent then goes on with what it found.", calm: true };
         case "reviewed":
-            return { head: "THE REVIEW IS THERE", text: "Read what the reviewer found, and send back what should be fixed." };
+            return { head: "THE REVIEW IS THERE", text: chat?.open ? "The agent has not read it yet. Tell it in its chat to go on." : "The agent has not read it yet. Open its chat and tell it to go on." };
         case "merged":
             return { head: "MERGED INTO " + (t?.base ?? "").toUpperCase(), text: !t?.after_merging || /^nothing\W*$/i.test(t.after_merging) ? "It is done. Put it away when you like." : "What you still have to do: " + Tasks.plain(t.after_merging) };
         case "pull request":
@@ -153,7 +175,7 @@ Page {
                 Button { visible: root.working; text: "STOP"; confirm: true; onClicked: root.tellIt("Stopping it", ["stop", root.ident]) }
                 Button { visible: root.state_ === "goal suggested"; text: "READ IT"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "goal"; } }
                 Button {
-                    visible: !root.chat?.open && ["needs permission", "question", "stopped", "interrupted", "not started", "pull request closed"].includes(root.state_)
+                    visible: !root.chat?.open && ["needs permission", "question", "stopped", "interrupted", "not started", "reviewed", "pull request closed"].includes(root.state_)
                     text: ["needs permission", "question"].includes(root.state_) ? "ANSWER" : "OPEN CHAT"
                     primary: true
                     onClicked: Chats.resume(root.ident)
@@ -164,7 +186,6 @@ Page {
                     primary: true
                     onClicked: root.openTask(root.task.merge ? "merge" : "pr")
                 }
-                Button { visible: root.state_ === "reviewed"; text: "READ IT"; primary: true; onClicked: root.openTask("") }
                 Button { visible: root.state_ === "pull request" && (root.detail?.unsent ?? 0) > 0; text: "LOOK AND SEND"; primary: true; onClicked: root.openTask("") }
                 Button { visible: root.state_ === "pull request"; text: "OPEN ON GITHUB"; onClicked: Qt.openUrlExternally(root.task.url) }
                 Button { visible: root.state_ === "merged" || root.state_ === "done" && root.task === null; text: "PUT AWAY"; primary: true; onClicked: root.away() }
@@ -204,7 +225,7 @@ Page {
                 spacing: Tokens.s2
                 headerRight: Row {
                     spacing: Tokens.s4
-                    Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.goal.filter(i => i.done).length + " OF " + root.goal.length + " DONE" }
+                    Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.goal.filter(i => root.vouch(i).counts).length + " OF " + root.goal.length + " DONE" }
                     Go { visible: !root.chat?.open; text: "CHANGE"; onClicked: Chats.resume(root.ident) }
                 }
                 Repeater {
@@ -212,17 +233,19 @@ Page {
                     Item {
                         id: item
                         required property var modelData
+                        readonly property var how: root.vouch(modelData)
                         width: parent.width
-                        height: itemText.height + itemHow.height + Tokens.s4
-                        Rectangle { y: Tokens.px(4); width: Tokens.px(11); height: width; color: "transparent"; border.color: item.modelData.done ? Theme.warn : Theme.dim }
+                        height: itemText.height + itemHow.height + (looked.visible ? looked.height : 0) + Tokens.s4
+                        Rectangle { y: Tokens.px(4); width: Tokens.px(11); height: width; color: item.how.fill ? Qt.alpha(item.how.tone, 0.6) : "transparent"; border.color: item.how.tone }
                         Column {
                             id: itemText
                             x: Tokens.px(24)
                             width: parent.width - x - tag.width - Tokens.s5
                             Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(item.modelData.text) }
                         }
-                        Txt { id: itemHow; x: itemText.x; y: itemText.height + Tokens.s1; width: parent.width - x; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(item.modelData.done ? item.modelData.shown : "Proof: " + item.modelData.proof) }
-                        Txt { id: tag; anchors.right: parent.right; y: Tokens.px(3); role: "caption"; color: item.modelData.done ? Theme.warn : Theme.muted; text: item.modelData.done ? "THE AGENT SAYS SO" : "OPEN" }
+                        Txt { id: itemHow; x: itemText.x; y: itemText.height + Tokens.s1; width: parent.width - x; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(item.how.text ?? "") }
+                        Txt { id: tag; anchors.right: parent.right; y: Tokens.px(3); role: "caption"; color: item.how.tag === "OPEN" ? Theme.muted : item.how.tone; text: item.how.tag }
+                        Go { id: looked; visible: item.modelData.vouch === "you" || item.modelData.vouch === "seen" && item.modelData.stale === true; x: itemText.x; y: itemHow.y + itemHow.height; text: "I LOOKED, IT IS RIGHT"; onClicked: Tasks.run(Agents.page, "Noting it", ["seen", root.ident, String(item.modelData.id)], "work") }
                     }
                 }
             }
@@ -231,6 +254,43 @@ Page {
                 title: "WHAT YOU ASKED FOR"
                 Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(root.chat?.asked ?? "") }
                 Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.wish ? "A goal is suggested." : "There is no goal. Ask for one in the chat when you want to agree on what counts as done." }
+            }
+            SettingsSection {
+                id: points
+                property bool all: false
+                readonly property int open: root.findings.filter(f => root.rank(f) < 2).length
+                // the answered ones fold away
+                readonly property int first: Math.max(open, 2)
+                visible: root.findings.length > 0
+                sign: open > 0 ? Theme.warn : Theme.accent
+                title: "FINDINGS"
+                spacing: Tokens.s4
+                headerRight: Txt { role: "caption"; text: root.findings.length + "   " + (points.open ? points.open + " OPEN" : "ALL ANSWERED") }
+                Repeater {
+                    model: points.all ? root.findings : root.findings.slice(0, points.first)
+                    Item {
+                        id: point
+                        required property var modelData
+                        width: parent.width
+                        height: said.height
+                        Column {
+                            id: said
+                            width: parent.width - end.width - Tokens.s5
+                            spacing: Tokens.s1
+                            Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(Tasks.plain(point.modelData.text)) }
+                            Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: point.modelData.why ? "The agent: " + Redact.mask(point.modelData.why) : "" }
+                        }
+                        Txt {
+                            id: end
+                            anchors.right: parent.right
+                            y: Tokens.px(2)
+                            role: "caption"
+                            color: root.rank(point.modelData) === 1 ? Theme.head : point.modelData.answer ? Theme.muted : point.modelData.must ? Theme.warn : Theme.fg
+                            text: ({ "fixed": "FIXED", "disagreed": "DISAGREES", "owner": "YOU DECIDE" })[point.modelData.answer] ?? (point.modelData.must ? "MUST FIX" : "MINOR")
+                        }
+                    }
+                }
+                Go { visible: root.findings.length > points.first; text: points.all ? "SHOW FEWER" : "AND " + (root.findings.length - points.first) + " MORE"; onClicked: points.all = !points.all }
             }
             SettingsSection {
                 visible: !!root.chat?.message && !root.working
@@ -290,6 +350,18 @@ Page {
                 Go { visible: decided.them.length > 4; text: decided.all ? "SHOW FEWER" : "AND " + (decided.them.length - 4) + " MORE"; onClicked: decided.all = !decided.all }
             }
             SettingsSection {
+                visible: root.review !== null && root.state_ !== "in review"
+                title: "LAST REVIEW"
+                spacing: Tokens.s2
+                headerRight: Go { text: "REVIEWER'S CHAT"; onClicked: Tasks.chat(root.task.id, true) }
+                Txt { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 5; text: Redact.mask(root.start(root.review?.message) || (root.review?.clean ? "It found nothing to report." : "It stopped before it was done.")) }
+                Txt { visible: root.review?.stale === true; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "The code changed after it" }
+                Repeater {
+                    model: root.review?.unchecked ?? []
+                    Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "Could not check: " + Redact.mask(Tasks.plain(modelData)) }
+                }
+            }
+            SettingsSection {
                 visible: root.task !== null
                 title: "CODE"
                 spacing: Tokens.s2
@@ -312,7 +384,7 @@ Page {
     readonly property var diff: {
         const all = (wish?.items ?? []).map(i => {
             const old = agreed[i.id] ?? null;
-            return { kind: !old ? "NEW" : old.text === i.text && old.proof === i.proof ? "" : "CHANGED", old: old, item: i };
+            return { kind: !old ? "NEW" : old.text === i.text && old.proof === i.proof && (old.run ?? "") === (i.run ?? "") && !!old.you === !!i.you ? "" : "CHANGED", old: old, item: i };
         });
         return all.concat(goal.filter(o => !(wish?.items ?? []).some(i => i.id === o.id)).map(o => ({ kind: "DROPPED", old: o, item: null })));
     }
@@ -344,7 +416,7 @@ Page {
         spacing: Tokens.s2
         Repeater {
             model: [
-                ...(root.lost.length ? [root.many(root.lost.length, "point").toLowerCase() + " that the agent called done " + (root.lost.length === 1 ? "has" : "have") + " to be shown again, or " + (root.lost.length === 1 ? "goes" : "go")] : []),
+                ...(root.lost.length ? [root.many(root.lost.length, "point").toLowerCase() + " that counted as done " + (root.lost.length === 1 ? "has" : "have") + " to be shown again, or " + (root.lost.length === 1 ? "goes" : "go")] : []),
                 root.kept.length ? root.many(root.kept.length, "point").toLowerCase() + (root.kept.length === 1 ? " stays as it is" : " stay as they are") : "Nothing of the agreed goal stays as it is",
                 "The agreed goal counts until you accept this one"
             ]
@@ -405,6 +477,7 @@ Page {
             Entry { text: "Open a terminal there"; onPicked: Projects.terminal(Agents.project(rows.at), Config.agentTerminal) }
             Entry { text: "Open in the editor"; onPicked: Projects.edit(Agents.project(rows.at), Config.agentTerminal) }
             Entry { shown: !!root.task?.url; text: "Open on GitHub"; onPicked: Qt.openUrlExternally(root.task.url) }
+            Entry { shown: root.canReview; text: root.review ? "Have it reviewed again" : "Have it reviewed"; onPicked: Tasks.run(Agents.page, "Starting a reviewer", ["review", root.task.id]) }
             Entry { shown: root.task !== null; text: "Show its task"; onPicked: root.openTask("") }
             Rectangle { width: parent.width; height: 1; color: Theme.line }
             Entry { shown: !root.working && root.state_ !== "needs permission"; text: "Put away" + (root.task ? "…" : ""); onPicked: root.away() }
@@ -454,7 +527,8 @@ Page {
             width: parent.width - x - Tokens.s6
             spacing: Tokens.s1
             Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.lead; color: term.tone === Theme.accent ? Theme.bright : Theme.muted; text: Redact.mask(term.item?.text ?? "") }
-            Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask("Proof: " + (term.item?.proof ?? "")) }
+            Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask((term.item?.you ? "You check: " : "Proof: ") + (term.item?.proof ?? "")) }
+            Txt { visible: !!term.item?.run; width: parent.width; wrapMode: Text.Wrap; font.family: Theme.mono; font.pixelSize: Tokens.small; color: Theme.muted; text: "Overdrive runs: " + Redact.mask(term.item?.run ?? "") }
         }
     }
 }
