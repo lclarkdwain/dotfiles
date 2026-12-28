@@ -196,13 +196,14 @@ Singleton {
             m[key] = value;
         root[map] = m;
     }
-    // in a scope of its own: Claude Code's background service may start here, and has to outlive the shell
+    // in a scope of its own: Claude Code's background service may start here, and has to outlive the shell.
+    // Without OOMPolicy, one process that runs out of memory ends all of its sessions
     function run(key: string, what: string, args: var): void {
         if (busy[key])
             return;
         set("ended", key, null);
         set("busy", key, what);
-        action.createObject(root, { key: key, sends: ["send", "approve", "change"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "overdrive", "--json", "--yes", "agent", "task", ...args] }).running = true;
+        action.createObject(root, { key: key, sends: ["send", "approve", "change"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=OOMPolicy=continue", "overdrive", "--json", "--yes", "agent", "task", ...args] }).running = true;
     }
     function start(): void {
         run("new", "Starting", ["new", ...(after ? ["--after", after, "--told=" + told] : worktree ? ["--worktree", worktree] : ["--project", project]), ...(planFirst ? ["--plan"] : []), ...(chatId ? ["--chat", chatId, "--draft=" + chatDraft] : []), "--", goal]);

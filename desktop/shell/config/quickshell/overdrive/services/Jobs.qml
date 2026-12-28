@@ -40,7 +40,7 @@ Singleton {
 
     // the same in a systemd scope of its own: left in the shell's, it would end with the shell and use up its memory limit
     function openApart(name: string, command: var): void {
-        open(name, ["uwsm", "app", "--", ...command]);
+        open(name, ["uwsm", "app", "-p", "OOMPolicy=continue", "--", ...command]);
     }
 
     function terminal(command: var): void {
