@@ -9,6 +9,8 @@ Row {
     property int current: 0
     // the keyboard can stop on them, in a window that moves it
     property bool keys: false
+    // each label starts with its place in the row
+    property bool numbered: true
     signal picked(int index)
 
     spacing: 10
@@ -49,7 +51,7 @@ Row {
 
                     Text {
                         id: label
-                        text: (tab.index + 1) + " " + tab.modelData
+                        text: (root.numbered ? (tab.index + 1) + " " : "") + tab.modelData
                         color: tab.active ? Theme.accent : Theme.fg
                         font.family: Theme.mono
                         font.pixelSize: 12
