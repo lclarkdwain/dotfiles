@@ -274,6 +274,24 @@ func TestTaskMergeCheck(t *testing.T) {
 			}
 			clean()
 			runs()
+			// folders that became links, and files that became folders
+			os.MkdirAll(filepath.Join(at, "dir"), 0o755)
+			os.WriteFile(filepath.Join(at, "dir", "a"), []byte("a\n"), 0o644)
+			put(at, "dir/b", "b\n")
+			outside := filepath.Join(b.sb, "outside")
+			os.MkdirAll(outside, 0o755)
+			os.WriteFile(filepath.Join(outside, "a"), []byte("not the project's"), 0o644)
+			for _, to := range []string{"ln -s '" + outside + "' dir", "echo x > dir"} {
+				check("rm -r dir one; " + to + "; mkdir one; echo x > one/x; echo new > junk; exit 1")
+				if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); strings.Contains(out, "could not all be moved") {
+					t.Error(out)
+				}
+				clean()
+			}
+			if _, err := os.Stat(filepath.Join(outside, "a")); err != nil {
+				t.Error("moved a file outside the worktree")
+			}
+			runs()
 			// a commit the check makes is not the task's
 			check("git commit -q --allow-empty -m sneaky")
 			if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); !strings.Contains(out, "changed while the check ran") || tip() != start {
@@ -333,6 +351,64 @@ func TestTaskMergeCheck(t *testing.T) {
 				t.Error("not told: " + out)
 			}
 			tip()
+		})
+	}
+}
+
+// what the owner does to the main folder while a check runs
+func TestTaskMergeCheckMeanwhile(t *testing.T) {
+	for _, remote := range []bool{false, true} {
+		t.Run(map[bool]string{false: "local", true: "remote"}[remote], func(t *testing.T) {
+			b := newTaskBox(t)
+			at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
+			// both go on, and command runs in between
+			merge := func(want int, name, command string) string {
+				t.Helper()
+				side := filepath.Join(b.sb, "side")
+				b.git("-C", b.api, "worktree", "add", "-q", "--detach", side, "main")
+				os.WriteFile(filepath.Join(side, "later"), []byte(name), 0o644)
+				b.git("-C", side, "add", "later")
+				b.git("-C", side, "commit", "-qm", "later")
+				later := b.git("-C", side, "rev-parse", "HEAD")
+				b.git("-C", b.api, "worktree", "remove", side)
+				if b.git("-C", b.api, "branch", "--show-current") == "main" {
+					b.git("-C", b.api, "merge", "-q", "--ff-only", later)
+				} else {
+					b.git("-C", b.api, "branch", "-f", "main", later)
+				}
+				if remote {
+					b.git("-C", b.api, "push", "-q", "origin", "main")
+				}
+				os.WriteFile(filepath.Join(at, name), nil, 0o644)
+				b.git("-C", at, "add", "-A")
+				b.git("-C", at, "commit", "-qm", name)
+				b.do(ExitOK, "project", "check", b.api, command)
+				return b.do(want, "task", "merge", "one", "--yes")
+			}
+			if !remote {
+				b.git("-C", b.api, "remote", "remove", "origin")
+			}
+			b.do(ExitOK, "project", "merge", b.api, "on")
+			b.do(ExitOK, "task", "new", "--project", b.api, "One")
+			b.signal("one", "STATUS: done")
+
+			// away from main
+			merge(ExitOK, "one", "git -C '"+b.api+"' switch -q -c aside")
+			if b.git("-C", b.api, "ls-tree", "--name-only", "main", "one") != "one" || b.git("-C", b.api, "ls-tree", "--name-only", "aside", "one") != "" {
+				t.Error("the merge went to the branch the main folder is on now")
+			}
+			// and back to it
+			merge(ExitOK, "two", "git -C '"+b.api+"' switch -q main")
+			if _, err := os.Stat(filepath.Join(b.api, "two")); err != nil || b.git("-C", b.api, "status", "--porcelain") != "" {
+				t.Error("the main folder did not follow")
+			}
+			// main in another worktree, whose files would not follow
+			other := filepath.Join(b.sb, "other")
+			want := map[bool]int{false: ExitFailed, true: ExitOK}[remote]
+			out := merge(want, "three", "git -C '"+b.api+"' switch -q aside && git -C '"+b.api+"' worktree add -q '"+other+"' main")
+			if !strings.Contains(out, "another worktree is on main") || b.git("-C", other, "status", "--porcelain") != "" || b.git("-C", b.api, "ls-tree", "--name-only", "main", "three") != "" {
+				t.Error("main moved under another worktree: " + out)
+			}
 		})
 	}
 }

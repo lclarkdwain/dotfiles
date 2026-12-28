@@ -23,10 +23,22 @@ import (
 // mainBranch is where a task's work goes: the remote's branch when there is a remote, which the main
 // folder then follows.
 type mainBranch struct {
-	at      string // its newest commit
-	local   string // the commit it is on here; "" without a local branch
-	remote  bool
-	checked bool // the main folder is on it
+	at     string // its newest commit
+	local  string // the commit it is on here; "" without a local branch
+	remote bool
+}
+
+// onMain reports whether the main folder is on the main branch, and refuses when another worktree is.
+func (env *Env) onMain(t *task.Task) (bool, error) {
+	local := "refs/heads/" + t.Base
+	if on, _ := env.slowGit("-C", t.Repo, "symbolic-ref", "-q", "HEAD"); strings.TrimSpace(on) == local {
+		return true, nil
+	}
+	trees, err := env.slowGit("-C", t.Repo, "worktree", "list", "--porcelain")
+	if err == nil && slices.Contains(strings.Split(trees, "\n"), "branch "+local) {
+		err = fmt.Errorf("another worktree is on %s", t.Base)
+	}
+	return false, err
 }
 
 func (env *Env) hasOrigin(t *task.Task) bool {
@@ -62,22 +74,17 @@ func (env *Env) readMain(t *task.Task) (m mainBranch, err error) {
 	if m.at == "" {
 		return m, fmt.Errorf("there is no branch %s", t.Base)
 	}
-	trees, err := git("worktree", "list", "--porcelain")
+	on, err := env.onMain(t)
 	if err != nil {
-		return m, err
+		return m, fmt.Errorf("%w; nothing was changed", err)
 	}
-	on, _ := git("symbolic-ref", "-q", "HEAD")
-	m.checked = on == local
-	switch {
-	case m.checked:
+	if on {
 		// new files of the user's stay out of it, and git itself refuses to write over one
 		if out, err := git("status", "--porcelain", "--untracked-files=no"); err != nil {
 			return m, err
 		} else if out != "" {
 			return m, fmt.Errorf("%s has changes that are not committed; commit or undo them first", agent.Short(t.Repo, env.Roots.Home))
 		}
-	case slices.Contains(strings.Split(trees, "\n"), "branch "+local):
-		return m, fmt.Errorf("another worktree is on %s; nothing was changed", t.Base)
 	}
 	return m, nil
 }
@@ -97,15 +104,18 @@ func (env *Env) moveMain(t *task.Task, m mainBranch, commit string, landed func(
 			return err
 		}
 	}
-	var err error
-	if m.checked {
+	// asked again: a check takes long enough for the user to switch branches
+	on, err := env.onMain(t)
+	switch {
+	case err != nil:
+	case on:
 		_, err = env.slowGit("-C", t.Repo, "merge", "--quiet", "--ff-only", commit)
-	} else {
+	default:
 		_, err = env.slowGit("-C", t.Repo, "update-ref", "refs/heads/"+t.Base, commit, m.local)
 	}
 	if !m.remote {
 		if err != nil {
-			return err
+			return fmt.Errorf("%s was not changed: %w", t.Base, err)
 		}
 		return landed()
 	}
@@ -192,11 +202,14 @@ func (env *Env) moveChanges(t *task.Task, head string) error {
 	}
 	moved := 0
 	for _, l := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		if strings.Contains(l[:2], "D") {
+			continue // the reset takes it back; its path may now lead through a link to something else
+		}
 		name := filepath.Clean(l[3:])
 		from, dest := filepath.Join(t.Worktree, name), filepath.Join(to, name)
 		fi, err := os.Lstat(from)
 		if errors.Is(err, fs.ErrNotExist) {
-			continue // deleted, which the reset takes back
+			continue
 		} else if err != nil {
 			return err
 		}
