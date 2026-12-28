@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overdrive/internal/core/run"
+	"overdrive/internal/core/task"
 )
 
 // a stand-in for claude and gh that keeps its sessions and calls in files
@@ -161,6 +162,17 @@ func TestTaskToPullRequest(t *testing.T) {
 	}
 	b.git("-C", at, "add", "-A")
 	b.git("-C", at, "commit", "-qm", "fix")
+	squash := func(args ...string) string {
+		_, out, _ := runCLI(t, append([]string{"--root", b.sb, "--json", "agent"}, args...)...)
+		return strings.Join(strings.Fields(out), "")
+	}
+	if out := squash("task", "show", "fix-it"); !strings.Contains(out, `"files":[{"path":"new","added":1,"removed":0}]`) || !strings.Contains(out, `"project":"~/company/api"`) {
+		t.Error(out)
+	}
+	if out := squash("worktree", "list", b.api); !strings.Contains(out, "thetaskfix-itisopeninit") {
+		t.Error("an open task's worktree is not kept: " + out)
+	}
+	b.calls()
 	b.do(ExitRefused, "task", "pr", "fix-it") // nobody to ask
 	b.do(ExitOK, "task", "pr", "fix-it", "--dry-run")
 	if c := b.calls(); strings.Contains(c, "gh|") {
@@ -197,6 +209,20 @@ func TestTaskAccountAndRetry(t *testing.T) {
 	}
 	if s := b.state("do-it"); s != "not started" {
 		t.Error(s)
+	}
+	// while something works on it, it is starting and does not ask for the user
+	unlock, err := task.Store(filepath.Dir(b.dir("do-it"))).Lock("do-it")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := b.state("do-it"); s != "starting" {
+		t.Error(s)
+	}
+	b.do(ExitLocked, "task", "retry", "do-it")
+	unlock()
+	b.do(ExitFailed, "task", "chat", "no-such")
+	if _, err := os.Stat(b.dir("no-such")); err == nil {
+		t.Error("asking for a task made one")
 	}
 	b.do(ExitRefused, "task", "chat", "do-it")
 	os.Remove(filepath.Join(b.bin, "untrusted"))

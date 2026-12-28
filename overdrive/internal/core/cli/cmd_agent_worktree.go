@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -140,6 +141,15 @@ func (env *Env) worktreeOptions(c *agent.Config, place agent.Place) worktree.Opt
 	var err error
 	if o.Busy, err = env.busyDirs(c); err != nil {
 		o.BusyUnknown = err.Error()
+	}
+	tasks, bad := env.tasks().All()
+	for _, t := range tasks {
+		if t.Closed == "" {
+			o.Busy[t.Worktree] = "the task " + t.ID
+		}
+	}
+	if len(bad) > 0 {
+		o.BusyUnknown = cmp.Or(o.BusyUnknown, "a task could not be read: "+bad[0].Error())
 	}
 	return o
 }
