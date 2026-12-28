@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"overdrive/internal/core/agent"
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/task"
 )
 
@@ -45,13 +47,14 @@ func (env *Env) copied(c *agent.Config, ch task.Chat) ([]string, error) {
 // wrote starts a new work in one: Claude Code finds a chat again only in its own folder.
 func chatWork(env *Env, args []string) int {
 	fl := env.Flags("agent chat work")
+	take := fl.String("take", "", "which of the open tasks that the chat started comes along; needed when there are several")
 	dir := fl.String("project", "", "for a chat without a project: a folder in the one that the work is for")
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
 	}
-	if len(words) == 0 || (len(words) > 1) != (*dir != "") {
-		return env.agentUsage("chat work CHAT [--project DIR TEXT]")
+	if len(words) == 0 || (len(words) > 1) != (*dir != "") || *take != "" && *dir != "" {
+		return env.agentUsage("chat work CHAT [--take TASK | --project DIR TEXT]")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -115,8 +118,30 @@ func chatWork(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
+	old, err := env.taskToTake(ch, *take)
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	if old != nil {
+		unlock, err := env.tasks().Lock(old.ID)
+		if err != nil {
+			return env.taskFail(ExitLocked, fmt.Errorf("something else is changing the task %s right now", old.ID))
+		}
+		defer unlock()
+		if *old, err = env.tasks().Load(old.ID); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+		if err := env.takeable(*old, sig.Session, sessions); err != nil {
+			return env.taskFail(ExitRefused, err)
+		}
+	}
 	if env.Global.DryRun {
-		return env.Out.Finish(ExitOK, nil)
+		return env.Out.Finish(ExitOK, old)
+	}
+	if old != nil {
+		if err := env.stopBot(c, old); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
 	}
 	loose := ""
 	if out, err := env.cleanGit("-C", ch.Repo, "--no-optional-locks", "status", "--porcelain"); err == nil && strings.TrimSpace(out) != "" {
@@ -124,10 +149,21 @@ func chatWork(env *Env, args []string) int {
 		loose = " The project's main folder has changes that are not committed (" + n + "). Leave them as they are. Your task starts without them, so tell the owner if they belong to this."
 		env.Out.Note("warning", "the project's folder has changes that are not committed (%s); they stay there, and the work starts without them", n)
 	}
+	if old != nil {
+		loose += "\n\n" + env.takenOver(old)
+	}
+	// each step can be done again when a later one fails
 	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 		w.Start, w.Said = fmt.Sprintf(becomesWork, bot.Role, loose), []string{sig.Question}
+		if old != nil {
+			w.Title, w.Reported, w.CatchUp = old.Title, env.headOf(old), old.PR > 0
+		}
 		return nil
 	})
+	if err == nil && old != nil {
+		old.Work, old.Chat, old.Session, old.Heard = true, ch.ID, sig.Session[:min(8, len(sig.Session))], len(old.Changes)
+		err = env.tasks().Save(*old)
+	}
 	if err == nil {
 		ch.Work, ch.Edits, ch.Away, ch.Copy = true, false, false, sig.Session
 		err = env.chats().Save(ch)
@@ -135,7 +171,96 @@ func chatWork(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
+	if old != nil && old.PR > 0 {
+		// so that its first message has what is new there; else the next look brings it
+		if _, _, err := env.lookPR(old); err != nil {
+			env.Out.Note("warning", "pull request #%d could not be read yet: %v", old.PR, err)
+		}
+	}
 	return env.begun(c, ch)
+}
+
+// taskToTake is the open task that a chat started, nil without one. It may be the work's own already, when an earlier try
+// was cut off.
+func (env *Env) taskToTake(ch task.Chat, want string) (*task.Task, error) {
+	started, err := env.chats().Started(ch.ID)
+	if err != nil {
+		return nil, err
+	}
+	var open []task.Task
+	for _, st := range slices.Backward(started) {
+		t, err := env.tasks().Load(st.Task)
+		if err != nil || t.Closed != "" || t.Repo != ch.Repo || t.Account != ch.Account {
+			continue
+		}
+		if unlock, err := env.tasks().Lock(t.ID); err == nil {
+			env.refreshPR(&t)
+			unlock()
+		}
+		if !t.Merged() && t.PRState != "closed" {
+			open = append(open, t)
+		}
+	}
+	if want != "" {
+		if i := slices.IndexFunc(open, func(t task.Task) bool { return t.ID == want }); i >= 0 {
+			return &open[i], nil
+		}
+		return nil, fmt.Errorf("%s is not an open task that this chat started", want)
+	}
+	switch len(open) {
+	case 0:
+		return nil, nil
+	case 1:
+		return &open[0], nil
+	}
+	names := []string{}
+	for _, t := range open {
+		names = append(names, t.ID)
+	}
+	return nil, fmt.Errorf("this chat started several tasks that are open; say which one comes along with --take: %s", strings.Join(names, ", "))
+}
+
+// takeable refuses a task that somebody is busy with: two agents must not change the same files.
+func (env *Env) takeable(t task.Task, own string, sessions []claude.Session) error {
+	if t.Step != task.Ready {
+		return fmt.Errorf("its task %s is not set up yet; finish that or discard it first", t.ID)
+	}
+	who := map[string]string{t.Session: "builder"}
+	if t.Review != nil {
+		who[t.Review.Session] = "reviewer"
+	}
+	if h, ok := env.tasks().HelperSignal(t.ID); ok {
+		who[h.Session] = "helper"
+	}
+	delete(who, "")
+	attached := env.attached()
+	for _, s := range sessions {
+		if s.PID == 0 || s.SessionID == own {
+			continue
+		}
+		name := cmp.Or(who[s.ID], who[s.SessionID])
+		switch {
+		case name != "" && (s.Status == "busy" || s.WaitingFor != ""):
+			return fmt.Errorf("the %s of its task %s is still at work; wait until it is done, or stop it", name, t.ID)
+		case name != "" && attached[s.ID]:
+			return fmt.Errorf("the chat of the %s of its task %s is open in a terminal; close that first", name, t.ID)
+		case name == "" && agent.Within(agent.Real(s.CWD), t.Worktree):
+			return fmt.Errorf("a Claude session is open in the folder of its task %s; close it first, so two do not change the same files", t.ID)
+		}
+	}
+	return nil
+}
+
+// takenOver tells the agent of the task that comes along.
+func (env *Env) takenOver(t *task.Task) string {
+	s := "This chat started a task, which another agent, the builder, worked on. It is yours now. Look at its git log and git status before you go on.\n" + placeOf(t)
+	if out, err := env.cleanGit("-C", t.Worktree, "--no-optional-locks", "status", "--porcelain"); err == nil && strings.TrimSpace(out) != "" {
+		s += "\nThere are changes in it that are not committed. Find out what they are before you change or commit them."
+	}
+	if t.PR > 0 {
+		s += "\nWhat is new on the pull request comes to you by itself. What was answered there already does not."
+	}
+	return s + "\n\nWhat the task was:\n" + strings.TrimSpace(t.Title+"\n\n"+t.Goal+earlier(t)+approved(t))
 }
 
 // begun starts the agent of a new work, or puts it in the line.

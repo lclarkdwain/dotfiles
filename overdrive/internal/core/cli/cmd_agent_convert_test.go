@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"overdrive/internal/core/task"
 )
@@ -153,5 +154,157 @@ func TestWorkInAWorktree(t *testing.T) {
 	d, err := task.Store(filepath.Join(w.sb, "home/.local/state/overdrive/tasks")).Load(v.Tasks[0])
 	if err != nil || d.Worktree != at || d.Branch != "half" || !d.Adopted || d.Step != task.Ready {
 		t.Errorf("%+v %v", d, err)
+	}
+}
+
+// takeBox is a chat at rest that started an old task with a pull request; its builder rests and its reviewer is idle.
+func takeBox(t *testing.T) *hub {
+	w := newChatBox(t)
+	w.do(ExitOK, "chat", "new", "--project", w.api)
+	w.talked(w.id, "Like this.")
+	w.oldTaskOf("One", "one")
+	at := filepath.Join(w.sb, "home/company/.worktrees/api/one")
+	w.commit(at, "one", "good")
+	w.signal("one", "Did it.\n\nPULL REQUEST: One\nAs the builder wrote it.\n\nSTATUS: done")
+	os.WriteFile(filepath.Join(w.bin, "open"), nil, 0o644)
+	w.do(ExitOK, "task", "pr", "one", "--yes")
+	w.edit("one", func(t *task.Task) {
+		t.Session, t.Changes = "bbb00001", []string{"Only on Mondays"}
+		t.Review = &task.Review{Session: "def67890", Commit: "x"}
+	})
+	w.rest("idle")
+	w.calls()
+	h := &hub{w: w, at: at, state: "OPEN", mergeable: "MERGEABLE", title: "One, edited there", body: "The newest words.", head: w.git("-C", at, "rev-parse", "HEAD")}
+	h.save()
+	return h
+}
+
+func (w *workBox) oldTaskOf(title, id string) {
+	w.t.Helper()
+	w.old(ExitOK, "--project", w.api, title)
+	w.edit(id, func(t *task.Task) { t.Chat = w.id })
+	if err := w.chats.Start(w.id, task.Started{Task: id}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// rest lists the chat and the builder at rest, and a reviewer that is up.
+func (w *workBox) rest(reviewer string) {
+	w.sessions(`[{"id":"abc12345","sessionId":"abc12345-1","kind":"background","status":"idle"},{"id":"bbb00001","sessionId":"bbb00001-1","kind":"background","status":"idle"},{"id":"def67890","sessionId":"def67890-1","pid":8,"kind":"background","status":"` + reviewer + `"}]`)
+}
+
+func dated(s string, at time.Time, more string) string {
+	return "{" + more + `"createdAt":"` + at.Format(time.RFC3339) + `","submittedAt":"` + at.Format(time.RFC3339) + `",` + s + "}"
+}
+
+func TestChatTakesItsPullRequestAlong(t *testing.T) {
+	h := takeBox(t)
+	w, day := h.w, func(n int) time.Time { return time.Now().Add(time.Duration(n) * 24 * time.Hour) }
+	h.reviews = []string{dated(said(60, "sam", "First round"), day(-9), `"state":"CHANGES_REQUESTED",`), dated(said(61, "sam", "Third round, new"), day(-1), `"state":"COMMENTED",`), dated(said(62, "me", ""), day(0), `"state":"COMMENTED",`)}
+	h.comments = []string{dated(said(51, "kim", "Second round"), day(-6), ""), dated(said(52, "me", "All solved"), day(-5), ""), dated(said(53, "kim", "Also new"), day(-2), "")}
+	h.threads = []string{thread("T1", false, said(1, "sam", "Still odd")), thread("T2", false, said(2, "sam", "Settled?"), said(3, "me", "Yes")), thread("T3", true, said(4, "sam", "Resolved one"))}
+	h.checks = []string{check("test", "COMPLETED", "FAILURE", time.Now())}
+	h.save()
+	os.WriteFile(filepath.Join(h.at, "half"), []byte("x"), 0o644)
+
+	// somebody is still at work
+	w.rest("busy")
+	if out := w.do(ExitRefused, "chat", "work", w.id); !strings.Contains(out, "reviewer") {
+		t.Error(out)
+	}
+	w.sessions(`[{"id":"abc12345","sessionId":"abc12345-1","kind":"background","status":"idle"},{"pid":5,"sessionId":"mine","kind":"interactive","cwd":"` + h.at + `","status":"idle"}]`)
+	if out := w.do(ExitRefused, "chat", "work", w.id); !strings.Contains(out, "close it first") {
+		t.Error(out)
+	}
+	if v := w.view(); v.Work || w.taskBox.view("one").Work {
+		t.Fatal("a refusal changed something")
+	}
+
+	w.rest("idle")
+	w.do(ExitOK, "chat", "work", w.id)
+	c := w.calls()
+	for _, want := range []string{"claude||stop def67890", "--resume abc12345-1", "Your task's folder: " + h.at, "Its pull request is open: https://github.com/a/b/pull/12", "not committed. Find out", "Only on Mondays"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("no %q: %s", want, c)
+		}
+	}
+	out := h.told()
+	for _, want := range []string{"Third round, new", "Also new", "Still odd", "CI / test"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("not told %q: %s", want, out)
+		}
+	}
+	for _, no := range []string{"First round", "Second round", "Settled?", "Resolved one"} {
+		if strings.Contains(out, no) {
+			t.Errorf("%q came back: %s", no, out)
+		}
+	}
+	v, one := w.view(), w.taskBox.view("one")
+	if v.Report.Skipped != 2 || v.Title != "One" || len(v.Tasks) != 1 || one.Chat != w.id || !one.Work || one.Untold {
+		t.Errorf("%+v\n%+v", v, one)
+	}
+	if one.PRTitle != "One, edited there" || one.PRText != "The newest words." || one.Update == nil || one.Update.Title != "" {
+		t.Errorf("not GitHub's own words: %q %q %+v", one.PRTitle, one.PRText, one.Update)
+	}
+	if s, _ := os.ReadFile(filepath.Join(h.at, "half")); string(s) != "x" {
+		t.Error("the open file is gone")
+	}
+
+	// later news wake it, and older ones stay answered
+	h.rest()
+	w.calls()
+	h.comments = append(h.comments, dated(said(54, "kim", "One more"), day(0), ""))
+	h.look()
+	if c := w.calls(); !strings.Contains(c, "--resume") {
+		t.Error("not woken: ", c)
+	}
+	if out := h.told(); !strings.Contains(out, "One more") || strings.Contains(out, "Second round") {
+		t.Error(out)
+	}
+}
+
+// Without words of the owner nothing was answered.
+func TestChatTakesUnansweredReview(t *testing.T) {
+	h := takeBox(t)
+	h.reviews = []string{dated(said(60, "sam", "First round"), time.Now().Add(-time.Hour), `"state":"CHANGES_REQUESTED",`)}
+	h.threads = []string{thread("T2", false, said(2, "sam", "Settled?"), strings.Replace(said(3, "me", "Yes"), `"url"`, `"createdAt":"`+time.Now().Format(time.RFC3339)+`","url"`, 1))}
+	h.save()
+	h.w.do(ExitOK, "chat", "work", h.w.id)
+	if out := h.told(); !strings.Contains(out, "First round") || h.w.view().Report.Skipped != 0 {
+		t.Error(out)
+	}
+}
+
+func TestChatTakesWhichTask(t *testing.T) {
+	h := takeBox(t)
+	w := h.w
+	w.oldTaskOf("Two", "two")
+	w.rest("idle")
+	if out := w.do(ExitRefused, "chat", "work", w.id); !strings.Contains(out, "--take: two, one") {
+		t.Error(out)
+	}
+	w.do(ExitRefused, "chat", "work", w.id, "--take", "three")
+	// cut off after the task was changed: trying again finishes it
+	w.edit("two", func(t *task.Task) { t.Work, t.Session = true, "" })
+	w.do(ExitOK, "chat", "work", w.id, "--take", "two")
+	if v := w.view(); !v.Work || v.Title != "Two" || v.Report.Skipped != 0 {
+		t.Errorf("%+v", v)
+	}
+	if w.taskBox.view("one").Work || !w.taskBox.view("two").Work {
+		t.Error("the wrong one came along")
+	}
+}
+
+func TestChatLeavesWhatIsOver(t *testing.T) {
+	h := takeBox(t)
+	w := h.w
+	os.Remove(filepath.Join(w.bin, "open")) // GitHub says that it is merged
+	w.calls()
+	w.do(ExitOK, "chat", "work", w.id)
+	if c := w.calls(); strings.Contains(c, "started a task") || strings.Contains(c, "stop def67890") {
+		t.Error(c)
+	}
+	if w.taskBox.view("one").Work {
+		t.Error("a merged task came along")
 	}
 }
