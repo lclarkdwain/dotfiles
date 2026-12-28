@@ -574,6 +574,11 @@ func agentAccount(env *Env, args []string) int {
 					return "", fmt.Errorf("the project %s still uses %s", p.Path, name)
 				}
 			}
+			if !env.Global.DryRun {
+				if err := agent.DropLimits(env.limitsDir(), name); err != nil {
+					return "", err
+				}
+			}
 			delete(c.Accounts, name)
 			return fmt.Sprintf("forgot %s; its Claude Code folder stays as it is: %s", name, claudeOr(a)), nil
 		})

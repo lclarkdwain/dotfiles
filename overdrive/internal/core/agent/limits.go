@@ -2,7 +2,9 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -58,6 +60,14 @@ func ReadLimits(dir, account string) Limits {
 		return Limits{}
 	}
 	return l
+}
+
+// DropLimits forgets an account's limits: the next one with its name can be another login.
+func DropLimits(dir, account string) error {
+	if err := os.Remove(limitsPath(dir, account)); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // SaveLimits merges got into the account's file and reports whether that changed it.

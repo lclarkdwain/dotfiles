@@ -252,4 +252,24 @@ func TestAgentLimits(t *testing.T) {
 	if out := run(ExitOK, "list"); !strings.Contains(out, "work") || strings.Contains(out, "limits") {
 		t.Errorf("a broken file: %s", out)
 	}
+
+	// a new account under an old name starts without the old one's numbers
+	run(ExitOK, "account", "add", "third")
+	run(ExitOK, "limits", "save", "third", "90", soon, "", "")
+	run(ExitOK, "account", "remove", "third", "--dry-run")
+	if out := run(ExitOK, "list"); !strings.Contains(out, "5h 90%") {
+		t.Errorf("a dry run dropped the limits: %s", out)
+	}
+	run(ExitOK, "account", "remove", "third")
+	run(ExitOK, "account", "add", "third", "--claude", "~/loose")
+	if out := run(ExitOK, "list"); strings.Contains(out, "limits") {
+		t.Errorf("the old account's limits: %s", out)
+	}
+	run(ExitOK, "limits", "save", "third", "3", soon, "", "")
+	if out := run(ExitOK, "list"); !strings.Contains(out, "5h 3%") {
+		t.Errorf("the new account's limits: %s", out)
+	}
+	run(ExitOK, "account", "remove", "third")
+	run(ExitOK, "account", "add", "third", "--claude", "~/loose") // and with no file to drop
+	run(ExitOK, "account", "remove", "third")
 }
