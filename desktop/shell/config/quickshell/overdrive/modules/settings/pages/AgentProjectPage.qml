@@ -332,8 +332,8 @@ Page {
                             Txt { width: parent.width; role: "caption"; text: "BRANCH  " + (Redact.mask(row.modelData.branch) || "NONE") }
                             Row {
                                 spacing: Tokens.s3
-                                Button { text: "TERMINAL"; onClicked: Projects.terminal(Agents.project(row.modelData.path)) }
-                                Button { text: "EDITOR"; onClicked: Projects.edit(Agents.project(row.modelData.path)) }
+                                Button { text: "TERMINAL"; onClicked: Agents.outside(() => Projects.terminal(Agents.project(row.modelData.path))) }
+                                Button { text: "EDITOR"; onClicked: Agents.outside(() => Projects.edit(Agents.project(row.modelData.path))) }
                                 Button {
                                     readonly property var task: Tasks.open.find(t => t.worktree === row.modelData.path) ?? null
                                     visible: row.modelData.branch !== ""
@@ -366,8 +366,8 @@ Page {
             description: Redact.mask(root.path)
             Row {
                 spacing: Tokens.s3
-                Button { text: "TERMINAL"; onClicked: Projects.terminal(Agents.project(root.path)) }
-                Button { text: "EDITOR"; onClicked: Projects.edit(Agents.project(root.path)) }
+                Button { text: "TERMINAL"; onClicked: Agents.outside(() => Projects.terminal(Agents.project(root.path))) }
+                Button { text: "EDITOR"; onClicked: Agents.outside(() => Projects.edit(Agents.project(root.path))) }
             }
         }
         SettingRow {

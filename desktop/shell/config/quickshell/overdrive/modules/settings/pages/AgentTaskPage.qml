@@ -34,6 +34,8 @@ Page {
     // the changes follow the builder
     readonly property string moment: state_ + (task?.since ?? "")
     onMomentChanged: if (task) Tasks.inspect(ident)
+    // commits come without a signal
+    Timer { interval: 10000; repeat: true; running: root.state_ === "working"; onTriggered: Tasks.inspect(root.ident) }
     Component.onDestruction: Tasks.set("ended", ident, null)
 
     function act(what, args) {
@@ -86,7 +88,7 @@ Page {
             width: parent.width
             wrapMode: Text.Wrap
             color: Theme.bright
-            text: ["working", "starting"].includes(root.state_) ? "" : Redact.mask(root.task?.message ?? "")
+            text: ["working", "starting"].includes(root.state_) ? "" : Redact.mask(Tasks.plain(root.task?.message ?? ""))
         }
 
         Flow {
@@ -134,7 +136,7 @@ Page {
             Button {
                 visible: root.files.length > 0
                 text: "VIEW CHANGES"
-                onClicked: Jobs.openApart("the changes", [...Config.terminal, "git", "-C", root.task.repo, "-c", "core.pager=less -R", "diff", root.task.from, "refs/heads/" + root.task.branch])
+                onClicked: Jobs.openApart("the changes", [...Config.agentTerminal, "git", "-C", root.task.repo, "-c", "core.pager=less -R", "diff", root.task.from, "refs/heads/" + root.task.branch])
             }
         }
         Txt { visible: root.files.length === 0 && root.loose.length === 0; text: "Nothing yet." }
@@ -172,8 +174,8 @@ Page {
         headerRight: Row {
             visible: !root.closed && root.started
             spacing: Tokens.s3
-            Button { text: "TERMINAL"; onClicked: Projects.terminal(Agents.project(root.task.worktree)) }
-            Button { text: "EDITOR"; onClicked: Projects.edit(Agents.project(root.task.worktree)) }
+            Button { text: "TERMINAL"; onClicked: Projects.terminal(Agents.project(root.task.worktree), Config.agentTerminal) }
+            Button { text: "EDITOR"; onClicked: Projects.edit(Agents.project(root.task.worktree), Config.agentTerminal) }
         }
         Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(root.task?.goal ?? "") }
         Txt { width: parent.width; role: "caption"; text: "BRANCH  " + Redact.mask(root.task?.branch ?? "") }

@@ -3,6 +3,7 @@ pragma Singleton
 // `overdrive agent`; here and not in the pages, so a removal goes on while the window is closed.
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import qs.theme
 
@@ -53,14 +54,26 @@ Singleton {
             page = id;
         load();
         Tasks.load(true);
-        open = true;
         Panels.open = "";
+        // it opens in its special workspace, which shows; already open, it may be hidden there or moved out
+        const w = open ? Hyprland.toplevels.values.find(t => t.title === "Overdrive Agents") : null;
+        if (w?.wayland)
+            Hypr.focusWindow(w.wayland);
+        open = true;
     }
+    // the special workspace the window and the chats open in (hypr/rules/windows.lua)
+    readonly property bool showing: Hypr.special[Hyprland.focusedMonitor?.name ?? ""] === "agents"
     function toggle(): void {
-        if (open)
-            open = false;
+        if (open && showing)
+            Hypr.toggleSpecial("agents");
         else
             show("");
+    }
+    // for the user's own work: a window opened now would land in the special workspace
+    function outside(run: var): void {
+        if (showing)
+            Hypr.toggleSpecial("agents");
+        run();
     }
 
     // the last line of output is the result; the ones before it are progress and questions
@@ -258,9 +271,12 @@ Singleton {
 
     // ---- terminals
     function claude(account: string, folder: string): void {
-        Jobs.openApart("Claude", [...Config.terminal, "env", "-C", folder || Quickshell.env("HOME"), "overdrive", "agent", "run", "--mark", "--account", account, "claude"]);
+        Jobs.openApart("Claude", [...Config.agentTerminal, "env", "-C", folder || Quickshell.env("HOME"), "overdrive", "agent", "run", "--mark", "--account", account, "claude"]);
     }
+    // what the ages on the pages count from
+    SystemClock { id: clock; enabled: root.open; precision: SystemClock.Minutes }
     function ago(iso: string): string {
+        clock.date;
         const h = (Date.now() - Date.parse(iso)) / 3600000;
         if (!(h < 24 * 365 * 20))
             return "";

@@ -55,7 +55,8 @@ Plate {
         communication: "󰭹",
         music: "󰝚",
         todo: "󰄲",
-        sysmon: "󰍛"
+        sysmon: "󰍛",
+        agents: "\u{f06a9}"
     })
 
     pad: 8

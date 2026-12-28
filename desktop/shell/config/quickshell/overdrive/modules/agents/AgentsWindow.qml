@@ -1,6 +1,7 @@
 // Agents window: tasks for coding agents, their projects, worktrees and accounts, shaped like Settings
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import qs.components
 import qs.modules.settings
@@ -12,6 +13,12 @@ Scope {
         target: "agents"
         function toggle(): void { Agents.toggle(); }
         function show(page: string): void { Agents.show(page); }
+    }
+    GlobalShortcut {
+        appid: "overdrive"
+        name: "agents"
+        description: "Show or hide the agents workspace"
+        onPressed: Agents.toggle()
     }
 
     LazyLoader {

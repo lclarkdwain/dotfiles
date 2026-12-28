@@ -33,6 +33,10 @@ Singleton {
             "chat gone": "ITS CHAT IS GONE", "pull request": "PULL REQUEST #" + t.pull_request, "pull request closed": "PULL REQUEST CLOSED"
         })[t.state] ?? t.state.toUpperCase();
     }
+    // a bot's message without its Markdown marks; it is never rendered, as it could load pictures
+    function plain(text: string): string {
+        return text.replace(/^#+ +/gm, "").replace(/^( *)[-*] +/gm, "$1·  ").replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/`([^`\n]+)`/g, "$1");
+    }
     function tone(t: var): color {
         return t.needs_you ? Theme.head : ["working", "starting", "pull request"].includes(t.state) ? Theme.accent : Theme.muted;
     }
@@ -117,7 +121,7 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 const env = Agents.parse(text);
-                if (env && env.exit === 0)
+                if (env && env.exit === 0 && JSON.stringify(env.data) !== JSON.stringify(root.details[showP.ident]))
                     root.details = Object.assign({}, root.details, { [showP.ident]: env.data });
             }
         }
@@ -153,7 +157,7 @@ Singleton {
         run("new", "Starting", ["new", ...(worktree ? ["--worktree", worktree] : ["--project", project]), "--", goal]);
     }
     function chat(id: string): void {
-        Jobs.openApart("the chat", [...Config.terminal, "overdrive", "agent", "task", "chat", "--mark", id]);
+        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "chat", "--mark", id]);
     }
 
     Component {

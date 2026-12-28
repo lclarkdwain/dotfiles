@@ -129,6 +129,7 @@ local groups = {
         { "music", "Music", "SUPER + M", scratchpads.toggle("music") },
         { "chat", "Chat", "SUPER + D", scratchpads.toggle("communication") },
         { "todo", "To-do", "SUPER + R", scratchpads.toggle("todo") },
+        { "agents", "Agents", "SUPER + A", shell("agents") },
     },
     {
         name = "Apps",

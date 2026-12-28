@@ -21,6 +21,7 @@ Singleton {
     property alias weather: adapter.weather
     property alias terminal: adapter.terminal
     property alias promptTerminal: adapter.promptTerminal
+    property alias agentTerminal: adapter.agentTerminal
     property alias style: adapter.style
     property alias vpn: adapter.vpn
     property alias privacy: adapter.privacy
@@ -175,6 +176,9 @@ Singleton {
             property list<string> terminal: ["wezterm", "start", "--"]
             // the same for terminals the settings window opens (prompts, the scheme editor); Hyprland floats this class
             property list<string> promptTerminal: ["foot", "--app-id=overdrive-prompt", "--"]
+            // the same for chats with coding agents; Hyprland puts this class next to the agents window. Closing one only
+            // leaves the chat, so it does not ask
+            property list<string> agentTerminal: ["wezterm", "--config", "window_close_confirmation='NeverPrompt'", "start", "--class", "overdrive-agents", "--"]
 
             property JsonObject weather: JsonObject {
                 property string city: ""

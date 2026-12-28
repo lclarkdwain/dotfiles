@@ -15,15 +15,15 @@ Singleton {
         scan.running = true;
     }
 
-    // $EDITOR on the project, in a terminal
-    function edit(p: var): void {
-        run(p, "exec ${VISUAL:-${EDITOR:-vi}} .");
+    // $EDITOR on the project, in a terminal: the usual one, or the one given
+    function edit(p: var, inTerminal: var): void {
+        run(p, "exec ${VISUAL:-${EDITOR:-vi}} .", inTerminal);
     }
-    function terminal(p: var): void {
-        run(p, "exec \"${SHELL:-sh}\"");
+    function terminal(p: var, inTerminal: var): void {
+        run(p, "exec \"${SHELL:-sh}\"", inTerminal);
     }
-    function run(p: var, what: string): void {
-        Jobs.openApart(p.name, [...Config.terminal, "sh", "-c", "cd -- \"$1\" && " + what, "sh", p.path]);
+    function run(p: var, what: string, inTerminal: var): void {
+        Jobs.openApart(p.name, [...(inTerminal || Config.terminal), "sh", "-c", "cd -- \"$1\" && " + what, "sh", p.path]);
     }
 
     Process {
