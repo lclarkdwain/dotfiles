@@ -81,6 +81,19 @@ func TestRecord(t *testing.T) {
 	}
 }
 
+func TestAfterMerging(t *testing.T) {
+	rest, then := afterMerging("Did it.\n\nPULL REQUEST: feat: it\nWhat.\n\n**AFTER MERGING:** run `x update`")
+	if _, p := proposed(rest); then != "run `x update`" || p.Text != "What." {
+		t.Errorf("%q %q", rest, then)
+	}
+	if rest, then := afterMerging("AFTER MERGING: nothing\nPULL REQUEST: a"); rest != "PULL REQUEST: a" || then != "nothing" {
+		t.Errorf("%q %q", rest, then)
+	}
+	if rest, then := afterMerging("I say after merging: x"); rest != "I say after merging: x" || then != "" {
+		t.Errorf("%q %q", rest, then)
+	}
+}
+
 func TestPlanned(t *testing.T) {
 	rest, plan := planned("The GOAL: is clear.\n\n**GOAL:** Remove coupons\nSTEPS:\n1. a\n2. b\n## FILES: a.go\nRISKS:\nOPEN: nothing")
 	want := []Part{{"GOAL", "Remove coupons"}, {"STEPS", "1. a\n2. b"}, {"FILES", "a.go"}, {"OPEN", "nothing"}}

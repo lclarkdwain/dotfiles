@@ -11,6 +11,12 @@ Editing a file under a module's `config/`, `home/`, `data/`, `bin/` or `units/` 
 running system **immediately** — no build, no deploy, no staging copy. A broken file is a
 broken desktop, not a failing test.
 
+What a merged change needs before it is in use, for the owner to run:
+
+- Nothing, when only files that are linked already changed.
+- `overdrive shell restart`, when the shell got a new QML file or a font changed: its hot reload can miss them.
+- `overdrive update`, when anything under `overdrive/`, a `module.toml` or a package changed.
+
 ## Layout
 
 | directory | holds |

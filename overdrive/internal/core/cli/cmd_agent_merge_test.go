@@ -35,7 +35,7 @@ func TestTaskMergeAndUndo(t *testing.T) {
 		return err == nil
 	}
 	put(at, "one", "1\n")
-	b.signal("one", "Did it.\n\nPULL REQUEST: feat: one\nText.\n\nSTATUS: done")
+	b.signal("one", "Did it.\n\nPULL REQUEST: feat: one\nText.\n\nAFTER MERGING: run x\n\nSTATUS: done")
 	start := tip()
 
 	b.do(ExitRefused, "task", "merge", "one", "--yes") // the project takes pull requests
@@ -68,7 +68,9 @@ func TestTaskMergeAndUndo(t *testing.T) {
 	same("a failed check", start)
 	os.Remove(hook)
 
-	b.do(ExitOK, "task", "merge", "one", "--yes")
+	if out := b.do(ExitOK, "task", "merge", "one", "--yes"); !strings.Contains(out, "now: run x") {
+		t.Error(out)
+	}
 	same("merged", tip())
 	if tip() == start || !has("one") || b.state("one") != "merged" {
 		t.Fatal("not merged")

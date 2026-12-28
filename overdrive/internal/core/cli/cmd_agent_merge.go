@@ -194,6 +194,9 @@ func taskMerge(env *Env, args []string) int {
 			return ExitFailed, err
 		}
 		o.Printf("merged into %s; to take it out again: overdrive agent task undo %s\n", t.Base, t.ID)
+		if d.Merging != "" {
+			o.Printf("now: %s\n", d.Merging)
+		}
 		return ExitOK, nil
 	})
 }

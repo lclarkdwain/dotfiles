@@ -612,7 +612,8 @@ type taskView struct {
 	// the pull request as the bot last wrote it
 	PRTitle string      `json:"pull_request_title,omitempty"`
 	PRText  string      `json:"pull_request_text,omitempty"`
-	Draft   []task.Part `json:"draft,omitempty"` // the plan, until it is approved
+	Merging string      `json:"after_merging,omitempty"` // what the owner has to do then, says the builder
+	Draft   []task.Part `json:"draft,omitempty"`         // the plan, until it is approved
 	DraftID string      `json:"draft_id,omitempty"`
 	OldPlan bool        `json:"old_plan,omitempty"` // Draft is not from the last message
 	Missing []string    `json:"missing,omitempty"`  // the parts it does not have
@@ -642,7 +643,7 @@ func (env *Env) sessionsOf(c *agent.Config, tasks []task.Task) map[string][]clau
 func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.Session) taskView {
 	sig, ok := env.tasks().Signal(t.ID)
 	s := sessions[t.Account]
-	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time, PRTitle: sig.Title, PRText: sig.Text, Untold: t.Heard < len(t.Changes)}
+	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time, PRTitle: sig.Title, PRText: sig.Text, Merging: sig.Merging, Untold: t.Heard < len(t.Changes)}
 	if t.Planning {
 		v.Draft, v.DraftID, v.OldPlan, v.Missing = sig.Plan, draftID(sig.Plan), sig.OldPlan, missing(sig.Plan)
 		if v.State == task.Done {
@@ -836,6 +837,9 @@ func taskShow(env *Env, args []string) int {
 	}
 	if d.Message != "" {
 		o.Printf("\n%s\n", d.Message)
+	}
+	if d.Merging != "" {
+		o.Printf("\nafter merging: %s\n", d.Merging)
 	}
 	if t.Planning && len(d.Draft) > 0 {
 		o.Printf("\n%s\n%s\n", o.paint(cyan, map[bool]string{true: "earlier plan", false: "plan"}[d.OldPlan]), planText(d.Draft))

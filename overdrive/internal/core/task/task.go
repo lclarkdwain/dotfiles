@@ -89,6 +89,7 @@ type Signal struct {
 	Status  string    `json:"status,omitempty"`  // from the bot's closing line
 	Message string    `json:"message,omitempty"` // its last message, without that line and the proposal
 	Proposal
+	Merging string `json:"after_merging,omitempty"` // what the owner has to do then
 	// a reviewer's
 	Findings  []Finding `json:"findings,omitempty"`
 	Clean     bool      `json:"clean,omitempty"` // it said there are none
@@ -287,7 +288,7 @@ func Record(dir string, reviewer bool, hook []byte, now time.Time) error {
 		return nil
 	}
 	before, _ := readSignal(file)
-	sig := Signal{Time: now, Event: h.Event, Proposal: before.Proposal, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked, Plan: before.Plan}
+	sig := Signal{Time: now, Event: h.Event, Proposal: before.Proposal, Merging: before.Merging, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked, Plan: before.Plan}
 	sig.OldPlan = len(sig.Plan) > 0 && (before.OldPlan || h.Event == "UserPromptSubmit" || h.Event == "Stop")
 	if h.Event == "Stop" {
 		sig.Status, sig.Message = closing(h.Last)
@@ -302,6 +303,9 @@ func Record(dir string, reviewer bool, hook []byte, now time.Time) error {
 				sig.Message, sig.Plan, sig.OldPlan = message, plan, false
 			}
 		default:
+			if message, then := afterMerging(sig.Message); then != "" {
+				sig.Message, sig.Merging = message, then
+			}
 			if message, p := proposed(sig.Message); p.Title != "" {
 				sig.Message, sig.Proposal = message, p
 			}
@@ -324,6 +328,18 @@ func closing(message string) (status, rest string) {
 		return strings.ToLower(m[1]), strings.TrimSpace(strings.Join(lines[:last], "\n"))
 	}
 	return "", strings.TrimSpace(message)
+}
+
+var mergingRE = regexp.MustCompile(`(?m)^[#* ]*AFTER MERGING:[* ]*(\S.*?)[* ]*$\n?`)
+
+// afterMerging takes that line out of a message, also from behind its pull request. The last one counts.
+func afterMerging(message string) (rest, then string) {
+	all := mergingRE.FindAllStringSubmatchIndex(message, -1)
+	if all == nil {
+		return message, ""
+	}
+	at := all[len(all)-1]
+	return strings.TrimSpace(message[:at[0]] + message[at[1]:]), message[at[2]:at[3]]
 }
 
 var proposalRE = regexp.MustCompile(`(?m)^[#* ]*PULL REQUEST:[* ]*(\S.*?)[* ]*$`)

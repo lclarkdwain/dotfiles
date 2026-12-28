@@ -45,6 +45,9 @@ Page {
     readonly property bool canApprove: draft.length > 0 && (alone || state_ === "plan ready")
     // what is typed for its bot
     readonly property string typed: (Tasks.drafts[ident] ?? "").trim()
+    // what the builder says has to be done then
+    readonly property string merging: (task?.after_merging ?? "").trim()
+    readonly property bool untold: !closed && task?.untold === true
     // its chat is gone, also when a review is what the state tells of
     readonly property bool noBot: state_ === "chat gone" || state_ === "reviewed" && task.no_bot === true
     readonly property bool canChange: started && !planning && !closed && !task.no_bot && !["merged", "can't tell"].includes(state_)
@@ -112,7 +115,7 @@ Page {
         title: root.task ? Tasks.say(root.task) : ""
         headerRight: Txt { role: "caption"; text: (root.task?.account ?? "").toUpperCase() + (root.task?.since ? "   " + Agents.ago(root.task.since) : "") }
 
-        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; text: root.busy ? root.busy + "…" : root.meaning }
+        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; text: root.busy ? root.busy + "…" : root.untold && root.canChange && !root.talking ? "It has not got your last change yet. Send it again: that also makes it go on." : root.meaning }
         Txt {
             visible: text !== ""
             width: parent.width
@@ -121,7 +124,14 @@ Page {
             text: root.busy || root.task?.untrusted ? "" : Redact.mask(root.task?.problem ?? "")
         }
         Txt {
-            visible: root.task?.untold === true && !root.closed && root.busy === ""
+            visible: root.merging !== "" && root.busy === "" && (root.state_ === "merged" || root.closed && !!root.task?.merge_commit)
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: root.closed || /^nothing\W*$/i.test(root.merging) ? Theme.fg : Theme.warn
+            text: "What to do now that it is merged: " + Redact.mask(Tasks.plain(root.merging))
+        }
+        Txt {
+            visible: root.untold && root.busy === "" && (root.talking || !root.canChange)
             width: parent.width
             wrapMode: Text.Wrap
             color: Theme.warn
@@ -161,7 +171,7 @@ Page {
             Button {
                 visible: !root.closed && root.started && !root.noBot
                 text: root.review ? "BUILDER'S CHAT" : "OPEN CHAT"
-                primary: root.task?.needs_you === true && !root.canPropose && !root.planning && root.state_ !== "merged"
+                primary: root.task?.needs_you === true && !root.untold && !root.canPropose && !root.planning && root.state_ !== "merged"
                 onClicked: Tasks.chat(root.ident)
             }
             Button { visible: root.canChange && root.task.untold === true; text: "SEND THE CHANGE AGAIN"; primary: true; onClicked: root.act("Sending it to the builder", ["change", root.ident, "--again"]) }
@@ -473,7 +483,8 @@ Page {
                 root.many(root.detail?.commits.length ?? 0, "commit").toLowerCase() + ", " + root.many(root.files.length, "file").toLowerCase(),
                 "The newest " + root.task.base + " is brought into its branch first. If they clash, nothing is merged",
                 "The checks this project runs before a push, if it has any, run on both together",
-                "Then " + root.task.base + " changes, here and on the remote"
+                "Then " + root.task.base + " changes, here and on the remote",
+                ...(root.merging ? ["What you have to do after that: " + Redact.mask(Tasks.plain(root.merging))] : [])
             ] : root.form === "undo" ? [
                 "A new commit reverses the work, here and on the remote. Nothing is erased",
                 "If later work changed the same lines, nothing is undone",
