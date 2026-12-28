@@ -63,3 +63,21 @@ func TestStarted(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestSettingsReadOnly(t *testing.T) {
+	b, err := Settings(Rules{Signal: "sig", Guard: "grd", ReadOnly: "/main", Caches: []string{"/cache"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	flat := strings.Join(strings.Fields(string(b)), "")
+	for _, want := range []string{`"enabled":true`, `"failIfUnavailable":true`, `"allowUnsandboxedCommands":false`, `"denyWrite":["/main"]`, `"allowWrite":["/cache"]`, `"strictAllowlist":true`, `"Write"`, `"Edit"`, `"NotebookEdit"`} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("no %s in %s", want, flat)
+		}
+	}
+	f := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(f, []byte(`{"sandbox":{"excludedCommands":["docker *"]}}`), 0o644)
+	if out, err := WayOut(f+".none", f); err != nil || len(out) != 1 {
+		t.Errorf("%v %v", out, err)
+	}
+}

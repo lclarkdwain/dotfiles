@@ -14,7 +14,8 @@ import (
 // Session is one entry of `claude agents --json --all`.
 type Session struct {
 	ID         string `json:"id"`
-	PID        int    `json:"pid"` // 0 when it is not running; its chat is kept
+	SessionID  string `json:"sessionId"` // the whole id, which --resume wants
+	PID        int    `json:"pid"`       // 0 when it is not running; its chat is kept
 	CWD        string `json:"cwd"`
 	Kind       string `json:"kind"`
 	Name       string `json:"name"`
@@ -31,6 +32,8 @@ func ParseSessions(out string) ([]Session, error) {
 // Start is a new background session.
 type Start struct {
 	Name, Settings, Mode, Model, Role, Prompt string
+	// Alone leaves out the account's own settings, whose hooks (RTK) rewrite commands.
+	Alone bool
 }
 
 func (s Start) Args() []string {
@@ -38,7 +41,16 @@ func (s Start) Args() []string {
 	if s.Model != "" {
 		args = append(args, "--model", s.Model)
 	}
+	if s.Alone {
+		args = append(args, "--setting-sources", "project,local")
+	}
 	return append(args, "--", s.Prompt)
+}
+
+// Continue are the arguments that say something to a session at rest, in the same chat and with the
+// options it was started with. Any other flag makes Claude Code start a copy.
+func Continue(session, text string) []string {
+	return []string{"--bg", "--resume", session, "--", text}
 }
 
 var startedRE = regexp.MustCompile(`backgrounded\W+([0-9a-f]{6,})`)
@@ -68,6 +80,10 @@ type Rules struct {
 	Guard    string // the command that refuses a shell command
 	Outside  []string
 	DenyMore []string
+	// ReadOnly is the project's main folder for a bot that changes no files, "" for one that does.
+	// Its commands run in Claude Code's sandbox, which can write to the worktree and Caches only.
+	ReadOnly string
+	Caches   []string
 }
 
 // Settings is the bot's whole settings file. The shared file is merged in, as what Claude Code does
@@ -111,7 +127,40 @@ func Settings(r Rules) ([]byte, error) {
 			"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.blocked-by-overdrive:.pushInsteadOf", "GIT_CONFIG_VALUE_0": "",
 		},
 	})
+	if r.ReadOnly != "" {
+		all["sandbox"] = map[string]any{
+			"enabled": true, "failIfUnavailable": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false,
+			"filesystem": map[string]any{"denyWrite": []string{r.ReadOnly}, "allowWrite": r.Caches},
+			"network":    map[string]any{"strictAllowlist": true},
+		}
+		merge(all, map[string]any{"permissions": map[string]any{"deny": []any{"Edit", "Write", "NotebookEdit"}}})
+	}
 	return json.MarshalIndent(all, "", "  ")
+}
+
+// WayOut names the commands a project's own settings let out of the sandbox: lists from several
+// settings files are added up, so a bot's settings cannot take them back.
+func WayOut(files ...string) ([]string, error) {
+	var out []string
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		var s struct {
+			Sandbox struct {
+				ExcludedCommands []string `json:"excludedCommands"`
+			} `json:"sandbox"`
+		}
+		if err == nil {
+			err = json.Unmarshal(b, &s)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		out = append(out, s.Sandbox.ExcludedCommands...)
+	}
+	return out, nil
 }
 
 // merge adds from to into: lists grow, anything else is replaced.

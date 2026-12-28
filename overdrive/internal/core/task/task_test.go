@@ -3,6 +3,7 @@ package task
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -53,7 +54,7 @@ func TestRecord(t *testing.T) {
 	}
 	put := func(session, last string) {
 		t.Helper()
-		if err := Record(s.Dir("a-task"), []byte(`{"hook_event_name":"Stop","session_id":"`+session+`","last_assistant_message":"`+last+`"}`), time.Now()); err != nil {
+		if err := Record(s.Dir("a-task"), false, []byte(`{"hook_event_name":"Stop","session_id":"`+session+`","last_assistant_message":"`+last+`"}`), time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -77,6 +78,20 @@ func TestRecord(t *testing.T) {
 	}
 	if fi, _ := os.Stat(s.Dir("a-task")); fi.Mode().Perm() != 0o700 {
 		t.Error(fi.Mode())
+	}
+}
+
+func TestFindings(t *testing.T) {
+	rest, found, clean, unchecked := findings("Mostly right.\n\nFINDING: must fix | `a.py:3` | it fails | always\n- **FINDING:** Minor | b.go:9 | unused\nUNCHECKED: the shop, no internet")
+	want := []Finding{{true, "a.py:3", "it fails | always"}, {false, "b.go:9", "unused"}}
+	if rest != "Mostly right." || !slices.Equal(found, want) || clean || !slices.Equal(unchecked, []string{"the shop, no internet"}) {
+		t.Errorf("%q %+v %v %q", rest, found, clean, unchecked)
+	}
+	if rest, found, clean, _ := findings("Fine.\nFINDING: none"); rest != "Fine." || len(found) > 0 || !clean {
+		t.Errorf("%q %+v %v", rest, found, clean)
+	}
+	if rest, _, clean, _ := findings("My finding: none of it runs"); rest == "" || clean {
+		t.Error("a sentence was taken for the list")
 	}
 }
 

@@ -50,13 +50,22 @@ type Task struct {
 	From     string `toml:"from" json:"from"` // the commit the work starts at
 	Main     string `toml:"main,omitempty" json:"main,omitempty"`
 
-	Session string `toml:"session,omitempty" json:"session,omitempty"`
-	PR      int    `toml:"pull_request,omitempty" json:"pull_request,omitempty"`
-	URL     string `toml:"url,omitempty" json:"url,omitempty"`
-	PRState string `toml:"pull_request_state,omitempty" json:"pull_request_state,omitempty"` // open, merged, closed
-	Landed  string `toml:"merge_commit,omitempty" json:"merge_commit,omitempty"`             // it went into Base without a pull request
-	Undone  string `toml:"undo_commit,omitempty" json:"undo_commit,omitempty"`               // took Landed's work out again
-	Closed  string `toml:"closed,omitempty" json:"closed,omitempty"`                         // finished, discarded
+	Session string  `toml:"session,omitempty" json:"session,omitempty"`
+	Review  *Review `toml:"review,omitempty" json:"-"`
+	PR      int     `toml:"pull_request,omitempty" json:"pull_request,omitempty"`
+	URL     string  `toml:"url,omitempty" json:"url,omitempty"`
+	PRState string  `toml:"pull_request_state,omitempty" json:"pull_request_state,omitempty"` // open, merged, closed
+	Landed  string  `toml:"merge_commit,omitempty" json:"merge_commit,omitempty"`             // it went into Base without a pull request
+	Undone  string  `toml:"undo_commit,omitempty" json:"undo_commit,omitempty"`               // took Landed's work out again
+	Closed  string  `toml:"closed,omitempty" json:"closed,omitempty"`                         // finished, discarded
+}
+
+// Review is the latest one.
+type Review struct {
+	Session string    `toml:"session,omitempty"`
+	Commit  string    `toml:"commit"` // what it looks at
+	Started time.Time `toml:"started"`
+	Sent    string    `toml:"sent,omitempty"` // what went back to the builder
 }
 
 // Merged reports whether the work reached the branch it is for.
@@ -69,6 +78,24 @@ type Signal struct {
 	Status  string    `json:"status,omitempty"`  // from the bot's closing line
 	Message string    `json:"message,omitempty"` // its last message, without that line and the proposal
 	Proposal
+	// a reviewer's
+	Findings  []Finding `json:"findings,omitempty"`
+	Clean     bool      `json:"clean,omitempty"` // it said there are none
+	Unchecked []string  `json:"unchecked,omitempty"`
+}
+
+type Finding struct {
+	Must  bool   `json:"must"`
+	Where string `json:"where"`
+	Text  string `json:"text"`
+}
+
+func (f Finding) String() string {
+	kind := "minor"
+	if f.Must {
+		kind = "must fix"
+	}
+	return kind + " | " + f.Where + " | " + f.Text
 }
 
 // Proposal is the pull request as the bot last wrote it.
@@ -82,6 +109,18 @@ type Store string
 
 func (s Store) Dir(id string) string      { return filepath.Join(string(s), id) }
 func (s Store) Settings(id string) string { return filepath.Join(s.Dir(id), "settings.json") }
+
+// ReviewerSettings and reviewSignal are apart from the builder's, which rests but stays.
+func (s Store) ReviewerSettings(id string) string { return filepath.Join(s.Dir(id), "reviewer.json") }
+func (s Store) reviewSignal(id string) string     { return filepath.Join(s.Dir(id), "review.json") }
+
+// ForgetReview drops what the last reviewer said, before a new one starts.
+func (s Store) ForgetReview(id string) error {
+	if err := os.Remove(s.reviewSignal(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
 
 func (s Store) Save(t Task) error {
 	b, err := toml.Marshal(t)
@@ -172,8 +211,15 @@ func (s Store) NewID(title string, taken func(id string) bool) string {
 	}
 }
 
-func (s Store) Signal(id string) (sig Signal, ok bool) {
-	b, err := os.ReadFile(filepath.Join(s.Dir(id), "signal.json"))
+func (s Store) Signal(id string) (Signal, bool) {
+	return readSignal(filepath.Join(s.Dir(id), "signal.json"))
+}
+
+// ReviewSignal is the reviewer's.
+func (s Store) ReviewSignal(id string) (Signal, bool) { return readSignal(s.reviewSignal(id)) }
+
+func readSignal(file string) (sig Signal, ok bool) {
+	b, err := os.ReadFile(file)
 	return sig, err == nil && json.Unmarshal(b, &sig) == nil
 }
 
@@ -181,7 +227,7 @@ var statusRE = regexp.MustCompile(`(?i)^\W*status:\W*(done|question|plan ready|r
 
 // Record writes a hook's event, as Claude Code gives it on stdin, into the task's folder. Events of
 // another session, one the user started in the same worktree, are not the bot's.
-func Record(dir string, hook []byte, now time.Time) error {
+func Record(dir string, reviewer bool, hook []byte, now time.Time) error {
 	var h struct {
 		Event   string `json:"hook_event_name"`
 		Session string `json:"session_id"`
@@ -195,23 +241,35 @@ func Record(dir string, hook []byte, now time.Time) error {
 		return err
 	}
 	// the first signals may come before the id is known here
-	if t.Session != "" && !strings.HasPrefix(h.Session, t.Session) {
+	s := Store(filepath.Dir(dir))
+	session, file := t.Session, filepath.Join(dir, "signal.json")
+	if reviewer {
+		if t.Review == nil {
+			return nil
+		}
+		session, file = t.Review.Session, s.reviewSignal(t.ID)
+	}
+	if session != "" && !strings.HasPrefix(h.Session, session) {
 		return nil
 	}
-	s := Store(filepath.Dir(dir))
-	before, _ := s.Signal(t.ID)
-	sig := Signal{Time: now, Event: h.Event, Proposal: before.Proposal}
+	before, _ := readSignal(file)
+	sig := Signal{Time: now, Event: h.Event, Proposal: before.Proposal, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked}
 	if h.Event == "Stop" {
 		sig.Status, sig.Message = closing(h.Last)
 		if message, p := proposed(sig.Message); p.Title != "" {
 			sig.Message, sig.Proposal = message, p
+		}
+		if reviewer {
+			if message, found, clean, unchecked := findings(sig.Message); clean || len(found) > 0 {
+				sig.Message, sig.Findings, sig.Clean, sig.Unchecked = message, found, clean && len(found) == 0, unchecked
+			}
 		}
 	}
 	b, err := json.Marshal(sig)
 	if err != nil {
 		return err
 	}
-	if err := fsops.WriteFile(filepath.Join(dir, "signal.json"), b, 0o600); err != nil {
+	if err := fsops.WriteFile(file, b, 0o600); err != nil {
 		return err
 	}
 	return s.changed()
@@ -237,6 +295,29 @@ func proposed(message string) (rest string, p Proposal) {
 	return strings.TrimSpace(message[:at[0]]), Proposal{Title: message[at[2]:at[3]], Text: strings.TrimSpace(message[at[1]:])}
 }
 
+var (
+	findingRE   = regexp.MustCompile(`(?i)^[-*>\s]*FINDING:[*\s]*(must fix|minor)[*\s]*\|([^|]*)\|(.*)$`)
+	noneRE      = regexp.MustCompile(`(?i)^[-*>\s]*FINDING:[*\s]*none\W*$`)
+	uncheckedRE = regexp.MustCompile(`(?i)^[-*>\s]*UNCHECKED:[*\s]*(.+)$`)
+)
+
+// findings takes a reviewer's list out of its message.
+func findings(message string) (rest string, found []Finding, clean bool, unchecked []string) {
+	var keep []string
+	for _, line := range strings.Split(message, "\n") {
+		if m := findingRE.FindStringSubmatch(line); m != nil {
+			found = append(found, Finding{strings.EqualFold(m[1], "must fix"), strings.Trim(m[2], " `*"), strings.TrimSpace(m[3])})
+		} else if noneRE.MatchString(line) {
+			clean = true
+		} else if m := uncheckedRE.FindStringSubmatch(line); m != nil {
+			unchecked = append(unchecked, strings.TrimSpace(m[1]))
+		} else {
+			keep = append(keep, line)
+		}
+	}
+	return strings.TrimSpace(strings.Join(keep, "\n")), found, clean, unchecked
+}
+
 // State is where a task stands, for the list and the page.
 type State string
 
@@ -249,6 +330,8 @@ const (
 	Done        State = "done"
 	PlanReady   State = "plan ready"
 	WantsReview State = "wants a reviewer"
+	Reviewing   State = "in review"
+	Reviewed    State = "reviewed"
 	Stopped     State = "stopped" // without saying why
 	Interrupted State = "interrupted"
 	Gone        State = "chat gone"
@@ -262,7 +345,7 @@ const (
 
 // NeedsYou reports whether the task waits for the user.
 func (s State) NeedsYou() bool {
-	return !slices.Contains([]State{Starting, Working, Unknown, PullRequest, Finished, Discarded}, s)
+	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded}, s)
 }
 
 // Now is a task's state. sessions is nil when Claude Code's list could not be read.
@@ -275,7 +358,7 @@ func (t Task) Now(sig Signal, signalled bool, sessions []claude.Session) State {
 	case sessions == nil:
 		return Unknown
 	}
-	s := t.session(sig, signalled, sessions)
+	s := sessionState(t.Session, sig, signalled, sessions)
 	// the pull request is what counts, unless somebody is still talking to the bot
 	if t.Landed != "" && !slices.Contains([]State{Working, Permission, Question}, s) {
 		return Merged
@@ -293,8 +376,33 @@ func (s State) or(other State) State {
 	return s
 }
 
-func (t Task) session(sig Signal, signalled bool, sessions []claude.Session) State {
-	i := slices.IndexFunc(sessions, func(s claude.Session) bool { return s.ID == t.Session })
+// ReviewNow is the reviewer's own state; nil sessions as in Now.
+func (t Task) ReviewNow(sig Signal, signalled bool, sessions []claude.Session) State {
+	if sessions == nil {
+		return Unknown
+	}
+	return sessionState(t.Review.Session, sig, signalled, sessions)
+}
+
+// WithReview is the task's state when there is a review: it counts while the builder rests and until
+// the builder goes on, or gets the findings.
+func (t Task) WithReview(s, review State, builder, reviewer Signal) State {
+	if !slices.Contains([]State{Done, PlanReady, WantsReview, Stopped, Interrupted, Gone}, s) {
+		return s
+	}
+	switch {
+	case review == Working || review == Permission:
+		return Reviewing
+	case t.Review.Sent != "" || builder.Time.After(t.Review.Started):
+		return s
+	case review == Unknown:
+		return Unknown
+	}
+	return Reviewed
+}
+
+func sessionState(id string, sig Signal, signalled bool, sessions []claude.Session) State {
+	i := slices.IndexFunc(sessions, func(s claude.Session) bool { return s.ID == id })
 	if i < 0 {
 		return Gone
 	}

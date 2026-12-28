@@ -1,4 +1,5 @@
 summary = "Claude Code in the terminal: `claude` runs on the account its folder has (overdrive agent), with status lines"
 
 [packages]
-repo = ["jq", "git"]
+# bubblewrap and socat: Claude Code's sandbox, which a reviewer does not start without
+repo = ["jq", "git", "bubblewrap", "socat"]

@@ -1,0 +1,349 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"overdrive/internal/core/agent"
+	"overdrive/internal/core/claude"
+	"overdrive/internal/core/task"
+)
+
+type reviewView struct {
+	State     task.State     `json:"state"`
+	Commit    string         `json:"commit"`
+	Since     time.Time      `json:"since,omitzero"`
+	Message   string         `json:"message,omitempty"`
+	Findings  []task.Finding `json:"findings"`
+	Clean     bool           `json:"clean"` // it said there is nothing to report
+	Unchecked []string       `json:"unchecked"`
+	Sent      bool           `json:"sent"`  // the builder has the findings
+	Stale     bool           `json:"stale"` // the branch went on after it
+}
+
+func (env *Env) viewReview(t task.Task, sessions []claude.Session) *reviewView {
+	sig, ok := env.tasks().ReviewSignal(t.ID)
+	r := &reviewView{State: t.ReviewNow(sig, ok, sessions), Commit: t.Review.Commit, Since: sig.Time, Message: sig.Message,
+		Findings: append([]task.Finding{}, sig.Findings...), Clean: sig.Clean, Unchecked: append([]string{}, sig.Unchecked...), Sent: t.Review.Sent != ""}
+	if at, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
+		r.Stale = strings.TrimSpace(at) != t.Review.Commit
+	}
+	return r
+}
+
+func (env *Env) printReview(r *reviewView) {
+	o := env.Out
+	o.Printf("\n%s\n", o.paint(cyan, "review of "+short(r.Commit)+": "+string(r.State)))
+	if r.Stale {
+		o.Printf("  out of date: the branch went on after it\n")
+	}
+	for i, f := range r.Findings {
+		o.Printf("  %d  %s\n", i+1, f)
+	}
+	if r.Clean {
+		o.Printf("  nothing to report\n")
+	}
+	for _, u := range r.Unchecked {
+		o.Printf("  could not check: %s\n", u)
+	}
+	if r.Message != "" {
+		o.Printf("\n%s\n", r.Message)
+	}
+}
+
+func short(commit string) string { return commit[:min(7, len(commit))] }
+
+func (env *Env) writeReviewerSettings(c *agent.Config, t *task.Task) error {
+	r, err := env.rules(c, t)
+	if err != nil {
+		return err
+	}
+	r.Signal += " reviewer"
+	r.ReadOnly = t.Repo
+	r.Caches = []string{filepath.Join(env.Roots.Home, ".cache/go-build")} // Go does not test without it
+	return writeRules(r, env.tasks().ReviewerSettings(t.ID))
+}
+
+// taskReview starts a reviewer on what is committed, stops it, or puts away what it changed.
+func taskReview(env *Env, args []string) int {
+	fl := env.Flags("agent task review")
+	stop := fl.Bool("stop", false, "stop the reviewer")
+	put := fl.Bool("stash", false, "put changes the reviewer left in the worktree into git's stash")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	return env.changeTask(words, "task review TASK [--stop | --stash]", func(t *task.Task) (int, error) {
+		c, err := env.agentConfig()
+		if err != nil {
+			return ExitFailed, err
+		}
+		d := env.detail(c, *t)
+		switch {
+		case *stop:
+			if t.Review == nil {
+				return ExitRefused, errors.New("it has no reviewer")
+			}
+			if err := env.stopSessions(c, t.Account, t.Review.Session); err != nil {
+				return ExitFailed, err
+			}
+			return ExitOK, env.tasks().Save(*t) // the shell reads it again
+		case *put:
+			return env.stashReview(t, d)
+		case t.Step != task.Ready:
+			return ExitRefused, errors.New("the task has not started yet")
+		case d.State == task.Reviewing:
+			return ExitRefused, errors.New("a reviewer is already working")
+		case d.State == task.Working || d.State == task.Permission || d.State == task.Question || d.State == task.Unknown:
+			return ExitRefused, fmt.Errorf("the builder has to be done first; now it is: %s", d.State)
+		case len(d.Uncommitted) > 0:
+			return ExitRefused, fmt.Errorf("only committed work is reviewed, but there is work that is not (%s)", count(len(d.Uncommitted), "file"))
+		case !d.Pending:
+			return ExitRefused, errors.New("there is nothing to review that is not merged yet")
+		}
+		o := env.Out
+		if env.Global.DryRun {
+			o.Printf("would start a reviewer on %s, with %s\n", t.Branch, t.Account)
+			return ExitOK, nil
+		}
+		if ok, err := env.askYes("review", fmt.Sprintf("Start a reviewer on %s? It uses the plan of %s.", t.Branch, t.Account), false); err != nil {
+			return ExitRefused, err
+		} else if !ok {
+			return ExitInterrupted, errors.New("nothing was started")
+		}
+
+		way, err := claude.WayOut(filepath.Join(t.Worktree, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.local.json"), filepath.Join(t.Repo, ".claude/settings.local.json"))
+		if err != nil {
+			return ExitFailed, err
+		}
+		if len(way) > 0 {
+			return ExitRefused, fmt.Errorf("the project's Claude Code settings let commands out of the sandbox (excludedCommands: %s), so a reviewer could change files", strings.Join(way, ", "))
+		}
+		bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "reviewer")
+		if err != nil {
+			return ExitFailed, err
+		}
+		name := "overdrive " + t.ID + " reviewer"
+		sessions, err := env.claudeSessions(c, t.Account)
+		if err != nil {
+			return ExitFailed, fmt.Errorf("the Claude sessions could not be listed: %w", err)
+		}
+		// an earlier one, also from just before a crash
+		var old []string
+		for _, s := range sessions {
+			if s.Kind == "background" && s.Name == name && agent.Real(s.CWD) == t.Worktree {
+				old = append(old, s.ID)
+			}
+		}
+		if err := env.stopSessions(c, t.Account, old...); err != nil {
+			return ExitFailed, err
+		}
+
+		head, err := env.cleanGit("-C", t.Worktree, "rev-parse", "HEAD")
+		if err != nil {
+			return ExitFailed, err
+		}
+		prompt := reviewPrompt(t, d)
+		if err := env.tasks().ForgetReview(t.ID); err != nil {
+			return ExitFailed, err
+		}
+		t.Review = &task.Review{Commit: strings.TrimSpace(head), Started: time.Now()}
+		if err := env.tasks().Save(*t); err != nil {
+			return ExitFailed, err
+		}
+		if err = env.writeReviewerSettings(c, t); err == nil {
+			t.Review.Session, err = env.launchBot(c, t, claude.Start{Name: name, Settings: env.tasks().ReviewerSettings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt, Alone: true})
+		}
+		if err != nil {
+			t.Review = nil
+			return ExitFailed, errors.Join(err, env.tasks().Save(*t))
+		}
+		if err := env.tasks().Save(*t); err != nil {
+			return ExitFailed, err
+		}
+		o.Printf("a reviewer is looking at %s\n  its chat: overdrive agent task chat --reviewer %s\n", t.Branch, t.ID)
+		return ExitOK, nil
+	})
+}
+
+// reviewPrompt has what was asked and what the builder says of it, never the builder's chat.
+func reviewPrompt(t *task.Task, d taskDetail) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Task: %s\n\n%s\n", t.Title, t.Goal)
+	if d.PRTitle != "" {
+		fmt.Fprintf(&b, "\nThe builder's pull request:\n%s\n\n%s\n", d.PRTitle, d.PRText)
+	}
+	if d.Message != "" {
+		fmt.Fprintf(&b, "\nThe builder's last message:\n%s\n", d.Message)
+	}
+	if t.Review != nil && t.Review.Sent != "" {
+		fmt.Fprintf(&b, "\nAfter an earlier review the builder was asked to do this. Check that it is done:\n%s\n", t.Review.Sent)
+	}
+	fmt.Fprintf(&b, "\nThe changes are committed on the branch %s, which goes into %s: git diff %s HEAD, git log %s..HEAD", t.Branch, t.Base, short(d.Since), short(d.Since))
+	return b.String()
+}
+
+// stashReview takes changes out of the worktree that appeared while the builder rested. The work under
+// review was committed, so they are the reviewer's, or the user's own: they stay in the stash.
+func (env *Env) stashReview(t *task.Task, d taskDetail) (int, error) {
+	sig, _ := env.tasks().Signal(t.ID)
+	switch {
+	case t.Review == nil || len(d.Uncommitted) == 0:
+		return ExitRefused, errors.New("a reviewer left nothing behind")
+	case d.State == task.Reviewing || d.State == task.Working || d.State == task.Permission:
+		return ExitRefused, errors.New("a bot is still working")
+	case sig.Time.After(t.Review.Started):
+		return ExitRefused, errors.New("the builder went on after the review, so these may be its changes")
+	}
+	for _, l := range d.Uncommitted {
+		env.Out.Printf("  %s\n", l)
+	}
+	if env.Global.DryRun {
+		return ExitOK, nil
+	}
+	if ok, err := env.askYes("stash", "Put these changes into git's stash?", false); err != nil {
+		return ExitRefused, err
+	} else if !ok {
+		return ExitInterrupted, errors.New("nothing changed")
+	}
+	if _, err := env.slowGit("-C", t.Worktree, "stash", "push", "--quiet", "--include-untracked", "-m", "overdrive: left by the reviewer of "+t.ID); err != nil {
+		return ExitFailed, err
+	}
+	env.Out.Printf("they are in git stash\n")
+	return ExitOK, nil
+}
+
+// taskSend gives the builder findings to work on, in the chat it has.
+func taskSend(env *Env, args []string) int {
+	fl := env.Flags("agent task send")
+	which := fl.String("findings", "", "which of the review's findings, as in 1,3 or all")
+	note := fl.String("note", "", "something of your own to add")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	return env.changeTask(words, "task send TASK [--findings 1,3|all] [--note TEXT]", func(t *task.Task) (int, error) {
+		c, err := env.agentConfig()
+		if err != nil {
+			return ExitFailed, err
+		}
+		d := env.detail(c, *t)
+		picked, err := pickFindings(d.Review, *which)
+		if err != nil {
+			return ExitUsage, err
+		}
+		extra := strings.TrimSpace(*note)
+		switch {
+		case len(picked) == 0 && extra == "":
+			return ExitUsage, errors.New("nothing to send: pick findings, or write a note")
+		case t.Step != task.Ready || t.Session == "" || d.State == task.Gone:
+			return ExitRefused, errors.New("there is no builder to send it to")
+		case d.State == task.Working || d.State == task.Permission || d.State == task.Reviewing || d.State == task.Unknown:
+			return ExitRefused, fmt.Errorf("not now; the task is: %s", d.State)
+		}
+		var b strings.Builder
+		if len(picked) > 0 {
+			b.WriteString("A reviewer looked at your work, and the owner wants these findings solved:\n\n")
+			for _, f := range picked {
+				fmt.Fprintf(&b, "- %s\n", f)
+			}
+			b.WriteString("\nIf one of them is wrong, say why instead of changing something for it.\n")
+		}
+		if extra != "" {
+			fmt.Fprintf(&b, "\nThe owner says: %s\n", extra)
+		}
+		b.WriteString("\nThen run the checks, commit, and write the pull request again if it changed.")
+		text := strings.TrimSpace(b.String())
+		env.Out.Printf("%s\n\n", text)
+		if env.Global.DryRun {
+			return ExitOK, nil
+		}
+		if ok, err := env.askYes("send", "Send this to the builder?", false); err != nil {
+			return ExitRefused, err
+		} else if !ok {
+			return ExitInterrupted, errors.New("nothing was sent")
+		}
+		if err := env.tell(c, t, text); err != nil {
+			return ExitFailed, err
+		}
+		if t.Review != nil {
+			t.Review.Sent = text
+			if err := env.tasks().Save(*t); err != nil {
+				return ExitFailed, err
+			}
+		}
+		env.Out.Printf("the builder is working on it\n")
+		return ExitOK, nil
+	})
+}
+
+func pickFindings(r *reviewView, which string) ([]task.Finding, error) {
+	if which == "" {
+		return nil, nil
+	}
+	if r == nil || len(r.Findings) == 0 {
+		return nil, errors.New("there are no findings")
+	}
+	if which == "all" {
+		return r.Findings, nil
+	}
+	var picked []task.Finding
+	for _, w := range strings.Split(which, ",") {
+		n, err := strconv.Atoi(strings.TrimSpace(w))
+		if err != nil || n < 1 || n > len(r.Findings) {
+			return nil, fmt.Errorf("there is no finding %q; they are numbered 1 to %d", w, len(r.Findings))
+		}
+		if !slices.Contains(picked, r.Findings[n-1]) {
+			picked = append(picked, r.Findings[n-1])
+		}
+	}
+	return picked, nil
+}
+
+// tell says something to the builder. Its session has to have stopped: Claude Code answers for one
+// that runs with a copy, without the settings that hold a bot back.
+func (env *Env) tell(c *agent.Config, t *task.Task, text string) error {
+	if err := env.stopSessions(c, t.Account, t.Session); err != nil {
+		return err
+	}
+	var full string
+	for until := time.Now().Add(stopWait); ; time.Sleep(500 * time.Millisecond) {
+		sessions, err := env.claudeSessions(c, t.Account)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(sessions, func(s claude.Session) bool { return s.ID == t.Session })
+		if i < 0 {
+			return errors.New("the builder's chat is gone")
+		}
+		if full = sessions[i].SessionID; sessions[i].PID == 0 {
+			break
+		}
+		if time.Now().After(until) {
+			return errors.New("the builder's session does not stop; try again in a moment")
+		}
+	}
+	if full == "" {
+		return errors.New("no whole id from Claude Code for the builder's session")
+	}
+	if err := env.writeSettings(c, t); err != nil {
+		return err
+	}
+	out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, t.Account, t.Worktree), []string{"claude"}, claude.Continue(full, text))...)
+	if err != nil {
+		return err
+	}
+	id, err := claude.Started(out)
+	if err != nil {
+		return err
+	}
+	if id != t.Session {
+		return errors.Join(errors.New("a copy of the builder was started instead of going on with it, and stopped again"), env.stopSessions(c, t.Account, id))
+	}
+	return nil
+}

@@ -27,14 +27,14 @@ import (
 
 func agentTask(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
-		"new": taskNew, "list": taskList, "show": taskShow, "chat": taskChat, "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "finish": taskFinish, "discard": taskDiscard,
+		"new": taskNew, "list": taskList, "show": taskShow, "chat": taskChat, "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent task", args, "new", "list", "show", "chat", "retry", "pr", "merge", "undo", "finish", "discard")
+	return UnknownSub(env, "agent task", args, "new", "list", "show", "chat", "retry", "pr", "review", "send", "merge", "undo", "finish", "discard")
 }
 
 func (env *Env) tasks() task.Store {
@@ -434,11 +434,27 @@ func lastLines(s string, n int) string {
 	return strings.Join(l[max(0, len(l)-n):], "\n")
 }
 
-// writeSettings writes the bot's settings file; without it a session silently does not start.
+// writeSettings writes the builder's settings file; without it a session silently does not start.
 func (env *Env) writeSettings(c *agent.Config, t *task.Task) error {
-	self, err := os.Executable()
+	r, err := env.rules(c, t)
 	if err != nil {
 		return err
+	}
+	return writeRules(r, env.tasks().Settings(t.ID))
+}
+
+func writeRules(r claude.Rules, file string) error {
+	b, err := claude.Settings(r)
+	if err != nil {
+		return err
+	}
+	return fsops.WriteFile(file, b, 0o600)
+}
+
+func (env *Env) rules(c *agent.Config, t *task.Task) (claude.Rules, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return claude.Rules{}, err
 	}
 	store, home := env.tasks(), env.Roots.Home
 	r := claude.Rules{Guard: shellQuote(self) + " agent hook guard", Signal: shellQuote(self) + " agent hook signal " + shellQuote(store.Dir(t.ID))}
@@ -454,11 +470,7 @@ func (env *Env) writeSettings(c *agent.Config, t *task.Task) error {
 			r.Outside = append(r.Outside, full)
 		}
 	}
-	b, err := claude.Settings(r)
-	if err != nil {
-		return err
-	}
-	return fsops.WriteFile(store.Settings(t.ID), b, 0o600)
+	return r, nil
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -491,7 +503,12 @@ func (env *Env) startBuilder(c *agent.Config, t *task.Task) error {
 	if err := env.tasks().Save(*t); err != nil {
 		return err
 	}
-	start := claude.Start{Name: name, Settings: env.tasks().Settings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt}
+	t.Session, err = env.launchBot(c, t, claude.Start{Name: name, Settings: env.tasks().Settings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt})
+	return err
+}
+
+// launchBot starts a bot in the task's worktree and gives its session's id.
+func (env *Env) launchBot(c *agent.Config, t *task.Task, start claude.Start) (string, error) {
 	out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, t.Account, t.Worktree), []string{"claude"}, start.Args())...)
 	if err != nil {
 		out += "\n" + err.Error()
@@ -499,13 +516,12 @@ func (env *Env) startBuilder(c *agent.Config, t *task.Task) error {
 	id, ierr := claude.Started(out)
 	if errors.Is(ierr, claude.ErrNotTrusted) {
 		at := agent.Short(t.Repo, env.Roots.Home) // its worktrees follow it
-		return fmt.Errorf("%w. Open it once, answer its question and leave: cd %s && overdrive agent run --account %s claude", ierr, at, t.Account)
+		return "", fmt.Errorf("%w. Open it once, answer its question and leave: cd %s && overdrive agent run --account %s claude", ierr, at, t.Account)
 	}
 	if ierr != nil {
-		return cmp.Or(err, ierr)
+		return "", cmp.Or(err, ierr)
 	}
-	t.Session = id
-	return nil
+	return id, nil
 }
 
 func taskRetry(env *Env, args []string) int {
@@ -548,9 +564,10 @@ type taskView struct {
 	Message  string     `json:"message,omitempty"` // the bot's last one
 	Since    time.Time  `json:"since,omitzero"`
 	// the pull request as the bot last wrote it
-	PRTitle string `json:"pull_request_title,omitempty"`
-	PRText  string `json:"pull_request_text,omitempty"`
-	Running bool   `json:"running"` // a session at rest starts again when its chat is opened
+	PRTitle string      `json:"pull_request_title,omitempty"`
+	PRText  string      `json:"pull_request_text,omitempty"`
+	Review  *reviewView `json:"review,omitempty"`
+	Running bool        `json:"running"` // a session at rest starts again when its chat is opened
 }
 
 // sessionsOf lists the sessions of the accounts these tasks use; nil for one that cannot be told.
@@ -574,6 +591,13 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 	sig, ok := env.tasks().Signal(t.ID)
 	s := sessions[t.Account]
 	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time, PRTitle: sig.Title, PRText: sig.Text}
+	if t.Review != nil && t.Closed == "" {
+		v.Review = env.viewReview(t, s)
+		rs, _ := env.tasks().ReviewSignal(t.ID)
+		if now := t.WithReview(v.State, v.Review.State, sig, rs); now != v.State {
+			v.State, v.Since = now, cmp.Or(rs.Time, t.Review.Started)
+		}
+	}
 	if v.State == task.Unfinished {
 		if unlock, err := env.tasks().Lock(t.ID); errors.Is(err, fsops.ErrLocked) {
 			v.State = task.Starting
@@ -738,6 +762,9 @@ func taskShow(env *Env, args []string) int {
 	if d.Message != "" {
 		o.Printf("\n%s\n", d.Message)
 	}
+	if d.Review != nil {
+		env.printReview(d.Review)
+	}
 	if d.MainMoved {
 		o.Note("warning", "%s has commits here that are not on the remote and were not there when this task started; check that they are yours", t.Base)
 	}
@@ -749,12 +776,13 @@ func taskShow(env *Env, args []string) int {
 func taskChat(env *Env, args []string) int {
 	fl := env.Flags("agent task chat")
 	mark := fl.Bool("mark", false, "show the account in the terminal, as agent run does")
+	reviewer := fl.Bool("reviewer", false, "the chat of the reviewer")
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
 	}
 	if len(words) != 1 || env.Out.JSON() {
-		return env.agentUsage("task chat TASK")
+		return env.agentUsage("task chat TASK [--reviewer]")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -773,15 +801,22 @@ func taskChat(env *Env, args []string) int {
 	case task.Finished, task.Discarded:
 		return env.taskFail(ExitRefused, fmt.Errorf("the task is %s", v.State))
 	}
+	session, write := t.Session, env.writeSettings
+	if *reviewer {
+		if t.Review == nil || t.Review.Session == "" {
+			return env.taskFail(ExitRefused, errors.New("it has no reviewer"))
+		}
+		session, write = t.Review.Session, env.writeReviewerSettings
+	}
 	// a session at rest reads its settings again when it starts
-	if err := env.writeSettings(c, &t); err != nil {
+	if err := write(c, &t); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
 	environ, _ := c.Environ(os.Environ(), t.Account, env.Roots.Home)
 	if *mark && isTerminal(env.Stderr) {
 		fmt.Fprint(env.Stderr, terminalMark(t.Account, c.Accounts[t.Account].Background, os.Getenv("TERM_PROGRAM")))
 	}
-	if err := execClaude([]string{"attach", t.Session}, environ); err != nil {
+	if err := execClaude([]string{"attach", session}, environ); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
 	return ExitOK
@@ -882,6 +917,8 @@ func unready(d taskDetail) (int, error) {
 		return ExitRefused, errors.New("the task has not started yet")
 	case d.State == task.Working || d.State == task.Permission:
 		return ExitRefused, errors.New("the builder is still working")
+	case d.State == task.Reviewing:
+		return ExitRefused, errors.New("the reviewer is still working")
 	case d.State == task.Question:
 		return ExitRefused, errors.New("the builder has a question; answer it in its chat first")
 	case len(d.Uncommitted) > 0:
@@ -966,19 +1003,34 @@ func taskPR(env *Env, args []string) int {
 	})
 }
 
+// stopBot stops everything that works on the task.
 func (env *Env) stopBot(c *agent.Config, t *task.Task) error {
-	if t.Session == "" {
+	ids := []string{t.Session}
+	if t.Review != nil {
+		ids = append(ids, t.Review.Session)
+	}
+	return env.stopSessions(c, t.Account, ids...)
+}
+
+// stopSessions stops those that run; "" is none.
+func (env *Env) stopSessions(c *agent.Config, account string, ids ...string) error {
+	ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" })
+	if len(ids) == 0 {
 		return nil
 	}
-	v := env.view(c, *t, env.sessionsOf(c, []task.Task{*t}))
-	if v.State == task.Unknown {
-		return errors.New("the list of Claude sessions does not say whether the bot is still working")
+	sessions, err := env.claudeSessions(c, account)
+	if err != nil {
+		return fmt.Errorf("the list of Claude sessions does not say whether the bot is still working: %w", err)
 	}
-	if !v.Running {
-		return nil
+	for _, s := range sessions {
+		if s.PID == 0 || !slices.Contains(ids, s.ID) {
+			continue
+		}
+		if _, err := env.Run.Output(env.Ctx, "env", append(env.claudeEnv(c, account, "/"), "claude", "stop", s.ID)...); err != nil {
+			return err
+		}
 	}
-	_, err := env.Run.Output(env.Ctx, "env", append(env.claudeEnv(c, t.Account, "/"), "claude", "stop", t.Session)...)
-	return err
+	return nil
 }
 
 // taskFinish puts a task away. Its worktree and branch stay, unless --clean is asked for and its work
@@ -1227,9 +1279,9 @@ func agentHook(env *Env, args []string) int {
 			return 2
 		}
 		return ExitOK
-	case len(args) == 2 && args[0] == "signal" && filepath.IsAbs(args[1]):
+	case (len(args) == 2 || len(args) == 3 && args[2] == "reviewer") && args[0] == "signal" && filepath.IsAbs(args[1]):
 		if err == nil {
-			err = task.Record(filepath.Clean(args[1]), in, time.Now())
+			err = task.Record(filepath.Clean(args[1]), len(args) == 3, in, time.Now())
 		}
 		if err != nil {
 			fmt.Fprintln(env.Stderr, "Overdrive:", err)
@@ -1237,5 +1289,5 @@ func agentHook(env *Env, args []string) int {
 		}
 		return ExitOK
 	}
-	return env.agentUsage("hook guard | hook signal DIR (called by a bot's settings)")
+	return env.agentUsage("hook guard | hook signal DIR [reviewer] (called by a bot's settings)")
 }

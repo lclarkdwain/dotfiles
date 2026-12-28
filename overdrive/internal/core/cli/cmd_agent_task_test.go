@@ -18,11 +18,21 @@ printf '%s|%s|%s\n' "$me" "$CLAUDE_CONFIG_DIR$GH_TOKEN" "$*" >> "$D/calls"
 case "$me $*" in "ssh "*git-receive-pack*) exec git-receive-pack 'REMOTE' ;; esac
 case "$me $1 $2" in
 "claude agents "*) cat "$D/sessions" ;;
-"claude --bg "*)
-  [ -f "$D/untrusted" ] && { echo "Workspace not trusted. Run claude in $PWD once"; exit 1; }
-  printf '[{"id":"abc12345","pid":7,"kind":"background","cwd":"%s","name":"%s","status":"busy"}]' "$PWD" "$3" > "$D/sessions"
+"claude --bg --resume")
+  [ "$3" = abc12345-1 ] && [ $# = 5 ] && ! grep -q '"pid":7,' "$D/sessions" || { echo "backgrounded · c0c0c0c0 · a copy"; exit; }
+  sed -i 's/"id":"abc12345",/&"pid":7,/; s/idle/busy/' "$D/sessions"
   echo "backgrounded · abc12345 · x" ;;
-"claude stop "*) sed -i 's/"pid":7,//' "$D/sessions" ;;
+"claude --bg --name")
+  case "$3" in *" reviewer")
+    [ -f "$D/nosandbox" ] && { echo "Error: sandbox required but unavailable: socat not installed" >&2; exit 1; }
+    sed -i "s|]\$|,{\"id\":\"def67890\",\"pid\":8,\"kind\":\"background\",\"cwd\":\"$PWD\",\"name\":\"$3\",\"status\":\"busy\"}]|" "$D/sessions"
+    echo "backgrounded · def67890 · x"; exit ;;
+  esac
+  [ -f "$D/untrusted" ] && { echo "Workspace not trusted. Run claude in $PWD once"; exit 1; }
+  printf '[{"id":"abc12345","pid":7,"sessionId":"abc12345-1","kind":"background","cwd":"%s","name":"%s","status":"busy"}]' "$PWD" "$3" > "$D/sessions"
+  echo "backgrounded · abc12345 · x" ;;
+"claude stop abc12345") sed -i 's/"pid":7,//' "$D/sessions" ;;
+"claude stop def67890") sed -i 's/"pid":8,//' "$D/sessions" ;;
 "gh auth status") [ -f "$D/two" ] && echo '{"hosts":{"github.com":[{"login":"other","active":true},{"login":"me"}]}}' ;;
 "gh auth token") echo "token-of-$6" ;;
 "ssh -T "*) echo "Hi $(cat "$D/two")! You've successfully authenticated, but" >&2; exit 1 ;;
