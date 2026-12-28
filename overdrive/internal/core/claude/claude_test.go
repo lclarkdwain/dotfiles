@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRefuse(t *testing.T) {
@@ -28,6 +29,21 @@ func TestRefuse(t *testing.T) {
 		if why := Refuse(c); why != "" {
 			t.Errorf("refused: %s: %s", c, why)
 		}
+	}
+}
+
+// Every substitution in quotes once doubled the work: 16 of these took over a gigabyte.
+func TestRefuseManySubstitutions(t *testing.T) {
+	many := strings.Repeat("\"$(a)\" $(a) it's `b` \"`c` d\" ", 500)
+	start := time.Now()
+	if why := Refuse(many); why != "" {
+		t.Error(why)
+	}
+	if Refuse(many+"\n git push") == "" {
+		t.Error("allowed at the end of a long command")
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("took %v", took)
 	}
 }
 

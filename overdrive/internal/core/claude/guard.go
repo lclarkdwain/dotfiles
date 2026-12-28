@@ -93,7 +93,11 @@ func program(words []string) string {
 
 // split cuts a shell line into its commands and those into words, without quotes. A substitution
 // starts a command of its own, also inside double quotes.
-func split(s string) [][]string {
+func split(s string) [][]string { return splitFrom(s, 0, map[int]bool{}) }
+
+// splitFrom reads from a place outside quotes. seen holds where commands began there: from such a place on, all of it
+// was read before. Without that, every substitution in quotes doubles the work, until the memory is full.
+func splitFrom(s string, from int, seen map[int]bool) [][]string {
 	var all [][]string
 	var words []string
 	var word strings.Builder
@@ -113,7 +117,13 @@ func split(s string) [][]string {
 		words = nil
 	}
 	var quote byte
-	for i := 0; i < len(s); i++ {
+	for i := from; i < len(s); i++ {
+		if quote == 0 && !in && len(words) == 0 {
+			if seen[i] {
+				return all
+			}
+			seen[i] = true
+		}
 		c := s[i]
 		switch {
 		case quote == '\'':
@@ -131,7 +141,11 @@ func split(s string) [][]string {
 		case c == '`' || (c == '$' && i+1 < len(s) && s[i+1] == '('):
 			if quote == '"' {
 				// what follows is read as commands too; the closing quote then only ends a word
-				all = append(all, split(strings.Trim(s[i:], "$`("))...)
+				next := i
+				for next < len(s) && strings.IndexByte("$`(", s[next]) >= 0 {
+					next++
+				}
+				all = append(all, splitFrom(s, next, seen)...)
 			} else {
 				end()
 			}
