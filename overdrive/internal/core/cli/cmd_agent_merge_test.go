@@ -415,6 +415,12 @@ func TestTaskMergeCheckMeanwhile(t *testing.T) {
 
 // main moves a submodule that the task's worktree has too
 func TestTaskMergeCheckSubmodule(t *testing.T) {
+	for _, ignore := range []string{"none", "all"} {
+		t.Run(ignore, func(t *testing.T) { mergeCheckSubmodule(t, ignore) })
+	}
+}
+
+func mergeCheckSubmodule(t *testing.T, ignore string) {
 	b := newTaskBox(t)
 	at, lib := filepath.Join(b.sb, "home/company/.worktrees/api/one"), filepath.Join(b.sb, "lib")
 	rc := filepath.Join(b.sb, "home/.gitconfig")
@@ -429,18 +435,22 @@ func TestTaskMergeCheckSubmodule(t *testing.T) {
 	b.git("init", "-q", "-b", "main", lib)
 	news(lib, "first")
 	b.git("-C", b.api, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib, "sub")
+	b.git("-C", b.api, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", lib, "unused") // not in the worktree
+	b.git("-C", b.api, "config", "-f", ".gitmodules", "submodule.sub.ignore", ignore)
+	b.git("-C", b.api, "add", ".gitmodules")
 	b.git("-C", b.api, "commit", "-qm", "sub")
 	b.git("-C", b.api, "push", "-q", "origin", "main")
 	b.do(ExitOK, "project", "merge", b.api, "on")
 	b.do(ExitOK, "project", "check", b.api, "ls sub; test -e sub/second && exit 1")
 	b.do(ExitOK, "task", "new", "--project", b.api, "One")
-	b.git("-C", at, "-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init")
+	b.git("-C", at, "-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init", "sub")
 	news(at, "one")
 	b.signal("one", "STATUS: done")
 
 	news(lib, "second")
 	b.git("-C", filepath.Join(b.api, "sub"), "-c", "protocol.file.allow=always", "pull", "-q")
-	b.git("-C", b.api, "commit", "-qam", "newer sub")
+	b.git("-C", b.api, "add", "-f", "sub")
+	b.git("-C", b.api, "commit", "-qm", "newer sub")
 	b.git("-C", b.api, "push", "-q", "origin", "main")
 	main, was := b.git("-C", b.api, "rev-parse", "main"), b.git("-C", at, "rev-parse", "HEAD")
 	clean := func() {
@@ -463,6 +473,32 @@ func TestTaskMergeCheckSubmodule(t *testing.T) {
 			t.Error("not checked with the newer submodule: " + out)
 		}
 		clean()
+	}
+	if ignore == "none" {
+		// what a check does in the submodule, or to it
+		for _, does := range []string{
+			"echo half > sub/first; echo new > sub/junk",
+			"cd sub; echo new > junk; git add junk; git -c user.name=t -c user.email=t@example.org commit -qm junk; echo half > first",
+			"rm -r sub",
+			"rm -r sub; echo new > sub",
+			"git -c protocol.file.allow=always submodule --quiet add '" + lib + "' more",
+		} {
+			b.do(ExitOK, "project", "check", b.api, "test -e sub/second || echo old; "+does+"; exit 1")
+			for range 2 {
+				out := b.do(ExitFailed, "task", "merge", "one", "--yes")
+				if !strings.Contains(out, "do not pass") || strings.Contains(out, "old\n") || strings.Contains(out, "could not all be moved") {
+					t.Errorf("%s: %s", does, out)
+				}
+				clean()
+			}
+		}
+		kept, _ := filepath.Glob(filepath.Join(b.sb, "home/.local/state/overdrive/tasks/one/after-check-*/sub/junk"))
+		if len(kept) == 0 {
+			t.Error("the submodule's new file was not kept")
+		}
+	}
+	if left, _ := os.ReadDir(filepath.Join(at, "unused")); len(left) > 0 {
+		t.Error("cloned a submodule the worktree did not have")
 	}
 	b.do(ExitOK, "project", "check", b.api, "test -e sub/second")
 	b.do(ExitOK, "task", "merge", "one", "--yes")
