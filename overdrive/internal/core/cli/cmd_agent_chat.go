@@ -40,6 +40,7 @@ type chatView struct {
 	Used    time.Time `json:"used"`
 	Open    bool      `json:"open"` // in a terminal now
 	Task    string    `json:"task,omitempty"`
+	Started string    `json:"started,omitempty"` // the task that was started from Task
 }
 
 func chatList(env *Env, args []string) int {
@@ -64,6 +65,9 @@ func chatList(env *Env, args []string) int {
 			continue
 		}
 		v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Open: env.isOpen(env.chats().Settings(ch.ID))}
+		if v.Started, err = env.startedFrom(ch.ID, sig.Task); err != nil {
+			o.Note("warning", "the tasks started from the chat %s could not be read: %v", ch.ID, err)
+		}
 		if i := env.projectAt(c, ch.Repo); ch.Repo != "" && i >= 0 {
 			v.Project = c.Projects[i].Path
 		}
@@ -81,6 +85,23 @@ func chatList(env *Env, args []string) int {
 		o.Printf("no chats\n")
 	}
 	return o.Finish(ExitOK, views)
+}
+
+// startedFrom is the task started from what a chat wrote, "" when there is none or it was discarded.
+func (env *Env) startedFrom(chat, draft string) (string, error) {
+	all, err := env.chats().Started(chat)
+	if draft == "" {
+		return "", err
+	}
+	for _, st := range slices.Backward(all) {
+		if st.Draft != draft {
+			continue
+		}
+		if t, err := env.tasks().Load(st.Task); err == nil && t.Closed != string(task.Discarded) {
+			return t.ID, nil
+		}
+	}
+	return "", err
 }
 
 // isOpen reports whether a Claude Code with these settings runs. Two would write to one chat.
