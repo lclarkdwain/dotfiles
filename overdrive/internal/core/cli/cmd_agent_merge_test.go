@@ -437,6 +437,10 @@ func (r interruptReset) Output(ctx context.Context, name string, args ...string)
 	return r.Runner.Output(ctx, name, args...)
 }
 
+func (r interruptReset) OutputEnv(ctx context.Context, env []string, name string, args ...string) (string, error) {
+	return r.Runner.(run.WithEnv).OutputEnv(ctx, env, name, args...)
+}
+
 // with submodules the check does not run, and that is told
 func TestTaskMergeSubmodules(t *testing.T) {
 	b := newTaskBox(t)

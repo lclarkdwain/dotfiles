@@ -91,13 +91,9 @@ func (env *Env) readMain(t *task.Task) (m mainBranch, err error) {
 
 // moveMain puts a commit made on top of m.at on the main branch, first on the remote, which can
 // refuse it with nothing changed. landed runs as soon as it is there.
-func (env *Env) moveMain(t *task.Task, m mainBranch, commit string, landed func() error, push ...string) error {
+func (env *Env) moveMain(t *task.Task, m mainBranch, commit string, landed func() error, push func(ref string) error) error {
 	if m.remote {
-		push = append(push, "origin", commit+":refs/heads/"+t.Base)
-		if out, err := env.slowGit(push...); err != nil {
-			if why := lastLines(out, 12); why != "" {
-				err = fmt.Errorf("%w\n%s", err, why)
-			}
+		if err := push(commit + ":refs/heads/" + t.Base); err != nil {
 			return fmt.Errorf("%s was not changed: %w", t.Base, err)
 		}
 		if err := landed(); err != nil {
@@ -138,19 +134,22 @@ func (env *Env) commitTree(t *task.Task, tree, message string, parents ...string
 	return strings.TrimSpace(out), err
 }
 
-// pushHook reports whether a push from the task's worktree runs a check of the project's own.
-func (env *Env) pushHook(t *task.Task) bool {
+// pushHook is the check of the project's own that a push from the task's worktree runs, "" without one.
+func (env *Env) pushHook(t *task.Task) string {
 	out, err := env.cleanGit("-C", t.Worktree, "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-push")
 	if err != nil {
-		return false
+		return ""
 	}
-	fi, err := os.Stat(strings.TrimSuffix(out, "\n"))
-	return err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0
+	hook := strings.TrimSuffix(out, "\n")
+	if fi, err := os.Stat(hook); err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 {
+		return ""
+	}
+	return hook
 }
 
 // checkCombined runs the project's check in the task's worktree, which is at head, and leaves the
 // worktree as it was.
-func (env *Env) checkCombined(t *task.Task, command, head string) error {
+func (env *Env) checkCombined(c *agent.Config, t *task.Task, command, head string) error {
 	in := func(args ...string) (string, error) {
 		return env.slowGit(append([]string{"-C", t.Worktree}, args...)...)
 	}
@@ -164,7 +163,11 @@ func (env *Env) checkCombined(t *task.Task, command, head string) error {
 	ctx, stop := signal.NotifyContext(env.Ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	argv := slices.Concat([]string{"-C", t.Worktree}, env.cleanEnv(), []string{"sh", "-c", "exec 2>&1\n" + command})
-	out, failed := slowRunner().Output(ctx, "env", argv...)
+	e := env.loadEnv(ctx, c, t)
+	if ctx.Err() == nil {
+		env.warnEnv(e, "the check")
+	}
+	out, failed := e.output(ctx, argv...)
 	if errors.Is(failed, exec.ErrWaitDelay) {
 		failed = nil // it passed, and a program it started is still running
 	}
@@ -174,6 +177,9 @@ func (env *Env) checkCombined(t *task.Task, command, head string) error {
 			why = "the check did not finish"
 		}
 		failed = fmt.Errorf("%s was not changed: %s: %s: %w\n%s", t.Base, why, command, failed, lastLines(out, 12))
+		if e.problem != nil {
+			failed = fmt.Errorf("%w\nthe project's environment did not load: %s", failed, e.why())
+		}
 	}
 	now, err := in("rev-parse", "HEAD")
 	on, _ := in("symbolic-ref", "-q", "--short", "HEAD")
@@ -330,7 +336,7 @@ func taskMerge(env *Env, args []string) int {
 				return ExitFailed, err
 			}
 		}
-		hook, check := m.remote && env.pushHook(t), ""
+		hook, check := m.remote && env.pushHook(t) != "", ""
 		if i := env.projectAt(c, t.Repo); i >= 0 {
 			check = c.Projects[i].Check
 		}
@@ -340,7 +346,7 @@ func taskMerge(env *Env, args []string) int {
 		submodules := was == nil || is == nil
 		if t.Untested && !hook && check != "" && !submodules {
 			env.event("check", "Running the project's check on the newest %s and this work together", t.Base)
-			if err := env.checkCombined(t, check, head); errors.Is(err, context.Canceled) {
+			if err := env.checkCombined(c, t, check, head); errors.Is(err, context.Canceled) {
 				return ExitInterrupted, err
 			} else if err != nil {
 				return ExitFailed, err
@@ -365,7 +371,9 @@ func taskMerge(env *Env, args []string) int {
 		if err := env.moveMain(t, m, commit, func() error {
 			t.Landed, t.Undone, t.Untested = commit, "", false
 			return env.tasks().Save(*t)
-		}, "-C", t.Worktree, "push", "--quiet"); err != nil {
+		}, func(ref string) error { return env.pushWorktree(c, t, ref) }); errors.Is(err, context.Canceled) {
+			return ExitInterrupted, err
+		} else if err != nil {
 			return ExitFailed, err
 		}
 		if untested && submodules {
@@ -438,7 +446,10 @@ func taskUndo(env *Env, args []string) int {
 		if err := env.moveMain(t, m, commit, func() error {
 			t.Landed, t.Undone = "", commit
 			return env.tasks().Save(*t)
-		}, "-C", t.Repo, "push", "--quiet", "--no-verify"); err != nil {
+		}, func(ref string) error {
+			_, err := env.slowGit("-C", t.Repo, "push", "--quiet", "--no-verify", "origin", ref)
+			return err
+		}); err != nil {
 			return ExitFailed, err
 		}
 		if t.Closed == "" {
