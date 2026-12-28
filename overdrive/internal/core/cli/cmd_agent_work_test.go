@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -497,4 +498,83 @@ func TestOpenChatTexts(t *testing.T) {
 	w.says(ExitOK, "Add them", "task", "--title", "Coupons")
 	w.commit(filepath.Join(w.sb, "home/company/.worktrees/api/coupons"), "coupons", "good")
 	open("review", w.says(ExitOK, "", "review"))
+}
+
+// inTerminal opens the chat in a terminal, or closes that.
+func (w *workBox) inTerminal(open bool) {
+	w.t.Helper()
+	proc := filepath.Join(w.sb, "sysroot/proc/42")
+	os.RemoveAll(proc)
+	if open {
+		os.MkdirAll(proc, 0o755)
+		os.WriteFile(filepath.Join(proc, "cmdline"), []byte("claude\x00attach\x00abc12345\x00"), 0o644)
+	}
+}
+
+// accepts is the owner accepting a new goal of an agent at rest.
+func (w *workBox) accepts() {
+	w.t.Helper()
+	w.says(ExitOK, "- Something new "+strconv.Itoa(len(w.view().Report.History))+" | a test", "goal", "--title", "New", "--why", "a new task")
+	(&hub{w: w}).rest()
+	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+}
+
+// The owner has to write in an open chat, whatever its earlier task came to.
+func TestOpenChatHasNotHeard(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	w.inTerminal(true)
+	heard := func() {
+		t.Helper()
+		if out := w.hook("UserPromptSubmit", "prompt", "go on"); !strings.Contains(out, "The owner accepted") {
+			t.Error(out)
+		}
+		if w.view().Report.Unheard {
+			t.Error("it has heard of it")
+		}
+		for _, i := range w.view().Report.Goal {
+			w.says(ExitOK, "", "done", strconv.Itoa(i.ID), "--shown", "a test")
+		}
+	}
+	w.accepts() // before there is a task
+	w.is("tell it to go on", true)
+	heard()
+
+	w.mergedTask("One", "one", "nothing")
+	w.is("merged", false) // it need not hear of that
+	w.accepts()
+	w.is("tell it to go on", true)
+	heard()
+
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "task", "finish", "one", "--clean", "--yes")
+	w.is("your turn", false)
+	w.accepts()
+	w.is("tell it to go on", true)
+	heard()
+
+	// closed, it goes on by itself
+	w.inTerminal(false)
+	w.accepts()
+	if w.view().Report.Unheard {
+		t.Error("it was told")
+	}
+}
+
+func TestOpenChatWithPullRequest(t *testing.T) {
+	h := newHub(t)
+	w := h.w
+	w.inTerminal(true)
+	w.is("pull request", false)
+	w.accepts()
+	w.is("tell it to go on", true)
+	h.told()
+	h.rest()
+
+	// news from GitHub says so itself
+	h.threads = []string{thread("T1", false, said(4, "sam", "Cents, please"))}
+	h.look()
+	if v := w.view(); v.State != "news from github" || !v.Report.Unheard {
+		t.Errorf("%s, %v", v.State, v.Report.Unheard)
+	}
 }

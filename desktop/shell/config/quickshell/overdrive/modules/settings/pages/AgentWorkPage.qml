@@ -30,7 +30,7 @@ Page {
     function rank(f) {
         return !f.answer ? 0 : f.answer === "owner" ? 1 : 2;
     }
-    readonly property bool canReview: task !== null && detail?.pending === true && loose.length === 0 && ["done", "stopped", "your turn", "interrupted", "pull request", "ready to send", "approved"].includes(state_)
+    readonly property bool canReview: task !== null && detail?.pending === true && loose.length === 0 && ["done", "stopped", "tell it to go on", "your turn", "interrupted", "pull request", "ready to send", "approved"].includes(state_)
     // who stands for a point of the goal
     function vouch(i) {
         const now = i.vouch ?? (i.done ? "agent" : "open");
@@ -159,9 +159,9 @@ Page {
         case "interrupted":
             return { head: "CUT OFF", text: "It was in the middle of something. Open its chat and tell it to go on." };
         case "stopped":
-            if (chat?.open && report.news?.length)
-                return { head: "TELL IT TO GO ON", text: "Its chat is open in a terminal, so it has not heard the latest yet. Write \"go on\" there." };
             return { head: "STOPPED, TAKE A LOOK", text: said || "It stopped without saying why." };
+        case "tell it to go on":
+            return { head: "TELL IT TO GO ON", text: chat?.open ? "Its chat is open in a terminal, so it has not heard the latest yet. Write \"go on\" there." : "It has not heard the latest yet. Open its chat and write \"go on\"." };
         case "your turn":
             return { head: "YOUR TURN", text: said, calm: true };
         case "can't tell":
@@ -212,7 +212,7 @@ Page {
                     Button { visible: root.working; text: "STOP"; confirm: true; onClicked: root.tellIt("Stopping it", ["stop", root.ident]) }
                     Button { visible: root.state_ === "goal suggested"; text: "READ IT"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "goal"; } }
                     Button {
-                        visible: !root.chat?.open && ["needs permission", "question", "stopped", "interrupted", "not started", "reviewed", "pull request closed"].includes(root.state_)
+                        visible: !root.chat?.open && ["needs permission", "question", "stopped", "interrupted", "not started", "reviewed", "tell it to go on", "pull request closed"].includes(root.state_)
                         text: ["needs permission", "question"].includes(root.state_) ? "ANSWER" : "OPEN CHAT"
                         primary: true
                         onClicked: Chats.resume(root.ident)

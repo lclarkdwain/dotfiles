@@ -40,6 +40,7 @@ type Work struct {
 	Start     string     `json:"start,omitempty"`   // the first message of an agent that was not started yet
 	Adopt     string     `json:"adopt,omitempty"`   // the worktree its first task goes on in
 	Woken     time.Time  `json:"woken,omitzero"`    // when Overdrive last told it to go on
+	Unheard   bool       `json:"unheard,omitempty"` // it could not be told, as its chat was open in a terminal
 	// Waits says that Overdrive starts it later: Queued until fewer others work, Limited until the plan has room again
 	Waits State     `json:"waits,omitempty"`
 	Since time.Time `json:"waits_since,omitzero"`
@@ -92,7 +93,7 @@ func (w *Work) Leave() { w.Waits, w.Since, w.Until = "", time.Time{}, time.Time{
 // Go notes that the agent is told to go on now.
 func (w *Work) Go(now time.Time) {
 	w.Leave()
-	w.Woken = now
+	w.Woken, w.Unheard = now, false
 }
 
 // Begin makes the work of an agent that Overdrive starts itself, with the first message it gets.
@@ -574,7 +575,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 	err = s.ChangeWork(id, func(w *Work) error {
 		news := func() {
 			tell = strings.Join(w.News, "\n\n")
-			w.News = nil
+			w.News, w.Unheard = nil, false
 		}
 		switch h.Event {
 		case "SubagentStart":
