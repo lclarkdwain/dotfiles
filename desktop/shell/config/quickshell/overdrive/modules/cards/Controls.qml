@@ -17,6 +17,7 @@ PanelOverlay {
             return;
         Vpn.viewers += shown ? 1 : -1;
         Recorder.viewers += shown ? 1 : -1;
+        NightLight.viewers += shown ? 1 : -1;
         counted = shown;
         // open long enough to have been read, not a brush against the hot corner
         if (!shown && looked)
@@ -28,6 +29,7 @@ PanelOverlay {
     Component.onDestruction: if (counted) {
         Vpn.viewers--;
         Recorder.viewers--;
+        NightLight.viewers--;
     }
 
     name: "sidebar"

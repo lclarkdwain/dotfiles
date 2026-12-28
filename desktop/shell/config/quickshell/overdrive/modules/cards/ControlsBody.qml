@@ -100,6 +100,13 @@ Column {
                 onToggled: Vpn.toggle()
             }
             Tile {
+                glyph: "󰖔"
+                label: "NIGHT"
+                on: NightLight.on
+                busy: NightLight.busy
+                onToggled: NightLight.toggle()
+            }
+            Tile {
                 glyph: "󰒓"
                 label: "SETTINGS"
                 detail: "OPEN"
