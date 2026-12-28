@@ -262,7 +262,13 @@ local function bind(entry, shown, keys)
         hl.bind(key, action, flags_for(entry, key))
     end
     if label then
-        shown.binds[#shown.binds + 1] = { id = id, label = label, keys = list(keys), numbered = entry.numbered ~= nil }
+        shown.binds[#shown.binds + 1] = {
+            id = id,
+            label = label,
+            keys = list(keys),
+            numbered = entry.numbered ~= nil,
+            unpicked = d.unpicked[id],
+        }
     end
 end
 
