@@ -19,5 +19,5 @@ After it, on one line of its own, say what the owner has to do once the work is 
 AFTER MERGING: what to do, in plain words with the exact commands
 
 End your last message of every turn with one line, and nothing after it, in exactly this form:
-STATUS: done | question | plan ready | reviewer wanted
+STATUS: done | question | reviewer wanted
 Pick the one that fits. Use question when you cannot go on without an answer.

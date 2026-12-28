@@ -384,6 +384,7 @@ func taskMerge(env *Env, args []string) int {
 		// from the worktree: a check before the push then runs on what is merged
 		if err := env.moveMain(t, m, commit, func() error {
 			t.Landed, t.Undone, t.Untested = commit, "", false
+			t.End()
 			return env.tasks().Save(*t)
 		}, func(ref string) error { return env.pushWorktree(c, t, ref) }); errors.Is(err, context.Canceled) {
 			return ExitInterrupted, err
@@ -460,6 +461,9 @@ func taskUndo(env *Env, args []string) int {
 		// a check before the push would look at the main folder, which still has the work
 		if err := env.moveMain(t, m, commit, func() error {
 			t.Landed, t.Undone = "", commit
+			if t.Closed == "" {
+				t.Ended = nil
+			}
 			return env.tasks().Save(*t)
 		}, func(ref string) error {
 			_, err := env.slowGit("-C", t.Repo, "push", "--quiet", "--no-verify", "origin", ref)

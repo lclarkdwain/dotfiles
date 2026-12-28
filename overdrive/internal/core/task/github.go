@@ -23,7 +23,8 @@ type GitHub struct {
 	Head   string    `json:"head"`
 	Title  string    `json:"title"`
 	Text   string    `json:"text"`
-	Clash  bool      `json:"clash,omitempty"`  // with the branch it goes into
+	Base   string    `json:"base,omitempty"`   // the branch it goes into
+	Clash  bool      `json:"clash,omitempty"`  // with that branch
 	Review string    `json:"review,omitempty"` // approved, changes requested
 	By     []Opinion `json:"by,omitempty"`     // each person's last review
 	Asked  []string  `json:"asked,omitempty"`  // whose review it waits for
@@ -49,6 +50,13 @@ type Check struct {
 	State string    `json:"state"` // failed, timed out, running, waiting, cancelled, lost, passed, skipped
 	URL   string    `json:"url,omitempty"`
 	Ended time.Time `json:"ended,omitzero"`
+	Again bool      `json:"again,omitempty"` // it ran before on the same commit
+
+	// what Explain found out about one that did not pass
+	Told bool   `json:"told,omitempty"`
+	Why  string `json:"why,omitempty"`
+	Sure bool   `json:"sure,omitempty"` // Why names the cause
+	Main bool   `json:"main,omitempty"` // it fails on the main branch too
 }
 
 func (c Check) failed() bool { return c.State == "failed" || c.State == "timed out" }
@@ -116,7 +124,7 @@ const comment = `databaseId url body author{login __typename}`
 // PRQuery asks GitHub for everything at once.
 func PRQuery(owner, repo string, number int) string {
 	return fmt.Sprintf(`query{viewer{login} repository(owner:%q,name:%q){pullRequest(number:%d){`+
-		`state isDraft title body headRefOid mergeable reviewDecision `+
+		`state isDraft title body headRefOid baseRefName mergeable reviewDecision `+
 		`latestOpinionatedReviews(first:50){nodes{state author{login __typename}}} `+
 		`reviewRequests(first:50){nodes{requestedReviewer{... on User{login} ... on Bot{login} ... on Mannequin{login} ... on Team{name}}}} `+
 		`reviewThreads(last:100){nodes{id isResolved path line originalLine comments(last:50){nodes{`+comment+`}}}} `+
@@ -159,10 +167,10 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 			Viewer     author
 			Repository struct {
 				PullRequest *struct {
-					State, Title, Body, HeadRefOid, Mergeable, ReviewDecision string
-					IsDraft                                                   bool
-					LatestOpinionatedReviews                                  struct{ Nodes []said }
-					ReviewRequests                                            struct {
+					State, Title, Body, HeadRefOid, BaseRefName, Mergeable, ReviewDecision string
+					IsDraft                                                                bool
+					LatestOpinionatedReviews                                               struct{ Nodes []said }
+					ReviewRequests                                                         struct {
 						Nodes []struct{ RequestedReviewer *struct{ Login, Name string } }
 					}
 					ReviewThreads struct {
@@ -211,7 +219,7 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 		}
 		return c
 	}
-	g = GitHub{Read: now, Me: me, State: strings.ToLower(pr.State), Draft: pr.IsDraft, Head: pr.HeadRefOid, Title: pr.Title, Text: tidy(pr.Body), Clash: pr.Mergeable == "CONFLICTING"}
+	g = GitHub{Read: now, Me: me, State: strings.ToLower(pr.State), Draft: pr.IsDraft, Head: pr.HeadRefOid, Base: pr.BaseRefName, Title: pr.Title, Text: tidy(pr.Body), Clash: pr.Mergeable == "CONFLICTING"}
 	word := func(s string) string { return strings.ReplaceAll(strings.ToLower(s), "_", " ") }
 	for _, r := range pr.LatestOpinionatedReviews.Nodes {
 		if c := one(r); !c.Me && (r.State == "APPROVED" || r.State == "CHANGES_REQUESTED") {
@@ -281,17 +289,26 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 			if i < 0 {
 				g.Checks, started[k.Name] = append(g.Checks, k), at
 			} else if !at.Before(started[k.Name]) {
+				k.Again = true
 				g.Checks[i], started[k.Name] = k, at
+			} else {
+				g.Checks[i].Again = true
 			}
 		}
 	}
+	g.Sum()
+	return g, talk, nil
+}
+
+// Sum says in one word how the checks stand.
+func (g *GitHub) Sum() {
+	g.CI = ""
 	for _, look := range []struct{ is, says string }{{"failed", "failed"}, {"timed out", "failed"}, {"running", "running"}, {"waiting", "waiting"}, {"lost", "cut off"}, {"cancelled", "cut off"}, {"passed", "passed"}} {
 		if slices.ContainsFunc(g.Checks, func(c Check) bool { return c.State == look.is }) {
 			g.CI = look.says
 			break
 		}
 	}
-	return g, talk, nil
 }
 
 func (s State) string() string { return string(s) }
@@ -427,7 +444,7 @@ func (w *Work) TakeGitHub(url string, g GitHub, talk Discussion, known bool, now
 	settled := !slices.ContainsFunc(g.Checks, func(c Check) bool { return c.State == "running" })
 	for _, c := range g.Checks {
 		if c.failed() && (settled || now.Sub(c.Ended) > slowCI) {
-			about("check:"+c.Name, true, Finding{Where: c.Name, Text: "This check " + strings.Replace(c.State, "failed", "has failed", 1) + ": " + c.URL}, c.URL, "")
+			about("check:"+c.Name, true, Finding{Where: c.Name, Text: c.text(g.Base)}, c.URL, "")
 		} else if c.State == "passed" {
 			about("check:"+c.Name, false, Finding{}, "", "It passes now")
 		}

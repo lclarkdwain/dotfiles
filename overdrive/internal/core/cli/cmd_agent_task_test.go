@@ -48,7 +48,8 @@ case "$me $1 $2" in
 "ssh -T "*) echo "Hi $(cat "$D/two")! You've successfully authenticated, but" >&2; exit 1 ;;
 "gh pr list") echo '[]' ;;
 "gh pr create") echo https://github.com/a/b/pull/12 ;;
-"gh api repos/"*) case "$*" in *"$(cat "$D/refuse" 2>/dev/null || echo NOTHING)"*) echo "gh: no" >&2; exit 1 ;; esac ;;
+"gh api repos/"*) for p in jobs notes main; do case "$p $2" in "jobs "*/actions/jobs/*|"notes "*/annotations*|"main "*/commits/main/check-runs*) [ -f "$D/$p.json" ] && { cat "$D/$p.json"; exit; } ;; esac; done
+  case "$*" in *"$(cat "$D/refuse" 2>/dev/null || echo NOTHING)"*) echo "gh: no" >&2; exit 1 ;; esac ;;
 "gh api graphql") [ -f "$D/pr.json" ] && { cat "$D/pr.json"; exit; }; [ -f "$D/head" ] && echo "{\"data\":{\"repository\":{\"c0\":{\"associatedPullRequests\":{\"nodes\":[{\"number\":12,\"merged\":true,\"baseRefName\":\"main\",\"headRefOid\":\"$(cat "$D/head")\"}]}}}}}" ;;
 "gh pr view") [ -f "$D/open" ] && echo '{"number":12,"url":"u","state":"OPEN"}' || echo '{"number":12,"url":"u","state":"MERGED"}' ;;
 *) exit 9 ;;
@@ -162,7 +163,7 @@ func TestTaskToPullRequest(t *testing.T) {
 	b := newTaskBox(t)
 	b.do(ExitOK, "project", "setup", b.api, "echo ready > node_modules-made")
 	b.calls()
-	b.do(ExitOK, "task", "new", "--project", b.api, "--title", "Fix it", "Fix the thing\nproperly")
+	b.old(ExitOK, "--project", b.api, "--title", "Fix it", "Fix the thing\nproperly")
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/fix-it")
 	if env, _ := os.ReadFile(filepath.Join(at, ".env")); string(env) != "KEY=1" {
 		t.Error(".env was not copied")
@@ -267,7 +268,7 @@ func TestTaskToPullRequest(t *testing.T) {
 func TestTaskAccountAndRetry(t *testing.T) {
 	b := newTaskBox(t)
 	os.WriteFile(filepath.Join(b.bin, "untrusted"), nil, 0o644)
-	if out := b.do(ExitFailed, "task", "new", "--project", b.api, "Do it"); !strings.Contains(out, "agent run --account work claude") {
+	if out := b.old(ExitFailed, "--project", b.api, "Do it"); !strings.Contains(out, "agent run --account work claude") {
 		t.Error(out)
 	}
 	if s := b.state("do-it"); s != "not started" {
@@ -308,13 +309,11 @@ func TestTaskAccountAndRetry(t *testing.T) {
 		t.Error(s)
 	}
 	b.do(ExitFailed, "task", "discard", "do-it", "--yes")
-	b.do(ExitUsage, "task", "new", "--project", b.api)
-	b.do(ExitRefused, "task", "new", "--project", filepath.Join(b.sb, "remote.git"), "x")
 	// another account, its own folder
 	b.sessions("[]")
 	b.do(ExitOK, "project", "add", b.api, "--account", "personal", "--yes")
 	b.calls()
-	b.do(ExitOK, "task", "new", "--project", b.api, "Again")
+	b.old(ExitOK, "--project", b.api, "Again")
 	if c := b.calls(); !strings.Contains(c, "/.claude-personal|--bg") || strings.Contains(c, "claude||") {
 		t.Error(c)
 	}
@@ -323,7 +322,7 @@ func TestTaskAccountAndRetry(t *testing.T) {
 // gh's active account is not the one git pushes as.
 func TestTaskPullRequestAccount(t *testing.T) {
 	b := newTaskBox(t)
-	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	b.old(ExitOK, "--project", b.api, "One")
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
 	os.WriteFile(filepath.Join(at, "one"), nil, 0o644)
 	b.git("-C", at, "add", "-A")
@@ -362,7 +361,7 @@ func TestTaskFinishClean(t *testing.T) {
 	prev := stopWait
 	stopWait = 0
 	defer func() { stopWait = prev }()
-	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	b.old(ExitOK, "--project", b.api, "One")
 	at, remote := filepath.Join(b.sb, "home/company/.worktrees/api/one"), filepath.Join(b.sb, "remote.git")
 	commit := func(name string) {
 		os.WriteFile(filepath.Join(at, name), nil, 0o644)
@@ -417,7 +416,7 @@ func TestTaskFinishClean(t *testing.T) {
 
 func TestTaskDiscard(t *testing.T) {
 	b := newTaskBox(t)
-	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	b.old(ExitOK, "--project", b.api, "One")
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
 	os.WriteFile(filepath.Join(at, "half"), []byte("done"), 0o644)
 	b.do(ExitRefused, "task", "discard", "one") // nobody to ask
@@ -436,7 +435,7 @@ func TestTaskDiscard(t *testing.T) {
 		t.Error("the bot was not stopped")
 	}
 	b.do(ExitRefused, "task", "discard", "one", "--yes")
-	b.do(ExitOK, "task", "new", "--project", b.api, "One") // the name is taken by the branch
+	b.old(ExitOK, "--project", b.api, "One") // the name is taken by the branch
 	b.do(ExitOK, "task", "discard", "one-2", "--yes")
 	if out := b.git("-C", b.api, "branch", "--list", "task/one-2"); out != "" {
 		t.Error("an empty branch stayed")
@@ -445,16 +444,16 @@ func TestTaskDiscard(t *testing.T) {
 	// a worktree that was there before stays
 	mine := filepath.Join(b.sb, "home/company/mine")
 	b.git("-C", b.api, "worktree", "add", "-q", "-b", "mine", mine)
-	b.do(ExitRefused, "task", "new", "--worktree", b.api, "x")
+	b.old(ExitRefused, "--worktree", b.api, "x")
 	b.sessions(`[{"id":"fff","pid":3,"cwd":"` + mine + `","kind":"interactive"}]`)
-	b.do(ExitRefused, "task", "new", "--worktree", mine, "x")
+	b.old(ExitRefused, "--worktree", mine, "x")
 	b.sessions("[]")
 	b.calls()
-	b.do(ExitOK, "task", "new", "--worktree", mine, "Go on")
+	b.old(ExitOK, "--worktree", mine, "Go on")
 	if !strings.Contains(b.calls(), "earlier work here") {
 		t.Error("the bot does not know about the earlier work")
 	}
-	b.do(ExitRefused, "task", "new", "--worktree", mine, "twice")
+	b.old(ExitRefused, "--worktree", mine, "twice")
 	os.WriteFile(filepath.Join(mine, "half"), nil, 0o644)
 	b.do(ExitOK, "task", "discard", "go-on", "--yes")
 	if b.git("-C", mine, "status", "--porcelain") != "?? half" {

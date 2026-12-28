@@ -51,14 +51,15 @@ type Task struct {
 	From     string `toml:"from" json:"from"` // the commit the work starts at
 	Main     string `toml:"main,omitempty" json:"main,omitempty"`
 
-	After string `toml:"after,omitempty" json:"after,omitempty"` // the task it follows
-	Told  string `toml:"told,omitempty" json:"told,omitempty"`   // what its bots know of that one
-	Chat  string `toml:"chat,omitempty" json:"chat,omitempty"`   // the chat it came from
-	Work  bool   `toml:"work,omitempty" json:"work,omitempty"`   // the agent of Chat does it itself, in its own session
+	Chat string `toml:"chat,omitempty" json:"chat,omitempty"` // the chat it came from
+	Work bool   `toml:"work,omitempty" json:"work,omitempty"` // the agent of Chat does it itself, in its own session
 
-	Planning bool   `toml:"planning,omitempty" json:"planning,omitempty"` // Session is a planner's, and no builder has started
-	Plan     string `toml:"plan,omitempty" json:"plan,omitempty"`         // as the owner approved it
-	Replaced string `toml:"replaced,omitempty" json:"-"`                  // the session before Session, whose last hooks may still come
+	// from when a task could follow another and could have a planner
+	After string `toml:"after,omitempty" json:"after,omitempty"`
+	Told  string `toml:"told,omitempty" json:"told,omitempty"` // what its bots know of the one it follows
+	Plan  string `toml:"plan,omitempty" json:"plan,omitempty"` // as the owner approved it
+
+	Replaced string `toml:"replaced,omitempty" json:"-"` // the session before Session, whose last hooks may still come
 
 	Changes []string `toml:"changes,omitempty,multiline" json:"changes,omitempty"` // the owner's, to the plan or the goal, oldest first
 	Heard   int      `toml:"heard,omitempty" json:"-"`                             // how many of them the builder has
@@ -71,6 +72,8 @@ type Task struct {
 	Landed  string  `toml:"merge_commit,omitempty" json:"merge_commit,omitempty"`             // it went into Base without a pull request
 	Undone  string  `toml:"undo_commit,omitempty" json:"undo_commit,omitempty"`               // took Landed's work out again
 	Closed  string  `toml:"closed,omitempty" json:"closed,omitempty"`                         // finished, discarded
+	// Ended is when it was merged, else closed. Not known of older tasks
+	Ended *time.Time `toml:"ended,omitempty" json:"-"`
 
 	// Untested: a newer Base was merged into Branch, and no check has passed on the two together yet
 	Untested bool `toml:"untested,omitempty" json:"-"`
@@ -84,6 +87,14 @@ type Review struct {
 	Sent    string    `toml:"sent,omitempty"`           // what went back to the builder
 	Changes int       `toml:"changes,omitempty"`        // how many of the owner's it knows
 	Goal    string    `toml:"goal,omitempty,multiline"` // a work's, as the reviewer got it
+}
+
+// End notes the time, once.
+func (t *Task) End() {
+	if t.Ended == nil {
+		now := time.Now()
+		t.Ended = &now
+	}
 }
 
 // Merged reports whether the work reached the branch it is for.
@@ -106,20 +117,11 @@ type Signal struct {
 	Session string      `json:"session,omitempty"`
 	Told    string      `json:"told,omitempty"` // a hash of what it was last told of the task
 	Suggest *Suggestion `json:"suggest,omitempty"`
-	// a planner's
-	Plan    []Part `json:"plan,omitempty"`
-	OldPlan bool   `json:"old_plan,omitempty"` // there was a prompt or a message after Plan, without a new one
 }
 
 // Suggestion is what the bot that answers questions about a task would do next. The owner decides.
 type Suggestion struct {
 	Who  string `json:"who"` // builder, reviewer, follow-up
-	Text string `json:"text"`
-}
-
-// Part is one of a plan's, in the order of PlanParts.
-type Part struct {
-	Name string `json:"name"`
 	Text string `json:"text"`
 }
 
@@ -156,9 +158,6 @@ type Store string
 func (s Store) Dir(id string) string      { return filepath.Join(string(s), id) }
 func (s Store) Settings(id string) string { return filepath.Join(s.Dir(id), "settings.json") }
 
-// PlannerSettings stay after the approval: they are what holds the planner back when its old chat is opened.
-func (s Store) PlannerSettings(id string) string { return filepath.Join(s.Dir(id), "planner.json") }
-
 func (s Store) HelperSettings(id string) string { return filepath.Join(s.Dir(id), "helper.json") }
 
 // HelperSignal is there once a question was asked.
@@ -181,14 +180,6 @@ func (s Store) HelperTold(id, hash string) (bool, error) {
 // ReviewerSettings and reviewSignal are apart from the builder's, which rests but stays.
 func (s Store) ReviewerSettings(id string) string { return filepath.Join(s.Dir(id), "reviewer.json") }
 func (s Store) reviewSignal(id string) string     { return filepath.Join(s.Dir(id), "review.json") }
-
-// ForgetSignal drops what the planner said, before a builder takes its place.
-func (s Store) ForgetSignal(id string) error {
-	if err := os.Remove(filepath.Join(s.Dir(id), "signal.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
-}
 
 // ForgetReview drops what the last reviewer said, before a new one starts.
 func (s Store) ForgetReview(id string) error {
@@ -306,7 +297,7 @@ func readSignal(file string) (sig Signal, ok bool) {
 	return sig, err == nil && json.Unmarshal(b, &sig) == nil
 }
 
-var statusRE = regexp.MustCompile(`(?i)^\W*status:\W*(done|question|plan ready|reviewer wanted)\W*$`)
+var statusRE = regexp.MustCompile(`(?i)^\W*status:\W*(done|question|reviewer wanted)\W*$`)
 
 // Record writes a hook's event, as Claude Code gives it on stdin, into the task's folder. Events of
 // another session, one the user started in the same worktree, are not the bot's. bot is "" for the one in
@@ -352,8 +343,7 @@ func Record(dir, bot string, hook []byte, now time.Time) error {
 		return nil
 	}
 	before, _ := readSignal(file)
-	sig := Signal{Time: now, Event: h.Event, Proposal: before.Proposal, Merging: before.Merging, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked, Points: before.Points, Plan: before.Plan}
-	sig.OldPlan = len(sig.Plan) > 0 && (before.OldPlan || h.Event == "UserPromptSubmit" || h.Event == "Stop")
+	sig := Signal{Time: now, Event: h.Event, Proposal: before.Proposal, Merging: before.Merging, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked, Points: before.Points}
 	if h.Event == "Stop" {
 		sig.Status, sig.Message = closing(h.Last)
 		// only what this bot is asked for: the others' headings may stand in its text
@@ -364,10 +354,6 @@ func Record(dir, bot string, hook []byte, now time.Time) error {
 			}
 			if message, found, clean, unchecked := findings(sig.Message); clean || len(found) > 0 {
 				sig.Message, sig.Findings, sig.Clean, sig.Unchecked = message, found, clean && len(found) == 0, unchecked
-			}
-		case t.Planning:
-			if message, plan := planned(sig.Message); len(plan) > 0 {
-				sig.Message, sig.Plan, sig.OldPlan = message, plan, false
 			}
 		default:
 			if message, then := afterMerging(sig.Message); then != "" {
@@ -470,78 +456,6 @@ func judged(message string) (rest string, points []Judged) {
 	return strings.TrimSpace(judgedRE.ReplaceAllString(message, "")), points
 }
 
-// PlanParts are what a plan has to have. It may have DETAILS too.
-var PlanParts = []string{"GOAL", "STEPS", "FILES", "TESTING", "RISKS", "OPEN"}
-
-var partRE = regexp.MustCompile(`^(#+ *(?:\d+[.)] *)?)?(\*\*)?(?i:(GOAL|STEPS|FILES|TESTING|RISKS|OPEN|DETAILS)) *(\*\*)? *(:?)(\*\*)?(?:$|\s+)(.*)$`)
-
-// heading reads a line that starts a part: GOAL: text, or in Markdown's marks also ## Goal and **Goal:** text.
-func heading(line string) (name, text string, ok bool) {
-	m := partRE.FindStringSubmatch(strings.TrimRight(line, " \t\r"))
-	if m == nil {
-		return "", "", false
-	}
-	name, text = strings.ToUpper(m[3]), m[7]
-	if m[1] == "" && m[2] == "" && m[3] != name || m[5] == "" && text != "" {
-		return "", "", false
-	}
-	if m[2] != "" && m[4] == "" && m[6] == "" {
-		text = strings.TrimSuffix(text, "**")
-	}
-	return name, text, true
-}
-
-var fenceRE = regexp.MustCompile("^\\s*(```+|~~~+)(.*)$")
-
-// planned takes the plan off the end of a message. It starts at the last GOAL that has STEPS. Headings in
-// code blocks, and those of a part it already has, are text.
-func planned(message string) (rest string, plan []Part) {
-	type head struct{ name, text string }
-	lines := strings.Split(message, "\n")
-	heads := map[int]head{}
-	start, goal, fence := -1, -1, ""
-	for i, l := range lines {
-		if m := fenceRE.FindStringSubmatch(l); m != nil {
-			if fence == "" {
-				fence = m[1]
-			} else if strings.HasPrefix(m[1], fence) && strings.TrimSpace(m[2]) == "" {
-				fence = ""
-			}
-			continue
-		}
-		name, text, ok := heading(l)
-		if fence != "" || !ok {
-			continue
-		}
-		heads[i] = head{name, text}
-		if name == "GOAL" {
-			goal = i
-		} else if name == "STEPS" && goal >= 0 {
-			start = goal
-		}
-	}
-	if start < 0 {
-		start = goal
-	}
-	if start < 0 {
-		return message, nil
-	}
-	has := map[string]bool{}
-	for i, l := range lines[start:] {
-		if h, ok := heads[start+i]; ok && !has[h.name] {
-			has[h.name] = true
-			plan = append(plan, Part{h.name, h.text})
-		} else {
-			plan[len(plan)-1].Text += "\n" + l
-		}
-	}
-	for i := range plan {
-		plan[i].Text = strings.TrimSpace(plan[i].Text)
-	}
-	plan = slices.DeleteFunc(plan, func(p Part) bool { return p.Text == "" })
-	return strings.TrimSpace(strings.Join(lines[:start], "\n")), plan
-}
-
 // State is where a task stands, for the list and the page.
 type State string
 
@@ -552,7 +466,6 @@ const (
 	Permission  State = "needs permission"
 	Question    State = "question"
 	Done        State = "done"
-	PlanReady   State = "plan ready"
 	WantsReview State = "wants a reviewer"
 	Reviewing   State = "in review"
 	Reviewed    State = "reviewed"
@@ -565,11 +478,14 @@ const (
 	Declined    State = "pull request closed"
 	Finished    State = "finished"
 	Discarded   State = "discarded"
+	// a work that Overdrive starts later by itself
+	Queued  State = "waits its turn"
+	Limited State = "waits for the plan"
 )
 
 // NeedsYou reports whether the task waits for the user.
 func (s State) NeedsYou() bool {
-	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded}, s)
+	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded, Queued, Limited}, s)
 }
 
 // Now is a task's state. sessions is nil when Claude Code's list could not be read.
@@ -611,7 +527,7 @@ func (t Task) ReviewNow(sig Signal, signalled bool, sessions []claude.Session) S
 // WithReview is the task's state when there is a review: it counts while the builder rests and until
 // the builder goes on, or gets the findings.
 func (t Task) WithReview(s, review State, builder, reviewer Signal) State {
-	if !slices.Contains([]State{Done, PlanReady, WantsReview, Stopped, Interrupted, Gone}, s) && !(t.Work && s == PullRequest) {
+	if !slices.Contains([]State{Done, WantsReview, Stopped, Interrupted, Gone}, s) && !(t.Work && s == PullRequest) {
 		return s
 	}
 	switch {
@@ -654,7 +570,7 @@ func sessionState(id string, sig Signal, signalled bool, sessions []claude.Sessi
 	case !signalled:
 		return Stopped
 	case sig.Event == "Stop":
-		return map[string]State{"done": Done, "question": Question, "plan ready": PlanReady, "reviewer wanted": WantsReview}[sig.Status].or(Stopped)
+		return map[string]State{"done": Done, "question": Question, "reviewer wanted": WantsReview}[sig.Status].or(Stopped)
 	case sig.Event != "StopFailure": // the turn has no end: a restart, or the user pressed escape
 		return Interrupted
 	}

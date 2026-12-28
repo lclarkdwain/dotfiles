@@ -11,8 +11,8 @@ Singleton {
     id: root
 
     property bool open: false
-    // "accounts", "add", "newwork", "new", "newchat", "project:" and its path, "task:" and its id, or "chat:" and its id
-    property string page: "newwork"
+    // "overview", "accounts", "add", "newwork", "newchat", "project:" and its path, "task:" and its id, or "chat:" and its id
+    property string page: "overview"
     // what a task's page asks as it opens
     property string form: ""
 
@@ -27,14 +27,14 @@ Singleton {
         path: p.path, name: p.path.split("/").pop(), account: (config.uses || {})[p.path] || p.account || "", disposable: p.disposable || [], merge: p.merge === true, quiet: p.quiet === true
     }))
 
-    readonly property var quiet: Chats.list.filter(c => c.report && (c.away ? "chat:" + c.id === page : !c.needs_you))
+    readonly property var quiet: Chats.list.filter(c => c.report && (!c.away || "chat:" + c.id === page))
 
     function taskPage(t: var): var {
         return { id: "task:" + t.id, file: "AgentTaskPage", name: Redact.mask(t.title.toUpperCase()), label: Redact.mask(t.title), status: Tasks.say(t), tone: Tasks.tone(t),
             sub: Redact.mask(t.repo.split("/").pop() + " / " + t.id), words: Redact.active ? "" : t.goal };
     }
-    // a task's place in the list: with the ones that need the user, else under its project; a closed one or a work's only while it is open here
-    readonly property var calm: Tasks.list.filter(t => t.closed || t.work ? "task:" + t.id === page : !t.needs_you)
+    // a task's place in the list is under its project; a closed one or a work's only while it is open here
+    readonly property var calm: Tasks.list.filter(t => t.closed || t.work ? "task:" + t.id === page : true)
 
     // pages of what needs the user
     readonly property var needing: [...Chats.needing.map(c => "chat:" + c.id), ...Tasks.waiting.map(t => "task:" + t.id)]
@@ -52,11 +52,10 @@ Singleton {
 
     readonly property var groups: [
         { name: "", pages: [
+            ...(projects.length ? [{ id: "overview", file: "AgentOverviewPage", name: "OVERVIEW", code: "=", note: needing.length ? needing.length + " !" : "", sub: needing.length ? needing.length + (needing.length === 1 ? " needs you" : " need you") : "nothing needs you", words: "all work agents limit" }] : []),
             ...(projects.length ? [{ id: "newwork", file: "AgentNewWorkPage", name: "NEW WORK", code: "+", sub: "", words: "start agent claude chat" }] : []),
-            ...(projects.length ? [{ id: "new", file: "AgentNewPage", name: "NEW TASK", code: "+", sub: "", words: "start bot builder" }] : []),
             ...(accounts.length ? [{ id: "newchat", file: "AgentNewChatPage", name: "NEW CHAT", code: "+", sub: "", words: "ask question claude" }] : [])
         ] },
-        { name: "NEEDS YOU", tone: Theme.head, pages: [...Chats.needing.map(workPage), ...Tasks.waiting.map(taskPage)] },
         { name: "PROJECTS", pages: projects.reduce((all, p, i) => all.concat([{
             id: "project:" + p.path, file: "AgentProjectPage", name: Redact.mask(p.name.toUpperCase()), code: String(i + 1).padStart(2, "0"),
             note: p.account.toUpperCase() || "NO ACCOUNT", sub: "project / " + (p.account || "no") + " account"
@@ -74,7 +73,7 @@ Singleton {
 
     function show(id: string): void {
         if (id || !open)
-            page = id || (Chats.needing.length ? "chat:" + Chats.needing[0].id : "newwork");
+            page = id || "overview";
         load();
         Tasks.load(true);
         Chats.load();
@@ -146,7 +145,7 @@ Singleton {
     // a page that is gone
     function settle(): void {
         if (config && Tasks.known && Chats.known && next === "" && index < 0)
-            page = "accounts";
+            page = projects.length ? "overview" : "accounts";
     }
     Connections {
         target: Tasks

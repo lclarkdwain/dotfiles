@@ -23,9 +23,11 @@ type Chat struct {
 	Repo    string    `toml:"repo,omitempty" json:"repo"` // "" without a project
 	Account string    `toml:"account" json:"account"`
 	Created time.Time `toml:"created" json:"created"`
-	Edits   bool      `toml:"edits,omitempty" json:"edits"` // it may change the project's files
-	Work    bool      `toml:"work,omitempty" json:"work"`   // its agent works on something: it can make tasks and agree on a goal
-	Away    bool      `toml:"away,omitempty" json:"away"`   // put away; opening it brings it back
+	Edits   bool      `toml:"edits,omitempty" json:"edits"`         // it may change the project's files
+	Work    bool      `toml:"work,omitempty" json:"work"`           // its agent works on something: it can make tasks and agree on a goal
+	Away    bool      `toml:"away,omitempty" json:"away"`           // put away; opening it brings it back
+	From    string    `toml:"from,omitempty" json:"from,omitempty"` // the work whose agent suggested this one, or the chat that wrote it
+	Copy    string    `toml:"copy,omitempty" json:"copy,omitempty"` // it was a chat before it was a work: the session it goes on from
 }
 
 // ChatSignal is what the chat's hooks said.
@@ -37,13 +39,12 @@ type ChatSignal struct {
 	For      string    `json:"for,omitempty"`  // the folder of the project it is for, when the chat has none and named one
 	Event    string    `json:"event,omitempty"`
 	Message  string    `json:"message,omitempty"` // a work's: the last one of its agent
+	Failed   string    `json:"failed,omitempty"`  // a work's: why Claude Code cut its last turn off, such as rate_limit
 }
 
-// Started is a task that came from a chat, with the text the chat wrote for it. The owner may have
-// changed that text before the start, so the task's goal does not tell which one it was.
+// Started is a task that came from a chat.
 type Started struct {
-	Task  string `json:"task"`
-	Draft string `json:"draft"`
+	Task string `json:"task"`
 }
 
 // Chats is the folder of all chats.
@@ -191,16 +192,16 @@ func RecordChat(dir string, hook []byte, now time.Time) error {
 	if err := json.Unmarshal(hook, &h); err != nil {
 		return err
 	}
-	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, now)
+	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, "", now)
 }
 
-func (s Chats) record(id, event, session, prompt, last string, now time.Time) error {
+func (s Chats) record(id, event, session, prompt, last, failed string, now time.Time) error {
 	c, err := s.Load(id)
 	if err != nil {
 		return err
 	}
 	sig, _ := s.Signal(c.ID)
-	sig.Time, sig.Session, sig.Event = now, session, event
+	sig.Time, sig.Session, sig.Event, sig.Failed = now, session, event, failed
 	if sig.Question == "" {
 		sig.Question, _, _ = strings.Cut(strings.TrimSpace(prompt), "\n")
 	}

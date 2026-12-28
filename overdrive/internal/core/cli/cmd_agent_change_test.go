@@ -16,9 +16,6 @@ func TestTaskChange(t *testing.T) {
 		b.git("-C", at, "commit", "-qm", name)
 	}
 	b.do(ExitOK, "project", "merge", b.api, "on")
-	b.do(ExitRefused, "task", "change", "one", "--note", "x", "--yes") // still planned
-	b.signal("one", aPlan+"\n\nSTATUS: plan ready")
-	b.do(ExitOK, "task", "approve", "one", "--yes")
 	b.do(ExitUsage, "task", "change", "one", "--yes")
 	b.do(ExitUsage, "task", "change", "one", "--note", "x", "--again", "--yes")
 	b.do(ExitRefused, "task", "change", "one", "--again", "--yes")
@@ -97,7 +94,7 @@ func TestTaskChange(t *testing.T) {
 
 func TestTaskChangeWithoutPlan(t *testing.T) {
 	b := newTaskBox(t)
-	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	b.old(ExitOK, "--project", b.api, "One")
 	b.sessions("[]")
 	b.do(ExitOK, "task", "retry", "one")
 	b.signal("one", "Which?\n\nSTATUS: question")

@@ -248,12 +248,14 @@ func (env *Env) handReview(id string, in []byte) error {
 }
 
 // wakeLater wakes a work's agent from a process of its own: that takes longer than a hook may. Swapped in tests.
-var wakeLater = func(env *Env, dir string) error {
+var wakeLater = func(env *Env, dir string) error { return hookLater(env, "wake", dir) }
+
+func hookLater(env *Env, hook ...string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	args := []string{"agent", "hook", "wake", dir}
+	args := append([]string{"agent", "hook"}, hook...)
 	if env.Global.Root != "" {
 		args = append([]string{"--root", env.Global.Root}, args...)
 	}
@@ -270,14 +272,14 @@ func (env *Env) wakeWork(id string) error {
 	if err != nil {
 		return err
 	}
-	if w, err := env.chats().Work(id); err != nil || len(w.News) == 0 || ch.Away {
+	if w, err := env.chats().Work(id); err != nil || len(w.News) == 0 && w.Start == "" || ch.Away {
 		return err
 	}
 	c, err := env.agentConfig()
 	if err != nil {
 		return err
 	}
-	_, err = env.wake(c, ch)
+	_, err = env.wake(c, ch, false)
 	return err
 }
 

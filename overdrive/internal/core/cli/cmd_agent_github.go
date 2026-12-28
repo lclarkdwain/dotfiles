@@ -48,6 +48,9 @@ func (env *Env) lookPR(t *task.Task) (g task.GitHub, news bool, err error) {
 	}
 	there := task.Proposal{Title: g.Title, Text: g.Text}
 	old := env.tasks().GitHub(t.ID)
+	if g.State == "open" {
+		env.explain(t, &g, old)
+	}
 	if old == nil {
 		old = &task.GitHub{Based: there}
 	}
@@ -97,6 +100,9 @@ func (env *Env) hasCommit(t *task.Task, commit string) bool {
 // prState notes that a pull request was merged, closed or opened again.
 func (env *Env) prState(t *task.Task, state string) error {
 	t.PRState = state
+	if state == "merged" {
+		t.End()
+	}
 	if t.Work && state != "open" {
 		env.workNews(t, "Your pull request was "+state+": "+t.URL)
 	}
@@ -455,20 +461,26 @@ func (env *Env) sendReplies(t *task.Task, replies []prReply, sent *[]string, sto
 
 // workGo lets a work's agent take in its news now, where the project does not do that by itself.
 func workGo(env *Env, args []string) int {
+	fl := env.Flags("agent work go")
+	anyway := fl.Bool("anyway", false, "also when enough others work, or the plan is used up")
+	args, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
 	if len(args) != 1 {
-		return env.agentUsage("work go WORK")
+		return env.agentUsage("work go WORK [--anyway]")
 	}
 	c, ch, err := env.workOf(args[0])
 	if err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
-	if w, err := env.chats().Work(ch.ID); err != nil || len(w.News) == 0 {
+	if w, err := env.chats().Work(ch.ID); err != nil || len(w.News) == 0 && w.Start == "" {
 		return env.taskFail(ExitRefused, cmp.Or(err, errors.New("there is nothing new for it")))
 	}
 	if env.Global.DryRun {
 		return env.Out.Finish(ExitOK, nil)
 	}
-	how, err := env.wake(c, ch)
+	how, err := env.wake(c, ch, *anyway)
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}

@@ -19,58 +19,20 @@ Singleton {
     // no signal tells how these end when a session dies or a question is answered
     readonly property bool moving: open.some(t => ["starting", "working", "in review", "needs permission", "can't tell"].includes(t.state))
 
-    // the NEW TASK form, kept while the window is closed
-    property string goal: ""
-    property string project: ""
-    property string worktree: ""
-    // the merged task it follows, and what the builder gets to know of that one
-    property string after: ""
-    property string told: ""
-    property bool planFirst: false
-    // the chat that wrote the goal, and what it wrote; the goal may have been changed since
-    property string chatId: ""
-    property string chatDraft: ""
-    property string goalBefore: ""
-    // also after a start, which empties the form
-    onGoalChanged: {
-        if (goal.trim() === "" || replaced(goalBefore, goal))
-            chatId = "";
-        goalBefore = goal;
-    }
-    // typing or pasting over all of a text is one change, without an empty text in between. A few letters
-    // can be the same at both ends by chance
-    function replaced(old: string, now: string): bool {
-        const most = Math.min(old.length, now.length);
-        let head = 0, tail = 0;
-        while (head < most && old[head] === now[head])
-            head++;
-        while (tail < most - head && old[old.length - 1 - tail] === now[now.length - 1 - tail])
-            tail++;
-        return head + tail < Math.min(10, old.length / 2);
-    }
-    // the form is opened from elsewhere, where what is left in it may be about something else
-    function leaveChat(): void {
-        if (!goal.includes(chatDraft))
-            chatId = "";
-    }
-    function follow(t: var): void {
-        if (after !== t.id)
-            told = details[t.id].summary;
-        after = t.id;
-        project = t.project;
-        worktree = "";
-        leaveChat();
-        Agents.page = "new";
-    }
-
     function find(id: string): var {
         return list.find(t => t.id === id) ?? null;
     }
+    function merged(t: var): bool {
+        return !!t.merge_commit && !t.undo_commit || t.pull_request_state === "merged";
+    }
     function say(t: var): string {
+        // a work's: it is done with, and only its folder and branch may be left
+        if (t.work && merged(t) && ["merged", "finished"].includes(t.state))
+            return t.closed ? "MERGED" : t.adopted ? "MERGED, STILL OPEN" : "MERGED, NOT CLEANED UP";
         const who = t.work ? "AGENT" : "BUILDER";
         return ({
-            "working": t.planning ? "PLANNER WORKING" : who + " WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
-            "done": who + " DONE", "plan ready": "PLAN READY", "wants a reviewer": "WANTS A REVIEWER", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
+            "working": who + " WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
+            "done": who + " DONE", "wants a reviewer": "WANTS A REVIEWER", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
             "chat gone": "ITS CHAT IS GONE", "pull request": "PULL REQUEST #" + t.pull_request, "pull request closed": "PULL REQUEST CLOSED"
         })[t.state] ?? t.state.toUpperCase();
     }
@@ -89,7 +51,7 @@ Singleton {
         }).join("\n");
     }
     function tone(t: var): color {
-        return t.needs_you ? Theme.head : ["working", "starting", "in review", "pull request"].includes(t.state) ? Theme.accent : Theme.muted;
+        return t.work && merged(t) ? Theme.muted : t.needs_you ? Theme.head : ["working", "starting", "in review", "pull request"].includes(t.state) ? Theme.accent : Theme.muted;
     }
 
     // ---- reading
@@ -194,11 +156,11 @@ Singleton {
         }
     }
 
-    // ---- changes. What runs per task, "new" for one that has no name yet
+    // ---- changes. What runs per task
     property var busy: ({})
     // how the last one ended: { text, bad }
     property var ended: ({})
-    // what is typed for a task's bot, by id (and ":change" for a change of its plan), until it was sent
+    // what is typed for a task's bot, by id (and ":change" for a change of it), until it was sent
     property var drafts: ({})
 
     function set(map: string, key: string, value: var): void {
@@ -216,10 +178,7 @@ Singleton {
             return;
         set("ended", key, null);
         set("busy", key, what);
-        action.createObject(root, { key: key, sends: ["send", "approve", "change"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=OOMPolicy=continue", "overdrive", "--json", "--yes", "agent", group, ...args] }).running = true;
-    }
-    function start(): void {
-        run("new", "Starting", ["new", ...(after ? ["--after", after, "--told=" + told] : worktree ? ["--worktree", worktree] : ["--project", project]), ...(planFirst ? ["--plan"] : []), ...(chatId ? ["--chat", chatId, "--draft=" + chatDraft] : []), "--", goal]);
+        action.createObject(root, { key: key, sends: ["send", "change"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=OOMPolicy=continue", "overdrive", "--json", "--yes", "agent", group, ...args] }).running = true;
     }
     function chat(id: string, reviewer = false): void {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "chat", "--mark", ...(reviewer ? ["--reviewer"] : []), id]);
@@ -241,24 +200,8 @@ Singleton {
                 onRead: line => {
                     proc.text += line + "\n";
                     const l = Agents.parse(line);
-                    if (l?.event === "created") {
-                        // it has a page of its own now, and the form is free for the next
-                        root.set("busy", proc.key, null);
-                        root.set("busy", l.message, "Starting");
-                        proc.key = l.message;
-                        root.goal = "";
-                        root.worktree = "";
-                        root.after = "";
-                        root.told = "";
-                        root.planFirst = false;
-                        if (Agents.page === "new" && root.find(l.message))
-                            Agents.page = "task:" + l.message;
-                        else if (Agents.page === "new")
-                            Agents.next = "task:" + l.message;
-                        root.load(false);
-                    } else if (l?.event) {
+                    if (l?.event)
                         root.set("busy", proc.key, l.message);
-                    }
                 }
             }
             onRunningChanged: {

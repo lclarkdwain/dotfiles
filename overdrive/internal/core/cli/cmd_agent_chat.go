@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,13 +21,13 @@ import (
 )
 
 func agentChat(env *Env, args []string) int {
-	subs := map[string]func(*Env, []string) int{"new": held(chatNew), "open": held(chatOpen), "list": chatList, "away": chatAway}
+	subs := map[string]func(*Env, []string) int{"new": held(chatNew), "open": held(chatOpen), "list": chatList, "away": chatAway, "work": chatWork}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent chat", args, "new", "open", "list", "away")
+	return UnknownSub(env, "agent chat", args, "new", "open", "list", "away", "work")
 }
 
 // held keeps a terminal that was opened for a chat open when the chat does not start, so the reason can be read.
@@ -53,9 +54,8 @@ type chatView struct {
 	Open    bool      `json:"open"`            // in a terminal now
 	State   string    `json:"state,omitempty"` // working, needs permission; also without a terminal
 	Task    string    `json:"task,omitempty"`
-	For     string    `json:"for,omitempty"`     // the project Task is for, when the chat has none
-	Started string    `json:"started,omitempty"` // the task that was started from Task
-	Tasks   []string  `json:"tasks,omitempty"`   // all that came from the chat, newest first
+	For     string    `json:"for,omitempty"`   // the project Task is for, when the chat has none
+	Tasks   []string  `json:"tasks,omitempty"` // all that came from the chat, newest first
 	// a piece of work
 	Report   *task.Work `json:"report,omitempty"`
 	Asked    string     `json:"asked,omitempty"`   // what the owner said first
@@ -104,9 +104,6 @@ func chatList(env *Env, args []string) int {
 		for _, st := range slices.Backward(from) {
 			v.Tasks = append(v.Tasks, st.Task)
 		}
-		if v.Started, err = env.startedFrom(ch.ID, sig.Task); err != nil {
-			o.Note("warning", "the tasks started from the chat %s could not be read: %v", ch.ID, err)
-		}
 		if i := env.projectAt(c, ch.Repo); ch.Repo != "" && i >= 0 {
 			v.Project = c.Projects[i].Path
 		}
@@ -119,18 +116,22 @@ func chatList(env *Env, args []string) int {
 				o.Note("warning", "%v", err)
 			}
 			var latest *taskView
+			over := false
 			if t := env.workTaskOf(ch.ID); t != nil {
 				tv := env.view(c, *t, sessions)
 				latest = &tv
+			} else if len(v.Tasks) > 0 {
+				t, err := env.tasks().Load(v.Tasks[0])
+				over = err == nil && t.Work && t.Merged()
 			}
 			head := env.workHead(latest)
 			for i := range w.Goal {
 				w.Goal[i].Vouch, w.Goal[i].Stale = w.Goal[i].Vouched(head)
 			}
 			w.Said = nil // for the reviewer only
-			now := workState(w, sig, v.State, listed[ch.Account], latest)
+			now := workState(w, sig, v.State, listed[ch.Account], latest, over)
 			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
-			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away
+			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && nothingLeft.MatchString(latest.Merging))
 		}
 		views = append(views, v)
 	}
@@ -158,23 +159,6 @@ func (env *Env) projectOf(c *agent.Config, dir string) string {
 		}
 	}
 	return path
-}
-
-// startedFrom is the task started from what a chat wrote, "" when there is none or it was discarded.
-func (env *Env) startedFrom(chat, draft string) (string, error) {
-	all, err := env.chats().Started(chat)
-	if draft == "" {
-		return "", err
-	}
-	for _, st := range slices.Backward(all) {
-		if st.Draft != draft {
-			continue
-		}
-		if t, err := env.tasks().Load(st.Task); err == nil && t.Closed != string(task.Discarded) {
-			return t.ID, nil
-		}
-	}
-	return "", err
 }
 
 // sessionOf finds a session by its whole id.
@@ -207,14 +191,15 @@ func chatNew(env *Env, args []string) int {
 	dir := fl.String("project", ".", "a folder in the project")
 	account := fl.String("account", "", "a chat without a project, on this account")
 	edits := fl.Bool("edits", false, "Claude Code as usual, which may change the project's files")
+	in := fl.String("worktree", "", "with --work: go on in this worktree of the project")
 	work := fl.Bool("work", false, "a piece of work: its agent makes its own tasks, and shows in Overdrive what it does")
 	if code, ok := Parse(fl, args); !ok {
 		return code
 	}
 	given := map[string]bool{}
 	fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	if fl.NArg() > 0 || env.Out.JSON() || (given["project"] || *edits || *work) && given["account"] || *edits && *work {
-		return env.agentUsage("chat new [--project DIR [--edits | --work] | --account NAME]")
+	if fl.NArg() > 0 || env.Out.JSON() || (given["project"] || *edits || *work) && given["account"] || *edits && *work || *in != "" && (!*work || given["project"]) {
+		return env.agentUsage("chat new [--project DIR [--edits | --work] | --work --worktree DIR | --account NAME]")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -227,11 +212,21 @@ func chatNew(env *Env, args []string) int {
 		if _, ok := c.Accounts[*account]; !ok {
 			return env.taskFail(ExitUsage, fmt.Errorf("no account named %q (%s)", *account, strings.Join(c.Names(), ", ")))
 		}
-		return env.startChat(c, task.Chat{Account: *account}, *mark)
+		ch := task.Chat{Account: *account, Created: time.Now().Truncate(time.Second)}
+		if err := env.chats().New(&ch); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+		return env.openChat(c, ch, *mark)
+	}
+	if *in != "" {
+		*dir = *in
 	}
 	c, place, err := env.repoAt(*dir)
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
+	}
+	if *in != "" && (place.Top == "" || place.Top == place.Repo) {
+		return env.taskFail(ExitRefused, errors.New("that is the project's main folder, not a worktree"))
 	}
 	if env.projectAt(c, place.Repo) < 0 {
 		return env.taskFail(ExitRefused, fmt.Errorf("add the project first: overdrive agent project add %s", agent.Short(place.Repo, env.Roots.Home)))
@@ -240,15 +235,16 @@ func chatNew(env *Env, args []string) int {
 	if a.Account == "" {
 		return env.taskFail(ExitRefused, fmt.Errorf("no account for this project: %s", a.Why))
 	}
-	return env.startChat(c, task.Chat{Repo: place.Repo, Account: a.Account, Edits: *edits, Work: *work}, *mark)
-}
-
-func (env *Env) startChat(c *agent.Config, ch task.Chat, mark bool) int {
-	ch.Created = time.Now().Truncate(time.Second)
+	ch := task.Chat{Repo: place.Repo, Account: a.Account, Edits: *edits, Work: *work, Created: time.Now().Truncate(time.Second)}
 	if err := env.chats().New(&ch); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	return env.openChat(c, ch, mark)
+	if *in != "" {
+		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Adopt = place.Top; return nil }); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+	}
+	return env.openChat(c, ch, *mark)
 }
 
 func chatOpen(env *Env, args []string) int {
@@ -300,7 +296,7 @@ func (env *Env) openChat(c *agent.Config, ch task.Chat, mark bool) int {
 	if ch.Repo == "" || ch.Edits {
 		return env.openTalk(c, ch, r, settings, sig.Session, mark, name)
 	}
-	r.Hello = fmt.Sprintf("Ask anything about %s. This chat can't change files. To build something, say: make it a task.", filepath.Base(ch.Repo))
+	r.Hello = fmt.Sprintf("Ask anything about %s. This chat can't change files. To have something built, press MAKE IT WORK in Overdrive.", filepath.Base(ch.Repo))
 	r.Allow = []any{"WebSearch", "WebFetch"}
 	env.readOnly(&r, ch.Repo)
 	return env.openReader(c, at, "chat", r, settings, sig.Session, mark, "--name", name)
@@ -310,9 +306,9 @@ func (env *Env) openChat(c *agent.Config, ch task.Chat, mark bool) int {
 // asks about every new one whether it is trusted; not across accounts, as the files are not for the other.
 func (env *Env) openTalk(c *agent.Config, ch task.Chat, r claude.Rules, settings, session string, mark bool, name string) int {
 	dir := ch.Repo
-	r.Hello = "This is Claude as usual, in " + filepath.Base(dir) + ". It can change files. To leave the work to a builder, say: make it a task."
+	r.Hello = "This is Claude as usual, in " + filepath.Base(dir) + ". It can change files. MAKE IT WORK in Overdrive gives it a copy of its own to work in."
 	if dir == "" {
-		r.Hello = "Ask anything. This is Claude as usual, on the account " + ch.Account + ". To build something in a project, say: make it a task."
+		r.Hello = "Ask anything. This is Claude as usual, on the account " + ch.Account + ". To have something built in a project, say: make it work."
 		dir = filepath.Join(env.Roots.Data, "overdrive", "chats", ch.Account)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return env.taskFail(ExitFailed, err)
@@ -322,7 +318,7 @@ func (env *Env) openTalk(c *agent.Config, ch task.Chat, r claude.Rules, settings
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	return env.becomeChat(c, ch.Account, dir, settings, b, session, mark, "--name", name, "--append-system-prompt", task.Talk(ch.Repo != ""))
+	return env.becomeChat(c, ch.Account, dir, settings, b, session, "", mark, "--name", name, "--append-system-prompt", task.Talk(ch.Repo != ""))
 }
 
 // openReader becomes a chat that can change nothing, in the task's main folder.
@@ -342,12 +338,12 @@ func (env *Env) openReader(c *agent.Config, t *task.Task, role string, r claude.
 	if bot.Model != "" {
 		argv = append(argv, "--model", bot.Model)
 	}
-	return env.becomeChat(c, t.Account, t.Repo, settings, b, session, mark, argv...)
+	return env.becomeChat(c, t.Account, t.Repo, settings, b, session, "", mark, argv...)
 }
 
 // becomeChat shows a chat in this terminal: session, or a new one. The chat itself is a background session, so it goes
 // on when the terminal is closed.
-func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules []byte, session string, mark bool, argv ...string) int {
+func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules []byte, session, first string, mark bool, argv ...string) int {
 	if c.ClaudeFolder(account, env.Roots.Home) == "" {
 		return env.taskFail(ExitRefused, fmt.Errorf("the account %s has no Claude Code login", account))
 	}
@@ -356,7 +352,7 @@ func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules
 		return env.taskFail(ExitFailed, fmt.Errorf("the Claude sessions could not be listed: %w", err))
 	}
 	attached, id := env.attached(), ""
-	if s := sessionOf(sessions, session); s != nil {
+	if s := sessionOf(sessions, session); s != nil && first == "" {
 		// two would write to one chat
 		if s.PID > 0 && (s.Kind != "background" || attached[s.ID]) {
 			return env.taskFail(ExitRefused, errors.New("this chat is open in another terminal"))
@@ -380,6 +376,9 @@ func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules
 		argv = append(argv, "--settings", settings)
 		if session != "" {
 			argv = append(argv, "--resume", session)
+		}
+		if first != "" {
+			argv = append(argv, "--", first)
 		}
 		out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, account, dir), []string{"claude", "--bg"}, argv)...)
 		if err != nil {
@@ -425,9 +424,19 @@ func (env *Env) stopUnasked(c *agent.Config, account string, sessions []claude.S
 }
 
 // chatAway takes a chat off the list and stops it. Nothing is deleted.
+// nothingLeft is what an agent says when the owner has nothing to do after merging.
+var nothingLeft = regexp.MustCompile(`(?i)^\s*(nothing\W*)?$`)
+
+// chatAway ends a chat for now. What a work has not merged yet stays as it is, for when its chat is opened again.
 func chatAway(env *Env, args []string) int {
+	fl := env.Flags("agent chat away")
+	clean := fl.Bool("clean", false, "for a work: also remove the worktrees and branches of its merged tasks")
+	args, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
 	if len(args) != 1 {
-		return env.agentUsage("chat away CHAT")
+		return env.agentUsage("chat away CHAT [--clean]")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -436,35 +445,78 @@ func chatAway(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	if ch.Work && env.workTaskOf(ch.ID) != nil {
-		return env.taskFail(ExitRefused, errors.New("it has a task; put that away or discard it first"))
-	}
 	c, err := env.agentConfig()
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	if err := env.putAway(c, ch); err != nil {
+	session, err := env.restingChat(c, ch)
+	if err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	open := env.openTasks(ch)
+	if *clean && len(open) > 0 {
+		if ok, err := env.askYes("clean", "Put it away, and remove the worktrees and branches of its merged tasks, here and on the remote?", false); err != nil {
+			return env.taskFail(ExitRefused, err)
+		} else if !ok {
+			return env.taskFail(ExitInterrupted, errors.New("nothing changed"))
+		}
+	}
+	for _, o := range open {
+		t, unlock, code := env.lockTask(o.ID)
+		if unlock == nil {
+			return code
+		}
+		env.refreshPR(&t)
+		if *clean && t.Merged() && !t.Adopted {
+			err = env.closeTask(c, &t, true)
+		} else {
+			err = env.stopBot(c, &t) // it is there again when the chat is opened
+		}
+		unlock()
+		if err != nil {
+			return env.taskFail(ExitFailed, fmt.Errorf("%s: %w", t.Title, err))
+		}
+	}
+	if err := env.stopSessions(c, ch.Account, session); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
 	ch.Away = true
+	if err := env.chats().Save(ch); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
 	return env.Out.Finish(ExitOK, ch)
 }
 
-func (env *Env) putAway(c *agent.Config, ch task.Chat) error {
-	if sig, asked := env.chats().Signal(ch.ID); asked {
-		sessions, err := env.claudeSessions(c, ch.Account)
-		if err != nil {
-			return fmt.Errorf("the Claude sessions could not be listed: %w", err)
-		}
-		if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 && s.Kind == "background" {
-			if s.Status == "busy" || s.WaitingFor != "" {
-				return errors.New("this chat is still working; open it to stop it, or wait until it is done")
-			}
-			if err := env.stopSessions(c, ch.Account, s.ID); err != nil {
-				return err
-			}
+// openTasks are a work's own that were not put away, newest first.
+func (env *Env) openTasks(ch task.Chat) (open []task.Task) {
+	all, _ := env.chats().Started(ch.ID)
+	for _, st := range slices.Backward(all) {
+		if t, err := env.tasks().Load(st.Task); ch.Work && err == nil && t.Work && t.Closed == "" {
+			open = append(open, t)
 		}
 	}
-	ch.Away = true
-	return env.chats().Save(ch)
+	return open
+}
+
+// restingChat is the background session that a chat has running, "" without one. It refuses one that is busy.
+func (env *Env) restingChat(c *agent.Config, ch task.Chat) (string, error) {
+	sig, asked := env.chats().Signal(ch.ID)
+	if !asked {
+		return "", nil
+	}
+	sessions, err := env.claudeSessions(c, ch.Account)
+	if err != nil {
+		return "", fmt.Errorf("the Claude sessions could not be listed: %w", err)
+	}
+	s := sessionOf(sessions, sig.Session)
+	if s == nil || s.PID == 0 || s.Kind != "background" {
+		return "", nil
+	}
+	if s.Status == "busy" || s.WaitingFor != "" {
+		return "", errors.New("this chat is still working; open it to stop it, or wait until it is done")
+	}
+	return s.ID, nil
 }

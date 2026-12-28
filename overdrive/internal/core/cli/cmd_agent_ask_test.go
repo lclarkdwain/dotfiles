@@ -22,9 +22,6 @@ func TestTaskAsk(t *testing.T) {
 	t.Chdir(t.TempDir()) // it is put back at the end
 	b := planBox(t)
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
-	b.do(ExitRefused, "task", "ask", "one")
-	b.signal("one", aPlan+"\n\nSTATUS: plan ready")
-	b.do(ExitOK, "task", "approve", "one", "--yes")
 	b.do(ExitOK, "project", "merge", b.api, "on")
 	os.WriteFile(filepath.Join(at, "a"), []byte("a"), 0o644)
 	b.git("-C", at, "add", "-A")

@@ -25,7 +25,9 @@ func newWorkBox(t *testing.T) *workBox {
 	t.Cleanup(func() { stopWait = prev })
 	later := wakeLater
 	wakeLater = func(env *Env, dir string) error { return env.wakeWork(filepath.Base(dir)) }
-	t.Cleanup(func() { wakeLater = later })
+	next := nextLater
+	nextLater = func(env *Env) error { return nil } // a test says when
+	t.Cleanup(func() { wakeLater, nextLater = later, next })
 	w := &workBox{b, task.Chats(filepath.Join(b.sb, "home/.local/state/overdrive/chats")), "api-work"}
 	b.do(ExitOK, "chat", "new", "--work", "--project", b.api)
 	w.hook("UserPromptSubmit", "prompt", "Add coupons, please")
@@ -290,7 +292,6 @@ func TestWorkTask(t *testing.T) {
 	if s := w.state("add-coupons"); s != "done" {
 		t.Error(s)
 	}
-	w.do(ExitRefused, "chat", "away", w.id)
 
 	// a review checks against the goal, and what it found goes to the same agent
 	w.do(ExitOK, "task", "review", "add-coupons", "--yes")
@@ -322,7 +323,7 @@ func TestWorkTask(t *testing.T) {
 	if m := w.git("-C", w.api, "log", "-1", "--format=%s%n%b", "main"); !strings.Contains(m, "Add coupons to the shop") {
 		t.Error(m)
 	}
-	w.is("merged", true)
+	w.is("merged", false) // nothing is left to do
 	if out := w.hook("UserPromptSubmit", "prompt", "Thanks"); !strings.Contains(out, "merged your task") {
 		t.Error(out)
 	}
@@ -339,7 +340,138 @@ func TestWorkTask(t *testing.T) {
 		t.Error("discarding a task ended the chat: ", string(s))
 	}
 	w.do(ExitOK, "task", "finish", "add-coupons", "--clean", "--yes")
-	if v := w.view(); !v.Away {
-		t.Error("the work is not put away with its task")
+	if v := w.view(); v.Away {
+		t.Error("the work is put away with its task")
+	}
+	if s, _ := os.ReadFile(filepath.Join(w.bin, "sessions")); !strings.Contains(string(s), `"id":"abc12345","pid":7`) {
+		t.Error("cleaning up ended the chat: ", string(s))
+	}
+	if out := w.hook("UserPromptSubmit", "prompt", "What now?"); !strings.Contains(out, "cleaned up your merged task") {
+		t.Error(out)
+	}
+}
+
+// mergedTask makes a task with one commit and merges it.
+func (w *workBox) mergedTask(title, id, after string) string {
+	w.t.Helper()
+	w.says(ExitOK, "Do it", "task", "--title", title)
+	at := filepath.Join(w.sb, "home/company/.worktrees/api", id)
+	os.WriteFile(filepath.Join(at, id), []byte("x"), 0o644)
+	w.git("-C", at, "add", "-A")
+	w.git("-C", at, "commit", "-qm", id)
+	w.says(ExitOK, "It works.", "send", "--title", title, "--after", after)
+	w.says(ExitOK, "", "finished", "All there")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "task", "merge", id, "--yes")
+	return at
+}
+
+func TestWorkCleansUpItsTasks(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	one := w.mergedTask("One", "one", "Restart the shop")
+	w.is("merged", true) // something is left to do
+	w.hook("UserPromptSubmit", "prompt", "More")
+	two := w.mergedTask("Two", "two", "nothing")
+	w.is("merged", false)
+
+	// the agent is busy with something else, and the older one can go all the same
+	w.hook("UserPromptSubmit", "prompt", "And more")
+	if s := w.state("one"); s != "merged" {
+		t.Error(s)
+	}
+	w.do(ExitOK, "task", "finish", "one", "--clean", "--yes")
+	if _, err := os.Stat(one); err == nil {
+		t.Error("its folder is still there")
+	}
+	w.do(ExitRefused, "chat", "away", w.id, "--clean", "--yes") // it is at work
+	if out := w.hook("Stop", "last_assistant_message", "x"); strings.Contains(out, "cleaned up") {
+		t.Error("told of a task it is long done with: ", out)
+	}
+
+	// the newest one: the work stays, and waits for nobody
+	w.do(ExitOK, "task", "finish", "two", "--clean", "--yes")
+	if _, err := os.Stat(two); err == nil {
+		t.Error("its folder is still there")
+	}
+	w.is("your turn", false)
+	if v := w.view(); v.Away || len(v.Tasks) != 2 {
+		t.Errorf("%+v", v)
+	}
+}
+
+// Cleaned up before the owner wrote again, so what the agent said of the end still stands.
+func TestWorkCleanedUpAtOnce(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	w.mergedTask("One", "one", "Restart the shop")
+	w.do(ExitOK, "task", "finish", "one", "--clean", "--yes")
+	w.is("your turn", false)
+}
+
+// A task that is over keeps its own time, and does not speak with the words of the next one.
+func TestEndedTaskKeepsItsTime(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	w.mergedTask("One", "one", "nothing")
+	v := w.taskBox.view("one")
+	then := v.Since
+	if !then.After(v.Created) {
+		t.Error("not the time it was merged: ", then)
+	}
+	w.hook("UserPromptSubmit", "prompt", "More")
+	w.hook("Stop", "last_assistant_message", "About the next one")
+	w.do(ExitOK, "task", "finish", "one", "--clean", "--yes")
+	if v := w.taskBox.view("one"); !v.Since.Equal(then) || v.Message != "" {
+		t.Errorf("%v, not %v: %q", v.Since, then, v.Message)
+	}
+	b := w.taskBox
+	b.edit("one", func(t *task.Task) { t.Ended = nil }) // from before that was noted
+	if v := b.view("one"); !v.Since.Equal(v.Created) {
+		t.Error(v.Since, v.Created)
+	}
+}
+
+func TestWorkAwayWithItsTasks(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	one := w.mergedTask("One", "one", "nothing")
+	w.hook("UserPromptSubmit", "prompt", "More")
+	two := w.mergedTask("Two", "two", "nothing")
+	w.hook("UserPromptSubmit", "prompt", "More")
+	w.says(ExitOK, "Do it", "task", "--title", "Three")
+	three := filepath.Join(w.sb, "home/company/.worktrees/api/three")
+	os.WriteFile(filepath.Join(three, "half"), []byte("x"), 0o644)
+	w.hook("Stop", "last_assistant_message", "x")
+
+	w.do(ExitRefused, "chat", "away", w.id, "--clean") // nobody to ask
+	os.WriteFile(filepath.Join(one, "notes"), []byte("x"), 0o644)
+	if out := w.do(ExitFailed, "chat", "away", w.id, "--clean", "--yes"); !strings.Contains(out, "One: ") {
+		t.Error(out)
+	}
+	if _, err := os.Stat(filepath.Join(one, "notes")); err != nil || w.view().Away {
+		t.Error("something was lost, or the work is gone without a word: ", err)
+	}
+	os.Remove(filepath.Join(one, "notes"))
+	w.do(ExitOK, "chat", "away", w.id, "--clean", "--yes")
+	for at, stays := range map[string]bool{one: false, two: false, filepath.Join(three, "half"): true} {
+		if _, err := os.Stat(at); (err == nil) != stays {
+			t.Error(at, err)
+		}
+	}
+	if s, _ := os.ReadFile(filepath.Join(w.bin, "sessions")); !w.view().Away || strings.Contains(string(s), `"pid":7`) {
+		t.Error("the chat still runs: ", string(s))
+	}
+
+	// opened again, it goes on with what was not merged
+	w.do(ExitOK, "chat", "open", w.id)
+	if w.view().Away {
+		t.Error("opening it does not bring it back")
+	}
+	if v := w.taskBox.view("three"); v.Closed != "" || v.State == "finished" {
+		t.Errorf("its unfinished task is gone: %+v", v)
+	}
+	if out := w.hook("SessionStart", "source", "resume"); !strings.Contains(out, three) {
+		t.Error("the agent is not told of its task: ", out)
 	}
 }

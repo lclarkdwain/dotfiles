@@ -1,0 +1,374 @@
+package cli
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"time"
+
+	"overdrive/internal/core/agent"
+	"overdrive/internal/core/claude"
+	"overdrive/internal/core/fsops"
+	"overdrive/internal/core/task"
+)
+
+// ---- several agents at once: how many work, and who waits (ADR 0027)
+
+const (
+	// startWait is how long an agent may take from being told until its first hook.
+	startWait = time.Minute
+	// limitWait is when an agent that hit a limit tries again if nobody knows when that is over.
+	limitWait = 15 * time.Minute
+)
+
+// lockWaking lets one agent start at a time. Stopping and starting a session takes a while.
+func (env *Env) lockWaking() (func(), error) {
+	for until := time.Now().Add(2 * time.Minute); ; time.Sleep(100 * time.Millisecond) {
+		unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "waking.lock"))
+		if err == nil || !errors.Is(err, fsops.ErrLocked) || time.Now().After(until) {
+			return unlock, err
+		}
+	}
+}
+
+// goOn notes that a work's agent starts now, so that it counts before Claude Code says it is busy.
+func (env *Env) goOn(ch task.Chat, start func() error) error {
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Go(time.Now()); return nil }); err != nil {
+		return err
+	}
+	err := start()
+	if err != nil {
+		err = errors.Join(err, env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Woken = time.Time{}; return nil }))
+	}
+	return err
+}
+
+// mustWait puts a work in the line when its agent cannot start now, and says so; "" when it can.
+func (env *Env) mustWait(c *agent.Config, ch task.Chat, anyway bool) (string, error) {
+	if anyway {
+		return "", nil
+	}
+	now := time.Now()
+	wait := func(why task.State, until time.Time, how string) (string, error) {
+		return how, env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Wait(why, until, now); return nil })
+	}
+	until := agent.ReadLimits(env.limitsDir(), ch.Account).Full(100, now)
+	// one that hit a limit knows better than the last numbers that were seen
+	if w, err := env.chats().Work(ch.ID); err == nil && w.Waits == task.Limited && w.Until.After(until) && w.Until.After(now) {
+		until = w.Until
+	}
+	if !until.IsZero() {
+		return wait(task.Limited, until, "The plan of the account "+ch.Account+" is used up. The agent goes on by itself after "+until.Format("Mon 15:04")+".")
+	}
+	if n := env.atWork(c, ch.ID); n >= c.AtOnce() {
+		return wait(task.Queued, time.Time{}, fmt.Sprintf("%s at work already. This one starts by itself when there is room.", count(n, "agent")))
+	}
+	return "", nil
+}
+
+// atWork is how many works and tasks have an agent or a reviewer at work, without the work but. What cannot be told
+// does not count.
+func (env *Env) atWork(c *agent.Config, but string) int {
+	known, busy := map[string][]claude.Session{}, map[string]bool{}
+	sessions := func(account string) []claude.Session {
+		if _, done := known[account]; !done {
+			known[account], _ = env.claudeSessions(c, account)
+		}
+		return known[account]
+	}
+	works := func(s claude.Session) bool { return s.PID > 0 && s.Status == "busy" && s.WaitingFor == "" }
+	chats, _ := env.chats().All()
+	for _, ch := range chats {
+		sig, asked := env.chats().Signal(ch.ID)
+		if !ch.Work || ch.Away || !asked {
+			continue
+		}
+		w, _ := env.chats().Work(ch.ID)
+		s := sessionOf(sessions(ch.Account), sig.Session)
+		if s != nil && works(*s) || sig.Time.Before(w.Woken) && time.Since(w.Woken) < startWait {
+			busy[ch.ID] = true
+		}
+	}
+	tasks, _ := env.tasks().All()
+	for _, t := range tasks {
+		if t.Closed != "" {
+			continue
+		}
+		of := cmp.Or(t.Chat, t.ID)
+		if !t.Work {
+			of = t.ID
+		}
+		reviewers := reviewersOf(&t, sessions(t.Account))
+		for _, s := range sessions(t.Account) {
+			if works(s) && (slices.Contains(reviewers, s.ID) || !t.Work && s.ID == t.Session) {
+				busy[of] = true
+			}
+		}
+	}
+	delete(busy, but)
+	return len(busy)
+}
+
+// waiting are the works in the line, first come first.
+func (env *Env) waiting() []task.Chat {
+	all, _ := env.chats().All()
+	since := map[string]time.Time{}
+	all = slices.DeleteFunc(all, func(ch task.Chat) bool {
+		if !ch.Work || ch.Away {
+			return true
+		}
+		w, err := env.chats().Work(ch.ID)
+		since[ch.ID] = w.Since
+		return err != nil || w.Waits == ""
+	})
+	slices.SortFunc(all, func(a, b task.Chat) int { return since[a.ID].Compare(since[b.ID]) })
+	return all
+}
+
+// nextWork starts who can start now, and says how many still wait for a free place.
+func (env *Env) nextWork() (left int, err error) {
+	for _, ch := range env.waiting() {
+		if e := env.wakeWork(ch.ID); e != nil {
+			err = errors.Join(err, fmt.Errorf("%s: %w", ch.ID, e))
+		} else if w, _ := env.chats().Work(ch.ID); w.Waits == task.Queued {
+			left++
+		}
+	}
+	return left, err
+}
+
+// placeFree looks for the next one in the line, from a process of its own. Swapped in tests.
+var nextLater = func(env *Env) error { return hookLater(env, "next") }
+
+func (env *Env) placeFree() error {
+	if len(env.waiting()) == 0 {
+		return nil
+	}
+	return nextLater(env)
+}
+
+// hitLimit makes a work wait whose agent was cut off by a limit of the plan.
+func (env *Env) hitLimit(id string) error {
+	ch, err := env.chats().Load(id)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	until := agent.ReadLimits(env.limitsDir(), ch.Account).Full(90, now)
+	if until.IsZero() {
+		until = now.Add(limitWait)
+	}
+	return env.chats().ChangeWork(id, func(w *task.Work) error {
+		const text = "A limit of the owner's Claude plan cut you off. It should be over now, so go on where you were."
+		if !slices.Contains(w.News, text) {
+			w.News = append(w.News, text)
+		}
+		w.Wait(task.Limited, until, now)
+		return nil
+	})
+}
+
+func workNext(env *Env, args []string) int {
+	if len(args) > 0 {
+		return env.agentUsage("work next")
+	}
+	if err := env.ownerOnly(); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	if _, err := env.nextWork(); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	return env.Out.Finish(ExitOK, nil)
+}
+
+func workTogether(env *Env, args []string) int {
+	n := 0
+	if len(args) == 1 {
+		n, _ = strconv.Atoi(args[0])
+	}
+	if n < 1 {
+		return env.agentUsage("work together NUMBER")
+	}
+	if err := env.ownerOnly(); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	return env.changeAgents(func(c *agent.Config) (string, error) {
+		c.Together = n
+		return "at most " + count(n, "agent") + " at work at the same time; the others wait", nil
+	})
+}
+
+// ---- separate agents
+
+// startWork starts the agent of a work in the background, with its first message.
+func (env *Env) startWork(c *agent.Config, ch task.Chat, first string) error {
+	rules, argv, err := env.workArgs(c, ch)
+	if err != nil {
+		return err
+	}
+	from, err := env.copied(c, ch)
+	if err != nil {
+		return err
+	}
+	argv = append(argv, from...)
+	settings := env.chats().Settings(ch.ID)
+	if err := fsops.WriteFile(settings, rules, 0o600); err != nil {
+		return err
+	}
+	out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, ch.Account, ch.Repo), []string{"claude", "--bg"}, argv, []string{"--settings", settings, "--", first})...)
+	if err != nil {
+		out += "\n" + err.Error()
+	}
+	if _, ierr := claude.Started(out); ierr != nil {
+		return cmp.Or(err, ierr)
+	}
+	return nil
+}
+
+func (env *Env) wantArgs(sub string, args []string) (c *agent.Config, ch task.Chat, shown string, code int) {
+	fl := env.Flags("agent work " + sub)
+	id := fl.String("shown", "", "the id of the suggestion that you read")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return nil, ch, "", code
+	}
+	if len(words) != 1 || *id == "" {
+		return nil, ch, "", env.agentUsage("work " + sub + " WORK --shown ID")
+	}
+	c, ch, err := env.workOf(words[0])
+	if err != nil {
+		return nil, ch, "", env.taskFail(ExitRefused, err)
+	}
+	return c, ch, *id, ExitOK
+}
+
+// workStart starts a separate agent that a work's agent suggested.
+func workStart(env *Env, args []string) int {
+	c, ch, shown, code := env.wantArgs("start", args)
+	if c == nil {
+		return code
+	}
+	// checked first, as it runs on the account of the project now
+	_, place, err := env.repoAt(ch.Repo)
+	if err == nil {
+		if a := c.Resolve(place, env.Roots.Home); a.Account != ch.Account {
+			err = fmt.Errorf("this project belongs to another account than this chat now: %s", a.Why)
+		}
+	}
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	var want task.Want
+	title := ""
+	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
+		if want, err = w.TakeWant(shown); err == nil {
+			title = w.Title
+			w.News = append(w.News, "The owner started a separate agent for \""+want.Title+"\". Leave that to it.")
+		}
+		return err
+	})
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	next := task.Chat{Repo: ch.Repo, Account: ch.Account, Work: true, From: ch.ID, Created: time.Now().Truncate(time.Second)}
+	first := "This is a piece of work of its own. The agent of another one (" + cmp.Or(title, ch.ID) + ") suggested it, and the owner agreed to it as it stands here:\n\n" + want.Title + "\n\n" + want.Text
+	if err := env.chats().Begin(&next, want.Title, first, time.Now()); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	how, err := env.wake(c, next, false)
+	if err != nil {
+		return env.taskFail(ExitFailed, fmt.Errorf("it could not be started; open its chat to try again: %w", err))
+	}
+	env.Out.Printf("%s\n", how)
+	return env.Out.Finish(ExitOK, map[string]string{"said": how, "work": next.ID})
+}
+
+// workDrop refuses a separate agent. The one that suggested it is told, and goes on unless it was done.
+func workDrop(env *Env, args []string) int {
+	c, ch, shown, code := env.wantArgs("drop", args)
+	if c == nil {
+		return code
+	}
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	tell := false
+	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+		want, err := w.TakeWant(shown)
+		if err == nil {
+			tell = w.Finished == "" && w.Asks == ""
+			w.News = append(w.News, "The owner does not want a separate agent for \""+want.Title+"\". Do it yourself only if it belongs to what they asked for.")
+		}
+		return err
+	})
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	how := "The agent hears of it with your next message."
+	if tell {
+		if how, err = env.wake(c, ch, false); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+	}
+	env.Out.Printf("%s\n", how)
+	return env.Out.Finish(ExitOK, map[string]string{"said": how})
+}
+
+// ---- why a check did not pass
+
+var jobURL = regexp.MustCompile(`^https://[^/]+/[^/]+/[^/]+/actions/runs/[0-9]+/job/([0-9]+)`)
+
+// mostJobs is how many checks one look asks about: each takes up to three questions.
+const mostJobs = 6
+
+// explain asks GitHub about the checks that did not pass. What it found out before stays.
+func (env *Env) explain(t *task.Task, g, old *task.GitHub) {
+	asked := 0
+	for i := range g.Checks {
+		k := &g.Checks[i]
+		if !k.Stuck() {
+			continue
+		}
+		if old != nil {
+			if n := slices.IndexFunc(old.Checks, func(o task.Check) bool { return o.Told && o.URL == k.URL && o.Ended.Equal(k.Ended) }); n >= 0 {
+				o := old.Checks[n]
+				k.State, k.Told, k.Why, k.Sure, k.Main = o.State, true, o.Why, o.Sure, o.Main
+				continue
+			}
+		}
+		m := jobURL.FindStringSubmatch(k.URL)
+		if m == nil || asked == mostJobs {
+			continue
+		}
+		asked++
+		job, err := env.prAPI(t, "GET", "actions/jobs/"+m[1])
+		if err != nil {
+			continue // the next look tries again
+		}
+		notes, err := env.prAPI(t, "GET", "check-runs/"+m[1]+"/annotations?per_page=50")
+		if err != nil || k.Explain([]byte(job), []byte(notes)) != nil {
+			continue
+		}
+		var j task.Job
+		if k.State == "failed" && g.Base != "" && json.Unmarshal([]byte(job), &j) == nil && j.Name != "" {
+			var there struct {
+				Runs []struct{ Conclusion string } `json:"check_runs"`
+			}
+			out, err := env.prAPI(t, "GET", "commits/"+url.PathEscape(g.Base)+"/check-runs?status=completed&per_page=1&check_name="+url.QueryEscape(j.Name))
+			k.Main = err == nil && json.Unmarshal([]byte(out), &there) == nil && len(there.Runs) > 0 && there.Runs[0].Conclusion == "failure"
+		}
+	}
+	g.Sum()
+}

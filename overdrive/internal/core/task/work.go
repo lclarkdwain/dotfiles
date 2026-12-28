@@ -36,6 +36,74 @@ type Work struct {
 	Reviews   int        `json:"reviews,omitempty"` // how many it started since the owner last wrote
 	Said      []string   `json:"said,omitempty"`    // the owner's own messages, for the reviewer
 	Heard     []string   `json:"heard,omitempty"`   // the reviews and comments on GitHub that it knows
+	Wants     []Want     `json:"wants,omitempty"`   // separate agents it suggests
+	Start     string     `json:"start,omitempty"`   // the first message of an agent that was not started yet
+	Adopt     string     `json:"adopt,omitempty"`   // the worktree its first task goes on in
+	Woken     time.Time  `json:"woken,omitzero"`    // when Overdrive last told it to go on
+	// Waits says that Overdrive starts it later: Queued until fewer others work, Limited until the plan has room again
+	Waits State     `json:"waits,omitempty"`
+	Since time.Time `json:"waits_since,omitzero"`
+	Until time.Time `json:"waits_until,omitzero"` // when Limited is tried again
+}
+
+// Want is a piece of work that an agent suggests to give to another one. ID stands for its exact words.
+type Want struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Text  string `json:"text"`
+}
+
+// mostWants keeps an agent from filling the owner's page.
+const mostWants = 3
+
+func (w *Work) Want(title, text string) error {
+	if slices.ContainsFunc(w.Wants, func(o Want) bool { return o.Title == title }) {
+		return fmt.Errorf("you suggested %q already", title)
+	}
+	if len(w.Wants) == mostWants {
+		return fmt.Errorf("%d separate agents wait for the owner's answer already", mostWants)
+	}
+	w.Wants = append(w.Wants, Want{fmt.Sprintf("%x", sha256.Sum256([]byte(title+"\x00"+text)))[:12], title, text})
+	return nil
+}
+
+// TakeWant takes a suggestion off the list.
+func (w *Work) TakeWant(shown string) (Want, error) {
+	i := slices.IndexFunc(w.Wants, func(o Want) bool { return o.ID == shown })
+	if i < 0 {
+		return Want{}, errors.New("this separate agent is not suggested any more")
+	}
+	want := w.Wants[i]
+	w.Wants = slices.Delete(w.Wants, i, i+1)
+	return want, nil
+}
+
+// Wait notes that Overdrive starts the agent later. It keeps its place in the line.
+func (w *Work) Wait(why State, until, now time.Time) {
+	if w.Waits == "" {
+		w.Since = now
+	}
+	w.Waits, w.Until = why, until
+}
+
+// Leave takes it out of the line.
+func (w *Work) Leave() { w.Waits, w.Since, w.Until = "", time.Time{}, time.Time{} }
+
+// Go notes that the agent is told to go on now.
+func (w *Work) Go(now time.Time) {
+	w.Leave()
+	w.Woken = now
+}
+
+// Begin makes the work of an agent that Overdrive starts itself, with the first message it gets.
+func (s Chats) Begin(c *Chat, title, prompt string, now time.Time) error {
+	if err := s.New(c); err != nil {
+		return err
+	}
+	if err := s.ChangeWork(c.ID, func(w *Work) error { w.Title, w.Start = title, prompt; return nil }); err != nil {
+		return err
+	}
+	return s.record(c.ID, "", "", title, "", "", now)
 }
 
 // Item is one line of the goal. ID stays the same when its words change, and is never used again.
@@ -461,6 +529,9 @@ func (w Work) Text() string {
 			fmt.Fprintf(&b, "Finding %d has no answer yet: %s\n\n", p.ID, p.Finding)
 		}
 	}
+	for _, o := range w.Wants {
+		b.WriteString("You suggested a separate agent, and the owner has not answered yet: " + o.Title + "\n\n")
+	}
 	if len(w.Decisions) > 0 {
 		b.WriteString("Decisions you noted:\n")
 		for _, d := range w.Decisions {
@@ -491,6 +562,7 @@ type WorkHook struct {
 	Kind    string `json:"agent_type"`
 	Source  string `json:"source"` // of a SessionStart
 	Again   bool   `json:"stop_hook_active"`
+	Error   string `json:"error"` // of a StopFailure
 }
 
 // RecordWork writes a hook's event into the work's folder, and gives what the agent has to be told now. commit is the
@@ -518,7 +590,8 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 			tell = w.Text()
 			return nil
 		case "UserPromptSubmit":
-			w.Asks, w.Finished = "", ""
+			w.Asks, w.Finished, w.Start = "", "", ""
+			w.Leave()
 			if said := strings.TrimSpace(h.Prompt); said != "" && !strings.HasPrefix(said, "/goal ") && !strings.HasPrefix(said, NewsText) {
 				w.Reviews = 0
 				w.Said = append(w.Said, string([]rune(said)[:min(2000, len([]rune(said)))]))
@@ -538,7 +611,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 				}
 			}
 		}
-		return s.record(id, h.Event, h.Session, h.Prompt, h.Last, now)
+		return s.record(id, h.Event, h.Session, h.Prompt, h.Last, h.Error, now)
 	})
 	return h, tell, err
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -29,14 +28,14 @@ import (
 
 func agentTask(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
-		"new": taskNew, "approve": taskApprove, "change": taskChange, "ask": held(taskAsk), "list": taskList, "show": taskShow, "chat": held(taskChat), "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
+		"change": taskChange, "ask": held(taskAsk), "list": taskList, "show": taskShow, "chat": held(taskChat), "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent task", args, "new", "approve", "change", "ask", "list", "show", "chat", "retry", "pr", "review", "send", "merge", "undo", "finish", "discard")
+	return UnknownSub(env, "agent task", args, "change", "ask", "list", "show", "chat", "retry", "pr", "review", "send", "merge", "undo", "finish", "discard")
 }
 
 func (env *Env) tasks() task.Store {
@@ -137,137 +136,6 @@ func (env *Env) claudeSessions(c *agent.Config, account string) ([]claude.Sessio
 
 // ---- new
 
-func taskNew(env *Env, args []string) int {
-	fl := env.Flags("agent task new")
-	dir := fl.String("project", ".", "a folder in the project")
-	title := fl.String("title", "", "a short name; else the first words of the goal")
-	in := fl.String("worktree", "", "go on in this worktree instead of a new one")
-	after := fl.String("after", "", "a merged task that this one follows")
-	told := fl.String("told", "", "with --after: what the builder gets to know of it; else what that task's builder wrote")
-	plan := fl.Bool("plan", false, "a planner first; the builder starts once you approve its plan")
-	chat := fl.String("chat", "", "the chat it came from")
-	draft := fl.String("draft", "", "with --chat: what that chat wrote for it; else what it wrote last")
-	words, code, ok := parseMixed(fl, args)
-	if !ok {
-		return code
-	}
-	given := map[string]bool{}
-	fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	goal := strings.TrimSpace(strings.Join(words, " "))
-	if goal == "" || *after != "" && (*in != "" || given["project"]) || *after == "" && given["told"] || *chat == "" && given["draft"] {
-		return env.agentUsage("task new [--project DIR | --worktree DIR | --after TASK [--told TEXT]] [--chat CHAT [--draft TEXT]] [--title TITLE] [--plan] GOAL")
-	}
-	if err := env.ownerOnly(); err != nil {
-		return env.taskFail(ExitRefused, err)
-	}
-	unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "tasks.lock"))
-	if err != nil {
-		return env.taskFail(ExitLocked, err)
-	}
-	creating := true
-	defer func() {
-		if creating {
-			unlock()
-		}
-	}()
-	if *in != "" {
-		*dir = *in
-	}
-	if *after != "" {
-		old, err := env.tasks().Load(*after)
-		if err != nil {
-			return env.taskFail(ExitFailed, err)
-		}
-		env.refreshPR(&old)
-		if !old.Merged() {
-			return env.taskFail(ExitRefused, fmt.Errorf("%s is not merged, so a new task would not have its work; go on in that task", old.ID))
-		}
-		if !given["told"] {
-			*told = env.summary(old)
-		}
-		*dir, *told = old.Repo, strings.TrimSpace(strings.TrimSpace(*told)+"\n\n"+env.whereWork(old))
-	}
-	c, place, err := env.repoAt(*dir)
-	if err != nil {
-		return env.taskFail(ExitFailed, err)
-	}
-	if env.projectAt(c, place.Repo) < 0 {
-		return env.taskFail(ExitRefused, fmt.Errorf("add the project first: overdrive agent project add %s", agent.Short(place.Repo, env.Roots.Home)))
-	}
-	a := c.Resolve(place, env.Roots.Home)
-	if a.Account == "" {
-		return env.taskFail(ExitRefused, fmt.Errorf("no account for this project: %s", a.Why))
-	}
-	if c.ClaudeFolder(a.Account, env.Roots.Home) == "" {
-		return env.taskFail(ExitRefused, fmt.Errorf("the account %s has no Claude Code login", a.Account))
-	}
-
-	t := task.Task{Goal: goal, Title: strings.TrimSpace(*title), Created: time.Now().Truncate(time.Second), Repo: place.Repo, Account: a.Account, After: *after, Told: *told, Planning: *plan}
-	if *chat != "" {
-		// what the owner wants done does not depend on where it came from
-		if _, err := env.chats().Load(*chat); err != nil {
-			env.Out.Note("warning", "the task is not linked to its chat: %v", err)
-		} else {
-			t.Chat = *chat
-		}
-		if sig, _ := env.chats().Signal(*chat); !given["draft"] {
-			*draft = sig.Task
-		}
-	}
-	if t.Title == "" {
-		t.Title = firstWords(goal, 60)
-	}
-	git := func(args ...string) (string, error) {
-		out, err := env.cleanGit(append([]string{"-C", place.Repo}, args...)...)
-		return strings.TrimSpace(out), err
-	}
-	ref, err := env.taskBase(&t, git)
-	if err != nil {
-		return env.taskFail(ExitFailed, err)
-	}
-	store := env.tasks()
-	if *in != "" {
-		if err := env.adopt(c, &t, place, ref); err != nil {
-			return env.taskFail(ExitRefused, err)
-		}
-		t.ID = store.NewID(t.Title, func(string) bool { return false })
-		t.Step = task.StartBot
-	} else {
-		if err := env.newPlace(&t, ref); err != nil {
-			return env.taskFail(ExitFailed, err)
-		}
-	}
-	if env.Global.DryRun {
-		env.Out.Printf("would start %s on %s, in %s\n", t.ID, t.Account, agent.Short(t.Worktree, env.Roots.Home))
-		return env.Out.Finish(ExitOK, t)
-	}
-	if err := store.Save(t); err != nil {
-		return env.taskFail(ExitFailed, err)
-	}
-	if t.Chat != "" {
-		if err := env.chats().Start(t.Chat, task.Started{Task: t.ID, Draft: *draft}); err != nil {
-			env.Out.Note("warning", "the chat %s does not know of its task: %v", t.Chat, err)
-		}
-	}
-	done, err := store.Lock(t.ID)
-	if err != nil {
-		return env.taskFail(ExitFailed, err)
-	}
-	defer done()
-	// the setup may take minutes, which keeps no other task from starting
-	creating = false
-	unlock()
-	if env.Out.JSON() {
-		env.event("created", "%s", t.ID)
-	}
-	if *in != "" {
-		if err := env.checkTools(c, &t, false); err != nil {
-			return env.taskFail(ExitInterrupted, err)
-		}
-	}
-	return env.finishStart(c, &t)
-}
-
 // newPlace names a task, with a worktree and a branch of its own that start at ref.
 func (env *Env) newPlace(t *task.Task, ref string) error {
 	git := func(args ...string) (string, error) {
@@ -358,10 +226,6 @@ func (env *Env) adopt(c *agent.Config, t *task.Task, place agent.Place, ref stri
 // finishStart does the steps that are left. Each is saved before it is done, and safe to do again.
 func (env *Env) finishStart(c *agent.Config, t *task.Task) int {
 	o, store := env.Out, env.tasks()
-	who := "builder"
-	if t.Planning {
-		who = "planner"
-	}
 	steps := []struct {
 		step task.Step
 		say  string
@@ -370,7 +234,7 @@ func (env *Env) finishStart(c *agent.Config, t *task.Task) int {
 		{task.MakeWorktree, "making the worktree", func() error { return env.makeWorktree(t) }},
 		{task.CopyFiles, "copying the files it needs", func() error { return env.copyIncluded(t) }},
 		{task.Setup, "running the project's setup", func() error { return env.setupWorktree(c, t) }},
-		{task.StartBot, "starting the " + who, func() error { return env.startBuilder(c, t) }},
+		{task.StartBot, "starting the builder", func() error { return env.startBuilder(c, t) }},
 	}
 	again, drop := "overdrive agent task retry "+t.ID, "; to drop it: overdrive agent task discard "+t.ID
 	if t.Work { // its agent is there already
@@ -510,24 +374,13 @@ func lastLines(s string, n int) string {
 	return strings.Join(l[max(0, len(l)-n):], "\n")
 }
 
-// settingsFile is the one of the bot in the task's Session.
-func (env *Env) settingsFile(t *task.Task) string {
-	if t.Planning {
-		return env.tasks().PlannerSettings(t.ID)
-	}
-	return env.tasks().Settings(t.ID)
-}
-
-// writeSettings writes that file; without it a session silently does not start.
+// writeSettings writes the builder's; without the file a session silently does not start.
 func (env *Env) writeSettings(c *agent.Config, t *task.Task) error {
 	r, err := env.rules(c, t)
 	if err != nil {
 		return err
 	}
-	if t.Planning {
-		env.readOnly(&r, t.Repo, t.Worktree)
-	}
-	return writeRules(r, env.settingsFile(t))
+	return writeRules(r, env.tasks().Settings(t.ID))
 }
 
 func writeRules(r claude.Rules, file string) error {
@@ -563,13 +416,7 @@ func (env *Env) rules(c *agent.Config, t *task.Task) (claude.Rules, error) {
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func (env *Env) startBuilder(c *agent.Config, t *task.Task) error {
-	name, role := "overdrive "+t.ID, "builder"
-	if t.Planning {
-		name, role = name+" planner", "planner"
-		if err := noWayOut(t); err != nil {
-			return err
-		}
-	}
+	name := "overdrive " + t.ID
 	sessions, err := env.claudeSessions(c, t.Account)
 	if err != nil {
 		return fmt.Errorf("the Claude sessions could not be listed: %w", err)
@@ -581,7 +428,7 @@ func (env *Env) startBuilder(c *agent.Config, t *task.Task) error {
 			return nil
 		}
 	}
-	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), role)
+	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "builder")
 	if err != nil {
 		return err
 	}
@@ -598,11 +445,48 @@ func (env *Env) startBuilder(c *agent.Config, t *task.Task) error {
 	if err := env.tasks().Save(*t); err != nil {
 		return err
 	}
-	t.Session, err = env.launchBot(c, t, claude.Start{Name: name, Settings: env.settingsFile(t), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt, Alone: t.Planning})
+	t.Session, err = env.launchBot(c, t, claude.Start{Name: name, Settings: env.tasks().Settings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt})
 	if err == nil {
 		t.Heard = len(t.Changes) // they are in its prompt
 	}
 	return err
+}
+
+// approved is the plan as the builder and the reviewer are told it.
+func approved(t *task.Task) string {
+	var b strings.Builder
+	what := "the task"
+	if t.Plan != "" {
+		what = "the plan"
+		b.WriteString("\n\nThe owner approved this plan for it. Where the plan turns out to be wrong, the builder has to ask instead of building something else.\n\n" + t.Plan)
+	}
+	if len(t.Changes) > 0 {
+		fmt.Fprintf(&b, "\n\nThe owner changed %s since. This wins over what is above, and the newest over the older ones:\n", what)
+		for i, c := range t.Changes {
+			fmt.Fprintf(&b, "\n%d. %s\n", i+1, c)
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// whereWork says how a bot can look at a merged task's changes; its branch may be gone.
+func (env *Env) whereWork(t task.Task) string {
+	if t.Landed != "" {
+		return fmt.Sprintf("Its commits: git log --no-merges %[1]s^1..%[1]s. All it changed: git diff %[1]s^1 %[1]s", short(t.Landed))
+	}
+	s := "Its pull request: " + t.URL + " (gh pr view, gh pr diff)"
+	if tip, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
+		s += fmt.Sprintf(". Its commits: git log --no-merges --first-parent %s..%s", short(t.From), short(strings.TrimSpace(tip)))
+	}
+	return s
+}
+
+// earlier is for tasks from when one could follow another.
+func earlier(t *task.Task) string {
+	if t.Told == "" {
+		return ""
+	}
+	return "\n\nThis follows an earlier task, whose work is merged and already here. For background, not as something to do:\n\n" + t.Told
 }
 
 // launchBot starts a bot in the task's worktree and gives its session's id.
@@ -665,13 +549,9 @@ type taskView struct {
 	PRTitle string           `json:"pull_request_title,omitempty"`
 	PRText  string           `json:"pull_request_text,omitempty"`
 	Merging string           `json:"after_merging,omitempty"` // what the owner has to do then, says the builder
-	Draft   []task.Part      `json:"draft,omitempty"`         // the plan, until it is approved
-	DraftID string           `json:"draft_id,omitempty"`
-	OldPlan bool             `json:"old_plan,omitempty"` // Draft is not from the last message
-	Missing []string         `json:"missing,omitempty"`  // the parts it does not have
-	Untold  bool             `json:"untold"`             // the builder does not have the owner's last change
-	NoBot   bool             `json:"no_bot"`             // its chat is gone, also while State tells of a review
-	Suggest *task.Suggestion `json:"suggest,omitempty"`  // by the helper, until something else happened
+	Untold  bool             `json:"untold"`                  // the builder does not have the owner's last change
+	NoBot   bool             `json:"no_bot"`                  // its chat is gone, also while State tells of a review
+	Suggest *task.Suggestion `json:"suggest,omitempty"`       // by the helper, until something else happened
 	Review  *reviewView      `json:"review,omitempty"`
 	Running bool             `json:"running"` // a session at rest starts again when its chat is opened
 	// a work's open pull request, and what it does not have yet
@@ -706,17 +586,13 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 		}
 	}
 	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time, PRTitle: sig.Title, PRText: sig.Text, Merging: sig.Merging, Untold: t.Heard < len(t.Changes)}
-	if t.Planning {
-		v.Draft, v.DraftID, v.OldPlan, v.Missing = sig.Plan, draftID(sig.Plan), sig.OldPlan, missing(sig.Plan)
-		if v.State == task.Done {
-			v.State = task.PlanReady // it is told to say that
-		}
-		if v.State == task.PlanReady && (len(v.Draft) == 0 || v.OldPlan) {
-			v.State = task.Stopped
-		}
-	}
 	if t.Work && v.State == task.Gone {
 		v.State = task.Stopped // opening its chat brings it back
+	}
+	if t.Work && t.Merged() && t.Closed == "" {
+		if now := env.workTaskOf(t.Chat); now != nil && now.ID != t.ID {
+			v.State = task.Merged // its agent is busy with a newer one
+		}
 	}
 	v.NoBot = v.State == task.Gone
 	if h, _ := env.tasks().HelperSignal(t.ID); t.Closed == "" && h.Time.After(sig.Time) && (t.Review == nil || h.Time.After(t.Review.Started)) {
@@ -818,7 +694,6 @@ type taskDetail struct {
 	Unsent      int        `json:"unsent"`       // how many the open pull request does not have
 	Live        bool       `json:"live"`         // merging changes the desktop that is running
 	MainMoved   bool       `json:"main_moved"`
-	Summary     string     `json:"summary,omitempty"` // for a task that follows it
 }
 
 type taskFile struct {
@@ -834,9 +709,6 @@ func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
 	}
 	if out, err := env.cleanGit("-C", t.Worktree, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all"); err == nil {
 		d.Uncommitted = append(d.Uncommitted, lines(out)...)
-	}
-	if t.Merged() {
-		d.Summary = env.summary(t)
 	}
 	// where main was last merged in, so its own changes are not counted
 	d.Since = t.From
@@ -939,9 +811,7 @@ func taskShow(env *Env, args []string) int {
 	if d.Merging != "" {
 		o.Printf("\nafter merging: %s\n", d.Merging)
 	}
-	if t.Planning && len(d.Draft) > 0 {
-		o.Printf("\n%s\n%s\n", o.paint(cyan, map[bool]string{true: "earlier plan", false: "plan"}[d.OldPlan]), planText(d.Draft))
-	} else if t.Plan != "" {
+	if t.Plan != "" {
 		o.Printf("\n%s\n%s\n", o.paint(cyan, "approved plan"), t.Plan)
 	}
 	for i, c := range t.Changes {
@@ -1116,8 +986,6 @@ func resting(d taskDetail) (int, error) {
 	switch {
 	case d.Step != task.Ready:
 		return ExitRefused, errors.New("the task has not started yet")
-	case d.Planning:
-		return ExitRefused, errors.New("it is still being planned")
 	case d.State == task.Unknown:
 		return ExitRefused, errors.New("no word from Claude Code whether the builder is working")
 	case d.State == task.Working || d.State == task.Permission:
@@ -1299,7 +1167,7 @@ func taskPR(env *Env, args []string) int {
 
 // workRests refuses to take a task's folder away while the agent of its work is busy, which is not stopped for it.
 func (env *Env) workRests(c *agent.Config, t *task.Task) error {
-	if !t.Work || t.Step != task.Ready {
+	if !t.Work || t.Step != task.Ready || t.Merged() { // only what is safe to lose goes of a merged one
 		return nil
 	}
 	if s := env.view(c, *t, env.sessionsOf(c, []task.Task{*t})).State; s == task.Working || s == task.Permission || s == task.Unknown {
@@ -1387,34 +1255,45 @@ func taskFinish(env *Env, args []string) int {
 				return ExitInterrupted, errors.New("nothing changed")
 			}
 		}
-		if err := env.stopBot(c, t); err != nil {
+		if err := env.closeTask(c, t, *clean); err != nil {
 			return ExitFailed, err
 		}
 		if *clean {
-			if err := env.cleanTask(c, t); err != nil {
-				return ExitFailed, err
-			}
-		}
-		t.Closed = string(task.Finished)
-		if err := env.tasks().Save(*t); err != nil {
-			return ExitFailed, err
-		}
-		if t.Work {
-			env.workNews(t, "The owner put your task away. For more changes, make a new one.")
-			if ch, err := env.chats().Load(t.Chat); err != nil {
-				env.Out.Note("warning", "%v", err)
-			} else if err := env.putAway(c, ch); err != nil {
-				env.Out.Note("warning", "its chat stays in the list: %v", err)
-			}
-		}
-		if *clean {
-			env.forgetReviewers(c, t)
 			env.Out.Printf("%s is finished\n", t.ID)
 			return ExitOK, nil
 		}
 		env.Out.Printf("%s is finished; its worktree stays until you remove it: overdrive agent worktree list %s\n", t.ID, agent.Short(t.Repo, env.Roots.Home))
 		return ExitOK, nil
 	})
+}
+
+// closeTask puts a task away. The chat of a work goes on: only chat away ends that.
+func (env *Env) closeTask(c *agent.Config, t *task.Task, clean bool) error {
+	latest := env.workTaskOf(t.Chat)
+	if err := env.stopBot(c, t); err != nil {
+		return err
+	}
+	if clean {
+		if err := env.cleanTask(c, t); err != nil {
+			return err
+		}
+	}
+	t.Closed = string(task.Finished)
+	t.End()
+	if err := env.tasks().Save(*t); err != nil {
+		return err
+	}
+	if clean {
+		env.forgetReviewers(c, t)
+	}
+	if t.Work && latest != nil && latest.ID == t.ID {
+		what := "put your task away"
+		if clean {
+			what = "cleaned up your merged task: its folder and branch are gone"
+		}
+		env.workNews(t, "The owner "+what+". For more changes, make a new one.")
+	}
+	return nil
 }
 
 // stopWait is how long a stopped bot may take to leave its worktree. A variable for the tests.
@@ -1543,6 +1422,7 @@ func taskDiscard(env *Env, args []string) int {
 			}
 		}
 		t.Closed = string(task.Discarded)
+		t.End()
 		if err := env.tasks().Save(*t); err != nil {
 			return ExitFailed, err
 		}
@@ -1637,6 +1517,15 @@ func agentHook(env *Env, args []string) int {
 			return ExitFailed
 		}
 		return ExitOK
+	case len(args) == 1 && args[0] == "next":
+		// the session whose end called this still counts as busy for a moment
+		for range 6 {
+			time.Sleep(stopRest)
+			if left, err := env.nextWork(); err != nil || left == 0 {
+				break
+			}
+		}
+		return ExitOK
 	case len(args) == 2 && (args[0] == "chat" || args[0] == "work") && filepath.IsAbs(args[1]):
 		if err == nil && args[0] == "work" {
 			err = env.workHook(filepath.Clean(args[1]), in)
@@ -1649,5 +1538,5 @@ func agentHook(env *Env, args []string) int {
 		}
 		return ExitOK
 	}
-	return env.agentUsage("hook guard [DIR] | hook signal DIR [reviewer | helper] | hook chat DIR | hook work DIR | hook wake DIR (called by a bot's settings)")
+	return env.agentUsage("hook guard [DIR] | hook signal DIR [reviewer | helper] | hook chat DIR | hook work DIR | hook wake DIR | hook next (called by a bot's settings)")
 }
