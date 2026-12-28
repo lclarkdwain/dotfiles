@@ -30,6 +30,7 @@ Page {
     readonly property int unsent: state_ === "pull request" && loose.length === 0 ? detail?.unsent ?? 0 : 0
     // the project lets a task into its main branch without a pull request
     readonly property bool canMerge: canPropose && task.merge === true
+    readonly property bool mergeOff: canPropose && !canMerge && !!task.project
     readonly property var review: closed ? null : task?.review ?? null
     readonly property bool reviewed: state_ === "reviewed"
     readonly property var findings: review?.findings ?? []
@@ -71,7 +72,7 @@ Page {
     // findings ticked to go back, by their place in the list
     property var picked: []
     readonly property string round: (review?.commit ?? "") + (review?.since ?? "")
-    onRoundChanged: picked = []
+    onRoundChanged: picked = (review?.findings ?? []).map((f, i) => f.must ? i : -1).filter(i => i >= 0)
     readonly property string base: (task?.base ?? "").toUpperCase()
     // merged, so a new task has its work
     readonly property bool canFollow: !!detail?.summary && !!task?.project
@@ -129,7 +130,7 @@ Page {
             : root.task?.problem ? "" : "It was cut off before the builder started.",
         "wants a reviewer": "It would like a reviewer to look at this. Add one, or look at it yourself.",
         "in review": "A reviewer is looking at the work. It changes no files, and nothing can be merged until it is done.",
-        "reviewed": root.wantsFix ? "Tick what the builder should solve and send it back, or decide that it is fine as it is." : "The reviewer is done. What happens next is up to you.",
+        "reviewed": root.wantsFix ? "What must be fixed is ticked. Send it back, or decide that it is fine as it is." : "The reviewer is done. What happens next is up to you.",
         "merged": "Its work is in " + (root.task?.base ?? "") + ". Put the task away; its folder and branch can go with it.",
         "pull request": "Its pull request is open. The task stays until that is merged or closed." + (root.unsent > 0 ? " The builder committed more since." : ""),
         "pull request closed": "Its pull request was closed without merging.",
@@ -164,6 +165,12 @@ Page {
             wrapMode: Text.Wrap
             color: Theme.warn
             text: "The builder does not have your last change yet." + (root.canChange ? "" : " A new builder gets it.")
+        }
+        Txt {
+            visible: root.mergeOff && root.busy === ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: "This project takes pull requests. Its settings can also let a task go straight into " + (root.task?.base ?? "") + "."
         }
         Txt {
             visible: text !== ""
@@ -207,6 +214,7 @@ Page {
             Button { visible: root.chat !== null; text: "THE CHAT IT CAME FROM"; onClicked: Agents.page = "chat:" + root.chat.id }
             Button { visible: root.canMerge; text: "MERGE INTO " + root.base + "…"; primary: !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "merge" }
             Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge && !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "pr" }
+            Button { visible: root.mergeOff; text: "PROJECT SETTINGS"; onClicked: Agents.page = "project:" + root.task.project }
             Button { visible: root.canReview; text: root.review ? "REVIEW AGAIN…" : "+ ADD BOT…"; primary: root.state_ === "wants a reviewer"; onClicked: root.form = "bot" }
             Button { visible: root.unsent > 0; text: "PUSH " + root.many(root.unsent, "NEW COMMIT"); primary: true; onClicked: root.act("Pushing", ["pr", root.ident]) }
             Button { visible: root.canChange; text: "CHANGE THE " + root.what + "…"; onClicked: root.form = "change" }

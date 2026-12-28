@@ -188,6 +188,7 @@ Singleton {
                     root.said = ["Saved", ...root.notes(env, "warning")].join("\n");
                     root.next = changeP.then;
                     root.load();
+                    Tasks.load(false); // a task's page has its project's settings
                     return;
                 }
                 for (const l of text.split("\n")) {
