@@ -26,12 +26,23 @@ Singleton {
     property string after: ""
     property string told: ""
     property bool planFirst: false
+    // the chat that wrote the goal, and what it wrote; the goal may have been changed since
+    property string chatId: ""
+    property string chatDraft: ""
+    // also after a start, which empties the form
+    onGoalChanged: if (goal.trim() === "") chatId = ""
+    // the form is opened from elsewhere, where what is left in it may be about something else
+    function leaveChat(): void {
+        if (!goal.includes(chatDraft))
+            chatId = "";
+    }
     function follow(t: var): void {
         if (after !== t.id)
             told = details[t.id].summary;
         after = t.id;
         project = t.project;
         worktree = "";
+        leaveChat();
         Agents.page = "new";
     }
 
@@ -178,7 +189,7 @@ Singleton {
         action.createObject(root, { key: key, sends: ["send", "approve", "change"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "overdrive", "--json", "--yes", "agent", "task", ...args] }).running = true;
     }
     function start(): void {
-        run("new", "Starting", ["new", ...(after ? ["--after", after, "--told=" + told] : worktree ? ["--worktree", worktree] : ["--project", project]), ...(planFirst ? ["--plan"] : []), "--", goal]);
+        run("new", "Starting", ["new", ...(after ? ["--after", after, "--told=" + told] : worktree ? ["--worktree", worktree] : ["--project", project]), ...(planFirst ? ["--plan"] : []), ...(chatId ? ["--chat", chatId, "--draft=" + chatDraft] : []), "--", goal]);
     }
     function chat(id: string, reviewer = false): void {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "chat", "--mark", ...(reviewer ? ["--reviewer"] : []), id]);

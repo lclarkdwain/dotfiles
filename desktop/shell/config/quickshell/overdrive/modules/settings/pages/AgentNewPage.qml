@@ -9,6 +9,7 @@ Page {
     id: root
     readonly property var project: Agents.projects.find(p => p.path === Tasks.project) ?? null
     readonly property var earlier: Tasks.after ? Tasks.find(Tasks.after) : null
+    readonly property var chat: Tasks.chatId ? Chats.find(Tasks.chatId) : null
     readonly property string busy: Tasks.busy["new"] ?? ""
     readonly property bool ready: Tasks.goal.trim() !== "" && project !== null && project.account !== "" && busy === ""
 
@@ -40,6 +41,12 @@ Page {
             Component.onCompleted: text = Tasks.goal
             onTextChanged: Tasks.goal = text
             onAccepted: if (root.ready) Tasks.start()
+        }
+        Row {
+            visible: root.chat !== null
+            spacing: Tokens.s5
+            Txt { anchors.verticalCenter: parent.verticalCenter; text: "From the chat: " + Redact.mask(root.chat?.title ?? "") }
+            Button { text: "NOT FROM THAT CHAT"; onClicked: Tasks.chatId = "" }
         }
     }
 
