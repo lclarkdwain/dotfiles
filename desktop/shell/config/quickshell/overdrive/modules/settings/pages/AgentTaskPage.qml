@@ -1,4 +1,4 @@
-// One task: how its bots are doing, its plan, what the reviewer found, what changed, and the ways to finish it
+// One task: how its bots are doing, what the reviewer found, what changed, and the ways to finish it
 import QtQuick
 import qs.components
 import qs.services
@@ -49,7 +49,7 @@ Page {
     readonly property bool started: task !== null && !["starting", "not started"].includes(state_)
     readonly property bool talking: ["working", "in review", "needs permission", "starting", "can't tell"].includes(state_)
     readonly property bool hasPR: (task?.pull_request ?? 0) > 0 && state_ !== "pull request closed"
-    readonly property bool canPropose: started && !planning && !closed && !talking && state_ !== "question" && !hasPR && !task.untold && (detail?.pending ?? (detail?.commits.length ?? 0) > 0) && loose.length === 0
+    readonly property bool canPropose: started && !closed && !talking && state_ !== "question" && !hasPR && !task.untold && (detail?.pending ?? (detail?.commits.length ?? 0) > 0) && loose.length === 0
     // commits the open pull request does not have
     // a work sends them with its replies, from its own page
     readonly property int unsent: !work && state_ === "pull request" && loose.length === 0 ? detail?.unsent ?? 0 : 0
@@ -61,15 +61,8 @@ Page {
     readonly property bool reviewed: !work && state_ === "reviewed"
     readonly property var findings: review?.findings ?? []
     readonly property bool wantsFix: reviewed && findings.some(f => f.must)
-    readonly property bool canReview: started && !planning && !closed && !talking && state_ !== "question" && detail?.pending === true && loose.length === 0
+    readonly property bool canReview: started && !closed && !talking && state_ !== "question" && detail?.pending === true && loose.length === 0
         && !(reviewed && review.state === "done" && !review.stale)
-    // no builder yet
-    readonly property bool planning: !closed && task?.planning === true
-    readonly property bool oldPlan: task?.old_plan === true
-    readonly property var draft: planning && !talking && !(oldPlan && state_ === "question") ? task.draft ?? [] : []
-    // no planner is there to change it
-    readonly property bool alone: ["chat gone", "not started"].includes(state_)
-    readonly property bool canApprove: draft.length > 0 && (alone || state_ === "plan ready")
     // what is typed for its bot
     readonly property string typed: (Tasks.drafts[ident] ?? "").trim()
     // what the builder says has to be done then
@@ -91,7 +84,7 @@ Page {
     }
     // its chat is gone, also when a review is what the state tells of
     readonly property bool noBot: state_ === "chat gone" || state_ === "reviewed" && task.no_bot === true
-    readonly property bool canChange: started && !work && !planning && !closed && !task.no_bot && !["merged", "can't tell"].includes(state_)
+    readonly property bool canChange: started && !work && !closed && !task.no_bot && !["merged", "can't tell"].includes(state_)
     readonly property string what: task?.plan ? "PLAN" : "TASK"
     // findings ticked to go back, by their place in the list
     property var picked: []
@@ -141,13 +134,12 @@ Page {
 
     readonly property string meaning: ({
         "starting": "Its worktree is being made and set up. A big project takes a minute or more.",
-        "plan ready": root.planning ? "Read it below. Nothing is built until you approve it." : "",
-        "working": root.planning ? "It reads the project. If it has questions, it asks you first." : "You can watch it, or tell it something, in its chat.",
+        "working": "You can watch it, or tell it something, in its chat.",
         "needs permission": "It wants to do something and asks you first. Answer in its chat.",
-        "question": root.planning ? "It needs to know this before it can plan. Answer below, or in its chat." : "It cannot go on without an answer. Give it in its chat.",
-        "stopped": root.planning ? "It stopped without a plan that Overdrive can read. See what it says, and tell it to write the whole plan." : "It stopped without saying why. Its chat shows how far it got.",
+        "question": "It cannot go on without an answer. Give it in its chat.",
+        "stopped": "It stopped without saying why. Its chat shows how far it got.",
         "interrupted": "It was in the middle of something: the computer restarted, or it was stopped. Open its chat and tell it to go on.",
-        "chat gone": root.planning ? "Its chat was removed. You can approve the plan it left, if there is one, start a new planner, or build without a plan." : "Its chat was removed. The work is still here, and a new builder can go on with it.",
+        "chat gone": "Its chat was removed. The work is still here, and a new builder can go on with it.",
         "can't tell": "Claude Code did not say how it is doing.",
         "not started": root.task?.untrusted ? "Claude Code has to be let into this project once. Open it, answer its question and leave with /exit. New tasks then start by themselves."
             : root.task?.problem ? "" : root.work ? "It was cut off while it was set up." : "It was cut off before the builder started.",
@@ -216,24 +208,18 @@ Page {
             }
             Button {
                 visible: root.state_ === "not started" || root.noBot
-                text: root.noBot ? (root.planning ? "START A NEW PLANNER" : "START A NEW BUILDER") : "TRY AGAIN"
+                text: root.noBot ? ("START A NEW BUILDER") : "TRY AGAIN"
                 primary: !root.task?.untrusted && !root.reviewed
                 onClicked: root.act("Starting", ["retry", root.ident])
             }
             Button {
-                visible: root.planning && !root.task?.untrusted && ["not started", "chat gone", "stopped", "interrupted"].includes(root.state_)
-                text: "BUILD WITHOUT A PLAN"
-                enabled: root.alone || root.typed === ""
-                onClicked: root.act("Starting the builder", ["approve", root.ident, "--without-plan"])
-            }
-            Button {
                 visible: !root.closed && root.started && !root.noBot
                 text: root.review ? root.who.toUpperCase() + "'S CHAT" : "OPEN CHAT"
-                primary: root.task?.needs_you === true && !root.untold && !root.canPropose && !root.planning && root.state_ !== "merged"
+                primary: root.task?.needs_you === true && !root.untold && !root.canPropose && root.state_ !== "merged"
                 onClicked: Tasks.chat(root.ident)
             }
             Button { visible: root.canChange && root.task.untold === true; text: "SEND THE CHANGE AGAIN"; primary: true; onClicked: root.act("Sending it to the builder", ["change", root.ident, "--again"]) }
-            Button { visible: !root.closed && root.started && !root.planning; text: "ASK ABOUT THIS"; onClicked: Tasks.ask(root.ident) }
+            Button { visible: !root.closed && root.started; text: "ASK ABOUT THIS"; onClicked: Tasks.ask(root.ident) }
             Button { visible: root.chat !== null && !root.work; text: "THE CHAT IT CAME FROM"; onClicked: Agents.page = "chat:" + root.chat.id }
             Button { visible: root.canMerge; text: "MERGE INTO " + root.base + "…"; primary: !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "merge" }
             Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge && !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "pr" }
@@ -268,52 +254,6 @@ Page {
                 visible: who === "reviewer" ? root.canReview : who === "builder" && root.canChange || !!root.task?.project
                 text: who === "reviewer" ? "ADD A REVIEWER…" : who === "builder" && root.canChange ? "SEND IT TO THE BUILDER…" : "NEW WORK HERE"
                 onClicked: root.take()
-            }
-        }
-    }
-
-    // ---- the plan
-    SettingsSection {
-        visible: !root.inForm && root.planning && !root.talking && (root.draft.length > 0 || !root.alone)
-        title: root.draft.length === 0 ? "TELL THE PLANNER" : root.oldPlan ? "ITS EARLIER PLAN" : root.state_ === "question" ? "THE PLAN SO FAR" : "THE PLAN"
-        Txt {
-            visible: root.oldPlan && root.draft.length > 0
-            width: parent.width
-            wrapMode: Text.Wrap
-            color: Theme.warn
-            text: "The planner went on after it wrote this." + (root.alone ? "" : " Ask it for the whole plan again.")
-        }
-        Repeater {
-            model: root.draft
-            Item {
-                id: part
-                required property var modelData
-                width: parent.width
-                height: partText.height
-                Txt { role: "label"; y: Tokens.px(2); text: part.modelData.name }
-                Txt { id: partText; x: Tokens.px(90); width: parent.width - x; wrapMode: Text.Wrap; color: Theme.bright; text: Redact.mask(Tasks.plain(part.modelData.text)) }
-            }
-        }
-        Txt {
-            visible: root.draft.length > 0 && (root.task?.missing ?? []).length > 0 && root.state_ !== "question"
-            width: parent.width
-            wrapMode: Text.Wrap
-            color: Theme.warn
-            text: "The plan does not say: " + (root.task?.missing ?? []).join(", ") + "."
-        }
-        ToBot { visible: !root.alone; lines: root.state_ === "question" ? 4 : 2; hint: root.state_ === "question" ? "Your answers" : "A note for the planner, if you like" }
-        Flow {
-            visible: root.busy === ""
-            width: parent.width
-            topPadding: Tokens.s3
-            spacing: Tokens.s4
-            Button { visible: root.canApprove; text: "APPROVE AND BUILD"; primary: enabled; enabled: root.alone || root.typed === ""; onClicked: root.act("Starting the builder", ["approve", root.ident, "--shown=" + root.task.draft_id]) }
-            Button {
-                visible: !root.alone
-                text: root.state_ === "question" ? "SEND" : "SEND BACK"
-                primary: enabled
-                enabled: root.typed !== ""
-                onClicked: root.act("Sending it to the planner", ["send", root.ident, "--note=" + root.typed])
             }
         }
     }
@@ -393,7 +333,7 @@ Page {
 
     // ---- what changed
     SettingsSection {
-        visible: root.started && (!root.planning || root.files.length + root.loose.length > 0) && !root.inForm && root.detail !== null && !(root.closed && root.files.length === 0 && root.commits.length === 0)
+        visible: root.started && !root.inForm && root.detail !== null && !(root.closed && root.files.length === 0 && root.commits.length === 0)
         title: "CHANGES"
         headerRight: Row {
             spacing: Tokens.s5
@@ -411,7 +351,7 @@ Page {
             wrapMode: Text.Wrap
             color: Theme.warn
             text: "Not committed yet: " + Redact.mask(root.loose.slice(0, 5).map(l => l.slice(3)).join(", ")) + (root.loose.length > 5 ? " and " + (root.loose.length - 5) + " more" : "")
-                + (root.talking || root.planning ? "" : ". Ask the " + root.who + " to commit before a pull request.")
+                + (root.talking || ". Ask the " + root.who + " to commit before a pull request.")
         }
         Txt {
             visible: !!root.detail?.main_moved
