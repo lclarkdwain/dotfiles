@@ -395,6 +395,11 @@ Page {
             }
         }
         SettingRow {
+            label: "MERGE WITHOUT A PULL REQUEST"
+            description: root.project.merge ? "A finished task can go straight into the main branch. It still asks you first." : "Off: a finished task can only become a pull request."
+            Toggle { on: root.project.merge === true; onToggled: if (!Agents.changing) Agents.change(["project", "merge", root.path, on ? "off" : "on"], "", false) }
+        }
+        SettingRow {
             label: "BUILD FOLDERS"
             description: root.folders.length ? "A worktree may lose the ticked ones. Press one to change that." : "None. A worktree with ignored files of its own never counts as safe."
         }

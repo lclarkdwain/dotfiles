@@ -1,0 +1,153 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestTaskMergeAndUndo(t *testing.T) {
+	b := newTaskBox(t)
+	prev := stopWait
+	stopWait = 0
+	defer func() { stopWait = prev }()
+	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	at, remote := filepath.Join(b.sb, "home/company/.worktrees/api/one"), filepath.Join(b.sb, "remote.git")
+	put := func(dir, name, text string) {
+		t.Helper()
+		os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644)
+		b.git("-C", dir, "add", "-A")
+		b.git("-C", dir, "commit", "-qm", name)
+	}
+	tip := func() string { return b.git("-C", remote, "rev-parse", "main") }
+	same := func(why, want string) {
+		t.Helper()
+		if here := b.git("-C", b.api, "rev-parse", "main"); here != want || tip() != want {
+			t.Fatalf("%s: main is %s here and %s on the remote, want %s", why, here, tip(), want)
+		}
+		if out := b.git("-C", b.api, "status", "--porcelain"); out != "" {
+			t.Fatalf("%s: the main folder is not clean: %s", why, out)
+		}
+	}
+	has := func(name string) bool {
+		_, err := os.Stat(filepath.Join(b.api, name))
+		return err == nil
+	}
+	put(at, "one", "1\n")
+	b.signal("one", "Did it.\n\nPULL REQUEST: feat: one\nText.\n\nSTATUS: done")
+	start := tip()
+
+	b.do(ExitRefused, "task", "merge", "one", "--yes") // the project takes pull requests
+	b.do(ExitOK, "project", "merge", b.api, "on")
+	b.do(ExitRefused, "task", "merge", "one") // nobody to ask
+	b.do(ExitOK, "task", "merge", "one", "--dry-run")
+	b.do(ExitRefused, "task", "undo", "one", "--yes")
+	same("before a yes", start)
+
+	// the user's own work in the main folder
+	b.write("README", "half")
+	b.git("-C", b.api, "add", "README")
+	if out := b.do(ExitRefused, "task", "merge", "one", "--yes"); !strings.Contains(out, "not committed") {
+		t.Error(out)
+	}
+	b.git("-C", b.api, "commit", "-qm", "mine")
+	if out := b.do(ExitRefused, "task", "merge", "one", "--yes"); !strings.Contains(out, "not on the remote (1)") {
+		t.Error(out)
+	}
+	b.git("-C", b.api, "push", "-q", "origin", "main")
+	start = tip()
+
+	// a check of the project's own refuses the push
+	hook := filepath.Join(b.api, ".git/hooks/pre-push")
+	os.MkdirAll(filepath.Dir(hook), 0o755)
+	os.WriteFile(hook, []byte("#!/bin/sh\nls; echo tests fail; exit 1\n"), 0o755)
+	if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); !strings.Contains(out, "tests fail") || !strings.Contains(out, "README\n") || !strings.Contains(out, "\none\n") {
+		t.Error("the check did not see both works, or did not say why: " + out)
+	}
+	same("a failed check", start)
+	os.Remove(hook)
+
+	b.do(ExitOK, "task", "merge", "one", "--yes")
+	same("merged", tip())
+	if tip() == start || !has("one") || b.state("one") != "merged" {
+		t.Fatal("not merged")
+	}
+	if out := b.do(ExitOK, "task", "show", "one"); !strings.Contains(out, " one\n") {
+		t.Error("what went in is not shown: " + out)
+	}
+	b.do(ExitRefused, "task", "merge", "one", "--yes") // nothing new
+
+	// main goes on, then the task is taken out, mended and merged again
+	put(b.api, "later", "x")
+	b.git("-C", b.api, "push", "-q", "origin", "main")
+	b.do(ExitOK, "task", "undo", "one", "--yes")
+	same("undone", tip())
+	if has("one") || !has("later") || b.state("one") != "done" {
+		t.Error("undo took out the wrong work")
+	}
+	if s := b.git("-C", b.api, "log", "-1", "--format=%s"); s != "revert: feat: one" {
+		t.Error(s)
+	}
+	if out := b.git("-C", at, "diff", "--name-only", "main", "HEAD"); out != "one" {
+		t.Error("the work is not back on its branch: " + out)
+	}
+	put(at, "one", "2\n")
+	b.do(ExitOK, "task", "merge", "one", "--yes")
+	if got, _ := os.ReadFile(filepath.Join(b.api, "one")); string(got) != "2\n" {
+		t.Errorf("merged again: %q", got)
+	}
+
+	// later work on the same lines
+	good := b.git("-C", b.api, "rev-parse", "main")
+	put(b.api, "one", "3\n")
+	b.git("-C", b.api, "push", "-q", "origin", "main")
+	before := tip()
+	if out := b.do(ExitFailed, "task", "undo", "one", "--yes"); !strings.Contains(out, "same lines in one") {
+		t.Error(out)
+	}
+	put(at, "one", "4\n")
+	if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); !strings.Contains(out, "same lines in one") {
+		t.Error(out)
+	}
+	if out := b.git("-C", at, "status", "--porcelain"); out != "" {
+		t.Error("the failed merge stayed in the worktree: " + out)
+	}
+	same("conflicts", before)
+
+	// put away with everything, and undone after that
+	b.git("-C", at, "reset", "-q", "--hard", good)
+	b.git("-C", b.api, "revert", "--no-edit", "HEAD")
+	b.git("-C", b.api, "push", "-q", "origin", "main")
+	b.do(ExitOK, "task", "finish", "one", "--clean", "--yes")
+	if _, err := os.Stat(at); err == nil || b.git("-C", b.api, "branch", "--list", "task/one") != "" {
+		t.Error("not cleaned up")
+	}
+	b.do(ExitOK, "task", "undo", "one", "--yes")
+	same("undone after it was put away", tip())
+	if has("one") || b.state("one") != "finished" {
+		t.Error("not undone")
+	}
+}
+
+// without a remote, and with the main folder on another branch
+func TestTaskMergeLocal(t *testing.T) {
+	b := newTaskBox(t)
+	b.do(ExitOK, "project", "merge", b.api, "on")
+	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
+	os.WriteFile(filepath.Join(at, "one"), nil, 0o644)
+	b.git("-C", at, "add", "-A")
+	b.git("-C", at, "commit", "-qm", "one")
+	b.signal("one", "STATUS: done")
+	b.git("-C", b.api, "remote", "remove", "origin")
+	b.git("-C", b.api, "checkout", "-q", "-b", "other")
+	b.do(ExitOK, "task", "merge", "one", "--yes")
+	if b.git("-C", b.api, "ls-tree", "--name-only", "main", "one") != "one" || b.git("-C", b.api, "symbolic-ref", "--short", "HEAD") != "other" {
+		t.Error("main did not move, or the main folder did")
+	}
+	b.do(ExitOK, "task", "undo", "one", "--yes")
+	if b.git("-C", b.api, "ls-tree", "--name-only", "main", "one") != "" {
+		t.Error("not undone")
+	}
+}

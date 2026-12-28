@@ -178,6 +178,11 @@ func TestTaskToPullRequest(t *testing.T) {
 	if out := squash("worktree", "list", b.api); !strings.Contains(out, "thetaskfix-itisopeninit") {
 		t.Error("an open task's worktree is not kept: " + out)
 	}
+	b.signal("fix-it", "Blue or red?\n\nSTATUS: question")
+	if out := b.do(ExitRefused, "task", "pr", "fix-it", "--yes"); !strings.Contains(out, "has a question") {
+		t.Error(out)
+	}
+	b.signal("fix-it", "I fixed it.\n\nSTATUS: done")
 	b.calls()
 	b.do(ExitRefused, "task", "pr", "fix-it") // nobody to ask
 	b.do(ExitOK, "task", "pr", "fix-it", "--dry-run")

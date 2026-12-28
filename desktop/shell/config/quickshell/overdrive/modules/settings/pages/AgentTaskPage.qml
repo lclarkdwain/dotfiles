@@ -16,14 +16,17 @@ Page {
     readonly property string busy: Tasks.busy[ident] ?? ""
     readonly property var files: detail?.files ?? []
     readonly property var loose: closed ? [] : detail?.uncommitted ?? []
-    // what the forms below ask: "pr", "finish", "discard"
+    // what the forms below ask: "pr", "merge", "undo", "finish", "discard"
     property string form: ""
 
     readonly property bool cleanable: form === "finish" && state_ === "merged" && !task.adopted
     readonly property bool started: task !== null && !["starting", "not started"].includes(state_)
     readonly property bool talking: ["working", "needs permission", "starting", "can't tell"].includes(state_)
     readonly property bool hasPR: (task?.pull_request ?? 0) > 0 && state_ !== "pull request closed"
-    readonly property bool canPropose: started && !closed && !talking && !hasPR && (detail?.commits.length ?? 0) > 0 && loose.length === 0
+    readonly property bool canPropose: started && !closed && !talking && state_ !== "question" && !hasPR && (detail?.pending ?? (detail?.commits.length ?? 0) > 0) && loose.length === 0
+    // the project lets a task into its main branch without a pull request
+    readonly property bool canMerge: canPropose && task.merge === true
+    readonly property string base: (task?.base ?? "").toUpperCase()
 
     loading: busy !== "" || detail === null
     toast: Tasks.ended[ident]?.text ?? Tasks.error
@@ -63,10 +66,10 @@ Page {
         "not started": root.task?.untrusted ? "Claude Code has to be let into this project once. Open it, answer its question and leave with /exit. New tasks then start by themselves."
             : root.task?.problem ? "" : "It was cut off before the builder started.",
         "wants a reviewer": "It would like somebody to look at this. Bots cannot do that yet, so it is up to you.",
-        "merged": "Its pull request is merged. Put the task away; its folder and branch can go with it.",
+        "merged": "Its work is in " + (root.task?.base ?? "") + ". Put the task away; its folder and branch can go with it.",
         "pull request": "Its pull request is open. The task stays until that is merged or closed.",
         "pull request closed": "Its pull request was closed without merging.",
-        "finished": "You put it away.", "discarded": "You discarded it. Anything it had done is on its branch."
+        "finished": root.task?.undo_commit ? "You put it away, and took its work out of " + root.task.base + " again." : "You put it away.", "discarded": "You discarded it. Anything it had done is on its branch."
     })[state_] ?? ""
 
     // ---- the builder
@@ -93,7 +96,7 @@ Page {
         }
 
         Flow {
-            visible: !root.closed && root.busy === ""
+            visible: root.busy === "" && (!root.closed || !!root.task?.merge_commit)
             width: parent.width
             topPadding: Tokens.s3
             spacing: Tokens.s4
@@ -110,20 +113,22 @@ Page {
                 onClicked: root.act("Starting", ["retry", root.ident])
             }
             Button {
-                visible: root.started && root.state_ !== "chat gone"
+                visible: !root.closed && root.started && root.state_ !== "chat gone"
                 text: "OPEN CHAT"
                 primary: root.task?.needs_you === true && !root.canPropose && root.state_ !== "merged"
                 onClicked: Tasks.chat(root.ident)
             }
-            Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: true; onClicked: root.form = "pr" }
-            Button { visible: !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request"; onClicked: Qt.openUrlExternally(root.task.url) }
+            Button { visible: root.canMerge; text: "MERGE INTO " + root.base + "…"; primary: true; onClicked: root.form = "merge" }
+            Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge; onClicked: root.form = "pr" }
+            Button { visible: !root.closed && !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request"; onClicked: Qt.openUrlExternally(root.task.url) }
             Button {
-                visible: root.started && root.state_ !== "working"
+                visible: !root.closed && root.started && root.state_ !== "working"
                 text: "PUT AWAY…"
-                primary: root.state_ === "merged"
+                primary: root.state_ === "merged" && !root.canPropose
                 onClicked: root.form = "finish"
             }
-            Button { visible: root.state_ !== "starting"; text: "DISCARD…"; danger: true; enabled: root.detail !== null; onClicked: root.form = "discard" }
+            Button { visible: !!root.task?.merge_commit; text: "UNDO THE MERGE…"; danger: true; onClicked: root.form = "undo" }
+            Button { visible: !root.closed && root.state_ !== "starting"; text: "DISCARD…"; danger: true; enabled: root.detail !== null; onClicked: root.form = "discard" }
         }
     }
 
@@ -214,6 +219,52 @@ Page {
     }
 
     SettingsSection {
+        visible: root.form === "merge" || root.form === "undo"
+        sign: root.form === "undo" ? Theme.head : Theme.accent
+        title: root.form === "undo" ? "TAKE IT OUT OF " + root.base + " AGAIN?" : "MERGE INTO " + root.base + "?"
+        Txt {
+            visible: root.form === "merge"
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: Theme.bright
+            text: Redact.mask(root.task?.pull_request_title || root.task?.title || "")
+        }
+        Repeater {
+            model: root.form === "merge" ? [
+                root.many(root.detail?.commits.length ?? 0, "commit").toLowerCase() + ", " + root.many(root.files.length, "file").toLowerCase(),
+                "The newest " + root.task.base + " is brought into its branch first. If they clash, nothing is merged",
+                "The checks this project runs before a push, if it has any, run on both together",
+                "Then " + root.task.base + " changes, here and on the remote"
+            ] : root.form === "undo" ? [
+                "A new commit reverses the work, here and on the remote. Nothing is erased",
+                "If later work changed the same lines, nothing is undone",
+                ...(root.closed ? [] : ["The work stays on the branch, so the builder can mend it"])
+            ] : []
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+        }
+        Txt {
+            visible: root.detail?.live === true
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: Theme.warn
+            text: "This is the desktop you are using. It changes right away."
+        }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button {
+                visible: root.form === "merge"
+                text: "MERGE"
+                primary: true
+                enabled: root.canMerge
+                onClicked: root.act("Merging", ["merge", root.ident])
+            }
+            Button { text: "GO BACK"; primary: root.form === "undo"; onClicked: root.form = "" }
+            Button { visible: root.form === "undo"; text: "UNDO THE MERGE"; danger: true; onClicked: root.act("Undoing it", ["undo", root.ident]) }
+        }
+    }
+
+    SettingsSection {
         visible: root.form === "finish" || root.form === "discard"
         sign: Theme.head
         title: root.form === "discard" ? "DISCARD THIS TASK?" : "PUT IT AWAY?"
@@ -222,7 +273,7 @@ Page {
                 "Its builder is stopped",
                 ...(root.cleanable ? ["Its folder goes, unless something in it would be lost", "The branch " + root.task.branch + " goes, here and on the remote. Its work is merged"]
                     : root.form === "finish" && root.state_ === "merged" ? ["The worktree was there before the task, so it stays, with its branch"]
-                    : root.form === "finish" ? ["Its work is not merged by a pull request", "The worktree and the branch stay"]
+                    : root.form === "finish" ? ["Its work is not merged", "The worktree and the branch stay"]
                     : root.task.adopted ? ["The worktree was there before the task, so it stays as it is"]
                     : [
                         "The folder goes, with everything git ignores in it",
