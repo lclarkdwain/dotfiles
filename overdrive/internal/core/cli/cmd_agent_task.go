@@ -18,6 +18,7 @@ import (
 	"overdrive/internal/core/agent"
 	"overdrive/internal/core/claude"
 	"overdrive/internal/core/fsops"
+	"overdrive/internal/core/manifest"
 	"overdrive/internal/core/run"
 	"overdrive/internal/core/ssh"
 	"overdrive/internal/core/task"
@@ -26,14 +27,14 @@ import (
 
 func agentTask(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
-		"new": taskNew, "list": taskList, "show": taskShow, "chat": taskChat, "retry": taskRetry, "pr": taskPR, "finish": taskFinish, "discard": taskDiscard,
+		"new": taskNew, "list": taskList, "show": taskShow, "chat": taskChat, "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "finish": taskFinish, "discard": taskDiscard,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent task", args, "new", "list", "show", "chat", "retry", "pr", "finish", "discard")
+	return UnknownSub(env, "agent task", args, "new", "list", "show", "chat", "retry", "pr", "merge", "undo", "finish", "discard")
 }
 
 func (env *Env) tasks() task.Store {
@@ -66,7 +67,7 @@ func (env *Env) changeTask(args []string, usage string, change func(t *task.Task
 		return code
 	}
 	defer unlock()
-	if t.Closed != "" {
+	if t.Closed != "" && !strings.HasPrefix(usage, "task undo") {
 		return env.taskFail(ExitRefused, fmt.Errorf("the task %s is %s", t.ID, t.Closed))
 	}
 	if code, err := change(&t); err != nil {
@@ -541,6 +542,7 @@ func taskRetry(env *Env, args []string) int {
 type taskView struct {
 	task.Task
 	State    task.State `json:"state"`
+	Merge    bool       `json:"merge"`   // it may go into Base without a pull request
 	Project  string     `json:"project"` // as the accounts file spells its folder
 	NeedsYou bool       `json:"needs_you"`
 	Message  string     `json:"message,omitempty"` // the bot's last one
@@ -580,7 +582,7 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 		}
 	}
 	if i := env.projectAt(c, t.Repo); i >= 0 {
-		v.Project = c.Projects[i].Path
+		v.Project, v.Merge = c.Projects[i].Path, c.Projects[i].Merge
 	}
 	v.NeedsYou = v.State.NeedsYou()
 	v.Running = slices.ContainsFunc(s, func(s claude.Session) bool { return s.ID == t.Session && s.PID > 0 })
@@ -643,6 +645,8 @@ type taskDetail struct {
 	Commits     []string   `json:"commits"`      // its own, newest first
 	Files       []taskFile `json:"files"`        // what they change
 	Since       string     `json:"since_commit"` // the commit they are compared with
+	Pending     bool       `json:"pending"`      // some of them are not in Base
+	Live        bool       `json:"live"`         // merging changes the desktop that is running
 	MainMoved   bool       `json:"main_moved"`
 }
 
@@ -667,6 +671,15 @@ func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
 			d.Since = strings.TrimSpace(at)
 			break
 		}
+	}
+	if n, err := env.cleanGit("-C", t.Repo, "rev-list", "--count", d.Since+"..refs/heads/"+t.Branch, "--"); err == nil {
+		d.Pending = strings.TrimSpace(n) != "0"
+	}
+	if t.Landed != "" && !d.Pending {
+		d.Since = t.Landed + "^1" // still show what went in
+	}
+	if h, err := manifest.LoadHost(env.hostPath()); err == nil && h.Checkout != "" {
+		d.Live = agent.Real(agent.Expand(h.Checkout, env.Roots.Home)) == t.Repo
 	}
 	if out, err := env.cleanGit("-C", t.Repo, "log", "--no-merges", "--format=%h %s", d.Since+"..refs/heads/"+t.Branch, "--"); err == nil {
 		d.Commits = append(d.Commits, lines(out)...)
@@ -860,6 +873,25 @@ func (env *Env) refreshPR(t *task.Task) {
 	}
 }
 
+// unready says why a task's work cannot go to its main branch yet, by either way.
+func unready(d taskDetail) (int, error) {
+	switch {
+	case d.PR > 0 && d.PRState != "closed":
+		return ExitRefused, fmt.Errorf("it already has a pull request: %s", d.URL)
+	case d.Step != task.Ready:
+		return ExitRefused, errors.New("the task has not started yet")
+	case d.State == task.Working || d.State == task.Permission:
+		return ExitRefused, errors.New("the builder is still working")
+	case d.State == task.Question:
+		return ExitRefused, errors.New("the builder has a question; answer it in its chat first")
+	case len(d.Uncommitted) > 0:
+		return ExitRefused, fmt.Errorf("not everything is committed (%s); ask the builder to commit: %s", count(len(d.Uncommitted), "file"), strings.Join(d.Uncommitted[:min(3, len(d.Uncommitted))], ", "))
+	case !d.Pending:
+		return ExitRefused, errors.New("nothing was committed that is not merged yet")
+	}
+	return ExitOK, nil
+}
+
 var urlNumber = regexp.MustCompile(`https?://\S+/pull/([0-9]+)`)
 
 func taskPR(env *Env, args []string) int {
@@ -875,21 +907,9 @@ func taskPR(env *Env, args []string) int {
 		if err != nil {
 			return ExitFailed, err
 		}
-		if t.PR > 0 && t.PRState != "closed" {
-			return ExitRefused, fmt.Errorf("it already has a pull request: %s", t.URL)
-		}
 		d := env.detail(c, *t)
-		switch {
-		case t.Step != task.Ready:
-			return ExitRefused, errors.New("the task has not started yet")
-		case d.State == task.Working || d.State == task.Permission:
-			return ExitRefused, errors.New("the builder is still working")
-		case d.State == task.Question:
-			return ExitRefused, errors.New("the builder has a question; answer it in its chat first")
-		case len(d.Uncommitted) > 0:
-			return ExitRefused, fmt.Errorf("not everything is committed (%s); ask the builder to commit: %s", count(len(d.Uncommitted), "file"), strings.Join(d.Uncommitted[:min(3, len(d.Uncommitted))], ", "))
-		case len(d.Commits) == 0:
-			return ExitRefused, errors.New("nothing was committed, so there is nothing to propose")
+		if code, err := unready(d); err != nil {
+			return code, err
 		}
 		if d.MainMoved {
 			env.Out.Note("warning", "%s has commits here that are not on the remote and were not there when this task started; check that they are yours", t.Base)
@@ -978,8 +998,8 @@ func taskFinish(env *Env, args []string) int {
 		env.refreshPR(t)
 		folder := agent.Short(t.Worktree, env.Roots.Home)
 		switch {
-		case *clean && t.PRState != "merged":
-			return ExitRefused, errors.New("its work is not merged by a pull request, so its worktree and branch stay; leave out --clean")
+		case *clean && !t.Merged():
+			return ExitRefused, errors.New("its work is not merged, so its worktree and branch stay; leave out --clean")
 		case *clean && t.Adopted:
 			return ExitRefused, errors.New("its worktree was there before the task, so it stays; leave out --clean")
 		case env.Global.DryRun && *clean:
@@ -994,8 +1014,8 @@ func taskFinish(env *Env, args []string) int {
 			} else if !ok {
 				return ExitInterrupted, errors.New("nothing changed")
 			}
-		case t.PRState != "merged":
-			if ok, err := env.askYes("finish", "Its work is not merged by a pull request. Put it away all the same? The worktree and branch stay.", false); err != nil {
+		case !t.Merged():
+			if ok, err := env.askYes("finish", "Its work is not merged. Put it away all the same? The worktree and branch stay.", false); err != nil {
 				return ExitRefused, err
 			} else if !ok {
 				return ExitInterrupted, errors.New("nothing changed")
@@ -1063,14 +1083,19 @@ func (env *Env) cleanTask(c *agent.Config, t *task.Task) error {
 		if err := worktree.Remove(place.Repo, tree, o); err != nil {
 			return fmt.Errorf("the task stays open, as its folder could not be removed: %w", err)
 		}
-	} else if merged, err := env.mergedPRs(place, t.Base, []string{head}); err != nil || merged[head] == 0 {
-		return fmt.Errorf("the branch %s has work that its pull request did not merge; leave out --clean", t.Branch)
+	} else if _, notIn := env.cleanGit("-C", t.Repo, "merge-base", "--is-ancestor", head, cmp.Or(t.Landed, "refs/heads/"+t.Base)); notIn != nil {
+		if merged, err := env.mergedPRs(place, t.Base, []string{head}); err != nil || merged[head] == 0 {
+			return fmt.Errorf("the branch %s has work that is not merged; leave out --clean", t.Branch)
+		}
 	}
 
 	// what is left is only a name for merged work, so the task is finished without it too
 	ref := "refs/heads/" + t.Branch
 	if _, err := env.cleanGit("-C", t.Repo, "branch", "--quiet", "-D", "--", t.Branch); err != nil {
 		env.Out.Note("warning", "the branch %s stays here: %v", t.Branch, err)
+	}
+	if !env.hasOrigin(t) {
+		return nil
 	}
 	there, err := env.cleanGit("-C", t.Repo, "ls-remote", "origin", ref)
 	at, _, _ := strings.Cut(there, "\t")

@@ -20,9 +20,9 @@ Singleton {
     readonly property alias loading: listP.running
     readonly property var accounts: config ? Object.keys(config.accounts || {}).sort() : []
     readonly property var folders: config?.folders ?? []
-    // [{ path, name, account, disposable }]
+    // [{ path, name, account, disposable, merge }]
     readonly property var projects: (config?.projects ?? []).map(p => ({
-        path: p.path, name: p.path.split("/").pop(), account: (config.uses || {})[p.path] || p.account || "", disposable: p.disposable || []
+        path: p.path, name: p.path.split("/").pop(), account: (config.uses || {})[p.path] || p.account || "", disposable: p.disposable || [], merge: p.merge === true
     }))
 
     function taskPage(t: var): var {

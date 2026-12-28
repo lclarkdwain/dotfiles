@@ -728,6 +728,17 @@ func agentProject(env *Env, args []string) int {
 			}
 			return "a new worktree of " + c.Projects[i].Path + " starts with: " + c.Projects[i].Setup, nil
 		})
+	case len(words) == 3 && words[0] == "merge" && (words[2] == "on" || words[2] == "off") && *account == "":
+		return env.changeAgents(func(c *agent.Config) (string, error) {
+			i := slices.IndexFunc(c.Projects, func(p agent.Project) bool { return env.samePath(p.Path, words[1]) })
+			if i < 0 {
+				return "", fmt.Errorf("no project %s", words[1])
+			}
+			if c.Projects[i].Merge = words[2] == "on"; c.Projects[i].Merge {
+				return "tasks of " + c.Projects[i].Path + " may go into its main branch without a pull request", nil
+			}
+			return "tasks of " + c.Projects[i].Path + " need a pull request", nil
+		})
 	case len(words) == 2 && words[0] == "remove" && *account == "":
 		return env.changeAgents(func(c *agent.Config) (string, error) {
 			i := slices.IndexFunc(c.Projects, func(p agent.Project) bool { return env.samePath(p.Path, words[1]) })
@@ -739,7 +750,7 @@ func agentProject(env *Env, args []string) int {
 			return fmt.Sprintf("forgot the project %s; its files stay, and it follows its folder again", gone.Path), nil
 		})
 	}
-	return env.agentUsage("project add DIR [--account NAME] | project setup DIR COMMAND | project remove DIR")
+	return env.agentUsage("project add DIR [--account NAME] | project setup DIR COMMAND | project merge DIR on|off | project remove DIR")
 }
 
 // agentSettings names the Claude Code settings file every account gets on top of its own.

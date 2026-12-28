@@ -54,8 +54,13 @@ type Task struct {
 	PR      int    `toml:"pull_request,omitempty" json:"pull_request,omitempty"`
 	URL     string `toml:"url,omitempty" json:"url,omitempty"`
 	PRState string `toml:"pull_request_state,omitempty" json:"pull_request_state,omitempty"` // open, merged, closed
+	Landed  string `toml:"merge_commit,omitempty" json:"merge_commit,omitempty"`             // it went into Base without a pull request
+	Undone  string `toml:"undo_commit,omitempty" json:"undo_commit,omitempty"`               // took Landed's work out again
 	Closed  string `toml:"closed,omitempty" json:"closed,omitempty"`                         // finished, discarded
 }
+
+// Merged reports whether the work reached the branch it is for.
+func (t Task) Merged() bool { return t.PRState == "merged" || t.Landed != "" }
 
 // Signal is the last thing the bot's hooks said.
 type Signal struct {
@@ -272,6 +277,9 @@ func (t Task) Now(sig Signal, signalled bool, sessions []claude.Session) State {
 	}
 	s := t.session(sig, signalled, sessions)
 	// the pull request is what counts, unless somebody is still talking to the bot
+	if t.Landed != "" && !slices.Contains([]State{Working, Permission, Question}, s) {
+		return Merged
+	}
 	if t.PR > 0 && !slices.Contains([]State{Working, Permission, Question}, s) {
 		return map[string]State{"merged": Merged, "closed": Declined}[t.PRState].or(PullRequest)
 	}
