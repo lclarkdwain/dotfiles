@@ -1279,6 +1279,7 @@ func (env *Env) closeTask(c *agent.Config, t *task.Task, clean bool) error {
 		}
 	}
 	t.Closed = string(task.Finished)
+	t.End()
 	if err := env.tasks().Save(*t); err != nil {
 		return err
 	}
@@ -1421,6 +1422,7 @@ func taskDiscard(env *Env, args []string) int {
 			}
 		}
 		t.Closed = string(task.Discarded)
+		t.End()
 		if err := env.tasks().Save(*t); err != nil {
 			return ExitFailed, err
 		}

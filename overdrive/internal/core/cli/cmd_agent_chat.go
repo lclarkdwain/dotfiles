@@ -427,7 +427,7 @@ func (env *Env) stopUnasked(c *agent.Config, account string, sessions []claude.S
 // nothingLeft is what an agent says when the owner has nothing to do after merging.
 var nothingLeft = regexp.MustCompile(`(?i)^\s*(nothing\W*)?$`)
 
-// chatAway ends a chat for now. A work goes with all its tasks; opening the chat goes on with it.
+// chatAway ends a chat for now. What a work has not merged yet stays as it is, for when its chat is opened again.
 func chatAway(env *Env, args []string) int {
 	fl := env.Flags("agent chat away")
 	clean := fl.Bool("clean", false, "for a work: also remove the worktrees and branches of its merged tasks")
@@ -453,31 +453,31 @@ func chatAway(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
-	if open := env.openTasks(ch); len(open) > 0 {
-		if env.Global.DryRun {
-			return env.Out.Finish(ExitOK, nil)
-		}
-		for _, t := range open {
-			if !t.Merged() {
-				env.Out.Note("warning", "%s is not merged; its worktree and branch stay", t.Title)
-			}
-		}
-		if ok, err := env.askYes("away", "Put the work away with its tasks ("+strconv.Itoa(len(open))+")?", false); err != nil {
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	open := env.openTasks(ch)
+	if *clean && len(open) > 0 {
+		if ok, err := env.askYes("clean", "Put it away, and remove the worktrees and branches of its merged tasks, here and on the remote?", false); err != nil {
 			return env.taskFail(ExitRefused, err)
 		} else if !ok {
 			return env.taskFail(ExitInterrupted, errors.New("nothing changed"))
 		}
-		for _, o := range open {
-			t, unlock, code := env.lockTask(o.ID)
-			if unlock == nil {
-				return code
-			}
-			env.refreshPR(&t)
-			err := env.closeTask(c, &t, *clean && t.Merged() && !t.Adopted)
-			unlock()
-			if err != nil {
-				return env.taskFail(ExitFailed, fmt.Errorf("%s: %w", t.Title, err))
-			}
+	}
+	for _, o := range open {
+		t, unlock, code := env.lockTask(o.ID)
+		if unlock == nil {
+			return code
+		}
+		env.refreshPR(&t)
+		if *clean && t.Merged() && !t.Adopted {
+			err = env.closeTask(c, &t, true)
+		} else {
+			err = env.stopBot(c, &t) // it is there again when the chat is opened
+		}
+		unlock()
+		if err != nil {
+			return env.taskFail(ExitFailed, fmt.Errorf("%s: %w", t.Title, err))
 		}
 	}
 	if err := env.stopSessions(c, ch.Account, session); err != nil {

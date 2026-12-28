@@ -292,7 +292,6 @@ func TestWorkTask(t *testing.T) {
 	if s := w.state("add-coupons"); s != "done" {
 		t.Error(s)
 	}
-	w.do(ExitRefused, "chat", "away", w.id)
 
 	// a review checks against the goal, and what it found goes to the same agent
 	w.do(ExitOK, "task", "review", "add-coupons", "--yes")
@@ -401,6 +400,38 @@ func TestWorkCleansUpItsTasks(t *testing.T) {
 	}
 }
 
+// Cleaned up before the owner wrote again, so what the agent said of the end still stands.
+func TestWorkCleanedUpAtOnce(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	w.mergedTask("One", "one", "Restart the shop")
+	w.do(ExitOK, "task", "finish", "one", "--clean", "--yes")
+	w.is("your turn", false)
+}
+
+// A task that is over keeps its own time, and does not speak with the words of the next one.
+func TestEndedTaskKeepsItsTime(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	w.mergedTask("One", "one", "nothing")
+	v := w.taskBox.view("one")
+	then := v.Since
+	if !then.After(v.Created) {
+		t.Error("not the time it was merged: ", then)
+	}
+	w.hook("UserPromptSubmit", "prompt", "More")
+	w.hook("Stop", "last_assistant_message", "About the next one")
+	w.do(ExitOK, "task", "finish", "one", "--clean", "--yes")
+	if v := w.taskBox.view("one"); !v.Since.Equal(then) || v.Message != "" {
+		t.Errorf("%v, not %v: %q", v.Since, then, v.Message)
+	}
+	b := w.taskBox
+	b.edit("one", func(t *task.Task) { t.Ended = nil }) // from before that was noted
+	if v := b.view("one"); !v.Since.Equal(v.Created) {
+		t.Error(v.Since, v.Created)
+	}
+}
+
 func TestWorkAwayWithItsTasks(t *testing.T) {
 	w := newWorkBox(t)
 	w.do(ExitOK, "project", "merge", w.api, "on")
@@ -431,8 +462,16 @@ func TestWorkAwayWithItsTasks(t *testing.T) {
 	if s, _ := os.ReadFile(filepath.Join(w.bin, "sessions")); !w.view().Away || strings.Contains(string(s), `"pid":7`) {
 		t.Error("the chat still runs: ", string(s))
 	}
+
+	// opened again, it goes on with what was not merged
 	w.do(ExitOK, "chat", "open", w.id)
 	if w.view().Away {
 		t.Error("opening it does not bring it back")
+	}
+	if v := w.taskBox.view("three"); v.Closed != "" || v.State == "finished" {
+		t.Errorf("its unfinished task is gone: %+v", v)
+	}
+	if out := w.hook("SessionStart", "source", "resume"); !strings.Contains(out, three) {
+		t.Error("the agent is not told of its task: ", out)
 	}
 }

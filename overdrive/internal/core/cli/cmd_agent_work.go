@@ -640,6 +640,13 @@ func (env *Env) signalOf(t task.Task) (task.Signal, bool) {
 	if !t.Work {
 		return sig, ok
 	}
+	if t.Merged() || t.Closed != "" { // the chat speaks of something else by now
+		sig.Time, sig.Event = t.Created, "Stop"
+		if t.Ended != nil {
+			sig.Time = *t.Ended
+		}
+		return sig, true
+	}
 	ch, _ := env.chats().Signal(t.Chat)
 	w, _ := env.chats().Work(t.Chat)
 	sig.Time, sig.Event, sig.Message = ch.Time, ch.Event, cmp.Or(w.Asks, w.Finished, ch.Message)
