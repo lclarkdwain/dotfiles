@@ -108,9 +108,9 @@ FocusScope {
         return null;
     }
 
-    // what is pinned to the page's top, then what scrolls
+    // what is pinned to the page's top, then what scrolls, then what is in the title's row
     function pageControls() {
-        return view ? KeyNav.collect(view).filter(c => !KeyNav.within(c, view.contentItem)).concat(KeyNav.collect(view.contentItem)) : [];
+        return view ? KeyNav.collect(view).filter(c => !KeyNav.within(c, view.contentItem)).concat(KeyNav.collect(view.contentItem), KeyNav.collect(beside)) : [];
     }
 
     function focusNav() {
@@ -372,25 +372,34 @@ FocusScope {
         holoScan: false
         shown: root.shown
 
-        headerRight: Item {
-            width: Tokens.px(20)
-            height: Tokens.px(20)
-            Txt {
-                anchors.centerIn: parent
-                font.family: Theme.icon
-                font.pixelSize: Tokens.lead
-                color: closeArea.containsMouse ? Theme.glitch : Theme.fg
-                text: "\u{f0156}"
+        headerRight: [
+            Loader {
+                id: beside
+                anchors.verticalCenter: closeBox.verticalCenter
+                sourceComponent: root.view?.titleRight ?? null
+                visible: sourceComponent !== null
+            },
+            Item {
+                id: closeBox
+                width: Tokens.px(20)
+                height: Tokens.px(20)
+                Txt {
+                    anchors.centerIn: parent
+                    font.family: Theme.icon
+                    font.pixelSize: Tokens.lead
+                    color: closeArea.containsMouse ? Theme.glitch : Theme.fg
+                    text: "\u{f0156}"
+                }
+                MouseArea {
+                    id: closeArea
+                    anchors.fill: parent
+                    anchors.margins: -Tokens.s2
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.closeRequested()
+                }
             }
-            MouseArea {
-                id: closeArea
-                anchors.fill: parent
-                anchors.margins: -Tokens.s2
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.closeRequested()
-            }
-        }
+        ]
 
         Loader {
             id: loader

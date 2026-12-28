@@ -40,6 +40,8 @@ Item {
         sign: root.sign
     }
 
+    // for the title and the subtitle, up to what is on the right
+    readonly property real titleRoom: header.x - padding - Tokens.s5
     Row {
         id: titleRow
         x: root.padding
@@ -51,7 +53,7 @@ Item {
             id: titleText
             role: "title"
             text: root.title
-            width: Math.min(implicitWidth, header.x - root.padding - Tokens.s5 - (subtitleText.visible ? subtitleText.implicitWidth + Tokens.s5 : 0))
+            width: Math.min(implicitWidth, root.titleRoom - (subtitleText.visible ? subtitleText.width + Tokens.s5 : 0))
         }
 
         Txt {
@@ -59,6 +61,8 @@ Item {
             visible: root.subtitle !== ""
             role: "caption"
             text: "// " + root.subtitle
+            // a long one gives way to the title
+            width: Math.min(implicitWidth, Math.max(root.titleRoom * 0.4, root.titleRoom - titleText.implicitWidth - Tokens.s5))
             color: Theme.glitch
             anchors.baseline: titleText.baseline
         }

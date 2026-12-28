@@ -16,6 +16,8 @@ Flickable {
     // a page with views of its own side by side moves the keyboard itself: true when it did
     function moveKey(control, dx, dy) { return false; }
     function scrollKey(by) { return false; }
+    // buttons for the title's row, beside the close button
+    property Component titleRight: null
     // the page's last action, running or ended, pinned to the top so it shows wherever you scrolled
     property string toast: ""
     property bool toastBad: false

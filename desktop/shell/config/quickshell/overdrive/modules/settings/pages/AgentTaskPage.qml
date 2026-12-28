@@ -79,6 +79,16 @@ Page {
     readonly property var chat: task?.chat ? Chats.find(task.chat) : null
     readonly property var before: task?.after ? Tasks.find(task.after) : null
 
+    titleRight: !closed && started ? inFolder : null
+    Component {
+        id: inFolder
+        Row {
+            spacing: Tokens.s3
+            Button { text: "TERMINAL"; onClicked: Projects.terminal(Agents.project(root.task.worktree), Config.agentTerminal) }
+            Button { text: "EDITOR"; onClicked: Projects.edit(Agents.project(root.task.worktree), Config.agentTerminal) }
+        }
+    }
+
     loading: busy !== "" || detail === null
     toast: Tasks.ended[ident]?.text ?? Tasks.error
     toastBad: Tasks.ended[ident]?.bad ?? true
@@ -409,12 +419,6 @@ Page {
     SettingsSection {
         visible: root.task !== null && !root.inForm
         title: "THE TASK"
-        headerRight: Row {
-            visible: !root.closed && root.started
-            spacing: Tokens.s3
-            Button { text: "TERMINAL"; onClicked: Projects.terminal(Agents.project(root.task.worktree), Config.agentTerminal) }
-            Button { text: "EDITOR"; onClicked: Projects.edit(Agents.project(root.task.worktree), Config.agentTerminal) }
-        }
         Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(root.task?.goal ?? "") }
         Txt { visible: !!root.task?.plan; role: "label"; text: "THE PLAN YOU APPROVED" }
         Txt { visible: !!root.task?.plan; width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(Tasks.plain(root.task?.plan ?? "")) }
