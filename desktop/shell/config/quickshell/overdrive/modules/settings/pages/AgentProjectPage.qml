@@ -70,6 +70,7 @@ Page {
     Tabs {
         visible: !root.inForm
         keys: true
+        numbered: false
         labels: ["TASKS", "WORKTREES", "SETTINGS"]
         current: root.tab
         onPicked: i => root.tab = i
