@@ -22,7 +22,7 @@ import (
 // agentWork is a piece of work (ADR 0027). Its agent reports and suggests with some of these, in its own session; the
 // owner decides with the others, which refuse there.
 func agentWork(env *Env, args []string) int {
-	agents := []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "separate", "show"}
+	agents := []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "separate", "role", "show"}
 	if len(args) > 0 && slices.Contains(agents, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
@@ -52,7 +52,7 @@ func workReport(env *Env, sub string, args []string) int {
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME <<'EOF' (what should be different, and why)",
 		"now": "TEXT", "decided": "TEXT [--why WHY]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
-		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "",
+		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "", "role": "",
 		"separate": "--title NAME <<'EOF' (what should be different, what was decided and why)",
 	}[sub]
 	switch sub {
@@ -76,7 +76,7 @@ func workReport(env *Env, sub string, args []string) int {
 	}
 	text := strings.TrimSpace(strings.Join(words, " "))
 	fromStdin := usage != "" && strings.Contains(usage, "<<")
-	if (text == "") != (fromStdin || sub == "show" || sub == "review") && sub != "check" {
+	if (text == "") != (fromStdin || sub == "show" || sub == "role" || sub == "review") && sub != "check" {
 		return env.agentUsage("work " + sub + " " + usage)
 	}
 	if err := env.sshWritable(); err != nil {
@@ -196,6 +196,13 @@ func workReport(env *Env, sub string, args []string) int {
 				}
 			}
 		}
+	case "role":
+		bot, err := env.workBot()
+		if err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+		env.Out.Printf("%s\n", bot.Role)
+		return env.Out.Finish(ExitOK, nil)
 	case "show":
 		w, err := chats.Work(ch.ID)
 		if err != nil {
@@ -208,7 +215,7 @@ func workReport(env *Env, sub string, args []string) int {
 	if err := chats.ChangeWork(ch.ID, change); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	if sub == "finished" && ch.From != "" {
+	if from, err := chats.Load(ch.From); sub == "finished" && err == nil && from.Work {
 		// for its next turn; it is not woken for this
 		if err := chats.ChangeWork(ch.From, func(w *task.Work) error {
 			w.News = append(w.News, "The separate agent you suggested says that it is finished: "+text)
@@ -236,6 +243,9 @@ func (env *Env) workPlace(chat string) string {
 	t := env.workTaskOf(chat)
 	switch {
 	case t == nil:
+		if w, _ := env.chats().Work(chat); w.Adopt != "" {
+			return "The owner wants you to go on with what is in the worktree " + w.Adopt + ". Look at its commits and files first. Before you change anything there, make it your task with overdrive agent work task, which then takes that folder."
+		}
 		return "You have no task."
 	case t.Merged():
 		return "Your task is merged. For more changes, make a new one."
@@ -279,7 +289,10 @@ func (env *Env) workTask(ch task.Chat, title, goal string) int {
 			out, err := env.cleanGit(append([]string{"-C", place.Repo}, args...)...)
 			return strings.TrimSpace(out), err
 		})
-		if err == nil {
+		w, werr := env.chats().Work(ch.ID)
+		if err = cmp.Or(err, werr); err == nil && w.Adopt != "" {
+			err = env.adoptWork(c, t, w.Adopt, ref)
+		} else if err == nil {
 			err = env.newPlace(t, ref)
 		}
 		if err == nil {
@@ -290,7 +303,7 @@ func (env *Env) workTask(ch task.Chat, title, goal string) int {
 		}
 		if err == nil {
 			err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
-				w.Title, w.Reported = cmp.Or(w.Title, title), t.From
+				w.Title, w.Reported, w.Adopt = cmp.Or(w.Title, title), t.From, ""
 				return nil
 			})
 		}
@@ -405,7 +418,7 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 	if err != nil {
 		return "", err
 	}
-	if w.Start != "" && sig.Session == "" {
+	if w.Start != "" && sig.Session == ch.Copy {
 		if time.Since(w.Woken) < startWait {
 			return "It is starting.", nil
 		}
@@ -508,11 +521,14 @@ func (env *Env) openWork(c *agent.Config, ch task.Chat, mark bool) int {
 	}
 	sig, _ := env.chats().Signal(ch.ID)
 	first := ""
-	if w, err := env.chats().Work(ch.ID); err == nil && sig.Session == "" && w.Start != "" {
+	if w, err := env.chats().Work(ch.ID); err == nil && sig.Session == ch.Copy && w.Start != "" {
 		if time.Since(w.Woken) < startWait {
 			return env.taskFail(ExitRefused, errors.New("it is starting; try again in a moment"))
 		}
 		first = w.Start
+		if _, err := env.copied(c, ch); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
 	}
 	return env.becomeChat(c, ch.Account, ch.Repo, env.chats().Settings(ch.ID), b, sig.Session, first, mark, argv...)
 }
@@ -523,7 +539,7 @@ func (env *Env) workArgs(c *agent.Config, ch task.Chat) ([]byte, []string, error
 	if err != nil {
 		return nil, nil, err
 	}
-	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "work")
+	bot, err := env.workBot()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -535,7 +551,14 @@ func (env *Env) workArgs(c *agent.Config, ch task.Chat) ([]byte, []string, error
 	if bot.Model != "" {
 		argv = append(argv, "--model", bot.Model)
 	}
+	if ch.Copy != "" { // a copy keeps the options it is not given, and a chat that only reads leaves out the account's own
+		argv = append(argv, "--setting-sources", "user,project,local")
+	}
 	return b, argv, nil
+}
+
+func (env *Env) workBot() (task.Bot, error) {
+	return task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "work")
 }
 
 // workGuard says why the agent of a work may not use a tool like this.
@@ -591,7 +614,12 @@ func (env *Env) workHook(dir string, in []byte) error {
 	if err != nil {
 		return err
 	}
-	if h.Event == "SessionStart" && (tell != "" || t != nil) {
+	ch, _ := env.chats().Load(id)
+	w, _ := env.chats().Work(id)
+	if h.Event == "SessionStart" && (tell != "" || t != nil || w.Adopt != "" || ch.Copy != "") {
+		if ch.Copy != "" {
+			tell = nowWork + "\n\n" + tell
+		}
 		tell = strings.TrimSpace("From Overdrive, what is agreed and noted about this work:\n\n" + tell + "\n\n" + env.workPlace(id))
 	}
 	if tell == "" {

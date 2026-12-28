@@ -215,6 +215,11 @@ func (env *Env) startWork(c *agent.Config, ch task.Chat, first string) error {
 	if err != nil {
 		return err
 	}
+	from, err := env.copied(c, ch)
+	if err != nil {
+		return err
+	}
+	argv = append(argv, from...)
 	settings := env.chats().Settings(ch.ID)
 	if err := fsops.WriteFile(settings, rules, 0o600); err != nil {
 		return err

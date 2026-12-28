@@ -11,7 +11,7 @@ Singleton {
     id: root
 
     property bool open: false
-    // "overview", "accounts", "add", "newwork", "new", "newchat", "project:" and its path, "task:" and its id, or "chat:" and its id
+    // "overview", "accounts", "add", "newwork", "newchat", "project:" and its path, "task:" and its id, or "chat:" and its id
     property string page: "overview"
     // what a task's page asks as it opens
     property string form: ""
@@ -54,7 +54,6 @@ Singleton {
         { name: "", pages: [
             ...(projects.length ? [{ id: "overview", file: "AgentOverviewPage", name: "OVERVIEW", code: "=", note: needing.length ? needing.length + " !" : "", sub: needing.length ? needing.length + (needing.length === 1 ? " needs you" : " need you") : "nothing needs you", words: "all work agents limit" }] : []),
             ...(projects.length ? [{ id: "newwork", file: "AgentNewWorkPage", name: "NEW WORK", code: "+", sub: "", words: "start agent claude chat" }] : []),
-            ...(projects.length ? [{ id: "new", file: "AgentNewPage", name: "NEW TASK", code: "+", sub: "", words: "start bot builder" }] : []),
             ...(accounts.length ? [{ id: "newchat", file: "AgentNewChatPage", name: "NEW CHAT", code: "+", sub: "", words: "ask question claude" }] : [])
         ] },
         { name: "PROJECTS", pages: projects.reduce((all, p, i) => all.concat([{

@@ -26,7 +26,8 @@ type Chat struct {
 	Edits   bool      `toml:"edits,omitempty" json:"edits"`         // it may change the project's files
 	Work    bool      `toml:"work,omitempty" json:"work"`           // its agent works on something: it can make tasks and agree on a goal
 	Away    bool      `toml:"away,omitempty" json:"away"`           // put away; opening it brings it back
-	From    string    `toml:"from,omitempty" json:"from,omitempty"` // the work whose agent suggested this one
+	From    string    `toml:"from,omitempty" json:"from,omitempty"` // the work whose agent suggested this one, or the chat that wrote it
+	Copy    string    `toml:"copy,omitempty" json:"copy,omitempty"` // it was a chat before it was a work: the session it goes on from
 }
 
 // ChatSignal is what the chat's hooks said.

@@ -86,9 +86,7 @@ Page {
                 Tasks.set("drafts", key, now ? now + "\n\n" + idea.text : idea.text);
             form = "change";
         } else {
-            if (!Tasks.goal.includes(idea.text))
-                Tasks.goal = Tasks.goal ? Tasks.goal + "\n\n" + idea.text : idea.text;
-            Tasks.follow(task);
+            Chats.work(task.project);
         }
     }
     // its chat is gone, also when a review is what the state tells of
@@ -100,8 +98,6 @@ Page {
     readonly property string round: (review?.commit ?? "") + (review?.since ?? "")
     onRoundChanged: picked = (review?.findings ?? []).map((f, i) => f.must ? i : -1).filter(i => i >= 0)
     readonly property string base: (task?.base ?? "").toUpperCase()
-    // merged, so a new task has its work
-    readonly property bool canFollow: !!detail?.summary && !!task?.project
     // put away ones too
     readonly property var chat: task?.chat ? Chats.find(task.chat) : null
     readonly property var before: task?.after ? Tasks.find(task.after) : null
@@ -208,7 +204,7 @@ Page {
         }
 
         Flow {
-            visible: root.busy === "" && (!root.closed || !!root.task?.merge_commit || root.canFollow || root.chat !== null)
+            visible: root.busy === "" && (!root.closed || !!root.task?.merge_commit || root.chat !== null)
             width: parent.width
             topPadding: Tokens.s3
             spacing: Tokens.s4
@@ -253,7 +249,6 @@ Page {
                 primary: root.state_ === "merged" && !root.canPropose
                 onClicked: root.form = "finish"
             }
-            Button { visible: root.canFollow; text: "FOLLOW-UP…"; primary: root.closed; onClicked: Tasks.follow(root.task) }
             Button { visible: !!root.task?.merge_commit; text: "UNDO THE MERGE…"; danger: true; onClicked: root.form = "undo" }
             Button { visible: !root.closed && root.state_ !== "starting"; text: "DISCARD…"; danger: true; enabled: root.detail !== null; onClicked: root.form = "discard" }
         }
@@ -270,8 +265,8 @@ Page {
             topPadding: Tokens.s3
             Button {
                 readonly property string who: root.idea?.who ?? ""
-                visible: who === "reviewer" ? root.canReview : who === "builder" && root.canChange || root.canFollow
-                text: who === "reviewer" ? "ADD A REVIEWER…" : who === "builder" && root.canChange ? "SEND IT TO THE BUILDER…" : "FOLLOW-UP…"
+                visible: who === "reviewer" ? root.canReview : who === "builder" && root.canChange || !!root.task?.project
+                text: who === "reviewer" ? "ADD A REVIEWER…" : who === "builder" && root.canChange ? "SEND IT TO THE BUILDER…" : "NEW WORK HERE"
                 onClicked: root.take()
             }
         }

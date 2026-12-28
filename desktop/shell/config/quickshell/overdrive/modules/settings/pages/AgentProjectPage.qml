@@ -93,20 +93,9 @@ Page {
     SettingsSection {
         id: active
         readonly property var them: root.tasks.filter(t => !t.closed && !t.work)
-        visible: root.tab === 0 && !root.inForm
-        title: "ACTIVE"
+        visible: root.tab === 0 && !root.inForm && them.length > 0
+        title: "TASKS OF THE OLD KIND"
         spacing: 0
-        headerRight: Button {
-            text: "NEW TASK HERE"
-            onClicked: {
-                Tasks.project = root.path;
-                Tasks.worktree = "";
-                Tasks.after = "";
-                Tasks.leaveChat();
-                Agents.page = "new";
-            }
-        }
-        Txt { visible: active.them.length === 0; width: parent.width; wrapMode: Text.Wrap; text: "Nothing is running here. Give this project a task to start." }
         Repeater { model: active.them; TaskRow {} }
     }
     SettingsSection {
@@ -374,17 +363,12 @@ Page {
                                 Button {
                                     readonly property var task: Tasks.open.find(t => t.worktree === row.modelData.path) ?? null
                                     visible: row.modelData.branch !== ""
-                                    text: task ? "OPEN ITS TASK" : "CONTINUE AS TASK"
+                                    text: !task ? "CONTINUE AS WORK" : task.work ? "OPEN ITS WORK" : "OPEN ITS TASK"
                                     onClicked: {
-                                        if (task) {
-                                            Agents.page = "task:" + task.id;
-                                            return;
-                                        }
-                                        Tasks.project = root.path;
-                                        Tasks.worktree = row.modelData.path;
-                                        Tasks.after = "";
-                                        Tasks.leaveChat();
-                                        Agents.page = "new";
+                                        if (task)
+                                            Agents.page = task.work ? "chat:" + task.chat : "task:" + task.id;
+                                        else
+                                            Chats.work(root.path, Agents.project(row.modelData.path).path);
                                     }
                                 }
                             }

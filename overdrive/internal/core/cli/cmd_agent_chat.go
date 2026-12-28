@@ -20,13 +20,13 @@ import (
 )
 
 func agentChat(env *Env, args []string) int {
-	subs := map[string]func(*Env, []string) int{"new": held(chatNew), "open": held(chatOpen), "list": chatList, "away": chatAway}
+	subs := map[string]func(*Env, []string) int{"new": held(chatNew), "open": held(chatOpen), "list": chatList, "away": chatAway, "work": chatWork}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent chat", args, "new", "open", "list", "away")
+	return UnknownSub(env, "agent chat", args, "new", "open", "list", "away", "work")
 }
 
 // held keeps a terminal that was opened for a chat open when the chat does not start, so the reason can be read.
@@ -207,14 +207,15 @@ func chatNew(env *Env, args []string) int {
 	dir := fl.String("project", ".", "a folder in the project")
 	account := fl.String("account", "", "a chat without a project, on this account")
 	edits := fl.Bool("edits", false, "Claude Code as usual, which may change the project's files")
+	in := fl.String("worktree", "", "with --work: go on in this worktree of the project")
 	work := fl.Bool("work", false, "a piece of work: its agent makes its own tasks, and shows in Overdrive what it does")
 	if code, ok := Parse(fl, args); !ok {
 		return code
 	}
 	given := map[string]bool{}
 	fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	if fl.NArg() > 0 || env.Out.JSON() || (given["project"] || *edits || *work) && given["account"] || *edits && *work {
-		return env.agentUsage("chat new [--project DIR [--edits | --work] | --account NAME]")
+	if fl.NArg() > 0 || env.Out.JSON() || (given["project"] || *edits || *work) && given["account"] || *edits && *work || *in != "" && (!*work || given["project"]) {
+		return env.agentUsage("chat new [--project DIR [--edits | --work] | --work --worktree DIR | --account NAME]")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -227,11 +228,21 @@ func chatNew(env *Env, args []string) int {
 		if _, ok := c.Accounts[*account]; !ok {
 			return env.taskFail(ExitUsage, fmt.Errorf("no account named %q (%s)", *account, strings.Join(c.Names(), ", ")))
 		}
-		return env.startChat(c, task.Chat{Account: *account}, *mark)
+		ch := task.Chat{Account: *account, Created: time.Now().Truncate(time.Second)}
+		if err := env.chats().New(&ch); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+		return env.openChat(c, ch, *mark)
+	}
+	if *in != "" {
+		*dir = *in
 	}
 	c, place, err := env.repoAt(*dir)
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
+	}
+	if *in != "" && (place.Top == "" || place.Top == place.Repo) {
+		return env.taskFail(ExitRefused, errors.New("that is the project's main folder, not a worktree"))
 	}
 	if env.projectAt(c, place.Repo) < 0 {
 		return env.taskFail(ExitRefused, fmt.Errorf("add the project first: overdrive agent project add %s", agent.Short(place.Repo, env.Roots.Home)))
@@ -240,15 +251,16 @@ func chatNew(env *Env, args []string) int {
 	if a.Account == "" {
 		return env.taskFail(ExitRefused, fmt.Errorf("no account for this project: %s", a.Why))
 	}
-	return env.startChat(c, task.Chat{Repo: place.Repo, Account: a.Account, Edits: *edits, Work: *work}, *mark)
-}
-
-func (env *Env) startChat(c *agent.Config, ch task.Chat, mark bool) int {
-	ch.Created = time.Now().Truncate(time.Second)
+	ch := task.Chat{Repo: place.Repo, Account: a.Account, Edits: *edits, Work: *work, Created: time.Now().Truncate(time.Second)}
 	if err := env.chats().New(&ch); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	return env.openChat(c, ch, mark)
+	if *in != "" {
+		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Adopt = place.Top; return nil }); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+	}
+	return env.openChat(c, ch, *mark)
 }
 
 func chatOpen(env *Env, args []string) int {
@@ -300,7 +312,7 @@ func (env *Env) openChat(c *agent.Config, ch task.Chat, mark bool) int {
 	if ch.Repo == "" || ch.Edits {
 		return env.openTalk(c, ch, r, settings, sig.Session, mark, name)
 	}
-	r.Hello = fmt.Sprintf("Ask anything about %s. This chat can't change files. To build something, say: make it a task.", filepath.Base(ch.Repo))
+	r.Hello = fmt.Sprintf("Ask anything about %s. This chat can't change files. To have something built, press MAKE IT WORK in Overdrive.", filepath.Base(ch.Repo))
 	r.Allow = []any{"WebSearch", "WebFetch"}
 	env.readOnly(&r, ch.Repo)
 	return env.openReader(c, at, "chat", r, settings, sig.Session, mark, "--name", name)
@@ -310,9 +322,9 @@ func (env *Env) openChat(c *agent.Config, ch task.Chat, mark bool) int {
 // asks about every new one whether it is trusted; not across accounts, as the files are not for the other.
 func (env *Env) openTalk(c *agent.Config, ch task.Chat, r claude.Rules, settings, session string, mark bool, name string) int {
 	dir := ch.Repo
-	r.Hello = "This is Claude as usual, in " + filepath.Base(dir) + ". It can change files. To leave the work to a builder, say: make it a task."
+	r.Hello = "This is Claude as usual, in " + filepath.Base(dir) + ". It can change files. MAKE IT WORK in Overdrive gives it a copy of its own to work in."
 	if dir == "" {
-		r.Hello = "Ask anything. This is Claude as usual, on the account " + ch.Account + ". To build something in a project, say: make it a task."
+		r.Hello = "Ask anything. This is Claude as usual, on the account " + ch.Account + ". To have something built in a project, say: make it work."
 		dir = filepath.Join(env.Roots.Data, "overdrive", "chats", ch.Account)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return env.taskFail(ExitFailed, err)
@@ -356,7 +368,7 @@ func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules
 		return env.taskFail(ExitFailed, fmt.Errorf("the Claude sessions could not be listed: %w", err))
 	}
 	attached, id := env.attached(), ""
-	if s := sessionOf(sessions, session); s != nil {
+	if s := sessionOf(sessions, session); s != nil && first == "" {
 		// two would write to one chat
 		if s.PID > 0 && (s.Kind != "background" || attached[s.ID]) {
 			return env.taskFail(ExitRefused, errors.New("this chat is open in another terminal"))

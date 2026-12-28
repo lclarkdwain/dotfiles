@@ -51,7 +51,7 @@ func TestAgentChat(t *testing.T) {
 	chats := filepath.Join(filepath.Dir(filepath.Dir(b.dir("x"))), "chats")
 
 	b.do(ExitOK, "chat", "new", "--project", b.api)
-	for _, want := range []string{"--name overdrive api-chat ", "--settings " + chats + "/api-chat/settings.json", "--permission-mode dontAsk", "--setting-sources project,local", "MAKE IT A TASK"} {
+	for _, want := range []string{"--name overdrive api-chat ", "--settings " + chats + "/api-chat/settings.json", "--permission-mode dontAsk", "--setting-sources project,local", "MAKE IT WORK"} {
 		if !strings.Contains(last(), want) {
 			t.Errorf("no %q: %s", want, last())
 		}

@@ -1,4 +1,4 @@
-// One chat: open it again, make a task of what it settled, or put it away
+// One chat: open it again, make it a piece of work, or put it away
 import QtQuick
 import qs.components
 import qs.services
@@ -10,11 +10,19 @@ Page {
 
     readonly property var chat: Chats.find(Agents.page.replace(/^chat:/, ""))
     readonly property string task: chat?.task ?? ""
-    readonly property var started: Chats.started(chat)
+    readonly property var follows: Chats.follows(chat)
+    property string picked: ""
+    readonly property string target: picked || chat?.for || ""
+    readonly property string busy: Tasks.busy[Agents.page] ?? ""
+    // why it cannot become work now
+    readonly property string hold: !chat?.project ? "ITS PROJECT IS NOT IN OVERDRIVE ANY MORE" : chat.open ? "CLOSE ITS TERMINAL FIRST" : chat.state ? "WAIT UNTIL IT HAS ANSWERED" : ""
     readonly property string can: !chat?.repo ? "" : chat.edits ? " It can change the project's files." : " It can read the project, but not change it."
-    toast: Chats.error
-    toastBad: true
-    Component.onCompleted: Chats.load()
+    toast: Tasks.ended[key]?.text ?? Chats.error
+    toastBad: Tasks.ended[key]?.bad ?? true
+    // the page's name when it opened: it changes before the page goes
+    property string key: ""
+    Component.onCompleted: { key = Agents.page; Chats.load(); }
+    Component.onDestruction: if (!Tasks.busy[key]) Tasks.set("ended", key, null)
 
     SettingsSection {
         title: root.chat?.away ? "PUT AWAY" : Chats.doing(root.chat) || (root.chat?.open ? "OPEN IN A TERMINAL" : "CHAT")
@@ -29,7 +37,7 @@ Page {
             width: parent.width
             topPadding: Tokens.s3
             spacing: Tokens.s4
-            Button { visible: !root.chat?.open; text: "OPEN CHAT"; primary: root.task === ""; onClicked: Chats.resume(root.chat.id) }
+            Button { visible: !root.chat?.open; text: "OPEN CHAT"; onClicked: Chats.resume(root.chat.id) }
             Button {
                 visible: !!root.chat && !root.chat.away && !root.chat.state
                 text: "PUT AWAY"
@@ -42,21 +50,60 @@ Page {
         }
     }
 
+    // ---- a chat about a project goes on as work itself
     SettingsSection {
-        title: root.started ? "TASK STARTED" : root.task ? "THE TASK IT WROTE" : "WANT SOMETHING BUILT?"
+        visible: root.can !== ""
+        title: "WANT SOMETHING BUILT?"
         Txt {
             width: parent.width
             wrapMode: Text.Wrap
-            color: root.task ? Theme.bright : Theme.fg
-            text: root.task ? Redact.mask(Tasks.plain(root.task)) : "Say in the chat: make it a task. It then writes down what you settled, and it shows here."
+            text: "Make this chat a piece of work. It goes on with all that was said, and may then change files in a copy of the project." + (root.chat?.edits ? " What it changed in the project's own folder stays there, and is not in that copy until it is committed." : "")
+        }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: "MAKE IT WORK"; primary: true; enabled: root.hold === ""; busy: root.busy !== ""; onClicked: Chats.makeWork(root.chat, "", "") }
+            Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.busy ? root.busy.toUpperCase() + "…" : root.hold }
+        }
+    }
+
+    // ---- one without a project writes down what an agent there gets
+    SettingsSection {
+        visible: root.can === ""
+        title: root.follows ? "WORK STARTED" : "WANT SOMETHING BUILT?"
+        Txt { visible: root.task === ""; width: parent.width; wrapMode: Text.Wrap; text: "Say in the chat: make it work. It then writes down what you settled, and you start it here in one of your projects." }
+        Area {
+            id: words
+            visible: root.task !== "" && !root.follows
+            width: parent.width
+            lines: 8
+            secret: true
+            readonly property string from: root.task
+            onFromChanged: text = from
+        }
+        Txt { visible: root.task !== "" && !root.follows; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "A new agent gets exactly this text, and has not read the chat. Change what you like." }
+        Flow {
+            visible: root.task !== "" && !root.follows
+            width: parent.width
+            spacing: Tokens.s4
+            Repeater {
+                model: Agents.projects
+                Button {
+                    required property var modelData
+                    text: Redact.mask(modelData.name.toUpperCase())
+                    primary: root.target === modelData.path
+                    enabled: modelData.account !== ""
+                    onClicked: root.picked = modelData.path
+                }
+            }
         }
         Row {
             visible: root.task !== ""
             topPadding: Tokens.s3
             spacing: Tokens.s4
-            Button { visible: root.started !== null; text: "OPEN TASK"; primary: true; onClicked: Agents.page = "task:" + root.started.id }
-            Button { visible: root.started === null; text: "MAKE IT A TASK…"; primary: true; enabled: root.can === "" || !!root.chat.project; onClicked: Chats.makeTask(root.chat) }
-            Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.started ? Tasks.say(root.started) : root.can === "" ? (root.chat?.for ? "FOR " + Redact.mask(root.chat.for.split("/").pop().toUpperCase()) + ". YOU CAN STILL CHANGE IT" : "YOU PICK ITS PROJECT NEXT") : root.chat.project ? "YOU CAN CHANGE IT BEFORE IT STARTS" : "ITS PROJECT IS NOT IN OVERDRIVE ANY MORE" }
+            Button { visible: root.follows !== null; text: "OPEN IT"; primary: true; onClicked: Agents.page = "chat:" + root.follows.id }
+            Button { visible: root.follows === null; text: "MAKE IT WORK"; primary: true; enabled: root.target !== "" && words.text.trim() !== ""; busy: root.busy !== ""; onClicked: Chats.makeWork(root.chat, root.target, words.text.trim()) }
+            Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.follows ? Redact.mask(root.follows.title.toUpperCase()) : root.busy ? root.busy.toUpperCase() + "…" : root.target ? "" : "PICK ITS PROJECT" }
         }
     }
 

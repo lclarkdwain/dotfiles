@@ -26,6 +26,10 @@ Singleton {
         const t = c?.started ? Tasks.find(c.started) : null;
         return t && t.closed !== "discarded" ? t : null;
     }
+    // the newest work that began with what it wrote, until it says something else
+    function follows(c: var): var {
+        return list.filter(w => w.report && w.from === c?.id && Date.parse(w.created) + 1000 > Date.parse(c.used)).sort((a, b) => Date.parse(b.created) - Date.parse(a.created))[0] ?? null;
+    }
     // something goes on in it, so its state will change
     function moves(c: var): bool {
         return c.report ? ["working", "needs permission", "in review", "starting", "can't tell", "news from github"].includes(c.state) : !!c.state;
@@ -90,7 +94,7 @@ Singleton {
         return c?.report ? say(c) : c?.state === "working" ? "WORKING" : c?.state ? "ASKS PERMISSION" : "";
     }
     function wrote(c: var): string {
-        return !c.task ? "" : started(c) ? "TASK STARTED" : "WROTE A TASK";
+        return !c.task ? "" : follows(c) ? "WORK STARTED" : started(c) ? "TASK STARTED" : "WROTE A TASK";
     }
 
     property string raw: ""
@@ -167,8 +171,9 @@ Singleton {
     function start(project: string, edits: bool): void {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", ...(edits ? ["--edits"] : []), "--project", Agents.project(project).path]);
     }
-    function work(project: string): void {
-        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", "--work", "--project", Agents.project(project).path]);
+    // worktree: one that is there already, to go on in
+    function work(project: string, worktree = ""): void {
+        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", "--work", ...(worktree ? ["--worktree", worktree] : ["--project", Agents.project(project).path])]);
     }
     function startOn(account: string): void {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", "--account", account]);
@@ -179,16 +184,8 @@ Singleton {
     function putAway(id: string): void {
         Jobs.act("Putting the chat away", ["overdrive", "agent", "chat", "away", id]);
     }
-    // fills in the NEW TASK form; what was typed there stays, below it
-    function makeTask(c: var): void {
-        if (!Tasks.goal.includes(c.task))
-            Tasks.goal = c.task + (Tasks.goal.trim() ? "\n\n" + Tasks.goal : "");
-        Tasks.chatId = c.id;
-        Tasks.chatDraft = c.task;
-        // without one, the form asks
-        Tasks.project = c.project || c.for || "";
-        Tasks.worktree = "";
-        Tasks.after = "";
-        Agents.page = "new";
+    // the chat goes on as a piece of work; one without a project starts it in project, with exactly text
+    function makeWork(c: var, project: string, text: string): void {
+        Tasks.run("chat:" + c.id, "Making it work", ["work", ...(c.repo ? [] : ["--project", Agents.project(project).path]), "--", c.id, ...(c.repo ? [] : [text])], "chat");
     }
 }

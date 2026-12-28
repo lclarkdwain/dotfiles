@@ -48,7 +48,7 @@ Page {
     SettingsSection {
         title: "HOW IT WORKS"
         Repeater {
-            model: ["It opens in a terminal, and is listed under CHATS once you have asked something", "Close it whenever you like. OPEN CHAT goes on where you left it", "To get something built, say in the chat: make it a task"]
+            model: ["It opens in a terminal, and is listed under CHATS once you have asked something", "Close it whenever you like. OPEN CHAT goes on where you left it", "To get something built from it, press MAKE IT WORK on its page"]
             Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
         }
     }
