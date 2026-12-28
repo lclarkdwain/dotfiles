@@ -173,7 +173,9 @@ Page {
 
     // ---- build folders, asked once
     SettingsSection {
+        id: buildFolders
         readonly property var suggested: (root.report?.suggested ?? []).slice(0, 12)
+        readonly property int held: root.trees.filter(t => (t.ignored || []).length > 0).length
         visible: suggested.length > 0 && root.tab === 1 && !root.inForm
         title: "CAN THESE ALWAYS BE MADE AGAIN?"
         headerRight: Button {
@@ -186,7 +188,7 @@ Page {
         Txt {
             width: parent.width
             wrapMode: Text.Wrap
-            text: "Git ignores these, so it would delete them without a word. They keep " + root.trees.filter(t => (t.ignored || []).length > 0).length + " worktrees from being safe. Tick only what a build or an install brings back."
+            text: "Git ignores these, so it would delete them without a word. They keep " + buildFolders.held + (buildFolders.held === 1 ? " worktree" : " worktrees") + " from being safe. Tick only what a build or an install brings back."
         }
         Flow {
             width: parent.width
