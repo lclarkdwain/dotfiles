@@ -162,6 +162,8 @@ hl.window_rule({
     center = true,
     size = "1240 800",
 })
+-- the agents window is worked in next to a terminal, so it tiles; every other shell window floats
+hl.window_rule({ match = { title = "^Overdrive Agents$" }, tile = true })
 
 -- yazi's image previews (ueberzugpp) overlay the terminal without taking focus
 hl.window_rule({ match = { class = "ueberzugpp_.*" }, float = true, no_initial_focus = true })
