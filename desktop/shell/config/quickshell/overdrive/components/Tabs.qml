@@ -7,6 +7,8 @@ Row {
 
     property var labels: []
     property int current: 0
+    // the keyboard can stop on them, in a window that moves it
+    property bool keys: false
     signal picked(int index)
 
     spacing: 10
@@ -32,29 +34,36 @@ Row {
                 font.pixelSize: 13
             }
 
-            Neon {
+            Item {
+                readonly property bool navigable: root.keys
                 width: label.implicitWidth
                 height: label.implicitHeight
-                lit: tab.active
-                color: Theme.accent
-                dimmed: area.containsMouse ? 0.95 : 0.7
+                Keys.onPressed: event => ring.key(event)
+                FocusRing { id: ring; onPressed: root.picked(tab.index) }
 
-                Text {
-                    id: label
-                    text: (tab.index + 1) + " " + tab.modelData
-                    color: tab.active ? Theme.accent : Theme.fg
-                    font.family: Theme.mono
-                    font.pixelSize: 12
-                    font.letterSpacing: 1
-                }
-
-                MouseArea {
-                    id: area
+                Neon {
                     anchors.fill: parent
-                    anchors.margins: -4
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.picked(tab.index)
+                    lit: tab.active
+                    color: Theme.accent
+                    dimmed: area.containsMouse ? 0.95 : 0.7
+
+                    Text {
+                        id: label
+                        text: (tab.index + 1) + " " + tab.modelData
+                        color: tab.active ? Theme.accent : Theme.fg
+                        font.family: Theme.mono
+                        font.pixelSize: 12
+                        font.letterSpacing: 1
+                    }
+
+                    MouseArea {
+                        id: area
+                        anchors.fill: parent
+                        anchors.margins: -4
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.picked(tab.index)
+                    }
                 }
             }
         }

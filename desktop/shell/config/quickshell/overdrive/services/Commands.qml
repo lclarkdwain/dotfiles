@@ -85,7 +85,9 @@ Singleton {
         { id: "settings", name: "Settings", sub: "Open the Settings window", words: "preferences config", group: "SETTINGS", glyph: "\u{f0493}",
             state: () => "", run: () => Panels.openSettings() },
         { id: "system", name: "Overdrive", sub: "Open the Overdrive window: modules, updates, services", words: "system modules updates", group: "SETTINGS", glyph: "\u{f0493}",
-            state: () => "", run: () => Panels.openSystem() }
+            state: () => "", run: () => Panels.openSystem() },
+        { id: "agents", name: "Agents", sub: "Accounts for coding agents, projects and worktrees", words: "claude worktrees projects accounts", group: "SETTINGS", glyph: "\u{f06a9}",
+            state: () => "", run: () => Agents.show("") }
     ]
 
     // one command per page of either window and per setting on it; system says which window

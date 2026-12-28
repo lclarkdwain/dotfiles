@@ -3,6 +3,7 @@
 // the reload popup can stay up and leave `qs ipc call` unanswered, which the lock and Redact rely on
 import QtQuick
 import Quickshell
+import qs.modules.agents
 import qs.modules.askpass
 import qs.modules.bar
 import qs.modules.cards
@@ -41,6 +42,7 @@ ShellRoot {
     PowerMenu {}
     Settings {}
     SystemWindow {}
+    AgentsWindow {}
     Controls {}
     Switcher {}
     WallpaperPicker {}

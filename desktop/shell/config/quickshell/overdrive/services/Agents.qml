@@ -1,0 +1,238 @@
+pragma Singleton
+// The AGENTS window's state: accounts, projects and their worktrees. Reads and writes only through
+// `overdrive agent`; here and not in the pages, so a removal goes on while the window is closed.
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Singleton {
+    id: root
+
+    property bool open: false
+    // "accounts", "add" or "project:" and its path
+    property string page: "accounts"
+
+    // what `agent list` says: { accounts, folders, projects, uses }
+    property var config: null
+    property string error: ""
+    readonly property alias loading: listP.running
+    readonly property var accounts: config ? Object.keys(config.accounts || {}).sort() : []
+    readonly property var folders: config?.folders ?? []
+    // [{ path, name, account, disposable }]
+    readonly property var projects: (config?.projects ?? []).map(p => ({
+        path: p.path, name: p.path.split("/").pop(), account: (config.uses || {})[p.path] || p.account || "", disposable: p.disposable || []
+    }))
+
+    readonly property var groups: [
+        { name: "PROJECTS", pages: projects.map((p, i) => ({
+            id: "project:" + p.path, file: "AgentProjectPage", name: Redact.mask(p.name.toUpperCase()), code: String(i + 1).padStart(2, "0"),
+            note: p.account.toUpperCase() || "NO ACCOUNT", sub: "project / " + (p.account || "no") + " account"
+        })) },
+        { name: "SETUP", pages: [
+            { id: "accounts", file: "AgentAccountsPage", name: "AGENT ACCOUNTS", sub: "", words: "claude login folder work personal" },
+            { id: "add", file: "AgentAddPage", name: "ADD PROJECT", sub: "", words: "new repository folder" }
+        ] }
+    ].filter(g => g.pages.length > 0)
+    readonly property var pages: groups.reduce((all, g) => all.concat(g.pages), [])
+    readonly property int index: pages.findIndex(p => p.id === page)
+
+    function show(id: string): void {
+        if (id)
+            page = id;
+        load();
+        open = true;
+        Panels.open = "";
+    }
+    function toggle(): void {
+        if (open)
+            open = false;
+        else
+            show("");
+    }
+
+    // the last line of output is the result; the ones before it are progress and questions
+    function parse(text: string): var {
+        for (const s of [text, text.trim().split("\n").pop()]) {
+            try {
+                return JSON.parse(s);
+            } catch (e) {}
+        }
+        return null;
+    }
+    function notes(env: var, level: string): var {
+        return ((env && env.messages) || []).filter(m => m.level === level).map(m => m.text);
+    }
+    function errorsOf(env: var): string {
+        return notes(env, "error").join("\n") || (env ? "it stopped with exit code " + env.exit : "overdrive gave no answer");
+    }
+
+    function load(): void {
+        listP.running = true;
+    }
+
+    // the page to show once the change that made it has been read back
+    property string next: ""
+    Process {
+        id: listP
+        command: ["overdrive", "--json", "agent", "list"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const env = root.parse(text);
+                if (env && env.exit === 0) {
+                    root.config = env.data;
+                    root.error = "";
+                } else {
+                    root.error = root.errorsOf(env);
+                }
+                if (root.next !== "") {
+                    root.page = root.next;
+                    root.next = "";
+                }
+                if (root.config && root.index < 0)
+                    root.page = "accounts";
+            }
+        }
+    }
+
+    // ---- changes to the accounts file, one at a time
+    readonly property alias changing: changeP.running
+    property string said: ""
+    property bool saidBad: false
+    // a change that needs a yes first: { why: [lines], prompt, args, then }
+    property var asked: null
+
+    function change(args: var, then: string, yes: bool): void {
+        if (changeP.running)
+            return;
+        said = "";
+        asked = null;
+        changeP.args = args;
+        changeP.then = then;
+        changeP.command = ["overdrive", "--json", ...(yes ? ["--yes"] : []), "agent", ...args];
+        changeP.running = true;
+    }
+    function answer(yes: bool): void {
+        const a = asked;
+        asked = null;
+        if (yes && a)
+            change(a.args, a.then, true);
+    }
+
+    Process {
+        id: changeP
+        property var args: []
+        property string then: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const env = root.parse(text);
+                if (env && env.exit === 0) {
+                    root.saidBad = false;
+                    root.said = ["Saved", ...root.notes(env, "warning")].join("\n");
+                    root.next = changeP.then;
+                    root.load();
+                    return;
+                }
+                for (const l of text.split("\n")) {
+                    try {
+                        const q = JSON.parse(l);
+                        if (q.ask) {
+                            root.asked = { why: root.notes(env, "warning"), prompt: q.prompt, args: changeP.args, then: changeP.then };
+                            return;
+                        }
+                    } catch (e) {}
+                }
+                root.saidBad = true;
+                root.said = root.errorsOf(env);
+            }
+        }
+    }
+
+    // ---- worktrees
+    // project path to { report, error }
+    property var reports: ({})
+    property string wanted: ""
+    readonly property string scanning: scanP.running ? scanP.path : ""
+
+    // in a scope of its own: git reads every file, and that cache would fill the shell's memory limit
+    readonly property var apart: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=MemoryHigh=1G", "nice", "-n", "10"]
+
+    function scan(path: string): void {
+        wanted = path;
+        if (!scanP.running)
+            startScan();
+    }
+    function startScan(): void {
+        scanP.path = wanted;
+        wanted = "";
+        scanP.command = [...apart, "overdrive", "--json", "agent", "worktree", "list", scanP.path];
+        scanP.running = true;
+    }
+
+    Process {
+        id: scanP
+        property string path: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const env = root.parse(text), ok = env && env.exit === 0;
+                root.reports = Object.assign({}, root.reports, { [scanP.path]: { report: ok ? env.data : null, error: ok ? "" : root.errorsOf(env) } });
+            }
+        }
+        onRunningChanged: if (!running && root.wanted !== "")
+            Qt.callLater(root.startScan)
+    }
+
+    // the removal running or last ended: { path, total, done, removed, kept, error }
+    property var removal: null
+    readonly property alias removing: removeP.running
+
+    function remove(path: string, trees: var): void {
+        if (removeP.running || trees.length === 0)
+            return;
+        removal = { path: path, total: trees.length, done: 0, removed: [], kept: ({}), error: "" };
+        removeP.result = null;
+        // --yes: the page showed the list and asked; each one is still checked again
+        removeP.command = [...apart, "overdrive", "--json", "--yes", "agent", "worktree", "remove", ...trees];
+        removeP.running = true;
+    }
+    // ends after the one being removed
+    function stopRemoving(): void {
+        removeP.signal(2);
+    }
+
+    Process {
+        id: removeP
+        property var result: null
+        stdout: SplitParser {
+            onRead: line => {
+                let l = null;
+                try {
+                    l = JSON.parse(line);
+                } catch (e) {
+                    return;
+                }
+                if (l.event === "removed")
+                    root.removal = Object.assign({}, root.removal, { done: root.removal.done + 1 });
+                else if (l.exit !== undefined)
+                    removeP.result = l;
+            }
+        }
+        onRunningChanged: {
+            if (running)
+                return;
+            const env = result, r = root.removal, kept = env?.data?.kept ?? {};
+            const bad = !env || !env.data;
+            root.removal = Object.assign({}, r, { removed: env?.data?.removed ?? [], kept: kept, error: bad ? root.errorsOf(env) : "" });
+            root.scan(r.path);
+            if (!root.open)
+                Quickshell.execDetached(["notify-send", "-a", "overdrive", "--", "Worktrees", bad ? "Removing them stopped" : r.done + " removed" + (Object.keys(kept).length ? ", " + Object.keys(kept).length + " kept" : "")]);
+        }
+    }
+
+    // ---- terminals
+    function claude(account: string): void {
+        Jobs.openApart("Claude", [...Config.terminal, "overdrive", "agent", "run", "--mark", "--account", account, "claude"]);
+    }
+    function project(path: string): var {
+        return { name: path.split("/").pop(), path: path.replace(/^~(?=\/|$)/, Quickshell.env("HOME")) };
+    }
+}

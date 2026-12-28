@@ -13,7 +13,8 @@ FocusScope {
     focus: true
 
     property bool shown: true
-    // the window's page groups, the current page's index, and how it is labelled
+    // the window's page groups, the current page's index, and how it is labelled. Pages that share a file have
+    // an id; one with a code is drawn as a blueprint row, with its note on the right
     property var groups: SettingsPages.groups
     property int current: Panels.settingsPage
     property string heading: "// SETTINGS"
@@ -25,7 +26,21 @@ FocusScope {
 
     readonly property var pages: groups.reduce((all, g) => all.concat(g.pages), [])
     readonly property var page: pages[current] ?? null
-    readonly property string groupName: (groups.find(g => g.pages.some(p => page && p.file === page.file)) || { name: "" }).name
+    readonly property string groupName: (groups.find(g => g.pages.some(p => page && key(p) === key(page))) || { name: "" }).name
+
+    function key(p) {
+        return p.id ?? p.file;
+    }
+    // another page in the same file: load it afresh, as its source does not change
+    readonly property string pageId: page?.id ?? ""
+    property string loadedFile: ""
+    onPageIdChanged: {
+        if (page && page.file === loadedFile) {
+            loader.active = false;
+            loader.active = true;
+        }
+        loadedFile = page?.file ?? "";
+    }
 
     // search: pages and settings, best match first
     readonly property string query: search.text.toLowerCase().trim()
@@ -294,8 +309,10 @@ FocusScope {
                             model: group.modelData.pages
                             NavRow {
                                 required property var modelData
-                                readonly property int pageIndex: root.pages.findIndex(p => p.file === modelData.file)
+                                readonly property int pageIndex: root.pages.findIndex(p => root.key(p) === root.key(modelData))
                                 text: modelData.name
+                                code: modelData.code ?? ""
+                                note: modelData.note ?? ""
                                 active: root.current === pageIndex
                                 onClicked: root.picked(pageIndex)
                             }
@@ -344,7 +361,7 @@ FocusScope {
         // room for the frame's lines outside the panel
         anchors.margins: Tokens.px(26)
         title: root.page ? root.page.name : ""
-        subtitle: root.page && !root.page.name.includes(root.groupName) ? root.groupName : ""
+        subtitle: root.page?.sub ?? (root.page && !root.page.name.includes(root.groupName) ? root.groupName : "")
         holo: true
         holoStyle: "trace"
         holoTag: root.tag
@@ -382,8 +399,10 @@ FocusScope {
         id: row
         property string text
         property string sub: ""
+        property string code: ""
+        property string note: ""
         width: parent ? parent.width : 0
-        height: sub ? Tokens.px(40) : Tokens.px(30)
+        height: sub || code ? Tokens.px(40) : Tokens.px(30)
         navigable: true
 
         Rectangle {
@@ -392,15 +411,39 @@ FocusScope {
         }
         // the active page's marker
         Rectangle {
-            visible: row.active
+            visible: row.active && row.code === ""
             width: 2
             height: parent.height
             color: Theme.accent
         }
-        Column {
-            x: Tokens.s5
+        // hairlines that cross and run past each other, as SettingsSection draws them
+        Loader {
+            anchors.fill: parent
+            active: row.code !== ""
+            sourceComponent: Item {
+                readonly property color tone: row.active || row.hovered ? Theme.accent : Theme.muted
+                Rectangle { y: Tokens.s2; width: parent.width; height: 1; color: Qt.alpha(parent.tone, 0.35) }
+                Rectangle { x: Tokens.px(50); y: Tokens.s2 + 3; width: parent.width * 0.5; height: 1; color: Qt.alpha(parent.tone, 0.16) }
+                Rectangle { x: Tokens.s3; width: 1; height: parent.height; color: Qt.alpha(parent.tone, 0.6) }
+                Rectangle { x: 0; y: Tokens.s2; width: 2 * Tokens.s3 + 1; height: 1; color: parent.tone }
+                Rectangle { x: parent.width - Tokens.s4; y: 0; width: 1; height: 2 * Tokens.s2 + 1; color: parent.tone }
+                Txt { x: Tokens.px(16); anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: Tokens.s2; role: "caption"; color: parent.tone; text: row.code }
+            }
+        }
+        Txt {
+            id: noteText
+            anchors.right: parent.right
+            anchors.rightMargin: Tokens.s4
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - x - Tokens.s3
+            anchors.verticalCenterOffset: Tokens.s2
+            role: "caption"
+            text: row.note
+        }
+        Column {
+            x: row.code ? Tokens.px(40) : Tokens.s5
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: row.code ? Tokens.s2 : 0
+            width: parent.width - x - Tokens.s3 - (row.note ? noteText.width + Tokens.s4 : 0)
             Txt {
                 width: parent.width
                 elide: Text.ElideRight
