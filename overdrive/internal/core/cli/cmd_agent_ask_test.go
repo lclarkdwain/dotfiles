@@ -37,7 +37,7 @@ func TestTaskAsk(t *testing.T) {
 		return strings.Join((*b.started)[len(*b.started)-1].args, " ")
 	}
 	args := ask()
-	for _, want := range []string{"--add-dir " + b.dir("one") + "/known " + at + " --name", "--settings " + b.dir("one") + "/helper.json", "--permission-mode dontAsk", "--setting-sources project,local", "You answer questions"} {
+	for _, want := range []string{"--add-dir " + at + " --name", "--settings " + b.dir("one") + "/helper.json", "--permission-mode dontAsk", "--setting-sources project,local", "You answer questions"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("no %q: %s", want, args)
 		}
@@ -49,7 +49,7 @@ func TestTaskAsk(t *testing.T) {
 		t.Error(wd)
 	}
 	raw, _ := os.ReadFile(filepath.Join(b.dir("one"), "helper.json"))
-	if s := strings.Join(strings.Fields(string(raw)), ""); !strings.Contains(s, `"denyWrite":["`+b.api+`","`+at+`","`+b.dir("one")+`/known"]`) || !strings.Contains(s, `"WebSearch"`) || !strings.Contains(s, `helper"`) {
+	if s := strings.Join(strings.Fields(string(raw)), ""); !strings.Contains(s, `"denyWrite":["`+b.api+`","`+at+`","`+b.dir("one")+`/known"]`) || !strings.Contains(s, `"WebSearch"`) || !strings.Contains(s, `helper"`) || !strings.Contains(s, `"Read(/`+b.dir("one")+`/known/**)"`) || !strings.Contains(s, `Thischatknowsyourtask`) {
 		t.Error(s)
 	}
 

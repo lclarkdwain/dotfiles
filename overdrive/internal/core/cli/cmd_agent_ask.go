@@ -55,20 +55,22 @@ func taskAsk(env *Env, args []string) int {
 		return env.taskFail(ExitFailed, err)
 	}
 	r.Signal += " helper"
-	r.Web = true
+	r.Hello = fmt.Sprintf("This chat knows your task %q. Ask anything. It can't change files.", t.Title)
 	known := env.tasks().Known(t.ID)
 	if err := os.MkdirAll(known, 0o700); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
+	// not with --add-dir: Claude Code asks about a folder it does not know
+	r.Allow = []any{"WebSearch", "WebFetch", "Read(/" + known + "/**)"}
 	env.readOnly(&r, t.Repo, t.Worktree, known)
 	settings := env.tasks().HelperSettings(t.ID)
 	if err := writeRules(r, settings); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
 
-	argv := []string{"--add-dir", known}
+	var argv []string
 	if _, err := os.Stat(t.Worktree); err == nil {
-		argv = append(argv, t.Worktree)
+		argv = append(argv, "--add-dir", t.Worktree)
 	}
 	argv = append(argv, "--name", "overdrive "+t.ID+" questions", "--settings", settings, "--setting-sources", "project,local",
 		"--permission-mode", bot.Mode, "--append-system-prompt", bot.Role)

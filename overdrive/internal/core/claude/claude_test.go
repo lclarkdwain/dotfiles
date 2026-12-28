@@ -3,6 +3,7 @@ package claude
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,6 +28,21 @@ func TestRefuse(t *testing.T) {
 		if why := Refuse(c); why != "" {
 			t.Errorf("refused: %s: %s", c, why)
 		}
+	}
+}
+
+func TestSettingsHello(t *testing.T) {
+	b, err := Settings(Rules{Hello: `It's "$HOME" & more`})
+	var s struct {
+		Hooks map[string][]struct{ Hooks []struct{ Command string } }
+	}
+	if err != nil || json.Unmarshal(b, &s) != nil {
+		t.Fatal(err, string(b))
+	}
+	out, err := exec.Command("sh", "-c", s.Hooks["SessionStart"][0].Hooks[0].Command).Output()
+	var said struct{ SystemMessage string }
+	if err != nil || json.Unmarshal(out, &said) != nil || said.SystemMessage != `It's "$HOME" & more` {
+		t.Errorf("%v %s", err, out)
 	}
 }
 

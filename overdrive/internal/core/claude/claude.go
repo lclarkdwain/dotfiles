@@ -84,7 +84,8 @@ type Rules struct {
 	// commands run in Claude Code's sandbox, which can write to the worktree, unless named, and Caches.
 	ReadOnly []string
 	Caches   []string
-	Web      bool // it may look things up without asking; its commands still have no internet
+	Allow    []any  // what it may use without asking
+	Hello    string // shown to the owner when the chat opens
 }
 
 // Settings is the bot's whole settings file. The shared file is merged in, as what Claude Code does
@@ -136,8 +137,15 @@ func Settings(r Rules) ([]byte, error) {
 		}
 		merge(all, map[string]any{"permissions": map[string]any{"deny": []any{"Edit", "Write", "NotebookEdit"}}})
 	}
-	if r.Web {
-		merge(all, map[string]any{"permissions": map[string]any{"allow": []any{"WebSearch", "WebFetch"}}})
+	if len(r.Allow) > 0 {
+		merge(all, map[string]any{"permissions": map[string]any{"allow": r.Allow}})
+	}
+	if r.Hello != "" {
+		say, err := json.Marshal(map[string]string{"systemMessage": r.Hello})
+		if err != nil {
+			return nil, err
+		}
+		merge(all, map[string]any{"hooks": map[string]any{"SessionStart": []any{hook("printf %s '" + strings.ReplaceAll(string(say), "'", `'\''`) + "'")}}})
 	}
 	return json.MarshalIndent(all, "", "  ")
 }
