@@ -162,3 +162,142 @@ func TestTaskMergeLocal(t *testing.T) {
 		t.Error("not undone")
 	}
 }
+
+// the check command, for a project without a remote and for one without a pre-push hook
+func TestTaskMergeCheck(t *testing.T) {
+	for _, remote := range []bool{false, true} {
+		t.Run(map[bool]string{false: "local", true: "remote"}[remote], func(t *testing.T) {
+			b := newTaskBox(t)
+			at, ran := filepath.Join(b.sb, "home/company/.worktrees/api/one"), filepath.Join(b.sb, "ran")
+			put := func(dir, name, text string) {
+				t.Helper()
+				os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644)
+				b.git("-C", dir, "add", "-A")
+				b.git("-C", dir, "commit", "-qm", name)
+			}
+			push := func() {
+				if remote {
+					b.git("-C", b.api, "push", "-q", "origin", "main")
+				}
+			}
+			tip := func() string {
+				here := b.git("-C", b.api, "rev-parse", "main")
+				if remote {
+					if there := b.git("-C", filepath.Join(b.sb, "remote.git"), "rev-parse", "main"); there != here {
+						t.Fatalf("main is %s here and %s on the remote", here, there)
+					}
+				}
+				return here
+			}
+			// how often the check ran since the last time
+			runs := func() int {
+				out, _ := os.ReadFile(ran)
+				os.Remove(ran)
+				return strings.Count(string(out), "ran\n")
+			}
+			check := func(command string) {
+				t.Helper()
+				b.do(ExitOK, "project", "check", b.api, "echo ran >> '"+ran+"'; "+command)
+			}
+			clean := func() {
+				t.Helper()
+				if out := b.git("-C", at, "status", "--porcelain"); out != "" {
+					t.Errorf("the check's changes stayed in the worktree: %s", out)
+				}
+			}
+			if !remote {
+				b.git("-C", b.api, "remote", "remove", "origin")
+			}
+			b.do(ExitOK, "project", "merge", b.api, "on")
+			b.do(ExitOK, "task", "new", "--project", b.api, "One")
+			put(at, "one", "1\n")
+			b.signal("one", "STATUS: done")
+
+			// main has nothing new
+			check("exit 1")
+			if out := b.do(ExitOK, "task", "merge", "one", "--yes"); runs() != 0 || strings.Contains(out, "not checked together") {
+				t.Error("nothing was combined: " + out)
+			}
+
+			put(b.api, "later", "x")
+			push()
+			put(at, "two", "2\n")
+			start := tip()
+			check("ls; echo half > one; echo new > junk; echo tests fail >&2; exit 1")
+			for range 2 {
+				out := b.do(ExitFailed, "task", "merge", "one", "--yes")
+				if runs() != 1 {
+					t.Error("the check did not run")
+				}
+				for _, want := range []string{"later\n", "two\n", "tests fail"} {
+					if !strings.Contains(out, want) {
+						t.Errorf("no %q in: %s", want, out)
+					}
+				}
+				if tip() != start {
+					t.Fatal("main changed after a failed check")
+				}
+				clean()
+			}
+			// a commit the check makes is not the task's
+			check("git commit -q --allow-empty -m sneaky")
+			if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); !strings.Contains(out, "changed while the check ran") || tip() != start {
+				t.Error(out)
+			}
+			b.git("-C", at, "reset", "-q", "--hard", "HEAD^")
+			runs()
+
+			check("test -e later && test -e two && echo half > one && echo new > junk")
+			if out := b.do(ExitOK, "task", "merge", "one", "--yes"); runs() != 1 || strings.Contains(out, "not checked together") {
+				t.Error("a passing check: " + out)
+			}
+			clean()
+			if got := b.git("-C", b.api, "ls-tree", "--name-only", tip()); !strings.Contains(got, "two") || strings.Contains(got, "junk") {
+				t.Error("merged: " + got)
+			}
+			if b.git("-C", b.api, "show", "main:one") != "1" {
+				t.Error("the check's change was merged")
+			}
+
+			// a clash leaves nothing to test: the builder sorts it out and tests it
+			put(b.api, "one", "main's\n")
+			push()
+			put(at, "one", "the task's\n")
+			check("exit 1")
+			b.do(ExitFailed, "task", "merge", "one", "--yes")
+			b.git("-C", at, "merge", "-q", "-X", "ours", "-m", "sorted out", b.git("-C", b.api, "rev-parse", "main"))
+			b.do(ExitOK, "task", "merge", "one", "--yes")
+			if runs() != 0 {
+				t.Error("checked what the builder had merged")
+			}
+
+			// a pre-push hook takes the check's place, but only when there is a push
+			hooks := filepath.Join(b.api, "hooks")
+			os.MkdirAll(hooks, 0o755)
+			os.WriteFile(filepath.Join(hooks, "pre-push"), []byte("#!/bin/sh\necho hook >> '"+ran+"'\n"), 0o755)
+			b.git("-C", b.api, "config", "core.hooksPath", hooks)
+			b.git("-C", b.api, "config", "core.excludesFile", filepath.Join(b.sb, "ignore"))
+			os.WriteFile(filepath.Join(b.sb, "ignore"), []byte("hooks\n"), 0o644)
+			put(b.api, "later", "y")
+			push()
+			os.Remove(ran)
+			put(at, "three", "3\n")
+			check("true")
+			out := b.do(ExitOK, "task", "merge", "one", "--yes")
+			if got, _ := os.ReadFile(ran); string(got) != map[bool]string{false: "ran\n", true: "hook\n"}[remote] || strings.Contains(out, "not checked together") {
+				t.Errorf("beside a hook: %q, %s", got, out)
+			}
+
+			// neither: git skips a hook that is not executable
+			os.Chmod(filepath.Join(hooks, "pre-push"), 0o644)
+			b.do(ExitOK, "project", "check", b.api, "")
+			put(b.api, "later", "z")
+			push()
+			put(at, "four", "4\n")
+			if out := b.do(ExitOK, "task", "merge", "one", "--yes"); !strings.Contains(out, "not checked together") {
+				t.Error("not told: " + out)
+			}
+			tip()
+		})
+	}
+}

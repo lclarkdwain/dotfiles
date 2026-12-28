@@ -2,8 +2,10 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -119,6 +121,54 @@ func (env *Env) commitTree(t *task.Task, tree, message string, parents ...string
 	return strings.TrimSpace(out), err
 }
 
+// pushHook reports whether a push from the task's worktree runs a check of the project's own.
+func (env *Env) pushHook(t *task.Task) bool {
+	out, err := env.cleanGit("-C", t.Worktree, "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-push")
+	if err != nil {
+		return false
+	}
+	fi, err := os.Stat(strings.TrimSuffix(out, "\n"))
+	return err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0
+}
+
+// checkCombined runs the project's check in the task's worktree, which is at head, and leaves the
+// worktree as it was.
+func (env *Env) checkCombined(t *task.Task, command, head string) error {
+	// also after Ctrl-C in the check
+	ctx := context.WithoutCancel(env.Ctx)
+	in := func(args ...string) (string, error) {
+		out, err := slowRunner().Output(ctx, "env", slices.Concat(env.cleanEnv(), []string{"git", "-C", t.Worktree}, args)...)
+		return strings.TrimSpace(out), err
+	}
+	status := []string{"status", "--porcelain", "--untracked-files=all"}
+	// what the check leaves is deleted, so nothing else may be there
+	if out, err := in(status...); err != nil {
+		return err
+	} else if out != "" {
+		return fmt.Errorf("the worktree has changes that are not committed, so the check did not run:\n%s", lastLines(out, 5))
+	}
+	argv := slices.Concat([]string{"-C", t.Worktree}, env.cleanEnv(), []string{"sh", "-c", "exec 2>&1\n" + command})
+	out, failed := slowRunner().Output(env.Ctx, "env", argv...)
+	if failed != nil {
+		failed = fmt.Errorf("%s was not changed: its newest work and this task's do not pass the check together: %s: %w\n%s", t.Base, command, failed, lastLines(out, 12))
+	}
+	now, err := in("rev-parse", "HEAD")
+	on, _ := in("symbolic-ref", "-q", "--short", "HEAD")
+	if err != nil || now != head || on != t.Branch {
+		return errors.Join(failed, fmt.Errorf("the worktree's branch or commit changed while the check ran, so nothing was merged; look at %s and try again", agent.Short(t.Worktree, env.Roots.Home)))
+	}
+	left, err := in(status...)
+	if err == nil && left != "" {
+		if _, err = in("reset", "--quiet", "--hard", head); err == nil {
+			_, err = in("clean", "--quiet", "-fd")
+		}
+	}
+	if err != nil {
+		env.Out.Note("warning", "what the check changed in the worktree could not be taken back: %v", err)
+	}
+	return failed
+}
+
 // taskMerge puts a task's work into its main branch without a pull request: main goes into the task's
 // branch first, so a conflict or a failed check stays there.
 func taskMerge(env *Env, args []string) int {
@@ -168,30 +218,67 @@ func taskMerge(env *Env, args []string) int {
 		if on, err := in("symbolic-ref", "-q", "--short", "HEAD"); err != nil || on != t.Branch {
 			return ExitRefused, fmt.Errorf("the worktree is not on %s any more", t.Branch)
 		}
+		// noted before the merge, so a check that failed or never ran is not skipped the next time
+		before := t.Untested
+		if _, err := in("merge-base", "--is-ancestor", m.at, "HEAD"); err != nil {
+			t.Untested = true
+			if err := env.tasks().Save(*t); err != nil {
+				return ExitFailed, err
+			}
+		}
 		if _, err := in("merge", "--quiet", "--no-edit", m.at); err != nil {
 			files, _ := in("diff", "--name-only", "--diff-filter=U")
 			if _, bad := in("merge", "--abort"); bad != nil && files != "" {
 				env.Out.Note("warning", "the merge in the worktree could not be taken back: %v", bad)
+			}
+			t.Untested = before
+			if bad := env.tasks().Save(*t); bad != nil {
+				env.Out.Note("warning", "%v", bad)
 			}
 			if files == "" {
 				return ExitFailed, err
 			}
 			return ExitFailed, fmt.Errorf("%s changed the same lines in %s, so nothing was merged; ask the builder to merge %s into its branch and sort it out", t.Base, strings.Join(strings.Fields(files), ", "), t.Base)
 		}
-		// one commit that can be taken out again as a whole
-		commit, err := env.commitTree(t, "refs/heads/"+t.Branch+"^{tree}", fmt.Sprintf("Merge branch '%s'\n\n%s", t.Branch, name), m.at, "refs/heads/"+t.Branch)
+		// what is merged is this commit, whatever a check does to the worktree
+		head, err := in("rev-parse", "HEAD")
 		if err != nil {
 			return ExitFailed, err
 		}
-		if m.remote {
+		hook, check := m.remote && env.pushHook(t), ""
+		if i := env.projectAt(c, t.Repo); i >= 0 {
+			check = c.Projects[i].Check
+		}
+		if t.Untested && !hook && check != "" {
+			env.event("check", "Running the project's check on the newest %s and this work together", t.Base)
+			if err := env.checkCombined(t, check, head); err != nil {
+				return ExitFailed, err
+			}
+			t.Untested = false
+			if err := env.tasks().Save(*t); err != nil {
+				return ExitFailed, err
+			}
+		}
+		untested := t.Untested && !hook
+		// one commit that can be taken out again as a whole
+		commit, err := env.commitTree(t, head+"^{tree}", fmt.Sprintf("Merge branch '%s'\n\n%s", t.Branch, name), m.at, head)
+		if err != nil {
+			return ExitFailed, err
+		}
+		if hook {
 			env.event("push", "Running the project's checks and pushing %s", t.Base)
+		} else if m.remote {
+			env.event("push", "Pushing %s", t.Base)
 		}
 		// from the worktree: a check before the push then runs on what is merged
 		if err := env.moveMain(t, m, commit, func() error {
-			t.Landed, t.Undone = commit, ""
+			t.Landed, t.Undone, t.Untested = commit, "", false
 			return env.tasks().Save(*t)
 		}, "-C", t.Worktree, "push", "--quiet"); err != nil {
 			return ExitFailed, err
+		}
+		if untested {
+			o.Note("warning", "%s had moved on, and its new work and this task's were not checked together; to have that done from now on: overdrive agent project check %s COMMAND", t.Base, agent.Short(t.Repo, env.Roots.Home))
 		}
 		o.Printf("merged into %s; to take it out again: overdrive agent task undo %s\n", t.Base, t.ID)
 		if d.Merging != "" {

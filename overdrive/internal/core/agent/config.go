@@ -52,6 +52,9 @@ type Project struct {
 	Disposable []string `toml:"disposable,omitempty" json:"disposable,omitempty"`
 	// Setup is a shell command a task's new worktree starts with, such as an install.
 	Setup string `toml:"setup,omitempty" json:"setup,omitempty"`
+	// Check is a shell command that tests a task's work together with a newer main branch, before a merge
+	// without a pull request.
+	Check string `toml:"check,omitempty" json:"check,omitempty"`
 	// Merge lets a task go into the main branch without a pull request.
 	Merge bool `toml:"merge,omitempty" json:"merge,omitempty"`
 }
