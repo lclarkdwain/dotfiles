@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"overdrive/internal/core/agent"
+	"overdrive/internal/core/run"
 	"overdrive/internal/core/task"
 )
 
@@ -150,7 +151,11 @@ func (env *Env) checkCombined(t *task.Task, command, head string) error {
 	argv := slices.Concat([]string{"-C", t.Worktree}, env.cleanEnv(), []string{"sh", "-c", "exec 2>&1\n" + command})
 	out, failed := slowRunner().Output(env.Ctx, "env", argv...)
 	if failed != nil {
-		failed = fmt.Errorf("%s was not changed: its newest work and this task's do not pass the check together: %s: %w\n%s", t.Base, command, failed, lastLines(out, 12))
+		why := "its newest work and this task's do not pass the check together"
+		if exit := (*run.ExitError)(nil); errors.As(failed, &exit) && exit.Limit > 0 {
+			why = "the check did not finish"
+		}
+		failed = fmt.Errorf("%s was not changed: %s: %s: %w\n%s", t.Base, why, command, failed, lastLines(out, 12))
 	}
 	now, err := in("rev-parse", "HEAD")
 	on, _ := in("symbolic-ref", "-q", "--short", "HEAD")
@@ -160,7 +165,13 @@ func (env *Env) checkCombined(t *task.Task, command, head string) error {
 	left, err := in(status...)
 	if err == nil && left != "" {
 		if _, err = in("reset", "--quiet", "--hard", head); err == nil {
-			_, err = in("clean", "--quiet", "-fd")
+			// twice -f: also folders that are repositories themselves
+			_, err = in("clean", "--quiet", "-ffd")
+		}
+		if err == nil {
+			if left, err = in(status...); err == nil && left != "" {
+				err = errors.New(lastLines(left, 5))
+			}
 		}
 	}
 	if err != nil {

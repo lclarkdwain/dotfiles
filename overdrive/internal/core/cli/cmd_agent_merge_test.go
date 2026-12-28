@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"overdrive/internal/core/run"
 )
 
 func TestTaskMergeAndUndo(t *testing.T) {
@@ -223,7 +226,7 @@ func TestTaskMergeCheck(t *testing.T) {
 			push()
 			put(at, "two", "2\n")
 			start := tip()
-			check("ls; echo half > one; echo new > junk; echo tests fail >&2; exit 1")
+			check("ls; echo half > one; echo new > junk; git init -q cloned; echo x > cloned/x; echo tests fail >&2; exit 1")
 			for range 2 {
 				out := b.do(ExitFailed, "task", "merge", "one", "--yes")
 				if runs() != 1 {
@@ -239,6 +242,16 @@ func TestTaskMergeCheck(t *testing.T) {
 				}
 				clean()
 			}
+			// one that takes too long did not find anything
+			prev := slowRunner
+			slowRunner = func() run.Runner { return run.Exec{Timeout: 3 * time.Second} }
+			check("echo so far; exec sleep 60")
+			out := b.do(ExitFailed, "task", "merge", "one", "--yes")
+			slowRunner = prev
+			if !strings.Contains(out, "did not finish") || !strings.Contains(out, "time limit of 3s") || !strings.Contains(out, "so far") || strings.Contains(out, "do not pass") || tip() != start {
+				t.Error("out of time: " + out)
+			}
+			runs()
 			// a commit the check makes is not the task's
 			check("git commit -q --allow-empty -m sneaky")
 			if out := b.do(ExitFailed, "task", "merge", "one", "--yes"); !strings.Contains(out, "changed while the check ran") || tip() != start {
@@ -283,7 +296,7 @@ func TestTaskMergeCheck(t *testing.T) {
 			os.Remove(ran)
 			put(at, "three", "3\n")
 			check("true")
-			out := b.do(ExitOK, "task", "merge", "one", "--yes")
+			out = b.do(ExitOK, "task", "merge", "one", "--yes")
 			if got, _ := os.ReadFile(ran); string(got) != map[bool]string{false: "ran\n", true: "hook\n"}[remote] || strings.Contains(out, "not checked together") {
 				t.Errorf("beside a hook: %q, %s", got, out)
 			}

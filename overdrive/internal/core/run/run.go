@@ -30,14 +30,19 @@ type ExitError struct {
 	Cmd    string
 	Code   int
 	Stderr string
+	Limit  time.Duration // the time limit it was stopped at; 0 when it ended by itself
 }
 
 func (e *ExitError) Error() string {
 	msg := strings.TrimSpace(e.Stderr)
-	if msg == "" {
-		return fmt.Sprintf("%s: exit %d", e.Cmd, e.Code)
+	how := fmt.Sprintf("exit %d", e.Code)
+	if e.Limit > 0 {
+		how = fmt.Sprintf("stopped at the time limit of %s", e.Limit)
 	}
-	return fmt.Sprintf("%s: exit %d: %s", e.Cmd, e.Code, msg)
+	if msg == "" {
+		return fmt.Sprintf("%s: %s", e.Cmd, how)
+	}
+	return fmt.Sprintf("%s: %s: %s", e.Cmd, how, msg)
 }
 
 // Exec runs real commands, each bounded by Timeout.
@@ -66,7 +71,11 @@ func (e Exec) OutputEnv(ctx context.Context, env []string, name string, args ...
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
 	if exit, ok := err.(*exec.ExitError); ok {
-		return stdout.String(), &ExitError{Cmd: name, Code: exit.ExitCode(), Stderr: stderr.String()}
+		failed := &ExitError{Cmd: name, Code: exit.ExitCode(), Stderr: stderr.String()}
+		if failed.Code == -1 && ctx.Err() == context.DeadlineExceeded {
+			failed.Limit = timeout
+		}
+		return stdout.String(), failed
 	}
 	return stdout.String(), err
 }
