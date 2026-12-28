@@ -84,10 +84,24 @@ func (env *Env) readMain(t *task.Task) (m mainBranch, err error) {
 		if out, err := git("status", "--porcelain", "--untracked-files=no"); err != nil {
 			return m, err
 		} else if out != "" {
-			return m, fmt.Errorf("%s has changes that are not committed; commit or undo them first", agent.Short(t.Repo, env.Roots.Home))
+			return m, fmt.Errorf("%s has changes that are not committed, so nothing was changed: %s. Commit or undo them first", agent.Short(t.Repo, env.Roots.Home), someFiles(out))
 		}
 	}
 	return m, nil
+}
+
+// someFiles names the first files of git status --porcelain.
+func someFiles(status string) string {
+	const most = 3
+	var names []string
+	for _, l := range strings.Split(strings.TrimSpace(status), "\n") {
+		_, name, _ := strings.Cut(strings.TrimSpace(l), " ")
+		names = append(names, strings.TrimSpace(name))
+	}
+	if n := len(names) - most; n > 0 {
+		return strings.Join(names[:most], ", ") + fmt.Sprintf(" and %d more", n)
+	}
+	return strings.Join(names, ", ")
 }
 
 // moveMain puts a commit made on top of m.at on the main branch, first on the remote, which can
