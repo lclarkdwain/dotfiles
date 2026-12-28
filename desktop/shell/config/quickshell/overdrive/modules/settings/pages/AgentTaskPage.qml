@@ -256,6 +256,7 @@ Page {
             color: Theme.warn
             text: "The branch " + (root.task?.base ?? "") + " has commits here that are not on the remote and were not there when this task started. Check that they are yours."
         }
+        Txt { visible: root.commits.length > 0; role: "label"; text: "COMMITS" }
         Repeater {
             model: moreCommits.open ? root.commits : root.commits.slice(0, moreCommits.first)
             Item {
@@ -268,6 +269,7 @@ Page {
             }
         }
         More { id: moreCommits; first: 5; total: root.commits.length }
+        Txt { visible: root.files.length > 0; topPadding: root.commits.length ? Tokens.s4 : 0; role: "label"; text: "FILES" }
         Repeater {
             model: moreFiles.open ? root.files : root.files.slice(0, moreFiles.first)
             Item {
