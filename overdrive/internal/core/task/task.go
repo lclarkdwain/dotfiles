@@ -52,6 +52,7 @@ type Task struct {
 
 	After string `toml:"after,omitempty" json:"after,omitempty"` // the task it follows
 	Told  string `toml:"told,omitempty" json:"told,omitempty"`   // what its bots know of that one
+	Chat  string `toml:"chat,omitempty" json:"chat,omitempty"`   // the chat it came from
 
 	Planning bool   `toml:"planning,omitempty" json:"planning,omitempty"` // Session is a planner's, and no builder has started
 	Plan     string `toml:"plan,omitempty" json:"plan,omitempty"`         // as the owner approved it

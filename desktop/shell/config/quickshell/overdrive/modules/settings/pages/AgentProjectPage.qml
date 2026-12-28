@@ -90,6 +90,7 @@ Page {
                 Tasks.project = root.path;
                 Tasks.worktree = "";
                 Tasks.after = "";
+                Tasks.leaveChat();
                 Agents.page = "new";
             }
         }
@@ -366,6 +367,7 @@ Page {
                                         Tasks.project = root.path;
                                         Tasks.worktree = row.modelData.path;
                                         Tasks.after = "";
+                                        Tasks.leaveChat();
                                         Agents.page = "new";
                                     }
                                 }
@@ -466,7 +468,7 @@ Page {
         Rectangle { anchors.fill: parent; color: Qt.alpha(Theme.accent, chatRow.hovered ? 0.05 : 0) }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(Theme.line, 0.6) }
         Txt { width: parent.width * 0.5; anchors.verticalCenter: parent.verticalCenter; font.bold: true; text: Redact.mask(chatRow.modelData.title) }
-        Txt { x: parent.width * 0.53; width: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: chatRow.modelData.away ? "PUT AWAY" : chatRow.modelData.task ? "WROTE A TASK" : chatRow.modelData.open ? "OPEN IN A TERMINAL" : "" }
+        Txt { x: parent.width * 0.53; width: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: chatRow.modelData.away ? "PUT AWAY" : Chats.wrote(chatRow.modelData) || (chatRow.modelData.open ? "OPEN IN A TERMINAL" : "") }
         Txt { anchors.right: parent.right; anchors.rightMargin: Tokens.s4; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(chatRow.modelData.used) }
     }
     component Box: Rectangle {

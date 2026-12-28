@@ -143,6 +143,8 @@ func taskNew(env *Env, args []string) int {
 	after := fl.String("after", "", "a merged task that this one follows")
 	told := fl.String("told", "", "with --after: what the builder gets to know of it; else what that task's builder wrote")
 	plan := fl.Bool("plan", false, "a planner first; the builder starts once you approve its plan")
+	chat := fl.String("chat", "", "the chat it came from")
+	draft := fl.String("draft", "", "with --chat: what that chat wrote for it; else what it wrote last")
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
@@ -150,8 +152,8 @@ func taskNew(env *Env, args []string) int {
 	given := map[string]bool{}
 	fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	goal := strings.TrimSpace(strings.Join(words, " "))
-	if goal == "" || *after != "" && (*in != "" || given["project"]) || *after == "" && given["told"] {
-		return env.agentUsage("task new [--project DIR | --worktree DIR | --after TASK [--told TEXT]] [--title TITLE] [--plan] GOAL")
+	if goal == "" || *after != "" && (*in != "" || given["project"]) || *after == "" && given["told"] || *chat == "" && given["draft"] {
+		return env.agentUsage("task new [--project DIR | --worktree DIR | --after TASK [--told TEXT]] [--chat CHAT [--draft TEXT]] [--title TITLE] [--plan] GOAL")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -199,6 +201,17 @@ func taskNew(env *Env, args []string) int {
 	}
 
 	t := task.Task{Goal: goal, Title: strings.TrimSpace(*title), Created: time.Now().Truncate(time.Second), Repo: place.Repo, Account: a.Account, After: *after, Told: *told, Planning: *plan}
+	if *chat != "" {
+		// what the owner wants done does not depend on where it came from
+		if _, err := env.chats().Load(*chat); err != nil {
+			env.Out.Note("warning", "the task is not linked to its chat: %v", err)
+		} else {
+			t.Chat = *chat
+		}
+		if sig, _ := env.chats().Signal(*chat); !given["draft"] {
+			*draft = sig.Task
+		}
+	}
 	if t.Title == "" {
 		t.Title = firstWords(goal, 60)
 	}
@@ -236,6 +249,11 @@ func taskNew(env *Env, args []string) int {
 	}
 	if err := store.Save(t); err != nil {
 		return env.taskFail(ExitFailed, err)
+	}
+	if t.Chat != "" {
+		if err := env.chats().Start(t.Chat, task.Started{Task: t.ID, Draft: *draft}); err != nil {
+			env.Out.Note("warning", "the chat %s does not know of its task: %v", t.Chat, err)
+		}
 	}
 	done, err := store.Lock(t.ID)
 	if err != nil {
@@ -826,6 +844,9 @@ func taskShow(env *Env, args []string) int {
 	o.Printf("%s  %s\n%s\n\n  folder  %s\n  branch  %s\n", o.paint(cyan, string(d.State)), t.Title, t.Goal, agent.Short(t.Worktree, env.Roots.Home), t.Branch)
 	if t.After != "" {
 		o.Printf("  follows %s\n", t.After)
+	}
+	if t.Chat != "" {
+		o.Printf("  from the chat %s\n", t.Chat)
 	}
 	for _, l := range d.Commits {
 		o.Printf("  commit  %s\n", l)

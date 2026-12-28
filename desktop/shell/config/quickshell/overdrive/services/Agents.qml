@@ -34,7 +34,7 @@ Singleton {
     readonly property var calm: Tasks.list.filter(t => t.closed ? "task:" + t.id === closedOne : !t.needs_you)
 
     function chatPage(c: var): var {
-        return { id: "chat:" + c.id, file: "AgentChatPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: c.task ? "WROTE A TASK" : c.repo ? Redact.mask(c.repo.split("/").pop().toUpperCase()) : c.account.toUpperCase(), tone: c.open ? Theme.accent : Theme.muted,
+        return { id: "chat:" + c.id, file: "AgentChatPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: Chats.wrote(c) || (c.repo ? Redact.mask(c.repo.split("/").pop().toUpperCase()) : c.account.toUpperCase()), tone: c.open ? Theme.accent : Theme.muted,
             sub: Redact.mask((c.repo.split("/").pop() || c.account + " account") + " / chat"), words: "" };
     }
 

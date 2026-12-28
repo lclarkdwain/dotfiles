@@ -17,6 +17,15 @@ Singleton {
         return list.find(c => c.id === id) ?? null;
     }
 
+    // the task started from what it wrote; null when it wrote another since, or that task is gone or discarded
+    function started(c: var): var {
+        const t = c?.started ? Tasks.find(c.started) : null;
+        return t && t.closed !== "discarded" ? t : null;
+    }
+    function wrote(c: var): string {
+        return !c.task ? "" : started(c) ? "TASK STARTED" : "WROTE A TASK";
+    }
+
     property string raw: ""
     property bool again: false
     function load(): void {
@@ -74,6 +83,8 @@ Singleton {
     function makeTask(c: var): void {
         if (!Tasks.goal.includes(c.task))
             Tasks.goal = c.task + (Tasks.goal.trim() ? "\n\n" + Tasks.goal : "");
+        Tasks.chatId = c.id;
+        Tasks.chatDraft = c.task;
         // without a project, the form asks for one
         Tasks.project = c.project;
         Tasks.worktree = "";

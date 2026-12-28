@@ -26,12 +26,39 @@ Singleton {
     property string after: ""
     property string told: ""
     property bool planFirst: false
+    // the chat that wrote the goal, and what it wrote; the goal may have been changed since
+    property string chatId: ""
+    property string chatDraft: ""
+    property string goalBefore: ""
+    // also after a start, which empties the form
+    onGoalChanged: {
+        if (goal.trim() === "" || replaced(goalBefore, goal))
+            chatId = "";
+        goalBefore = goal;
+    }
+    // typing or pasting over all of a text is one change, without an empty text in between. A few letters
+    // can be the same at both ends by chance
+    function replaced(old: string, now: string): bool {
+        const most = Math.min(old.length, now.length);
+        let head = 0, tail = 0;
+        while (head < most && old[head] === now[head])
+            head++;
+        while (tail < most - head && old[old.length - 1 - tail] === now[now.length - 1 - tail])
+            tail++;
+        return head + tail < Math.min(10, old.length / 2);
+    }
+    // the form is opened from elsewhere, where what is left in it may be about something else
+    function leaveChat(): void {
+        if (!goal.includes(chatDraft))
+            chatId = "";
+    }
     function follow(t: var): void {
         if (after !== t.id)
             told = details[t.id].summary;
         after = t.id;
         project = t.project;
         worktree = "";
+        leaveChat();
         Agents.page = "new";
     }
 
@@ -178,7 +205,7 @@ Singleton {
         action.createObject(root, { key: key, sends: ["send", "approve", "change"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "overdrive", "--json", "--yes", "agent", "task", ...args] }).running = true;
     }
     function start(): void {
-        run("new", "Starting", ["new", ...(after ? ["--after", after, "--told=" + told] : worktree ? ["--worktree", worktree] : ["--project", project]), ...(planFirst ? ["--plan"] : []), "--", goal]);
+        run("new", "Starting", ["new", ...(after ? ["--after", after, "--told=" + told] : worktree ? ["--worktree", worktree] : ["--project", project]), ...(planFirst ? ["--plan"] : []), ...(chatId ? ["--chat", chatId, "--draft=" + chatDraft] : []), "--", goal]);
     }
     function chat(id: string, reviewer = false): void {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "chat", "--mark", ...(reviewer ? ["--reviewer"] : []), id]);

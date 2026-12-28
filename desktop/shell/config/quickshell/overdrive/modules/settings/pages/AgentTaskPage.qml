@@ -75,6 +75,8 @@ Page {
     readonly property string base: (task?.base ?? "").toUpperCase()
     // merged, so a new task has its work
     readonly property bool canFollow: !!detail?.summary && !!task?.project
+    // put away ones too
+    readonly property var chat: task?.chat ? Chats.find(task.chat) : null
     readonly property var before: task?.after ? Tasks.find(task.after) : null
 
     loading: busy !== "" || detail === null
@@ -162,7 +164,7 @@ Page {
         }
 
         Flow {
-            visible: root.busy === "" && (!root.closed || !!root.task?.merge_commit || root.canFollow)
+            visible: root.busy === "" && (!root.closed || !!root.task?.merge_commit || root.canFollow || root.chat !== null)
             width: parent.width
             topPadding: Tokens.s3
             spacing: Tokens.s4
@@ -192,6 +194,7 @@ Page {
             }
             Button { visible: root.canChange && root.task.untold === true; text: "SEND THE CHANGE AGAIN"; primary: true; onClicked: root.act("Sending it to the builder", ["change", root.ident, "--again"]) }
             Button { visible: !root.closed && root.started && !root.planning; text: "ASK ABOUT THIS"; onClicked: Tasks.ask(root.ident) }
+            Button { visible: root.chat !== null; text: "THE CHAT IT CAME FROM"; onClicked: Agents.page = "chat:" + root.chat.id }
             Button { visible: root.canMerge; text: "MERGE INTO " + root.base + "…"; primary: !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "merge" }
             Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge && !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "pr" }
             Button { visible: root.canReview; text: root.review ? "REVIEW AGAIN…" : "+ ADD BOT…"; primary: root.state_ === "wants a reviewer"; onClicked: root.form = "bot" }

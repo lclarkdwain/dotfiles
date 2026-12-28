@@ -34,12 +34,22 @@ type ChatSignal struct {
 	Task     string    `json:"task,omitempty"` // the last one it wrote, title first
 }
 
+// Started is a task that came from a chat, with the text the chat wrote for it. The owner may have
+// changed that text before the start, so the task's goal does not tell which one it was.
+type Started struct {
+	Task  string `json:"task"`
+	Draft string `json:"draft"`
+}
+
 // Chats is the folder of all chats.
 type Chats string
 
 func (s Chats) Dir(id string) string      { return filepath.Join(string(s), id) }
 func (s Chats) Settings(id string) string { return filepath.Join(s.Dir(id), "settings.json") }
 func (s Chats) signal(id string) string   { return filepath.Join(s.Dir(id), "signal.json") }
+
+// started is apart from chat.toml, which opening a chat or putting it away may write at the same moment.
+func (s Chats) started(id string) string { return filepath.Join(s.Dir(id), "started.json") }
 
 // New saves c under a name of its own, and drops the chats nobody asked anything in.
 func (s Chats) New(c *Chat) error {
@@ -114,6 +124,34 @@ func (s Chats) All() ([]Chat, []error) {
 func (s Chats) Signal(id string) (sig ChatSignal, ok bool) {
 	b, err := os.ReadFile(s.signal(id))
 	return sig, err == nil && json.Unmarshal(b, &sig) == nil
+}
+
+// Started are the tasks that came from a chat, oldest first.
+func (s Chats) Started(id string) (all []Started, err error) {
+	b, err := os.ReadFile(s.started(id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &all)
+	}
+	return all, err
+}
+
+// Start notes a task that came from a chat. The caller holds the lock for new tasks.
+func (s Chats) Start(id string, st Started) error {
+	all, err := s.Started(id)
+	if err != nil {
+		return err
+	}
+	b, err := json.Marshal(append(all, st))
+	if err != nil {
+		return err
+	}
+	if err := fsops.WriteFile(s.started(id), b, 0o600); err != nil {
+		return err
+	}
+	return Store(s).changed()
 }
 
 var taskRE = regexp.MustCompile(`(?m)^[#* ]*TASK:[* ]*(\S.*?)[* ]*$`)

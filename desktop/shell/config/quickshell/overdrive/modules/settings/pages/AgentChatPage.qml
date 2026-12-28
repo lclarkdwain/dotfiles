@@ -10,6 +10,7 @@ Page {
 
     readonly property var chat: Chats.find(Agents.page.replace(/^chat:/, ""))
     readonly property string task: chat?.task ?? ""
+    readonly property var started: Chats.started(chat)
     readonly property string can: chat?.repo ? " It can read the project, but not change it." : ""
     toast: Chats.error
     toastBad: true
@@ -42,7 +43,7 @@ Page {
     }
 
     SettingsSection {
-        title: root.task ? "THE TASK IT WROTE" : "WANT SOMETHING BUILT?"
+        title: root.started ? "TASK STARTED" : root.task ? "THE TASK IT WROTE" : "WANT SOMETHING BUILT?"
         Txt {
             width: parent.width
             wrapMode: Text.Wrap
@@ -53,8 +54,9 @@ Page {
             visible: root.task !== ""
             topPadding: Tokens.s3
             spacing: Tokens.s4
-            Button { text: "MAKE IT A TASK…"; primary: true; enabled: root.can === "" || !!root.chat.project; onClicked: Chats.makeTask(root.chat) }
-            Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.can === "" ? "YOU PICK THE PROJECT, AND CAN CHANGE THE TEXT BEFORE IT STARTS" : root.chat.project ? "YOU CAN CHANGE IT BEFORE IT STARTS" : "ITS PROJECT IS NOT IN OVERDRIVE ANY MORE" }
+            Button { visible: root.started !== null; text: "OPEN TASK"; primary: true; onClicked: Agents.page = "task:" + root.started.id }
+            Button { visible: root.started === null; text: "MAKE IT A TASK…"; primary: true; enabled: root.can === "" || !!root.chat.project; onClicked: Chats.makeTask(root.chat) }
+            Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.started ? Tasks.say(root.started) : root.can === "" ? "YOU PICK THE PROJECT, AND CAN CHANGE THE TEXT BEFORE IT STARTS" : root.chat.project ? "YOU CAN CHANGE IT BEFORE IT STARTS" : "ITS PROJECT IS NOT IN OVERDRIVE ANY MORE" }
         }
     }
 }
