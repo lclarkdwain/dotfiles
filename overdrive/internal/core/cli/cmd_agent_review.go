@@ -174,7 +174,7 @@ func taskReview(env *Env, args []string) int {
 // reviewPrompt has what was asked and what the builder says of it, never the builder's chat.
 func reviewPrompt(t *task.Task, d taskDetail) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Task: %s\n\n%s\n", t.Title, t.Goal)
+	fmt.Fprintf(&b, "Task: %s\n\n%s\n", t.Title, t.Goal+earlier(t))
 	if d.PRTitle != "" {
 		fmt.Fprintf(&b, "\nThe builder's pull request:\n%s\n\n%s\n", d.PRTitle, d.PRText)
 	}

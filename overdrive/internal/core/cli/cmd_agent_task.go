@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -139,13 +140,17 @@ func taskNew(env *Env, args []string) int {
 	dir := fl.String("project", ".", "a folder in the project")
 	title := fl.String("title", "", "a short name; else the first words of the goal")
 	in := fl.String("worktree", "", "go on in this worktree instead of a new one")
+	after := fl.String("after", "", "a merged task that this one follows")
+	told := fl.String("told", "", "with --after: what the builder gets to know of it; else what that task's builder wrote")
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
 	}
+	given := map[string]bool{}
+	fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	goal := strings.TrimSpace(strings.Join(words, " "))
-	if goal == "" {
-		return env.agentUsage("task new [--project DIR] [--title TITLE] [--worktree DIR] GOAL")
+	if goal == "" || *after != "" && (*in != "" || given["project"]) || *after == "" && given["told"] {
+		return env.agentUsage("task new [--project DIR | --worktree DIR | --after TASK [--told TEXT]] [--title TITLE] GOAL")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -163,6 +168,20 @@ func taskNew(env *Env, args []string) int {
 	if *in != "" {
 		*dir = *in
 	}
+	if *after != "" {
+		old, err := env.tasks().Load(*after)
+		if err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+		env.refreshPR(&old)
+		if !old.Merged() {
+			return env.taskFail(ExitRefused, fmt.Errorf("%s is not merged, so a new task would not have its work; go on in that task", old.ID))
+		}
+		if !given["told"] {
+			*told = env.summary(old)
+		}
+		*dir, *told = old.Repo, strings.TrimSpace(strings.TrimSpace(*told)+"\n\n"+env.whereWork(old))
+	}
 	c, place, err := env.repoAt(*dir)
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
@@ -178,7 +197,7 @@ func taskNew(env *Env, args []string) int {
 		return env.taskFail(ExitRefused, fmt.Errorf("the account %s has no Claude Code login", a.Account))
 	}
 
-	t := task.Task{Goal: goal, Title: strings.TrimSpace(*title), Created: time.Now().Truncate(time.Second), Repo: place.Repo, Account: a.Account}
+	t := task.Task{Goal: goal, Title: strings.TrimSpace(*title), Created: time.Now().Truncate(time.Second), Repo: place.Repo, Account: a.Account, After: *after, Told: *told}
 	if t.Title == "" {
 		t.Title = firstWords(goal, 60)
 	}
@@ -495,7 +514,7 @@ func (env *Env) startBuilder(c *agent.Config, t *task.Task) error {
 	if err := env.writeSettings(c, t); err != nil {
 		return err
 	}
-	prompt := "Task: " + t.Title + "\n\n" + t.Goal + "\n\nYou are on the branch " + t.Branch + ", which goes into " + t.Base + "."
+	prompt := "Task: " + t.Title + "\n\n" + t.Goal + earlier(t) + "\n\nYou are on the branch " + t.Branch + ", which goes into " + t.Base + "."
 	if t.Adopted || t.Session != "" {
 		prompt += " There is earlier work here: look at git log and git status first."
 	}
@@ -672,6 +691,7 @@ type taskDetail struct {
 	Pending     bool       `json:"pending"`      // some of them are not in Base
 	Live        bool       `json:"live"`         // merging changes the desktop that is running
 	MainMoved   bool       `json:"main_moved"`
+	Summary     string     `json:"summary,omitempty"` // for a task that follows it
 }
 
 type taskFile struct {
@@ -687,6 +707,9 @@ func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
 	}
 	if out, err := env.cleanGit("-C", t.Worktree, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all"); err == nil {
 		d.Uncommitted = append(d.Uncommitted, lines(out)...)
+	}
+	if t.Merged() {
+		d.Summary = env.summary(t)
 	}
 	// where main was last merged in, so its own changes are not counted
 	d.Since = t.From
@@ -747,6 +770,9 @@ func taskShow(env *Env, args []string) int {
 	env.refreshPR(&t)
 	d, o := env.detail(c, t), env.Out
 	o.Printf("%s  %s\n%s\n\n  folder  %s\n  branch  %s\n", o.paint(cyan, string(d.State)), t.Title, t.Goal, agent.Short(t.Worktree, env.Roots.Home), t.Branch)
+	if t.After != "" {
+		o.Printf("  follows %s\n", t.After)
+	}
 	for _, l := range d.Commits {
 		o.Printf("  commit  %s\n", l)
 	}

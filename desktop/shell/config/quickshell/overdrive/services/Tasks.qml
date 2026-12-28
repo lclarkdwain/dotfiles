@@ -22,6 +22,17 @@ Singleton {
     property string goal: ""
     property string project: ""
     property string worktree: ""
+    // the merged task it follows, and what the builder gets to know of that one
+    property string after: ""
+    property string told: ""
+    function follow(t: var): void {
+        if (after !== t.id)
+            told = details[t.id].summary;
+        after = t.id;
+        project = t.project;
+        worktree = "";
+        Agents.page = "new";
+    }
 
     function find(id: string): var {
         return list.find(t => t.id === id) ?? null;
@@ -154,7 +165,7 @@ Singleton {
         action.createObject(root, { key: key, command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "overdrive", "--json", "--yes", "agent", "task", ...args] }).running = true;
     }
     function start(): void {
-        run("new", "Starting", ["new", ...(worktree ? ["--worktree", worktree] : ["--project", project]), "--", goal]);
+        run("new", "Starting", ["new", ...(after ? ["--after", after, "--told=" + told] : worktree ? ["--worktree", worktree] : ["--project", project]), "--", goal]);
     }
     function chat(id: string, reviewer = false): void {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "chat", "--mark", ...(reviewer ? ["--reviewer"] : []), id]);
@@ -177,6 +188,8 @@ Singleton {
                         proc.key = l.message;
                         root.goal = "";
                         root.worktree = "";
+                        root.after = "";
+                        root.told = "";
                         if (Agents.page === "new" && root.find(l.message))
                             Agents.page = "task:" + l.message;
                         else if (Agents.page === "new")

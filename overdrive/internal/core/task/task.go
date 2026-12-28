@@ -50,6 +50,9 @@ type Task struct {
 	From     string `toml:"from" json:"from"` // the commit the work starts at
 	Main     string `toml:"main,omitempty" json:"main,omitempty"`
 
+	After string `toml:"after,omitempty" json:"after,omitempty"` // the task it follows
+	Told  string `toml:"told,omitempty" json:"told,omitempty"`   // what its bots know of that one
+
 	Session string  `toml:"session,omitempty" json:"session,omitempty"`
 	Review  *Review `toml:"review,omitempty" json:"-"`
 	PR      int     `toml:"pull_request,omitempty" json:"pull_request,omitempty"`

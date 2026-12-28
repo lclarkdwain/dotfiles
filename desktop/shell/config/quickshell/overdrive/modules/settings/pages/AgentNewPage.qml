@@ -1,4 +1,4 @@
-// A new task: what to do and in which project. One builder starts on it, in a worktree of its own
+// A new task: what to do and in which project, or after which task. One builder starts on it, in a worktree of its own
 import QtQuick
 import qs.components
 import qs.services
@@ -8,6 +8,7 @@ import ".."
 Page {
     id: root
     readonly property var project: Agents.projects.find(p => p.path === Tasks.project) ?? null
+    readonly property var earlier: Tasks.after ? Tasks.find(Tasks.after) : null
     readonly property string busy: Tasks.busy["new"] ?? ""
     readonly property bool ready: Tasks.goal.trim() !== "" && project !== null && project.account !== "" && busy === ""
 
@@ -28,7 +29,7 @@ Page {
     }
 
     SettingsSection {
-        title: "WHAT DO YOU WANT DONE?"
+        title: root.earlier ? "WHAT SHOULD BE DONE NEXT?" : "WHAT DO YOU WANT DONE?"
         Area {
             id: goal
             width: parent.width
@@ -42,10 +43,32 @@ Page {
     }
 
     SettingsSection {
+        visible: root.earlier !== null
+        title: "WHAT THE BUILDER KNOWS OF THE EARLIER TASK"
+        Txt { width: parent.width; wrapMode: Text.Wrap; font.bold: true; text: "Follows: " + Redact.mask(root.earlier?.title ?? "") }
+        Area {
+            width: parent.width
+            lines: 5
+            secret: true
+            hint: "Nothing but where its commits are"
+            // the page can be here already when another task is followed
+            readonly property string from: Tasks.after
+            onFromChanged: text = Tasks.told
+            onTextChanged: if (Tasks.after) Tasks.told = text
+        }
+        Txt { width: parent.width; wrapMode: Text.Wrap; text: "Change what you like. It can also look at that task's commits, but not at its chat." }
+        Row {
+            spacing: Tokens.s4
+            Button { text: "BACK TO THAT TASK"; onClicked: Agents.page = "task:" + Tasks.after }
+            Button { text: "MAKE IT A SEPARATE TASK"; onClicked: Tasks.after = "" }
+        }
+    }
+
+    SettingsSection {
         title: "PROJECT"
         visible: Agents.projects.length > 0
         Flow {
-            visible: Tasks.worktree === ""
+            visible: Tasks.worktree === "" && root.earlier === null
             width: parent.width
             spacing: Tokens.s4
             Repeater {
@@ -64,6 +87,7 @@ Page {
             Txt { anchors.verticalCenter: parent.verticalCenter; font.bold: true; text: "Goes on in the worktree " + Redact.mask(Tasks.worktree.split("/").pop()) }
             Button { text: "USE A NEW ONE"; onClicked: Tasks.worktree = "" }
         }
+        Txt { visible: root.earlier !== null; font.bold: true; text: Redact.mask(root.project?.name.toUpperCase() ?? "") }
         Txt {
             width: parent.width
             role: "caption"

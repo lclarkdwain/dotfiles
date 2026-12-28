@@ -39,6 +39,9 @@ Page {
     readonly property string round: (review?.commit ?? "") + (review?.since ?? "")
     onRoundChanged: picked = []
     readonly property string base: (task?.base ?? "").toUpperCase()
+    // merged, so a new task has its work
+    readonly property bool canFollow: !!detail?.summary && !!task?.project
+    readonly property var before: task?.after ? Tasks.find(task.after) : null
 
     loading: busy !== "" || detail === null
     toast: Tasks.ended[ident]?.text ?? Tasks.error
@@ -110,7 +113,7 @@ Page {
         }
 
         Flow {
-            visible: root.busy === "" && (!root.closed || !!root.task?.merge_commit)
+            visible: root.busy === "" && (!root.closed || !!root.task?.merge_commit || root.canFollow)
             width: parent.width
             topPadding: Tokens.s3
             spacing: Tokens.s4
@@ -142,6 +145,7 @@ Page {
                 primary: root.state_ === "merged" && !root.canPropose
                 onClicked: root.form = "finish"
             }
+            Button { visible: root.canFollow; text: "FOLLOW-UP…"; primary: root.closed; onClicked: Tasks.follow(root.task) }
             Button { visible: !!root.task?.merge_commit; text: "UNDO THE MERGE…"; danger: true; onClicked: root.form = "undo" }
             Button { visible: !root.closed && root.state_ !== "starting"; text: "DISCARD…"; danger: true; enabled: root.detail !== null; onClicked: root.form = "discard" }
         }
@@ -292,6 +296,11 @@ Page {
             Button { text: "EDITOR"; onClicked: Projects.edit(Agents.project(root.task.worktree), Config.agentTerminal) }
         }
         Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(root.task?.goal ?? "") }
+        Link { visible: root.before !== null; word: "FOLLOWS"; to: root.before }
+        Repeater {
+            model: Tasks.list.filter(t => t.after === root.ident)
+            Link { required property var modelData; word: "FOLLOWED BY"; to: modelData }
+        }
         Txt { width: parent.width; role: "caption"; text: "BRANCH  " + Redact.mask(root.task?.branch ?? "") }
         Txt { visible: !root.closed; width: parent.width; elide: Text.ElideMiddle; role: "caption"; text: "FOLDER  " + Redact.mask(root.task?.worktree ?? "") }
     }
@@ -430,6 +439,17 @@ Page {
         }
     }
 
+    component Link: ListRow {
+        id: link
+        property string word
+        property var to
+        width: parent ? parent.width : 0
+        height: Tokens.px(24)
+        navigable: true
+        onClicked: Agents.page = "task:" + to.id
+        Txt { id: what; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: link.word }
+        Txt { anchors.left: what.right; anchors.leftMargin: Tokens.s4; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; font.bold: true; color: link.hovered ? Theme.bright : Theme.accent; text: "› " + Redact.mask(link.to?.title ?? "") }
+    }
     component Finding: ListRow {
         id: finding
         required property var modelData

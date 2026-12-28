@@ -89,6 +89,7 @@ Page {
             onClicked: {
                 Tasks.project = root.path;
                 Tasks.worktree = "";
+                Tasks.after = "";
                 Agents.page = "new";
             }
         }
@@ -351,6 +352,7 @@ Page {
                                         }
                                         Tasks.project = root.path;
                                         Tasks.worktree = row.modelData.path;
+                                        Tasks.after = "";
                                         Agents.page = "new";
                                     }
                                 }
