@@ -1,0 +1,54 @@
+package task
+
+import (
+	_ "embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+//go:embed builder.md
+var builder string
+
+// Bot is a role file: a few settings between two --- lines, then the role in plain text.
+type Bot struct {
+	Name, Model, Mode, Role string
+}
+
+// LoadBot reads the user's own file from dir, else the one that comes with Overdrive.
+func LoadBot(dir, name string) (Bot, error) {
+	text, from := map[string]string{"builder": builder}[name], "overdrive's "+name
+	b, err := os.ReadFile(filepath.Join(dir, name+".md"))
+	if err == nil {
+		text, from = string(b), filepath.Join(dir, name+".md")
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return Bot{}, err
+	}
+	if text == "" {
+		return Bot{}, fmt.Errorf("there is no bot named %s", name)
+	}
+	bot := Bot{Name: name, Mode: "auto", Role: strings.TrimSpace(text)}
+	if head, role, ok := strings.Cut(strings.TrimPrefix(text, "---\n"), "\n---\n"); ok && strings.HasPrefix(text, "---\n") {
+		bot.Role = strings.TrimSpace(role)
+		for _, line := range strings.Split(head, "\n") {
+			k, v, _ := strings.Cut(line, ":")
+			v = strings.TrimSpace(v)
+			switch strings.TrimSpace(k) {
+			case "", "name":
+			case "model":
+				bot.Model = v
+			case "permission_mode":
+				bot.Mode = v
+			default:
+				return Bot{}, fmt.Errorf("%s: unknown setting %q (name, model, permission_mode)", from, k)
+			}
+		}
+	}
+	if bot.Mode == "" || bot.Mode == "bypassPermissions" {
+		return Bot{}, fmt.Errorf("%s: a bot needs a permission mode, and never bypassPermissions", from)
+	}
+	return bot, nil
+}

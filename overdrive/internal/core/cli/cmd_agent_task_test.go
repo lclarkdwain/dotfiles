@@ -1,0 +1,291 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"overdrive/internal/core/run"
+)
+
+// a stand-in for claude and gh that keeps its sessions and calls in files
+const fakeTools = `#!/bin/sh
+D='DIR'; me=$(basename "$0")
+printf '%s|%s|%s\n' "$me" "$CLAUDE_CONFIG_DIR" "$*" >> "$D/calls"
+case "$me $1 $2" in
+"claude agents "*) cat "$D/sessions" ;;
+"claude --bg "*)
+  [ -f "$D/untrusted" ] && { echo "Workspace not trusted. Run claude in $PWD once"; exit 1; }
+  printf '[{"id":"abc12345","pid":7,"kind":"background","cwd":"%s","name":"%s","status":"busy"}]' "$PWD" "$3" > "$D/sessions"
+  echo "backgrounded · abc12345 · x" ;;
+"claude stop "*) sed -i 's/"pid":7,//' "$D/sessions" ;;
+"gh pr list") echo '[]' ;;
+"gh pr create") echo https://github.com/a/b/pull/12 ;;
+"gh pr view") echo '{"number":12,"url":"u","state":"MERGED"}' ;;
+*) exit 9 ;;
+esac
+`
+
+type taskBox struct {
+	t            *testing.T
+	sb, api, bin string
+	started      *[]agentStart
+}
+
+func newTaskBox(t *testing.T) *taskBox {
+	sb, started := agentBox(t)
+	b := &taskBox{t: t, sb: sb, api: filepath.Join(sb, "home/company/api"), bin: t.TempDir(), started: started}
+	t.Setenv("CLAUDECODE", "")
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org"} {
+		t.Setenv(k, v)
+	}
+	os.WriteFile(filepath.Join(sb, "home/.gitconfig"), []byte("[user]\nname=t\nemail=t@example.org\n"), 0o644)
+	for _, n := range []string{"claude", "gh"} {
+		os.WriteFile(filepath.Join(b.bin, n), []byte(strings.Replace(fakeTools, "DIR", b.bin, 1)), 0o755)
+	}
+	b.sessions("[]")
+	t.Setenv("PATH", b.bin+":"+os.Getenv("PATH"))
+	remote := filepath.Join(sb, "remote.git")
+	b.git("init", "-q", "--bare", "-b", "main", remote)
+	b.git("init", "-q", "-b", "main", b.api)
+	b.write(".gitignore", ".env\nnode_modules\n")
+	b.write(".worktreeinclude", ".env\nREADME\n")
+	b.write(".env", "KEY=1")
+	b.write("node_modules/x", "x")
+	b.git("-C", b.api, "add", "-A")
+	b.git("-C", b.api, "commit", "-qm", "1")
+	b.git("-C", b.api, "remote", "add", "origin", remote)
+	b.git("-C", b.api, "push", "-q", "origin", "main")
+	b.do(ExitOK, "project", "add", b.api)
+	return b
+}
+
+func (b *taskBox) git(args ...string) string {
+	b.t.Helper()
+	out, err := (run.Exec{}).Output(b.t.Context(), "git", args...)
+	if err != nil {
+		b.t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(out)
+}
+
+func (b *taskBox) write(name, text string) {
+	p := filepath.Join(b.api, name)
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	os.WriteFile(p, []byte(text), 0o600)
+}
+
+func (b *taskBox) sessions(s string) {
+	os.WriteFile(filepath.Join(b.bin, "sessions"), []byte(s), 0o644)
+}
+
+func (b *taskBox) calls() string {
+	c, _ := os.ReadFile(filepath.Join(b.bin, "calls"))
+	os.Remove(filepath.Join(b.bin, "calls"))
+	return string(c)
+}
+
+func (b *taskBox) do(want int, args ...string) string {
+	b.t.Helper()
+	code, out, errOut := runCLI(b.t, append([]string{"--root", b.sb, "agent"}, args...)...)
+	if code != want {
+		b.t.Errorf("%v: exit %d, want %d: %s%s", args, code, want, out, errOut)
+	}
+	return out + errOut
+}
+
+// signal is a hook firing in the bot's session, which is then at rest.
+func (b *taskBox) signal(id, last string) {
+	b.t.Helper()
+	h, _ := json.Marshal(map[string]string{"hook_event_name": "Stop", "session_id": "abc12345-1", "last_assistant_message": last})
+	var out strings.Builder
+	if code := Main([]string{"--root", b.sb, "agent", "hook", "signal", b.dir(id)}, strings.NewReader(string(h)), &out, &out); code != ExitOK {
+		b.t.Fatal(out.String())
+	}
+	s, _ := os.ReadFile(filepath.Join(b.bin, "sessions"))
+	b.sessions(strings.Replace(string(s), "busy", "idle", 1))
+}
+
+func (b *taskBox) dir(id string) string {
+	return filepath.Join(b.sb, "home/.local/state/overdrive/tasks", id)
+}
+
+func (b *taskBox) state(id string) string {
+	b.t.Helper()
+	code, out, errOut := runCLI(b.t, "--root", b.sb, "--json", "agent", "task", "show", id)
+	var a struct{ Data struct{ State string } }
+	if err := json.Unmarshal([]byte(out), &a); code != ExitOK || err != nil {
+		b.t.Fatalf("show: %d %v %s%s", code, err, out, errOut)
+	}
+	return a.Data.State
+}
+
+func TestTaskToPullRequest(t *testing.T) {
+	b := newTaskBox(t)
+	b.do(ExitOK, "project", "setup", b.api, "echo ready > node_modules-made")
+	b.calls()
+	b.do(ExitOK, "task", "new", "--project", b.api, "--title", "Fix it", "Fix the thing\nproperly")
+	at := filepath.Join(b.sb, "home/company/.worktrees/api/fix-it")
+	if env, _ := os.ReadFile(filepath.Join(at, ".env")); string(env) != "KEY=1" {
+		t.Error(".env was not copied")
+	}
+	for name, want := range map[string]bool{"node_modules": false, "node_modules-made": true} {
+		if _, err := os.Stat(filepath.Join(at, name)); (err == nil) != want {
+			t.Errorf("%s there: %v", name, err == nil)
+		}
+	}
+	os.Remove(filepath.Join(at, "node_modules-made"))
+	calls := b.calls()
+	for _, want := range []string{"--permission-mode auto", "--settings " + b.dir("fix-it") + "/settings.json", "Fix the thing\nproperly", "--append-system-prompt You are the builder"} {
+		if !strings.Contains(calls, want) {
+			t.Errorf("claude was not started with %q: %s", want, calls)
+		}
+	}
+	if s, _ := os.ReadFile(filepath.Join(b.dir("fix-it"), "settings.json")); !strings.Contains(string(s), "agent hook guard") {
+		t.Errorf("settings: %s", s)
+	}
+	if s := b.state("fix-it"); s != "working" {
+		t.Error(s)
+	}
+	b.do(ExitRefused, "task", "pr", "fix-it", "--yes")
+
+	os.WriteFile(filepath.Join(at, "new"), []byte("x"), 0o644)
+	b.signal("fix-it", "I fixed it.\n\nSTATUS: done")
+	if s := b.state("fix-it"); s != "done" {
+		t.Error(s)
+	}
+	if out := b.do(ExitRefused, "task", "pr", "fix-it", "--yes"); !strings.Contains(out, "not everything is committed") {
+		t.Error(out)
+	}
+	b.git("-C", at, "add", "-A")
+	b.git("-C", at, "commit", "-qm", "fix")
+	b.do(ExitRefused, "task", "pr", "fix-it") // nobody to ask
+	b.do(ExitOK, "task", "pr", "fix-it", "--dry-run")
+	if c := b.calls(); strings.Contains(c, "gh|") {
+		t.Errorf("sent before the yes: %s", c)
+	}
+	t.Setenv("CLAUDECODE", "1")
+	b.do(ExitRefused, "task", "pr", "fix-it", "--yes")
+	t.Setenv("CLAUDECODE", "")
+	b.do(ExitOK, "task", "pr", "fix-it", "--yes")
+	if c := b.calls(); !strings.Contains(c, "pr create --head task/fix-it --base main --title Fix it --body Fix the thing\nproperly\n\nI fixed it.") {
+		t.Error(c)
+	}
+	if b.git("-C", filepath.Join(b.sb, "remote.git"), "rev-parse", "task/fix-it") != b.git("-C", at, "rev-parse", "HEAD") {
+		t.Error("the branch was not pushed")
+	}
+	b.do(ExitRefused, "task", "pr", "fix-it", "--yes") // there is one
+	if s := b.state("fix-it"); s != "merged" {
+		t.Error(s)
+	}
+	b.do(ExitOK, "task", "finish", "fix-it")
+	if out := b.do(ExitOK, "task", "list"); !strings.Contains(out, "no tasks") {
+		t.Error(out)
+	}
+	if _, err := os.Stat(at); err != nil {
+		t.Error("finishing removed the worktree")
+	}
+}
+
+func TestTaskAccountAndRetry(t *testing.T) {
+	b := newTaskBox(t)
+	os.WriteFile(filepath.Join(b.bin, "untrusted"), nil, 0o644)
+	if out := b.do(ExitFailed, "task", "new", "--project", b.api, "Do it"); !strings.Contains(out, "agent run --account work claude") {
+		t.Error(out)
+	}
+	if s := b.state("do-it"); s != "not started" {
+		t.Error(s)
+	}
+	b.do(ExitRefused, "task", "chat", "do-it")
+	os.Remove(filepath.Join(b.bin, "untrusted"))
+	b.do(ExitOK, "task", "retry", "do-it")
+	b.do(ExitRefused, "task", "retry", "do-it")
+	b.do(ExitOK, "task", "chat", "do-it")
+	last := (*b.started)[len(*b.started)-1]
+	if strings.Join(last.args, " ") != "attach abc12345" || configDir(last) != "" {
+		t.Errorf("chat: %v on %q", last.args, configDir(last))
+	}
+	// the chat was removed by hand
+	b.sessions("[]")
+	if s := b.state("do-it"); s != "chat gone" {
+		t.Error(s)
+	}
+	b.do(ExitOK, "task", "retry", "do-it")
+	// the list cannot be read: nothing may be concluded from that
+	b.sessions("oops")
+	if s := b.state("do-it"); s != "can't tell" {
+		t.Error(s)
+	}
+	b.do(ExitFailed, "task", "discard", "do-it", "--yes")
+	b.do(ExitUsage, "task", "new", "--project", b.api)
+	b.do(ExitRefused, "task", "new", "--project", filepath.Join(b.sb, "remote.git"), "x")
+	// another account, its own folder
+	b.sessions("[]")
+	b.do(ExitOK, "project", "add", b.api, "--account", "personal", "--yes")
+	b.calls()
+	b.do(ExitOK, "task", "new", "--project", b.api, "Again")
+	if c := b.calls(); !strings.Contains(c, "/.claude-personal|--bg") || strings.Contains(c, "claude||") {
+		t.Error(c)
+	}
+}
+
+func TestTaskDiscard(t *testing.T) {
+	b := newTaskBox(t)
+	b.do(ExitOK, "task", "new", "--project", b.api, "One")
+	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
+	os.WriteFile(filepath.Join(at, "half"), []byte("done"), 0o644)
+	b.do(ExitRefused, "task", "discard", "one") // nobody to ask
+	b.do(ExitOK, "task", "discard", "one", "--dry-run")
+	if _, err := os.Stat(at); err != nil {
+		t.Fatal("removed without a yes")
+	}
+	b.do(ExitOK, "task", "discard", "one", "--yes")
+	if _, err := os.Stat(at); err == nil {
+		t.Error("the worktree is still there")
+	}
+	if b.git("-C", b.api, "show", "task/one:half") != "done" {
+		t.Error("uncommitted work is lost")
+	}
+	if !strings.Contains(b.calls(), "|stop abc12345") {
+		t.Error("the bot was not stopped")
+	}
+	b.do(ExitRefused, "task", "discard", "one", "--yes")
+	b.do(ExitOK, "task", "new", "--project", b.api, "One") // the name is taken by the branch
+	b.do(ExitOK, "task", "discard", "one-2", "--yes")
+	if out := b.git("-C", b.api, "branch", "--list", "task/one-2"); out != "" {
+		t.Error("an empty branch stayed")
+	}
+
+	// a worktree that was there before stays
+	mine := filepath.Join(b.sb, "home/company/mine")
+	b.git("-C", b.api, "worktree", "add", "-q", "-b", "mine", mine)
+	b.do(ExitRefused, "task", "new", "--worktree", b.api, "x")
+	b.sessions(`[{"id":"fff","pid":3,"cwd":"` + mine + `","kind":"interactive"}]`)
+	b.do(ExitRefused, "task", "new", "--worktree", mine, "x")
+	b.sessions("[]")
+	b.calls()
+	b.do(ExitOK, "task", "new", "--worktree", mine, "Go on")
+	if !strings.Contains(b.calls(), "earlier work here") {
+		t.Error("the bot does not know about the earlier work")
+	}
+	b.do(ExitRefused, "task", "new", "--worktree", mine, "twice")
+	os.WriteFile(filepath.Join(mine, "half"), nil, 0o644)
+	b.do(ExitOK, "task", "discard", "go-on", "--yes")
+	if b.git("-C", mine, "status", "--porcelain") != "?? half" {
+		t.Error("the adopted worktree was changed")
+	}
+}
+
+func TestAgentHookGuard(t *testing.T) {
+	sb, _ := agentBox(t)
+	for in, want := range map[string]int{
+		`{"tool_input":{"command":"git status"}}`: ExitOK, `{"tool_input":{"command":"rtk git push"}}`: 2, `oops`: 2,
+	} {
+		var out strings.Builder
+		if code := Main([]string{"--root", sb, "agent", "hook", "guard"}, strings.NewReader(in), &out, &out); code != want {
+			t.Errorf("%s: exit %d: %s", in, code, out.String())
+		}
+	}
+}

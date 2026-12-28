@@ -1,0 +1,65 @@
+package claude
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestRefuse(t *testing.T) {
+	for _, c := range []string{
+		"git push", "git -C ../x push origin a", "git -c a=b --no-pager push", "rtk git push", "rtk proxy git push",
+		"cd x && git push -f", "git status; git push", "true || (git push)", "bash -c 'git push'", "sh -c \"cd a; git -C b push\"",
+		"echo $(git push)", "echo \"$(git push)\"", "echo `git push`", "xargs -n1 git push", "/usr/bin/git push", "git \\\n push", "'git' 'push'",
+		"git update-ref refs/heads/main x", "gh pr create", "gh pr merge 3", "gh -R a/b pr merge", "gh api -X POST x", "gh release create v1",
+		"claude --bg x", "FOO=1 claude", "rtk proxy claude", "cd a && claude agents", "if true; then claude; fi",
+	} {
+		if Refuse(c) == "" {
+			t.Errorf("allowed: %s", c)
+		}
+	}
+	for _, c := range []string{
+		"git status", "git commit -m 'push the button; git push later'", "git stash push", "git log --grep=push", "git add claude.md",
+		"gh pr view 3", "gh pr list --state all", "gh run watch", "ls ~/.claude", "grep -r claude .", "cat claude", "npm run push", "", "echo 'it is'",
+	} {
+		if why := Refuse(c); why != "" {
+			t.Errorf("refused: %s: %s", c, why)
+		}
+	}
+}
+
+func TestSettings(t *testing.T) {
+	shared := filepath.Join(t.TempDir(), "s.json")
+	os.WriteFile(shared, []byte(`{"statusLine":{"type":"command"},"permissions":{"deny":["Read(x)"],"allow":["y"]},"hooks":{"Stop":[{"hooks":[]}]}}`), 0o600)
+	b, err := Settings(Rules{Shared: shared, Signal: "sig", Guard: "grd", Outside: []string{"/other"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		StatusLine  map[string]any
+		Permissions struct{ Deny, Allow []string }
+		Hooks       map[string][]any
+		Env         map[string]string
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	deny := strings.Join(s.Permissions.Deny, " ")
+	if s.StatusLine == nil || len(s.Permissions.Allow) != 1 || len(s.Hooks["Stop"]) != 2 || len(s.Hooks["PreToolUse"]) != 1 || s.Env["GIT_CONFIG_COUNT"] != "1" {
+		t.Errorf("%s", b)
+	}
+	if !strings.Contains(deny, "Read(x)") || !strings.Contains(deny, "Cd(//other/**)") {
+		t.Error(deny)
+	}
+}
+
+func TestStarted(t *testing.T) {
+	if id, err := Started("backgrounded · f7d55fe7 · name\n  claude agents"); id != "f7d55fe7" || err != nil {
+		t.Error(id, err)
+	}
+	if _, err := Started("Workspace not trusted. Run `claude` in /x once"); err != ErrNotTrusted {
+		t.Error(err)
+	}
+}

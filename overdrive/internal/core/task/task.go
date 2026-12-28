@@ -1,0 +1,264 @@
+// Package task keeps the tasks bots work on: one folder each, with what was asked, where the work is
+// and what the bot last signalled (ADR 0026).
+package task
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"overdrive/internal/core/claude"
+	"overdrive/internal/core/fsops"
+)
+
+// Step is what still has to happen before the bot works. It is written before it is done, so a
+// crash half-way is finished by trying again.
+type Step string
+
+const (
+	MakeWorktree Step = "worktree"
+	CopyFiles    Step = "files"
+	Setup        Step = "setup"
+	StartBot     Step = "session"
+	Ready        Step = ""
+)
+
+type Task struct {
+	ID      string    `toml:"id" json:"id"`
+	Title   string    `toml:"title" json:"title"`
+	Goal    string    `toml:"goal" json:"goal"`
+	Created time.Time `toml:"created" json:"created"`
+	Step    Step      `toml:"step,omitempty" json:"step,omitempty"`
+	Problem string    `toml:"problem,omitempty" json:"problem,omitempty"` // why the step failed
+
+	Repo     string `toml:"repo" json:"repo"` // the project's main folder
+	Account  string `toml:"account" json:"account"`
+	Worktree string `toml:"worktree" json:"worktree"`
+	Adopted  bool   `toml:"adopted,omitempty" json:"adopted,omitempty"` // it was there before the task
+	Branch   string `toml:"branch" json:"branch"`
+	Base     string `toml:"base" json:"base"` // the plain name of the branch it is for
+	From     string `toml:"from" json:"from"` // the commit the work starts at
+	Main     string `toml:"main,omitempty" json:"main,omitempty"`
+
+	Session string `toml:"session,omitempty" json:"session,omitempty"`
+	PR      int    `toml:"pull_request,omitempty" json:"pull_request,omitempty"`
+	URL     string `toml:"url,omitempty" json:"url,omitempty"`
+	PRState string `toml:"pull_request_state,omitempty" json:"pull_request_state,omitempty"` // open, merged, closed
+	Closed  string `toml:"closed,omitempty" json:"closed,omitempty"`                         // finished, discarded
+}
+
+// Signal is the last thing the bot's hooks said.
+type Signal struct {
+	Time    time.Time `json:"time"`
+	Event   string    `json:"event"`
+	Status  string    `json:"status,omitempty"`  // from the bot's closing line
+	Message string    `json:"message,omitempty"` // its last message, without that line
+}
+
+// Store is the folder of all tasks.
+type Store string
+
+func (s Store) Dir(id string) string      { return filepath.Join(string(s), id) }
+func (s Store) Settings(id string) string { return filepath.Join(s.Dir(id), "settings.json") }
+
+func (s Store) Save(t Task) error {
+	b, err := toml.Marshal(t)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.Dir(t.ID), 0o700); err != nil {
+		return err
+	}
+	return fsops.WriteFile(filepath.Join(s.Dir(t.ID), "task.toml"), b, 0o600)
+}
+
+var idRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+func (s Store) Load(id string) (Task, error) {
+	var t Task
+	if !idRE.MatchString(id) {
+		return t, fmt.Errorf("%q is not a task's name", id)
+	}
+	b, err := os.ReadFile(filepath.Join(s.Dir(id), "task.toml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return t, fmt.Errorf("there is no task %s", id)
+	}
+	if err == nil {
+		err = toml.Unmarshal(b, &t)
+	}
+	return t, err
+}
+
+// All are the tasks, newest first. One that cannot be read is an error among them, not the end.
+func (s Store) All() ([]Task, []error) {
+	entries, err := os.ReadDir(string(s))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, []error{err}
+	}
+	var all []Task
+	var bad []error
+	for _, e := range entries {
+		if t, err := s.Load(e.Name()); err != nil {
+			bad = append(bad, err)
+		} else {
+			all = append(all, t)
+		}
+	}
+	slices.SortFunc(all, func(a, b Task) int { return b.Created.Compare(a.Created) })
+	return all, bad
+}
+
+var notWord = regexp.MustCompile(`[^a-z0-9]+`)
+
+// NewID is a short name for a title that no task has yet and taken does not claim.
+func (s Store) NewID(title string, taken func(id string) bool) string {
+	id := strings.Trim(notWord.ReplaceAllString(strings.ToLower(title), "-"), "-")
+	if len(id) > 40 {
+		id = id[:40]
+		if i := strings.LastIndexByte(id, '-'); i > 15 {
+			id = id[:i]
+		}
+		id = strings.Trim(id, "-")
+	}
+	if id == "" {
+		id = "task"
+	}
+	for n, base := 2, id; ; n++ {
+		if _, err := os.Lstat(s.Dir(id)); errors.Is(err, fs.ErrNotExist) && !taken(id) {
+			return id
+		}
+		id = fmt.Sprintf("%s-%d", base, n)
+	}
+}
+
+func (s Store) Signal(id string) (sig Signal, ok bool) {
+	b, err := os.ReadFile(filepath.Join(s.Dir(id), "signal.json"))
+	return sig, err == nil && json.Unmarshal(b, &sig) == nil
+}
+
+var statusRE = regexp.MustCompile(`(?i)^\W*status:\W*(done|question|plan ready|reviewer wanted)\W*$`)
+
+// Record writes a hook's event, as Claude Code gives it on stdin, into the task's folder. Events of
+// another session, one the user started in the same worktree, are not the bot's.
+func Record(dir string, hook []byte, now time.Time) error {
+	var h struct {
+		Event   string `json:"hook_event_name"`
+		Session string `json:"session_id"`
+		Last    string `json:"last_assistant_message"`
+	}
+	if err := json.Unmarshal(hook, &h); err != nil {
+		return err
+	}
+	t, err := Store(filepath.Dir(dir)).Load(filepath.Base(dir))
+	if err != nil {
+		return err
+	}
+	// the first signals may come before the id is known here
+	if t.Session != "" && !strings.HasPrefix(h.Session, t.Session) {
+		return nil
+	}
+	sig := Signal{Time: now, Event: h.Event}
+	if h.Event == "Stop" {
+		sig.Status, sig.Message = closing(h.Last)
+	}
+	b, err := json.Marshal(sig)
+	if err != nil {
+		return err
+	}
+	return fsops.WriteFile(filepath.Join(dir, "signal.json"), b, 0o600)
+}
+
+func closing(message string) (status, rest string) {
+	lines := strings.Split(strings.TrimSpace(message), "\n")
+	last := len(lines) - 1
+	if m := statusRE.FindStringSubmatch(lines[last]); m != nil {
+		return strings.ToLower(m[1]), strings.TrimSpace(strings.Join(lines[:last], "\n"))
+	}
+	return "", strings.TrimSpace(message)
+}
+
+// State is where a task stands, for the list and the page.
+type State string
+
+const (
+	Unfinished  State = "not started" // a step before the bot failed
+	Working     State = "working"
+	Permission  State = "needs permission"
+	Question    State = "question"
+	Done        State = "done"
+	PlanReady   State = "plan ready"
+	WantsReview State = "wants a reviewer"
+	Stopped     State = "stopped" // without saying why
+	Interrupted State = "interrupted"
+	Gone        State = "chat gone"
+	Unknown     State = "can't tell"
+	PullRequest State = "pull request"
+	Merged      State = "merged"
+	Declined    State = "pull request closed"
+	Finished    State = "finished"
+	Discarded   State = "discarded"
+)
+
+// NeedsYou reports whether the task waits for the user.
+func (s State) NeedsYou() bool {
+	return !slices.Contains([]State{Working, Unknown, PullRequest, Finished, Discarded}, s)
+}
+
+// Now is a task's state. sessions is nil when Claude Code's list could not be read.
+func (t Task) Now(sig Signal, signalled bool, sessions []claude.Session) State {
+	switch {
+	case t.Closed != "":
+		return State(t.Closed)
+	case t.Step != Ready:
+		return Unfinished
+	case sessions == nil:
+		return Unknown
+	}
+	s := t.session(sig, signalled, sessions)
+	// the pull request is what counts, unless somebody is still talking to the bot
+	if t.PR > 0 && !slices.Contains([]State{Working, Permission, Question}, s) {
+		return map[string]State{"merged": Merged, "closed": Declined}[t.PRState].or(PullRequest)
+	}
+	return s
+}
+
+func (s State) or(other State) State {
+	if s == "" {
+		return other
+	}
+	return s
+}
+
+func (t Task) session(sig Signal, signalled bool, sessions []claude.Session) State {
+	i := slices.IndexFunc(sessions, func(s claude.Session) bool { return s.ID == t.Session })
+	if i < 0 {
+		return Gone
+	}
+	s := sessions[i]
+	live := s.PID > 0
+	switch {
+	case live && s.WaitingFor != "":
+		return Permission
+	case live && s.Status == "busy":
+		return Working
+	case !signalled:
+		return Stopped
+	case sig.Event == "Stop":
+		return map[string]State{"done": Done, "question": Question, "plan ready": PlanReady, "reviewer wanted": WantsReview}[sig.Status].or(Stopped)
+	case sig.Event != "StopFailure": // the turn has no end: a restart, or the user pressed escape
+		return Interrupted
+	}
+	return Stopped
+}

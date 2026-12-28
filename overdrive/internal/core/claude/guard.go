@@ -1,0 +1,157 @@
+package claude
+
+import (
+	"path"
+	"slices"
+	"strings"
+)
+
+// Refuse says why a bot may not run a shell command, "" when it may. It reads the command as the bot
+// wrote it. A guard rail against mistakes, not a wall: a shell has other ways to say the same.
+func Refuse(command string) string { return refuse(command, 0) }
+
+func refuse(command string, depth int) string {
+	if depth > 4 {
+		return "too many shells inside each other"
+	}
+	for _, words := range split(command) {
+		for i, w := range words {
+			rest := words[i+1:]
+			switch path.Base(w) {
+			case "git":
+				if s := gitCommand(rest); slices.Contains([]string{"push", "send-pack", "update-ref"}, s) {
+					return "bots do not push or move branches (git " + s + "); Overdrive does that when the owner says so"
+				}
+			case "gh":
+				if why := refuseGH(rest); why != "" {
+					return why
+				}
+			case "sh", "bash", "zsh", "dash", "eval":
+				for _, r := range rest {
+					if why := refuse(r, depth+1); r != command && why != "" {
+						return why
+					}
+				}
+			}
+		}
+		if p := program(words); p == "claude" {
+			return "bots do not start other Claude sessions; ask for a bot in your last message"
+		}
+	}
+	return ""
+}
+
+// gitCommand is git's subcommand, after its own options.
+func gitCommand(words []string) string {
+	for i := 0; i < len(words); i++ {
+		switch w := words[i]; {
+		case slices.Contains([]string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}, w):
+			i++
+		case strings.HasPrefix(w, "-"):
+		default:
+			return w
+		}
+	}
+	return ""
+}
+
+func refuseGH(words []string) string {
+	var w []string
+	for i := 0; i < len(words); i++ {
+		if words[i] == "-R" || words[i] == "--repo" {
+			i++
+		} else if !strings.HasPrefix(words[i], "-") {
+			w = append(w, words[i])
+		}
+	}
+	reads := map[string][]string{
+		"pr": {"list", "view", "diff", "checks", "status"}, "issue": {"list", "view", "status"}, "run": {"list", "view", "watch"},
+		"repo": {"view", "list"}, "release": {"list", "view"}, "search": nil, "status": nil, "auth": {"status"},
+	}
+	if len(w) == 0 {
+		return ""
+	}
+	allowed, known := reads[w[0]]
+	if known && (allowed == nil || len(w) == 1 || slices.Contains(allowed, w[1])) {
+		return ""
+	}
+	return "bots only read from GitHub (gh " + strings.Join(w[:min(2, len(w))], " ") + "); Overdrive opens the pull request when the owner says so"
+}
+
+// program is the command a line really runs, behind the wrappers in front of it.
+func program(words []string) string {
+	for _, w := range words {
+		if name, _, ok := strings.Cut(w, "="); ok && !strings.ContainsAny(name, "/-") {
+			continue
+		}
+		if b := path.Base(w); !strings.HasPrefix(w, "-") && !slices.Contains([]string{"rtk", "proxy", "env", "command", "exec", "nohup", "sudo", "time", "setsid", "then", "do", "else", "!", "{"}, b) {
+			return b
+		}
+	}
+	return ""
+}
+
+// split cuts a shell line into its commands and those into words, without quotes. A substitution
+// starts a command of its own, also inside double quotes.
+func split(s string) [][]string {
+	var all [][]string
+	var words []string
+	var word strings.Builder
+	in := false // a word has begun, maybe an empty one
+	endWord := func() {
+		if in {
+			words = append(words, word.String())
+		}
+		word.Reset()
+		in = false
+	}
+	end := func() {
+		endWord()
+		if len(words) > 0 {
+			all = append(all, words)
+		}
+		words = nil
+	}
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote == '\'':
+			if c == '\'' {
+				quote = 0
+			} else {
+				word.WriteByte(c)
+			}
+		case c == '\\' && i+1 < len(s):
+			i++
+			if s[i] != '\n' {
+				word.WriteByte(s[i])
+				in = true
+			}
+		case c == '`' || (c == '$' && i+1 < len(s) && s[i+1] == '('):
+			if quote == '"' {
+				// what follows is read as commands too; the closing quote then only ends a word
+				all = append(all, split(strings.Trim(s[i:], "$`("))...)
+			} else {
+				end()
+			}
+		case quote == '"':
+			if c == '"' {
+				quote = 0
+			} else {
+				word.WriteByte(c)
+			}
+		case c == '\'' || c == '"':
+			quote, in = c, true
+		case strings.IndexByte(";|&\n()", c) >= 0:
+			end()
+		case c == ' ' || c == '\t':
+			endWord()
+		default:
+			word.WriteByte(c)
+			in = true
+		}
+	}
+	end()
+	return all
+}

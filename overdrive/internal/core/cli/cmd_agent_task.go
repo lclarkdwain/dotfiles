@@ -1,0 +1,983 @@
+package cli
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"overdrive/internal/core/agent"
+	"overdrive/internal/core/claude"
+	"overdrive/internal/core/fsops"
+	"overdrive/internal/core/task"
+)
+
+func agentTask(env *Env, args []string) int {
+	subs := map[string]func(*Env, []string) int{
+		"new": taskNew, "list": taskList, "show": taskShow, "chat": taskChat, "retry": taskRetry, "pr": taskPR, "finish": taskFinish, "discard": taskDiscard,
+	}
+	if len(args) > 0 {
+		if f, ok := subs[args[0]]; ok {
+			return f(env, args[1:])
+		}
+	}
+	return UnknownSub(env, "agent task", args, "new", "list", "show", "chat", "retry", "pr", "finish", "discard")
+}
+
+func (env *Env) tasks() task.Store {
+	return task.Store(filepath.Join(env.Roots.State, "overdrive", "tasks"))
+}
+
+// ownerOnly keeps bots from managing tasks. A guard rail, as they could still write the files.
+func (env *Env) ownerOnly() error {
+	if os.Getenv("CLAUDECODE") != "" {
+		return errors.New("not from inside a Claude session: run it in a terminal of your own")
+	}
+	return env.sshWritable()
+}
+
+func (env *Env) taskFail(code int, err error) int {
+	env.Out.Note("error", "%v", err)
+	return env.Out.Finish(code, nil)
+}
+
+// changeTask runs one change to a task at a time.
+func (env *Env) changeTask(args []string, usage string, change func(t *task.Task) (int, error)) int {
+	if len(args) != 1 {
+		return env.agentUsage(usage)
+	}
+	if err := env.ownerOnly(); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "tasks.lock"))
+	if err != nil {
+		return env.taskFail(ExitLocked, err)
+	}
+	defer unlock()
+	t, err := env.tasks().Load(args[0])
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	if t.Closed != "" {
+		return env.taskFail(ExitRefused, fmt.Errorf("the task %s is %s", t.ID, t.Closed))
+	}
+	if code, err := change(&t); err != nil {
+		return env.taskFail(code, err)
+	}
+	return env.Out.Finish(ExitOK, t)
+}
+
+// claudeEnv starts an `env` command line that runs Claude Code on an account, in dir.
+func (env *Env) claudeEnv(c *agent.Config, account, dir string) []string {
+	environ := os.Environ()
+	next, _ := c.Environ(environ, account, env.Roots.Home)
+	argv := []string{"-C", dir}
+	keep := map[string]bool{}
+	for _, kv := range next {
+		if slices.Contains(environ, kv) {
+			k, _, _ := strings.Cut(kv, "=")
+			keep[k] = true
+		}
+	}
+	for _, kv := range environ {
+		if k, _, _ := strings.Cut(kv, "="); !keep[k] || strings.HasPrefix(k, "GIT_") {
+			argv = append(argv, "-u", k)
+		}
+	}
+	for _, kv := range next {
+		if !slices.Contains(environ, kv) {
+			argv = append(argv, kv)
+		}
+	}
+	return append(argv, "HOME="+env.Roots.Home)
+}
+
+// claudeSessions is every session of an account; nil with an error when it cannot be told.
+func (env *Env) claudeSessions(c *agent.Config, account string) ([]claude.Session, error) {
+	if c.ClaudeFolder(account, env.Roots.Home) == "" {
+		return nil, fmt.Errorf("the account %s has no Claude Code login", account)
+	}
+	out, err := env.Run.Output(env.Ctx, "env", append(env.claudeEnv(c, account, "/"), "claude", "agents", "--json", "--all")...)
+	if err != nil {
+		return nil, err
+	}
+	s, err := claude.ParseSessions(out)
+	if err == nil && s == nil {
+		s = []claude.Session{}
+	}
+	return s, err
+}
+
+// ---- new
+
+func taskNew(env *Env, args []string) int {
+	fl := env.Flags("agent task new")
+	dir := fl.String("project", ".", "a folder in the project")
+	title := fl.String("title", "", "a short name; else the first words of the goal")
+	in := fl.String("worktree", "", "go on in this worktree instead of a new one")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	goal := strings.TrimSpace(strings.Join(words, " "))
+	if goal == "" {
+		return env.agentUsage("task new [--project DIR] [--title TITLE] [--worktree DIR] GOAL")
+	}
+	if err := env.ownerOnly(); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "tasks.lock"))
+	if err != nil {
+		return env.taskFail(ExitLocked, err)
+	}
+	defer unlock()
+	if *in != "" {
+		*dir = *in
+	}
+	c, place, err := env.repoAt(*dir)
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	if env.projectAt(c, place.Repo) < 0 {
+		return env.taskFail(ExitRefused, fmt.Errorf("add the project first: overdrive agent project add %s", agent.Short(place.Repo, env.Roots.Home)))
+	}
+	a := c.Resolve(place, env.Roots.Home)
+	if a.Account == "" {
+		return env.taskFail(ExitRefused, fmt.Errorf("no account for this project: %s", a.Why))
+	}
+	if c.ClaudeFolder(a.Account, env.Roots.Home) == "" {
+		return env.taskFail(ExitRefused, fmt.Errorf("the account %s has no Claude Code login", a.Account))
+	}
+
+	t := task.Task{Goal: goal, Title: strings.TrimSpace(*title), Created: time.Now().Truncate(time.Second), Repo: place.Repo, Account: a.Account}
+	if t.Title == "" {
+		t.Title = firstWords(goal, 60)
+	}
+	git := func(args ...string) (string, error) {
+		out, err := env.cleanGit(append([]string{"-C", place.Repo}, args...)...)
+		return strings.TrimSpace(out), err
+	}
+	ref, err := env.taskBase(&t, git)
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	store := env.tasks()
+	if *in != "" {
+		if err := env.adopt(c, &t, place, ref); err != nil {
+			return env.taskFail(ExitRefused, err)
+		}
+		t.ID = store.NewID(t.Title, func(string) bool { return false })
+		t.Step = task.StartBot
+	} else {
+		// outside the repository, so it stays clean, and beside it, so a parent folder's instructions apply
+		trees := filepath.Join(filepath.Dir(place.Repo), ".worktrees", filepath.Base(place.Repo))
+		t.ID = store.NewID(t.Title, func(id string) bool {
+			_, err := os.Lstat(filepath.Join(trees, id))
+			_, branch := git("rev-parse", "-q", "--verify", "refs/heads/task/"+id)
+			return err == nil || branch == nil
+		})
+		t.Worktree, t.Branch, t.Step = filepath.Join(trees, t.ID), "task/"+t.ID, task.MakeWorktree
+		if t.From, err = git("rev-parse", ref+"^{commit}"); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+	}
+	if env.Global.DryRun {
+		env.Out.Printf("would start %s on %s, in %s\n", t.ID, t.Account, agent.Short(t.Worktree, env.Roots.Home))
+		return env.Out.Finish(ExitOK, t)
+	}
+	if err := store.Save(t); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	return env.finishStart(c, &t)
+}
+
+func firstWords(s string, limit int) string {
+	s, _, _ = strings.Cut(s, "\n")
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= limit {
+		return string(r)
+	}
+	cut := string(r[:limit])
+	if i := strings.LastIndexByte(cut, ' '); i > limit/2 {
+		cut = cut[:i]
+	}
+	return cut + "…"
+}
+
+// taskBase brings the main branch up to date and fills in what the task starts from.
+func (env *Env) taskBase(t *task.Task, git func(...string) (string, error)) (ref string, err error) {
+	if remotes, _ := git("remote"); slices.Contains(strings.Fields(remotes), "origin") {
+		if _, err := git("fetch", "--quiet", "origin"); err != nil {
+			env.Out.Note("warning", "the latest main branch could not be fetched, so the work starts from the one fetched last")
+		}
+	}
+	for _, r := range []string{"refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"} {
+		full, err := git("rev-parse", "-q", "--verify", "--symbolic-full-name", r)
+		if err != nil || full == "" {
+			continue
+		}
+		t.Base = full[strings.LastIndex(full, "/")+1:]
+		if rest, ok := strings.CutPrefix(full, "refs/remotes/origin/"); ok {
+			t.Base = rest
+		}
+		t.Main, _ = git("rev-parse", "-q", "--verify", "refs/heads/"+t.Base)
+		return full, nil
+	}
+	return "", errors.New("the repository has no main branch to start from")
+}
+
+// adopt takes a worktree that exists.
+func (env *Env) adopt(c *agent.Config, t *task.Task, place agent.Place, ref string) error {
+	if place.Top == "" || place.Top == place.Repo {
+		return errors.New("that is the project's main folder, not a worktree")
+	}
+	branch, err := env.cleanGit("-C", place.Top, "symbolic-ref", "-q", "--short", "HEAD")
+	if err != nil {
+		return errors.New("that worktree is on a loose commit; give it a branch first: git switch -c NAME")
+	}
+	all, bad := env.tasks().All()
+	if len(bad) > 0 {
+		return bad[0]
+	}
+	for _, o := range all {
+		if o.Closed == "" && o.Worktree == place.Top {
+			return fmt.Errorf("the task %s already works there", o.ID)
+		}
+	}
+	sessions, err := env.claudeSessions(c, t.Account)
+	if err != nil {
+		return fmt.Errorf("the Claude sessions could not be listed: %w", err)
+	}
+	for _, s := range sessions {
+		if s.PID > 0 && agent.Within(agent.Real(s.CWD), place.Top) {
+			return errors.New("a Claude session is open in that worktree; close it first, so two do not change the same files")
+		}
+	}
+	from, err := env.cleanGit("-C", place.Top, "merge-base", "HEAD", ref)
+	if err != nil {
+		return errors.New("that branch has nothing in common with the main branch")
+	}
+	t.Worktree, t.Branch, t.From, t.Adopted = place.Top, strings.TrimSpace(branch), strings.TrimSpace(from), true
+	return nil
+}
+
+// finishStart does the steps that are left. Each is saved before it is done, and safe to do again.
+func (env *Env) finishStart(c *agent.Config, t *task.Task) int {
+	o, store := env.Out, env.tasks()
+	steps := []struct {
+		step task.Step
+		say  string
+		do   func() error
+	}{
+		{task.MakeWorktree, "making the worktree", func() error { return env.makeWorktree(t) }},
+		{task.CopyFiles, "copying the files it needs", func() error { return env.copyIncluded(t) }},
+		{task.Setup, "running the project's setup", func() error { return env.setupWorktree(c, t) }},
+		{task.StartBot, "starting the builder", func() error { return env.startBuilder(c, t) }},
+	}
+	for i, s := range steps {
+		if t.Step != s.step {
+			continue
+		}
+		env.event(string(s.step), "%s", s.say)
+		if err := s.do(); err != nil {
+			t.Problem = err.Error()
+			if serr := store.Save(*t); serr != nil {
+				o.Note("error", "%v", serr)
+			}
+			o.Note("error", "%s: %v", s.say, err)
+			o.Note("info", "to try again: overdrive agent task retry %s; to drop it: overdrive agent task discard %s", t.ID, t.ID)
+			return o.Finish(ExitFailed, t)
+		}
+		t.Problem, t.Step = "", task.Ready
+		if i+1 < len(steps) {
+			t.Step = steps[i+1].step
+		}
+		if err := store.Save(*t); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+	}
+	o.Printf("%s is being worked on by %s, on the branch %s\n  chat: overdrive agent task chat %s\n", t.Title, t.Account, t.Branch, t.ID)
+	return o.Finish(ExitOK, t)
+}
+
+func (env *Env) makeWorktree(t *task.Task) error {
+	list, err := env.cleanGit("-C", t.Repo, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return err
+	}
+	if slices.Contains(strings.Split(list, "\x00"), "worktree "+t.Worktree) {
+		return nil // made before a crash
+	}
+	if err := os.MkdirAll(filepath.Dir(t.Worktree), 0o755); err != nil {
+		return err
+	}
+	args := []string{"-C", t.Repo, "worktree", "add", "--quiet", "--no-track", "-b", t.Branch, "--", t.Worktree, t.From}
+	if _, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
+		args = []string{"-C", t.Repo, "worktree", "add", "--quiet", "--", t.Worktree, t.Branch}
+	}
+	_, err = env.slowGit(args...)
+	return err
+}
+
+// slowGit is cleanGit for what takes long in a big repository.
+func (env *Env) slowGit(args ...string) (string, error) {
+	return slowRunner().Output(env.Ctx, "env", slices.Concat(env.cleanEnv(), []string{"git"}, args)...)
+}
+
+// copyIncluded copies the ignored files that .worktreeinclude names, as Claude Code does for the
+// worktrees it makes itself.
+func (env *Env) copyIncluded(t *task.Task) error {
+	list := filepath.Join(t.Repo, ".worktreeinclude")
+	if _, err := os.Stat(list); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	named, err := env.slowGit("-C", t.Repo, "ls-files", "-z", "--others", "--ignored", "--exclude-from="+list)
+	if err != nil {
+		return err
+	}
+	ignored, err := env.slowGit("-C", t.Repo, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+	if err != nil {
+		return err
+	}
+	ok := map[string]bool{}
+	for _, f := range strings.Split(ignored, "\x00") {
+		ok[f] = true
+	}
+	for _, f := range strings.Split(named, "\x00") {
+		if f == "" || !ok[f] {
+			continue
+		}
+		from, to := filepath.Join(t.Repo, f), filepath.Join(t.Worktree, f)
+		fi, err := os.Lstat(from)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Lstat(to); err == nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		data, err := os.ReadFile(from)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return err
+		}
+		if err := fsops.WriteFile(to, data, fi.Mode().Perm()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (env *Env) setupWorktree(c *agent.Config, t *task.Task) error {
+	i := env.projectAt(c, t.Repo)
+	if i < 0 || c.Projects[i].Setup == "" {
+		return nil
+	}
+	argv := slices.Concat([]string{"-C", t.Worktree}, env.cleanEnv(), []string{"sh", "-c", c.Projects[i].Setup})
+	if out, err := slowRunner().Output(env.Ctx, "env", argv...); err != nil {
+		return fmt.Errorf("%s: %w\n%s", c.Projects[i].Setup, err, lastLines(out, 5))
+	}
+	return nil
+}
+
+func count(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}
+
+func lastLines(s string, n int) string {
+	l := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.Join(l[max(0, len(l)-n):], "\n")
+}
+
+// writeSettings writes the bot's settings file; without it a session silently does not start.
+func (env *Env) writeSettings(c *agent.Config, t *task.Task) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	store, home := env.tasks(), env.Roots.Home
+	r := claude.Rules{Guard: shellQuote(self) + " agent hook guard", Signal: shellQuote(self) + " agent hook signal " + shellQuote(store.Dir(t.ID))}
+	if s := agent.Expand(c.ClaudeSettings, home); s != "" {
+		if _, err := os.Stat(s); err == nil {
+			r.Shared = s
+		} else {
+			env.Out.Note("warning", "the shared settings are left out: %v", err)
+		}
+	}
+	for _, f := range c.Folders {
+		if full := agent.Real(agent.Expand(f.Path, home)); f.Account != t.Account && !agent.Within(t.Worktree, full) {
+			r.Outside = append(r.Outside, full)
+		}
+	}
+	b, err := claude.Settings(r)
+	if err != nil {
+		return err
+	}
+	return fsops.WriteFile(store.Settings(t.ID), b, 0o600)
+}
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+func (env *Env) startBuilder(c *agent.Config, t *task.Task) error {
+	name := "overdrive " + t.ID
+	sessions, err := env.claudeSessions(c, t.Account)
+	if err != nil {
+		return fmt.Errorf("the Claude sessions could not be listed: %w", err)
+	}
+	for _, s := range sessions {
+		// started just before a crash
+		if t.Session == "" && s.Kind == "background" && s.Name == name && agent.Real(s.CWD) == t.Worktree {
+			t.Session = s.ID
+			return nil
+		}
+	}
+	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "builder")
+	if err != nil {
+		return err
+	}
+	if err := env.writeSettings(c, t); err != nil {
+		return err
+	}
+	prompt := "Task: " + t.Title + "\n\n" + t.Goal + "\n\nYou are on the branch " + t.Branch + ", which goes into " + t.Base + "."
+	if t.Adopted || t.Session != "" {
+		prompt += " There is earlier work here: look at git log and git status first."
+	}
+	t.Session = ""
+	if err := env.tasks().Save(*t); err != nil {
+		return err
+	}
+	start := claude.Start{Name: name, Settings: env.tasks().Settings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt}
+	out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, t.Account, t.Worktree), []string{"claude"}, start.Args())...)
+	if err != nil {
+		out += "\n" + err.Error()
+	}
+	id, ierr := claude.Started(out)
+	if errors.Is(ierr, claude.ErrNotTrusted) {
+		at := agent.Short(t.Worktree, env.Roots.Home)
+		return fmt.Errorf("%w. Open it once, answer its question and leave: cd %s && overdrive agent run --account %s claude", ierr, at, t.Account)
+	}
+	if ierr != nil {
+		return cmp.Or(err, ierr)
+	}
+	t.Session = id
+	return nil
+}
+
+func taskRetry(env *Env, args []string) int {
+	args, code, ok := parseMixed(env.Flags("agent task retry"), args)
+	if !ok {
+		return code
+	}
+	if len(args) != 1 {
+		return env.agentUsage("task retry TASK")
+	}
+	if err := env.ownerOnly(); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "tasks.lock"))
+	if err != nil {
+		return env.taskFail(ExitLocked, err)
+	}
+	defer unlock()
+	t, err := env.tasks().Load(args[0])
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	c, err := env.agentConfig()
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	if t.Step == task.Ready {
+		if v := env.view(t, env.sessionsOf(c, []task.Task{t})); v.State != task.Gone {
+			return env.taskFail(ExitRefused, fmt.Errorf("nothing to try again: the task is %s", v.State))
+		}
+		t.Step = task.StartBot
+	}
+	return env.finishStart(c, &t)
+}
+
+// ---- looking
+
+type taskView struct {
+	task.Task
+	State    task.State `json:"state"`
+	NeedsYou bool       `json:"needs_you"`
+	Message  string     `json:"message,omitempty"` // the bot's last one
+	Since    time.Time  `json:"since,omitzero"`
+	Running  bool       `json:"running"` // a session at rest starts again when its chat is opened
+}
+
+// sessionsOf lists the sessions of the accounts these tasks use; nil for one that cannot be told.
+func (env *Env) sessionsOf(c *agent.Config, tasks []task.Task) map[string][]claude.Session {
+	all := map[string][]claude.Session{}
+	for _, t := range tasks {
+		if _, done := all[t.Account]; done || t.Closed != "" || t.Step != task.Ready {
+			continue
+		}
+		s, err := env.claudeSessions(c, t.Account)
+		if err != nil {
+			env.Out.Note("warning", "the Claude sessions of %s could not be listed: %v", t.Account, err)
+			s = nil
+		}
+		all[t.Account] = s
+	}
+	return all
+}
+
+func (env *Env) view(t task.Task, sessions map[string][]claude.Session) taskView {
+	sig, ok := env.tasks().Signal(t.ID)
+	s := sessions[t.Account]
+	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time}
+	v.NeedsYou = v.State.NeedsYou()
+	v.Running = slices.ContainsFunc(s, func(s claude.Session) bool { return s.ID == t.Session && s.PID > 0 })
+	return v
+}
+
+func taskList(env *Env, args []string) int {
+	fl := env.Flags("agent task list")
+	all := fl.Bool("all", false, "finished and discarded ones too")
+	if code, ok := Parse(fl, args); !ok {
+		return code
+	}
+	o := env.Out
+	c, err := env.agentConfig()
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	tasks, bad := env.tasks().All()
+	for _, err := range bad {
+		o.Note("warning", "%v", err)
+	}
+	if !*all {
+		tasks = slices.DeleteFunc(tasks, func(t task.Task) bool { return t.Closed != "" })
+	}
+	sessions := env.sessionsOf(c, tasks)
+	views := []taskView{}
+	for _, t := range tasks {
+		views = append(views, env.view(t, sessions))
+	}
+	slices.SortStableFunc(views, func(a, b taskView) int {
+		if a.NeedsYou == b.NeedsYou {
+			return 0
+		} else if a.NeedsYou {
+			return -1
+		}
+		return 1
+	})
+	for _, v := range views {
+		color := cyan
+		if v.NeedsYou {
+			color = yellow
+		}
+		o.Printf("%s  %s\n  %s\n", o.paint(color, string(v.State)), v.Title, o.paint(dim, v.ID+"  "+filepath.Base(v.Repo)+"  "+v.Account))
+	}
+	if len(views) == 0 {
+		o.Printf("no tasks\n")
+	}
+	return o.Finish(ExitOK, views)
+}
+
+type taskDetail struct {
+	taskView
+	Uncommitted []string `json:"uncommitted"`
+	Commits     []string `json:"commits"` // since it started, newest first
+	MainMoved   bool     `json:"main_moved"`
+}
+
+func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
+	d := taskDetail{taskView: env.view(t, env.sessionsOf(c, []task.Task{t})), Uncommitted: []string{}, Commits: []string{}}
+	lines := func(out string) []string {
+		return slices.DeleteFunc(strings.Split(out, "\n"), func(s string) bool { return s == "" })
+	}
+	if out, err := env.cleanGit("-C", t.Worktree, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all"); err == nil {
+		d.Uncommitted = append(d.Uncommitted, lines(out)...)
+	}
+	if out, err := env.cleanGit("-C", t.Repo, "log", "--format=%h %s", t.From+"..refs/heads/"+t.Branch, "--"); err == nil {
+		d.Commits = append(d.Commits, lines(out)...)
+	}
+	// a pull moves main too, but only to commits the remote has
+	if now, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Base); err == nil && t.Main != "" && strings.TrimSpace(now) != t.Main {
+		_, err := env.cleanGit("-C", t.Repo, "merge-base", "--is-ancestor", strings.TrimSpace(now), "refs/remotes/origin/"+t.Base)
+		d.MainMoved = err != nil
+	}
+	return d
+}
+
+func taskShow(env *Env, args []string) int {
+	args, code, ok := parseMixed(env.Flags("agent task show"), args)
+	if !ok {
+		return code
+	}
+	if len(args) != 1 {
+		return env.agentUsage("task show TASK")
+	}
+	t, err := env.tasks().Load(args[0])
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	c, err := env.agentConfig()
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	env.refreshPR(&t)
+	d, o := env.detail(c, t), env.Out
+	o.Printf("%s  %s\n%s\n\n  folder  %s\n  branch  %s\n", o.paint(cyan, string(d.State)), t.Title, t.Goal, agent.Short(t.Worktree, env.Roots.Home), t.Branch)
+	for _, l := range d.Commits {
+		o.Printf("  commit  %s\n", l)
+	}
+	for _, l := range d.Uncommitted {
+		o.Printf("  not committed  %s\n", l)
+	}
+	if t.URL != "" {
+		o.Printf("  %s\n", t.URL)
+	}
+	if t.Problem != "" {
+		o.Printf("\n%s\n", t.Problem)
+	}
+	if d.Message != "" {
+		o.Printf("\n%s\n", d.Message)
+	}
+	if d.MainMoved {
+		o.Note("warning", "%s has commits here that are not on the remote and were not there when this task started; check that they are yours", t.Base)
+	}
+	return o.Finish(ExitOK, d)
+}
+
+// ---- the chat
+
+func taskChat(env *Env, args []string) int {
+	fl := env.Flags("agent task chat")
+	mark := fl.Bool("mark", false, "show the account in the terminal, as agent run does")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	if len(words) != 1 || env.Out.JSON() {
+		return env.agentUsage("task chat TASK")
+	}
+	if err := env.ownerOnly(); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	t, err := env.tasks().Load(words[0])
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	c, err := env.agentConfig()
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	switch v := env.view(t, env.sessionsOf(c, []task.Task{t})); v.State {
+	case task.Unfinished, task.Gone:
+		return env.taskFail(ExitRefused, fmt.Errorf("the task is %q; try: overdrive agent task retry %s", v.State, t.ID))
+	case task.Finished, task.Discarded:
+		return env.taskFail(ExitRefused, fmt.Errorf("the task is %s", v.State))
+	}
+	// a session at rest reads its settings again when it starts
+	if err := env.writeSettings(c, &t); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	environ, _ := c.Environ(os.Environ(), t.Account, env.Roots.Home)
+	if *mark && isTerminal(env.Stderr) {
+		fmt.Fprint(env.Stderr, terminalMark(t.Account, c.Accounts[t.Account].Background, os.Getenv("TERM_PROGRAM")))
+	}
+	if err := execClaude([]string{"attach", t.Session}, environ); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	return ExitOK
+}
+
+// ---- finishing
+
+func (env *Env) gh(t *task.Task, args ...string) (string, error) {
+	argv := slices.Concat([]string{"-C", t.Repo}, env.cleanEnv(), []string{"GH_PROMPT_DISABLED=1", "gh"}, args)
+	return env.Run.Output(env.Ctx, "env", argv...)
+}
+
+type pullRequest struct {
+	Number int    `json:"number"`
+	URL    string `json:"url"`
+	State  string `json:"state"`
+}
+
+// refreshPR asks GitHub how the task's pull request stands; without an answer the last one stays.
+func (env *Env) refreshPR(t *task.Task) {
+	if t.PR == 0 || t.PRState == "merged" || t.Closed != "" {
+		return
+	}
+	out, err := env.gh(t, "pr", "view", strconv.Itoa(t.PR), "--json", "number,url,state")
+	var pr pullRequest
+	if err == nil {
+		err = json.Unmarshal([]byte(out), &pr)
+	}
+	if err != nil {
+		env.Out.Note("warning", "pull request #%d could not be read: %v", t.PR, err)
+		return
+	}
+	if s := strings.ToLower(pr.State); s != t.PRState {
+		t.PRState = s
+		if err := env.tasks().Save(*t); err != nil {
+			env.Out.Note("warning", "%v", err)
+		}
+	}
+}
+
+var urlNumber = regexp.MustCompile(`https?://\S+/pull/([0-9]+)`)
+
+func taskPR(env *Env, args []string) int {
+	fl := env.Flags("agent task pr")
+	title := fl.String("title", "", "its title; else the task's")
+	body := fl.String("body", "", "its text; else the goal and the builder's last message")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	return env.changeTask(words, "task pr TASK [--title TITLE] [--body TEXT]", func(t *task.Task) (int, error) {
+		c, err := env.agentConfig()
+		if err != nil {
+			return ExitFailed, err
+		}
+		if t.PR > 0 && t.PRState != "closed" {
+			return ExitRefused, fmt.Errorf("it already has a pull request: %s", t.URL)
+		}
+		d := env.detail(c, *t)
+		switch {
+		case t.Step != task.Ready:
+			return ExitRefused, errors.New("the task has not started yet")
+		case d.State == task.Working || d.State == task.Permission:
+			return ExitRefused, errors.New("the builder is still working")
+		case len(d.Uncommitted) > 0:
+			return ExitRefused, fmt.Errorf("not everything is committed (%s); ask the builder to commit: %s", count(len(d.Uncommitted), "file"), strings.Join(d.Uncommitted[:min(3, len(d.Uncommitted))], ", "))
+		case len(d.Commits) == 0:
+			return ExitRefused, errors.New("nothing was committed, so there is nothing to propose")
+		}
+		if d.MainMoved {
+			env.Out.Note("warning", "%s has commits here that are not on the remote and were not there when this task started; check that they are yours", t.Base)
+		}
+		text := cmp.Or(*body, strings.TrimSpace(t.Goal+"\n\n"+d.Message))
+		name := cmp.Or(*title, t.Title)
+		o := env.Out
+		o.Printf("%s\n\n%s\n\n", o.paint(cyan, name), text)
+		for _, l := range d.Commits {
+			o.Printf("  %s\n", l)
+		}
+		if env.Global.DryRun {
+			o.Printf("would push %s and open a pull request into %s\n", t.Branch, t.Base)
+			return ExitOK, nil
+		}
+		if ok, err := env.askYes("pr", fmt.Sprintf("Push %s and open this pull request into %s?", t.Branch, t.Base), false); err != nil {
+			return ExitRefused, err
+		} else if !ok {
+			return ExitInterrupted, errors.New("nothing was sent")
+		}
+		if _, err := env.slowGit("-C", t.Worktree, "push", "--quiet", "origin", "refs/heads/"+t.Branch+":refs/heads/"+t.Branch); err != nil {
+			return ExitFailed, err
+		}
+		// opened before a crash
+		var open []pullRequest
+		if out, err := env.gh(t, "pr", "list", "--head", t.Branch, "--state", "open", "--json", "number,url,state"); err == nil {
+			_ = json.Unmarshal([]byte(out), &open)
+		}
+		if len(open) == 0 {
+			out, err := env.gh(t, "pr", "create", "--head", t.Branch, "--base", t.Base, "--title", name, "--body", text)
+			if err != nil {
+				return ExitFailed, fmt.Errorf("the branch was pushed, but the pull request was not opened: %w", err)
+			}
+			m := urlNumber.FindStringSubmatch(out)
+			if m == nil {
+				return ExitFailed, fmt.Errorf("the pull request's address was not in gh's answer: %s", strings.TrimSpace(out))
+			}
+			n, _ := strconv.Atoi(m[1])
+			open = []pullRequest{{Number: n, URL: m[0]}}
+		}
+		t.PR, t.URL, t.PRState = open[0].Number, open[0].URL, "open"
+		if err := env.tasks().Save(*t); err != nil {
+			return ExitFailed, err
+		}
+		o.Printf("opened %s\n", t.URL)
+		return ExitOK, nil
+	})
+}
+
+func (env *Env) stopBot(c *agent.Config, t *task.Task) error {
+	if t.Session == "" {
+		return nil
+	}
+	v := env.view(*t, env.sessionsOf(c, []task.Task{*t}))
+	if v.State == task.Unknown {
+		return errors.New("the list of Claude sessions does not say whether the bot is still working")
+	}
+	if !v.Running {
+		return nil
+	}
+	_, err := env.Run.Output(env.Ctx, "env", append(env.claudeEnv(c, t.Account, "/"), "claude", "stop", t.Session)...)
+	return err
+}
+
+// taskFinish puts a task away. Its worktree stays for `agent worktree`, which knows when it is safe.
+func taskFinish(env *Env, args []string) int {
+	args, code, ok := parseMixed(env.Flags("agent task finish"), args)
+	if !ok {
+		return code
+	}
+	return env.changeTask(args, "task finish TASK", func(t *task.Task) (int, error) {
+		c, err := env.agentConfig()
+		if err != nil {
+			return ExitFailed, err
+		}
+		env.refreshPR(t)
+		if t.PRState != "merged" {
+			if ok, err := env.askYes("finish", "Its work is not merged by a pull request. Put it away all the same? The worktree and branch stay.", false); err != nil {
+				return ExitRefused, err
+			} else if !ok {
+				return ExitInterrupted, errors.New("nothing changed")
+			}
+		}
+		if err := env.stopBot(c, t); err != nil {
+			return ExitFailed, err
+		}
+		t.Closed = string(task.Finished)
+		if err := env.tasks().Save(*t); err != nil {
+			return ExitFailed, err
+		}
+		env.Out.Printf("%s is finished; its worktree stays until you remove it: overdrive agent worktree list %s\n", t.ID, agent.Short(t.Repo, env.Roots.Home))
+		return ExitOK, nil
+	})
+}
+
+// taskDiscard stops the bot and removes the worktree. Work that was not committed is committed to
+// the branch first, and the branch stays, so only ignored files go.
+func taskDiscard(env *Env, args []string) int {
+	args, code, ok := parseMixed(env.Flags("agent task discard"), args)
+	if !ok {
+		return code
+	}
+	return env.changeTask(args, "task discard TASK", func(t *task.Task) (int, error) {
+		c, err := env.agentConfig()
+		if err != nil {
+			return ExitFailed, err
+		}
+		o, d := env.Out, env.detail(c, *t)
+		_, statErr := os.Stat(t.Worktree)
+		there := statErr == nil && !t.Adopted
+		switch {
+		case t.Adopted:
+			o.Printf("the worktree was there before the task, so it stays as it is\n")
+		case there:
+			o.Printf("the folder %s goes, with its ignored files\n", agent.Short(t.Worktree, env.Roots.Home))
+			if n := len(d.Uncommitted); n > 0 {
+				o.Printf("work that is not committed (%s) is saved on the branch %s first\n", count(n, "file"), t.Branch)
+			}
+			if len(d.Commits)+len(d.Uncommitted) > 0 {
+				o.Printf("the branch %s stays\n", t.Branch)
+			}
+		}
+		if t.PR > 0 && t.PRState == "open" {
+			o.Printf("the pull request stays open: %s\n", t.URL)
+		}
+		if env.Global.DryRun {
+			return ExitOK, nil
+		}
+		if ok, err := env.askYes("discard", "Discard the task "+t.ID+"?", false); err != nil {
+			return ExitRefused, err
+		} else if !ok {
+			return ExitInterrupted, errors.New("nothing changed")
+		}
+		if err := env.stopBot(c, t); err != nil {
+			return ExitFailed, err
+		}
+		if there {
+			if err := env.dropWorktree(t); err != nil {
+				return ExitFailed, err
+			}
+		}
+		t.Closed = string(task.Discarded)
+		if err := env.tasks().Save(*t); err != nil {
+			return ExitFailed, err
+		}
+		o.Printf("discarded %s\n", t.ID)
+		return ExitOK, nil
+	})
+}
+
+func (env *Env) dropWorktree(t *task.Task) error {
+	in := func(args ...string) (string, error) {
+		return env.slowGit(append([]string{"-C", t.Worktree}, args...)...)
+	}
+	// another branch checked out by hand would get the commit
+	if at, err := in("symbolic-ref", "-q", "--short", "HEAD"); err != nil || strings.TrimSpace(at) != t.Branch {
+		return fmt.Errorf("the worktree is not on %s any more, so it stays; look at it first: %s", t.Branch, agent.Short(t.Worktree, env.Roots.Home))
+	}
+	// read again: the bot may have written until it was stopped
+	left, err := in("status", "--porcelain", "--untracked-files=all")
+	if err != nil {
+		return err
+	}
+	if left != "" {
+		if _, err := in("add", "--all"); err != nil {
+			return err
+		}
+		if _, err := in("-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "-m", "unfinished: "+t.Title); err != nil {
+			return err
+		}
+	}
+	// never --force: git refuses when something is still there to lose
+	if _, err := env.slowGit("-C", t.Repo, "worktree", "remove", "--", t.Worktree); err != nil {
+		return err
+	}
+	if at, err := env.cleanGit("-C", t.Repo, "rev-parse", "refs/heads/"+t.Branch); err == nil && strings.TrimSpace(at) == t.From {
+		_, _ = env.cleanGit("-C", t.Repo, "update-ref", "-d", "refs/heads/"+t.Branch, t.From) // it never got a commit
+	}
+	return nil
+}
+
+// ---- what a bot's settings call
+
+// agentHook answers Claude Code's hooks. A guard that fails refuses: exit 2 is what blocks.
+func agentHook(env *Env, args []string) int {
+	in, err := io.ReadAll(io.LimitReader(env.Stdin, 16<<20))
+	switch {
+	case len(args) == 1 && args[0] == "guard":
+		var h struct {
+			Input struct {
+				Command string `json:"command"`
+			} `json:"tool_input"`
+		}
+		if err == nil {
+			err = json.Unmarshal(in, &h)
+		}
+		why := ""
+		if err != nil {
+			why = "the command could not be checked: " + err.Error()
+		} else {
+			why = claude.Refuse(h.Input.Command)
+		}
+		if why != "" {
+			fmt.Fprintln(env.Stderr, "Overdrive: "+why)
+			return 2
+		}
+		return ExitOK
+	case len(args) == 2 && args[0] == "signal" && filepath.IsAbs(args[1]):
+		if err == nil {
+			err = task.Record(filepath.Clean(args[1]), in, time.Now())
+		}
+		if err != nil {
+			fmt.Fprintln(env.Stderr, "Overdrive:", err)
+			return ExitFailed
+		}
+		return ExitOK
+	}
+	return env.agentUsage("hook guard | hook signal DIR (called by a bot's settings)")
+}

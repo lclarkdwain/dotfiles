@@ -20,20 +20,21 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, account, folder, project, worktree, settings)", Run: cmdAgent})
+	Register(Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, account, folder, project, worktree, task, settings)", Run: cmdAgent})
 }
 
 func cmdAgent(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
 		"list": agentList, "which": agentWhich, "run": agentRun,
 		"account": agentAccount, "folder": agentFolder, "project": agentProject, "worktree": agentWorktree, "settings": agentSettings,
+		"task": agentTask, "hook": agentHook,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent", args, "list", "which", "run", "account", "folder", "project", "worktree", "settings")
+	return UnknownSub(env, "agent", args, "list", "which", "run", "account", "folder", "project", "worktree", "task", "settings")
 }
 
 func (env *Env) agentPath() string {
@@ -715,6 +716,18 @@ func agentProject(env *Env, args []string) int {
 			}
 			return fmt.Sprintf("%s uses %s, %s", short, a.Account, a.Why), nil
 		})
+	case len(words) == 3 && words[0] == "setup" && *account == "":
+		return env.changeAgents(func(c *agent.Config) (string, error) {
+			i := slices.IndexFunc(c.Projects, func(p agent.Project) bool { return env.samePath(p.Path, words[1]) })
+			if i < 0 {
+				return "", fmt.Errorf("no project %s", words[1])
+			}
+			c.Projects[i].Setup = strings.TrimSpace(words[2])
+			if c.Projects[i].Setup == "" {
+				return "new worktrees of " + c.Projects[i].Path + " need no setup", nil
+			}
+			return "a new worktree of " + c.Projects[i].Path + " starts with: " + c.Projects[i].Setup, nil
+		})
 	case len(words) == 2 && words[0] == "remove" && *account == "":
 		return env.changeAgents(func(c *agent.Config) (string, error) {
 			i := slices.IndexFunc(c.Projects, func(p agent.Project) bool { return env.samePath(p.Path, words[1]) })
@@ -726,7 +739,7 @@ func agentProject(env *Env, args []string) int {
 			return fmt.Sprintf("forgot the project %s; its files stay, and it follows its folder again", gone.Path), nil
 		})
 	}
-	return env.agentUsage("project add DIR [--account NAME] | project remove DIR")
+	return env.agentUsage("project add DIR [--account NAME] | project setup DIR COMMAND | project remove DIR")
 }
 
 // agentSettings names the Claude Code settings file every account gets on top of its own.

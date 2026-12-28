@@ -50,6 +50,8 @@ type Project struct {
 	Accepted []string `toml:"accepted,omitempty" json:"accepted,omitempty"`
 	// Disposable are ignored files a worktree may lose (node_modules), for sorting worktrees.
 	Disposable []string `toml:"disposable,omitempty" json:"disposable,omitempty"`
+	// Setup is a shell command a task's new worktree starts with, such as an install.
+	Setup string `toml:"setup,omitempty" json:"setup,omitempty"`
 }
 
 var (
