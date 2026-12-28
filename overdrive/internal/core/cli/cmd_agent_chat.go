@@ -1,0 +1,227 @@
+package cli
+
+import (
+	"bytes"
+	"cmp"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"time"
+
+	"overdrive/internal/core/agent"
+	"overdrive/internal/core/claude"
+	"overdrive/internal/core/task"
+)
+
+func agentChat(env *Env, args []string) int {
+	subs := map[string]func(*Env, []string) int{"new": chatNew, "open": chatOpen, "list": chatList, "away": chatAway}
+	if len(args) > 0 {
+		if f, ok := subs[args[0]]; ok {
+			return f(env, args[1:])
+		}
+	}
+	return UnknownSub(env, "agent chat", args, "new", "open", "list", "away")
+}
+
+func (env *Env) chats() task.Chats {
+	return task.Chats(filepath.Join(env.Roots.State, "overdrive", "chats"))
+}
+
+type chatView struct {
+	task.Chat
+	Title   string    `json:"title"`
+	Project string    `json:"project"` // its path as in agents.toml; "" when that is gone
+	Used    time.Time `json:"used"`
+	Open    bool      `json:"open"` // in a terminal now
+	Task    string    `json:"task,omitempty"`
+}
+
+func chatList(env *Env, args []string) int {
+	fl := env.Flags("agent chat list")
+	away := fl.Bool("all", false, "those put away too")
+	if code, ok := Parse(fl, args); !ok {
+		return code
+	}
+	o := env.Out
+	c, err := env.agentConfig()
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	all, bad := env.chats().All()
+	for _, err := range bad {
+		o.Note("warning", "%v", err)
+	}
+	views := []chatView{}
+	for _, ch := range all {
+		sig, asked := env.chats().Signal(ch.ID)
+		if !asked || ch.Away && !*away {
+			continue
+		}
+		v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Open: env.isOpen(env.chats().Settings(ch.ID))}
+		if i := env.projectAt(c, ch.Repo); i >= 0 {
+			v.Project = c.Projects[i].Path
+		}
+		views = append(views, v)
+	}
+	slices.SortStableFunc(views, func(a, b chatView) int { return b.Used.Compare(a.Used) })
+	for _, v := range views {
+		o.Printf("%s\n  %s\n", v.Title, o.paint(dim, v.ID+"  "+filepath.Base(v.Repo)+"  "+v.Account))
+	}
+	if len(views) == 0 {
+		o.Printf("no chats\n")
+	}
+	return o.Finish(ExitOK, views)
+}
+
+// isOpen reports whether a Claude Code with these settings runs. Two would write to one chat.
+func (env *Env) isOpen(settings string) bool {
+	proc := env.Roots.SysPath("proc")
+	entries, _ := os.ReadDir(proc)
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		if _, err := strconv.Atoi(e.Name()); err != nil {
+			return false
+		}
+		line, _ := os.ReadFile(filepath.Join(proc, e.Name(), "cmdline"))
+		return slices.ContainsFunc(bytes.Split(line, []byte{0}), func(arg []byte) bool { return string(arg) == settings })
+	})
+}
+
+func chatNew(env *Env, args []string) int {
+	fl := env.Flags("agent chat new")
+	mark := fl.Bool("mark", false, "show the account in the terminal, as agent run does")
+	dir := fl.String("project", ".", "a folder in the project")
+	if code, ok := Parse(fl, args); !ok {
+		return code
+	}
+	if fl.NArg() > 0 || env.Out.JSON() {
+		return env.agentUsage("chat new [--project DIR]")
+	}
+	if err := env.ownerOnly(); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	c, place, err := env.repoAt(*dir)
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	if env.projectAt(c, place.Repo) < 0 {
+		return env.taskFail(ExitRefused, fmt.Errorf("add the project first: overdrive agent project add %s", agent.Short(place.Repo, env.Roots.Home)))
+	}
+	a := c.Resolve(place, env.Roots.Home)
+	if a.Account == "" {
+		return env.taskFail(ExitRefused, fmt.Errorf("no account for this project: %s", a.Why))
+	}
+	ch := task.Chat{Repo: place.Repo, Account: a.Account, Created: time.Now().Truncate(time.Second)}
+	if err := env.chats().New(&ch); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	return env.openChat(c, ch, *mark)
+}
+
+func chatOpen(env *Env, args []string) int {
+	fl := env.Flags("agent chat open")
+	mark := fl.Bool("mark", false, "show the account in the terminal, as agent run does")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	if len(words) != 1 || env.Out.JSON() {
+		return env.agentUsage("chat open CHAT")
+	}
+	if err := env.ownerOnly(); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	ch, err := env.chats().Load(words[0])
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	c, err := env.agentConfig()
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	if ch.Away {
+		ch.Away = false
+		if err := env.chats().Save(ch); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+	}
+	return env.openChat(c, ch, *mark)
+}
+
+func (env *Env) openChat(c *agent.Config, ch task.Chat, mark bool) int {
+	at := &task.Task{Repo: ch.Repo, Worktree: ch.Repo, Account: ch.Account}
+	r, err := env.rules(c, at)
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	r.Signal = shellQuote(self) + " agent hook chat " + shellQuote(env.chats().Dir(ch.ID))
+	r.Hello = fmt.Sprintf("Ask anything about %s. This chat can't change files. To build something, say: make it a task.", filepath.Base(ch.Repo))
+	r.Allow = []any{"WebSearch", "WebFetch"}
+	env.readOnly(&r, ch.Repo)
+	sig, _ := env.chats().Signal(ch.ID)
+	return env.openReader(c, at, "chat", r, env.chats().Settings(ch.ID), sig.Session, mark, "--name", "overdrive "+ch.ID)
+}
+
+// openReader becomes a chat that can change nothing, in the task's main folder. It runs only while its terminal is open.
+func (env *Env) openReader(c *agent.Config, t *task.Task, role string, r claude.Rules, settings, session string, mark bool, argv ...string) int {
+	if c.ClaudeFolder(t.Account, env.Roots.Home) == "" {
+		return env.taskFail(ExitRefused, fmt.Errorf("the account %s has no Claude Code login", t.Account))
+	}
+	if env.isOpen(settings) {
+		return env.taskFail(ExitRefused, errors.New("this chat is open in another terminal"))
+	}
+	if err := noWayOut(t); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), role)
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	if err := writeRules(r, settings); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	argv = append(argv, "--settings", settings, "--setting-sources", "project,local", "--permission-mode", bot.Mode, "--append-system-prompt", bot.Role)
+	if bot.Model != "" {
+		argv = append(argv, "--model", bot.Model)
+	}
+	if session != "" {
+		argv = append(argv, "--resume", session)
+	}
+	environ, _ := c.Environ(os.Environ(), t.Account, env.Roots.Home)
+	if mark && isTerminal(env.Stderr) {
+		fmt.Fprint(env.Stderr, terminalMark(t.Account, c.Accounts[t.Account].Background, os.Getenv("TERM_PROGRAM")))
+	}
+	// Claude Code finds a chat again only from the folder it was in
+	if err := os.Chdir(t.Repo); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	if err := execClaude(argv, environ); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	return ExitOK
+}
+
+// chatAway takes a chat off the list. Nothing is deleted.
+func chatAway(env *Env, args []string) int {
+	if len(args) != 1 {
+		return env.agentUsage("chat away CHAT")
+	}
+	if err := env.ownerOnly(); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	ch, err := env.chats().Load(args[0])
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	ch.Away = true
+	if err := env.chats().Save(ch); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	return env.Out.Finish(ExitOK, ch)
+}

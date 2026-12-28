@@ -11,7 +11,7 @@ Singleton {
     id: root
 
     property bool open: false
-    // "accounts", "add", "new", "project:" and its path, or "task:" and its id
+    // "accounts", "add", "new", "project:" and its path, "task:" and its id, or "chat:" and its id
     property string page: "new"
 
     // what `agent list` says: { accounts, folders, projects, uses }
@@ -33,6 +33,11 @@ Singleton {
     readonly property string closedOne: Tasks.list.some(t => t.closed && "task:" + t.id === page) ? page : ""
     readonly property var calm: Tasks.list.filter(t => t.closed ? "task:" + t.id === closedOne : !t.needs_you)
 
+    function chatPage(c: var): var {
+        return { id: "chat:" + c.id, file: "AgentChatPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: c.repo ? Redact.mask(c.repo.split("/").pop().toUpperCase()) : "", tone: c.open ? Theme.accent : Theme.muted,
+            sub: Redact.mask((c.repo ?? "").split("/").pop() + " / chat"), words: "" };
+    }
+
     readonly property var groups: [
         { name: "", pages: projects.length ? [{ id: "new", file: "AgentNewPage", name: "NEW TASK", code: "+", sub: "", words: "start bot builder" }] : [] },
         { name: "NEEDS YOU", tone: Theme.head, pages: Tasks.waiting.map(taskPage) },
@@ -41,6 +46,7 @@ Singleton {
             note: p.account.toUpperCase() || "NO ACCOUNT", sub: "project / " + (p.account || "no") + " account"
         }, ...calm.filter(t => t.project === p.path).map(taskPage)]), []) },
         { name: "OTHER TASKS", pages: calm.filter(t => !projects.some(p => p.path === t.project)).map(taskPage) },
+        { name: "CHATS", pages: Chats.list.filter(c => !c.away || "chat:" + c.id === page).map(chatPage) },
         { name: "SETUP", pages: [
             { id: "accounts", file: "AgentAccountsPage", name: "AGENT ACCOUNTS", sub: "", words: "claude login folder work personal" },
             { id: "add", file: "AgentAddPage", name: "ADD PROJECT", sub: "", words: "new repository folder" }
@@ -54,6 +60,7 @@ Singleton {
             page = id || "new";
         load();
         Tasks.load(true);
+        Chats.load();
         Panels.open = "";
         // it opens in its special workspace, which shows; already open, it may be hidden there or moved out
         const w = open ? Hyprland.toplevels.values.find(t => t.title === "Overdrive Agents") : null;
@@ -121,7 +128,7 @@ Singleton {
     }
     // a page that is gone
     function settle(): void {
-        if (config && Tasks.known && next === "" && index < 0)
+        if (config && Tasks.known && Chats.known && next === "" && index < 0)
             page = "accounts";
     }
     Connections {
@@ -133,6 +140,12 @@ Singleton {
             }
             Qt.callLater(root.settle);
         }
+    }
+
+    Connections {
+        target: Chats
+        function onKnownChanged() { Qt.callLater(root.settle); }
+        function onListChanged() { Qt.callLater(root.settle); }
     }
 
     // ---- changes to the accounts file, one at a time

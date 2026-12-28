@@ -1,0 +1,115 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"overdrive/internal/core/task"
+)
+
+func (b *taskBox) chatHook(id string, h map[string]string) {
+	b.t.Helper()
+	raw, _ := json.Marshal(h)
+	var out strings.Builder
+	if code := Main([]string{"--root", b.sb, "agent", "hook", "chat", filepath.Join(filepath.Dir(filepath.Dir(b.dir("x"))), "chats", id)}, strings.NewReader(string(raw)), &out, &out); code != ExitOK || out.Len() > 0 {
+		b.t.Fatal(code, out.String())
+	}
+}
+
+func (b *taskBox) chatList(args ...string) (v []chatView) {
+	b.t.Helper()
+	code, out, errOut := runCLI(b.t, append([]string{"--root", b.sb, "--json", "agent", "chat", "list"}, args...)...)
+	var env struct{ Data json.RawMessage }
+	if code != ExitOK || json.Unmarshal([]byte(out), &env) != nil || json.Unmarshal(env.Data, &v) != nil {
+		b.t.Fatal(code, out, errOut)
+	}
+	return v
+}
+
+func TestAgentChat(t *testing.T) {
+	t.Chdir(t.TempDir()) // it is put back at the end
+	b := newTaskBox(t)
+	last := func() string { return strings.Join((*b.started)[len(*b.started)-1].args, " ") }
+	chats := filepath.Join(filepath.Dir(filepath.Dir(b.dir("x"))), "chats")
+
+	b.do(ExitOK, "chat", "new", "--project", b.api)
+	for _, want := range []string{"--name overdrive api-chat ", "--settings " + chats + "/api-chat/settings.json", "--permission-mode dontAsk", "--setting-sources project,local", "MAKE IT A TASK"} {
+		if !strings.Contains(last(), want) {
+			t.Errorf("no %q: %s", want, last())
+		}
+	}
+	if d := configDir((*b.started)[len(*b.started)-1]); strings.Contains(last(), "--resume") || strings.Contains(last(), "--add-dir") || d == ".claude-personal" {
+		t.Error(d, last())
+	}
+	if wd, _ := os.Getwd(); wd != b.api {
+		t.Error(wd)
+	}
+	raw, _ := os.ReadFile(filepath.Join(chats, "api-chat/settings.json"))
+	if s := strings.Join(strings.Fields(string(raw)), ""); !strings.Contains(s, `"denyWrite":["`+b.api+`"]`) || !strings.Contains(s, "agenthookchat") || strings.Contains(s, "hooksignal") || !strings.Contains(s, "Askanythingaboutapi") {
+		t.Error(s)
+	}
+	if v := b.chatList(); len(v) != 0 {
+		t.Errorf("listed before a question: %+v", v)
+	}
+
+	b.chatHook("api-chat", map[string]string{"hook_event_name": "UserPromptSubmit", "session_id": "s-1", "prompt": "How do coupons work?\nAnd why?"})
+	b.chatHook("api-chat", map[string]string{"hook_event_name": "Stop", "session_id": "s-1", "last_assistant_message": "So.\n\n**TASK: Remove a coupon**\nA button.\n\n- test it"})
+	b.chatHook("api-chat", map[string]string{"hook_event_name": "UserPromptSubmit", "session_id": "s-1", "prompt": "Thanks"})
+	b.chatHook("api-chat", map[string]string{"hook_event_name": "Stop", "session_id": "s-1", "last_assistant_message": "You can make this task: any time."})
+	v := b.chatList()
+	if len(v) != 1 || v[0].Title != "How do coupons work?" || v[0].Task != "Remove a coupon\n\nA button.\n\n- test it" || v[0].Project != "~/company/api" || v[0].Open {
+		t.Fatalf("%+v", v)
+	}
+	b.do(ExitOK, "chat", "open", "api-chat")
+	if !strings.Contains(last(), "--resume s-1") {
+		t.Error(last())
+	}
+
+	b.do(ExitOK, "chat", "away", "api-chat")
+	if v := b.chatList(); len(v) != 0 {
+		t.Errorf("%+v", v)
+	}
+	if v := b.chatList("--all"); len(v) != 1 || !v[0].Away {
+		t.Errorf("%+v", v)
+	}
+	b.do(ExitOK, "chat", "open", "api-chat")
+	if v := b.chatList(); len(v) != 1 {
+		t.Error("opening it does not bring it back")
+	}
+
+	// the same chat twice
+	proc := filepath.Join(b.sb, "sysroot/proc/42")
+	os.MkdirAll(proc, 0o755)
+	os.WriteFile(filepath.Join(proc, "cmdline"), []byte("claude\x00--settings\x00"+chats+"/api-chat/settings.json\x00"), 0o644)
+	if v := b.chatList(); !v[0].Open {
+		t.Error("it is open")
+	}
+	b.do(ExitRefused, "chat", "open", "api-chat")
+
+	// one nobody asked anything in goes after a day
+	b.do(ExitOK, "chat", "new", "--project", b.api)
+	s := task.Chats(chats)
+	c, err := s.Load("api-chat-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Created = c.Created.Add(-25 * time.Hour)
+	if err := s.Save(c); err != nil {
+		t.Fatal(err)
+	}
+	b.do(ExitOK, "chat", "new", "--project", b.api)
+	if all, bad := s.All(); len(all) != 2 || len(bad) != 0 || all[0].Created.Equal(c.Created) || all[1].Created.Equal(c.Created) {
+		t.Errorf("%+v %v", all, bad)
+	}
+
+	b.do(ExitFailed, "chat", "new", "--project", filepath.Join(b.sb, "home"))
+	b.write(".claude/settings.json", `{"sandbox":{"excludedCommands":["git"]}}`)
+	b.do(ExitRefused, "chat", "new", "--project", b.api)
+	t.Setenv("CLAUDECODE", "1")
+	b.do(ExitRefused, "chat", "open", "api-chat-2")
+	b.do(ExitUsage, "chat", "open")
+}

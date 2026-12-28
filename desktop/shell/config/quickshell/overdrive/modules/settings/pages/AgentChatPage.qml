@@ -1,0 +1,59 @@
+// One chat about a project: open it again, make a task of what it settled, or put it away
+import QtQuick
+import qs.components
+import qs.services
+import qs.theme
+import ".."
+
+Page {
+    id: root
+
+    readonly property var chat: Chats.find(Agents.page.replace(/^chat:/, ""))
+    readonly property string task: chat?.task ?? ""
+    toast: Chats.error
+    toastBad: true
+    Component.onCompleted: Chats.load()
+
+    SettingsSection {
+        title: root.chat?.away ? "PUT AWAY" : root.chat?.open ? "OPEN IN A TERMINAL" : "CHAT"
+        headerRight: Txt { role: "caption"; text: (root.chat?.account ?? "").toUpperCase() + "   " + Agents.ago(root.chat?.used ?? "") }
+
+        Txt {
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: root.chat?.open ? "Go on in its terminal. It can read the project, but not change it." : "It goes on where you left it. It can read the project, but not change it."
+        }
+        Flow {
+            width: parent.width
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { visible: !root.chat?.open; text: "OPEN CHAT"; primary: root.task === ""; onClicked: Chats.resume(root.chat.id) }
+            Button {
+                visible: !!root.chat && !root.chat.away
+                text: "PUT AWAY"
+                onClicked: {
+                    const to = root.chat.project;
+                    Chats.putAway(root.chat.id);
+                    Agents.page = to ? "project:" + to : "new";
+                }
+            }
+        }
+    }
+
+    SettingsSection {
+        title: root.task ? "THE TASK IT WROTE" : "WANT SOMETHING BUILT?"
+        Txt {
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: root.task ? Theme.bright : Theme.fg
+            text: root.task ? Redact.mask(Tasks.plain(root.task)) : "Say in the chat: make it a task. It then writes down what you settled, and it shows here."
+        }
+        Row {
+            visible: root.task !== ""
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: "MAKE IT A TASK…"; primary: true; enabled: !!root.chat?.project; onClicked: Chats.makeTask(root.chat) }
+            Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.chat?.project ? "YOU CAN CHANGE IT BEFORE IT STARTS" : "ITS PROJECT IS NOT IN OVERDRIVE ANY MORE" }
+        }
+    }
+}

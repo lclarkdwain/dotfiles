@@ -1,0 +1,164 @@
+package task
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"overdrive/internal/core/fsops"
+)
+
+// Chat is a talk about a project in which nothing is built.
+type Chat struct {
+	ID      string    `toml:"id" json:"id"`
+	Repo    string    `toml:"repo" json:"repo"`
+	Account string    `toml:"account" json:"account"`
+	Created time.Time `toml:"created" json:"created"`
+	Away    bool      `toml:"away,omitempty" json:"away"` // put away; opening it brings it back
+}
+
+// ChatSignal is what the chat's hooks said.
+type ChatSignal struct {
+	Time     time.Time `json:"time"`
+	Session  string    `json:"session"`
+	Question string    `json:"question"`       // the first line of the first one, which names the chat
+	Task     string    `json:"task,omitempty"` // the last one it wrote, title first
+}
+
+// Chats is the folder of all chats.
+type Chats string
+
+func (s Chats) Dir(id string) string      { return filepath.Join(string(s), id) }
+func (s Chats) Settings(id string) string { return filepath.Join(s.Dir(id), "settings.json") }
+func (s Chats) signal(id string) string   { return filepath.Join(s.Dir(id), "signal.json") }
+
+// New saves c under a name of its own, and drops the chats nobody asked anything in.
+func (s Chats) New(c *Chat) error {
+	unlock, err := fsops.Lock(string(s) + ".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	old, _ := s.All()
+	for _, o := range old {
+		if _, asked := s.Signal(o.ID); !asked && c.Created.Sub(o.Created) > 24*time.Hour {
+			if err := os.RemoveAll(s.Dir(o.ID)); err != nil {
+				return err
+			}
+		}
+	}
+	c.ID = Store(s).NewID(filepath.Base(c.Repo)+" chat", func(string) bool { return false })
+	return s.Save(*c)
+}
+
+func (s Chats) Save(c Chat) error {
+	b, err := toml.Marshal(c)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.Dir(c.ID), 0o700); err != nil {
+		return err
+	}
+	if err := fsops.WriteFile(filepath.Join(s.Dir(c.ID), "chat.toml"), b, 0o600); err != nil {
+		return err
+	}
+	return Store(s).changed()
+}
+
+func (s Chats) Load(id string) (Chat, error) {
+	var c Chat
+	if !idRE.MatchString(id) {
+		return c, fmt.Errorf("%q is not a chat's name", id)
+	}
+	b, err := os.ReadFile(filepath.Join(s.Dir(id), "chat.toml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return c, fmt.Errorf("there is no chat %s", id)
+	}
+	if err == nil {
+		err = toml.Unmarshal(b, &c)
+	}
+	return c, err
+}
+
+// All are the chats, newest first, also those without a question yet.
+func (s Chats) All() ([]Chat, []error) {
+	entries, err := os.ReadDir(string(s))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, []error{err}
+	}
+	var all []Chat
+	var bad []error
+	for _, e := range entries {
+		if c, err := s.Load(e.Name()); err != nil {
+			bad = append(bad, err)
+		} else {
+			all = append(all, c)
+		}
+	}
+	slices.SortFunc(all, func(a, b Chat) int { return b.Created.Compare(a.Created) })
+	return all, bad
+}
+
+// Signal is there once a question was asked.
+func (s Chats) Signal(id string) (sig ChatSignal, ok bool) {
+	b, err := os.ReadFile(s.signal(id))
+	return sig, err == nil && json.Unmarshal(b, &sig) == nil
+}
+
+var taskRE = regexp.MustCompile(`(?m)^[#* ]*TASK:[* ]*(\S.*?)[* ]*$`)
+
+// drafted takes the task off the end of a message.
+func drafted(message string) string {
+	at := taskRE.FindStringSubmatchIndex(message)
+	if at == nil {
+		return ""
+	}
+	return strings.TrimSpace(message[at[2]:at[3]] + "\n\n" + strings.TrimSpace(message[at[1]:]))
+}
+
+// RecordChat writes a hook's event into the chat's folder.
+func RecordChat(dir string, hook []byte, now time.Time) error {
+	var h struct {
+		Event   string `json:"hook_event_name"`
+		Session string `json:"session_id"`
+		Prompt  string `json:"prompt"`
+		Last    string `json:"last_assistant_message"`
+	}
+	if err := json.Unmarshal(hook, &h); err != nil {
+		return err
+	}
+	s := Chats(filepath.Dir(dir))
+	c, err := s.Load(filepath.Base(dir))
+	if err != nil {
+		return err
+	}
+	sig, _ := s.Signal(c.ID)
+	sig.Time, sig.Session = now, h.Session
+	if sig.Question == "" {
+		sig.Question, _, _ = strings.Cut(strings.TrimSpace(h.Prompt), "\n")
+	}
+	if h.Event == "Stop" {
+		if t := drafted(h.Last); t != "" {
+			sig.Task = t
+		}
+	}
+	b, err := json.Marshal(sig)
+	if err != nil {
+		return err
+	}
+	if err := fsops.WriteFile(s.signal(c.ID), b, 0o600); err != nil {
+		return err
+	}
+	return Store(s).changed()
+}

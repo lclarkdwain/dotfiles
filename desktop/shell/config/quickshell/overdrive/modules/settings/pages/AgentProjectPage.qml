@@ -97,6 +97,19 @@ Page {
         Repeater { model: active.them; TaskRow {} }
     }
     SettingsSection {
+        id: chats
+        readonly property var them: Chats.list.filter(c => c.project === root.path)
+        property bool all: false
+        readonly property var away: them.filter(c => c.away)
+        visible: root.tab === 0 && !root.inForm
+        title: "CHATS"
+        spacing: 0
+        headerRight: Button { text: "NEW CHAT"; onClicked: Chats.start(root.path) }
+        Txt { visible: chats.them.length === chats.away.length; width: parent.width; wrapMode: Text.Wrap; text: "Ask about this project, or think something through. Nothing is changed." }
+        Repeater { model: chats.them.filter(c => !c.away || chats.all); ChatRow {} }
+        Button { visible: chats.away.length > 0 && !chats.all; text: chats.away.length + " PUT AWAY"; onClicked: chats.all = true }
+    }
+    SettingsSection {
         id: doneTasks
         readonly property var them: root.tasks.filter(t => t.closed)
         visible: root.tab === 0 && !root.inForm && them.length > 0
@@ -442,6 +455,19 @@ Page {
         Txt { width: parent.width * 0.5; anchors.verticalCenter: parent.verticalCenter; font.bold: true; text: Redact.mask(taskRow.modelData.title) }
         Txt { x: parent.width * 0.53; width: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; role: "caption"; color: Tasks.tone(taskRow.modelData); text: Tasks.say(taskRow.modelData) }
         Txt { anchors.right: parent.right; anchors.rightMargin: Tokens.s4; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(taskRow.modelData.since ?? taskRow.modelData.created) }
+    }
+    component ChatRow: ListRow {
+        id: chatRow
+        required property var modelData
+        width: parent ? parent.width : 0
+        height: Tokens.px(34)
+        navigable: true
+        onClicked: Agents.page = "chat:" + modelData.id
+        Rectangle { anchors.fill: parent; color: Qt.alpha(Theme.accent, chatRow.hovered ? 0.05 : 0) }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(Theme.line, 0.6) }
+        Txt { width: parent.width * 0.5; anchors.verticalCenter: parent.verticalCenter; font.bold: true; text: Redact.mask(chatRow.modelData.title) }
+        Txt { x: parent.width * 0.53; width: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: chatRow.modelData.away ? "PUT AWAY" : chatRow.modelData.open ? "OPEN IN A TERMINAL" : chatRow.modelData.task ? "WROTE A TASK" : "" }
+        Txt { anchors.right: parent.right; anchors.rightMargin: Tokens.s4; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(chatRow.modelData.used) }
     }
     component Box: Rectangle {
         property bool on: false

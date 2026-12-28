@@ -12,7 +12,8 @@ import (
 	"overdrive/internal/core/task"
 )
 
-// taskAsk opens a chat about a task that can change nothing: the same one each time. It runs only while it is open, in the main folder, as the worktree may go before the chat does.
+// taskAsk opens a chat about a task that can change nothing: the same one each time. It is in
+// the main folder, as the worktree may go before the chat does.
 func taskAsk(env *Env, args []string) int {
 	fl := env.Flags("agent task ask")
 	mark := fl.Bool("mark", false, "show the account in the terminal, as agent run does")
@@ -43,13 +44,6 @@ func taskAsk(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	if err := noWayOut(&t); err != nil {
-		return env.taskFail(ExitRefused, err)
-	}
-	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "helper")
-	if err != nil {
-		return env.taskFail(ExitFailed, err)
-	}
 	r, err := env.rules(c, &t)
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
@@ -63,35 +57,15 @@ func taskAsk(env *Env, args []string) int {
 	// not with --add-dir: Claude Code asks about a folder it does not know
 	r.Allow = []any{"WebSearch", "WebFetch", "Read(/" + known + "/**)"}
 	env.readOnly(&r, t.Repo, t.Worktree, known)
-	settings := env.tasks().HelperSettings(t.ID)
-	if err := writeRules(r, settings); err != nil {
-		return env.taskFail(ExitFailed, err)
-	}
-
 	var argv []string
 	if _, err := os.Stat(t.Worktree); err == nil {
 		argv = append(argv, "--add-dir", t.Worktree)
 	}
-	argv = append(argv, "--name", "overdrive "+t.ID+" questions", "--settings", settings, "--setting-sources", "project,local",
-		"--permission-mode", bot.Mode, "--append-system-prompt", bot.Role)
-	if bot.Model != "" {
-		argv = append(argv, "--model", bot.Model)
+	session := ""
+	if sig, ok := env.tasks().HelperSignal(t.ID); ok && !*fresh {
+		session = sig.Session
 	}
-	if sig, ok := env.tasks().HelperSignal(t.ID); ok && sig.Session != "" && !*fresh {
-		argv = append(argv, "--resume", sig.Session)
-	}
-	environ, _ := c.Environ(os.Environ(), t.Account, env.Roots.Home)
-	if *mark && isTerminal(env.Stderr) {
-		fmt.Fprint(env.Stderr, terminalMark(t.Account, c.Accounts[t.Account].Background, os.Getenv("TERM_PROGRAM")))
-	}
-	// Claude Code finds a chat again only from the folder it was in
-	if err := os.Chdir(t.Repo); err != nil {
-		return env.taskFail(ExitFailed, err)
-	}
-	if err := execClaude(argv, environ); err != nil {
-		return env.taskFail(ExitFailed, err)
-	}
-	return ExitOK
+	return env.openReader(c, &t, "helper", r, env.tasks().HelperSettings(t.ID), session, *mark, append(argv, "--name", "overdrive "+t.ID+" questions")...)
 }
 
 // hookOutput is a little less than what Claude Code takes from a hook before it cuts it.

@@ -1,0 +1,79 @@
+pragma Singleton
+// Chats about a project in which nothing is built (ADR 0026). Reads and writes only through `overdrive agent chat`
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Singleton {
+    id: root
+
+    // last used first, put away ones too
+    property var list: []
+    property bool known: false
+    property string error: ""
+    readonly property var here: list.filter(c => !c.away)
+
+    function find(id: string): var {
+        return list.find(c => c.id === id) ?? null;
+    }
+
+    property string raw: ""
+    property bool again: false
+    function load(): void {
+        if (listP.running)
+            again = true;
+        else
+            listP.running = true;
+    }
+    Process {
+        id: listP
+        command: ["overdrive", "--json", "agent", "chat", "list", "--all"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const env = Agents.parse(text), ok = env?.exit === 0;
+                root.error = ok ? Agents.notes(env, "warning").join("\n") : Agents.errorsOf(env);
+                // the same answer again must not rebuild the lists under the user's hands
+                const now = ok ? JSON.stringify(env.data) : root.raw;
+                if (now !== root.raw) {
+                    root.raw = now;
+                    root.list = env.data;
+                }
+                root.known = true;
+            }
+        }
+        onRunningChanged: if (!running && root.again) {
+            root.again = false;
+            Qt.callLater(root.load);
+        }
+    }
+    FileView {
+        path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/overdrive/chats.changed"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: {
+            reload();
+            root.load();
+        }
+    }
+    // nothing tells when its terminal is closed
+    Timer { interval: 5000; repeat: true; running: Agents.open && Agents.showing && root.here.some(c => c.open); onTriggered: root.load() }
+
+    function start(project: string): void {
+        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", "--project", Agents.project(project).path]);
+    }
+    function resume(id: string): void {
+        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "open", "--mark", id]);
+    }
+    function putAway(id: string): void {
+        Jobs.act("Putting the chat away", ["overdrive", "agent", "chat", "away", id]);
+    }
+    // fills in the NEW TASK form; what was typed there stays, below it
+    function makeTask(c: var): void {
+        if (!Tasks.goal.includes(c.task))
+            Tasks.goal = c.task + (Tasks.goal.trim() ? "\n\n" + Tasks.goal : "");
+        Tasks.project = c.project;
+        Tasks.worktree = "";
+        Tasks.after = "";
+        Agents.page = "new";
+    }
+}

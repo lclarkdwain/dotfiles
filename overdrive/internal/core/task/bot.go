@@ -22,6 +22,9 @@ var planner string
 //go:embed helper.md
 var helper string
 
+//go:embed chat.md
+var chat string
+
 // Bot is a role file: a few settings between two --- lines, then the role in plain text.
 type Bot struct {
 	Name, Model, Mode, Role string
@@ -29,7 +32,7 @@ type Bot struct {
 
 // LoadBot reads the user's own file from dir, else the one that comes with Overdrive.
 func LoadBot(dir, name string) (Bot, error) {
-	text, from := map[string]string{"builder": builder, "reviewer": reviewer, "planner": planner, "helper": helper}[name], "overdrive's "+name
+	text, from := map[string]string{"builder": builder, "reviewer": reviewer, "planner": planner, "helper": helper, "chat": chat}[name], "overdrive's "+name
 	b, err := os.ReadFile(filepath.Join(dir, name+".md"))
 	if err == nil {
 		text, from = string(b), filepath.Join(dir, name+".md")

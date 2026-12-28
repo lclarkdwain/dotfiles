@@ -1445,6 +1445,15 @@ func agentHook(env *Env, args []string) int {
 			return ExitFailed
 		}
 		return ExitOK
+	case len(args) == 2 && args[0] == "chat" && filepath.IsAbs(args[1]):
+		if err == nil {
+			err = task.RecordChat(filepath.Clean(args[1]), in, time.Now())
+		}
+		if err != nil {
+			fmt.Fprintln(env.Stderr, "Overdrive:", err)
+			return ExitFailed
+		}
+		return ExitOK
 	}
-	return env.agentUsage("hook guard | hook signal DIR [reviewer | helper] (called by a bot's settings)")
+	return env.agentUsage("hook guard | hook signal DIR [reviewer | helper] | hook chat DIR (called by a bot's settings)")
 }
