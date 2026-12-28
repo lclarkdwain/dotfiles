@@ -18,6 +18,8 @@ Page {
     readonly property var loose: closed ? [] : detail?.uncommitted ?? []
     // what the forms below ask: "bot", "pr", "merge", "undo", "finish", "discard"
     property string form: ""
+    // CHANGES lists every file, not only the first 15
+    property bool allFiles: false
 
     readonly property bool cleanable: form === "finish" && state_ === "merged" && !task.adopted
     readonly property bool started: task !== null && !["starting", "not started"].includes(state_)
@@ -251,7 +253,7 @@ Page {
             text: "The branch " + (root.task?.base ?? "") + " has commits here that are not on the remote and were not there when this task started. Check that they are yours."
         }
         Repeater {
-            model: root.files.slice(0, 15)
+            model: root.allFiles ? root.files : root.files.slice(0, 15)
             Item {
                 required property var modelData
                 width: parent.width
@@ -260,7 +262,24 @@ Page {
                 Txt { id: counts; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: modelData.added < 0 ? "BINARY" : "+" + modelData.added + "  −" + modelData.removed }
             }
         }
-        Txt { visible: root.files.length > 15; role: "caption"; text: "AND " + (root.files.length - 15) + " MORE" }
+        ListRow {
+            id: more
+            // folding moves this row up, maybe out of sight: follow it once it has moved
+            property bool folding: false
+            visible: root.files.length > 15
+            width: parent.width
+            height: Tokens.px(24)
+            navigable: true
+            onClicked: {
+                folding = root.allFiles;
+                root.allFiles = !root.allFiles;
+            }
+            onYChanged: if (folding) {
+                folding = false;
+                KeyNav.show(more);
+            }
+            Txt { x: Tokens.s2; anchors.verticalCenter: parent.verticalCenter; role: "caption"; color: more.hovered ? Theme.bright : Theme.muted; text: root.allFiles ? "⌄ SHOW FEWER" : "› AND " + (root.files.length - 15) + " MORE" }
+        }
     }
 
     SettingsSection {
