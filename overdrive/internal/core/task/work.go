@@ -156,8 +156,12 @@ func (i Item) Line() string {
 func (i Item) Vouched(head string) (who string, stale bool) {
 	fresh := func(p *Proof) bool { return p != nil && (head == "" || p.Commit == head) }
 	ok := func(p *Proof) bool { return p != nil && p.OK }
+	// without a head to compare with, a "not met" of an older commit gives way to what came later
+	solved := func(p *Proof) bool {
+		return head == "" && ok(p) && p.Commit != i.Judged.Commit && p.Time.After(i.Judged.Time)
+	}
 	switch {
-	case fresh(i.Judged) && !i.Judged.OK:
+	case fresh(i.Judged) && !i.Judged.OK && !(i.You && solved(i.Seen)) && !(i.Run != "" && solved(i.Passed)):
 		return "not met", false
 	case fresh(i.Passed) && i.Run != "":
 		if i.Passed.OK {
