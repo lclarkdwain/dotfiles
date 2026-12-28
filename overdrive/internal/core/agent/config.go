@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -47,6 +48,8 @@ type Project struct {
 	Account string `toml:"account,omitempty" json:"account,omitempty"`
 	// Accepted are the clues (Clue.Key) that point elsewhere and the user said are fine.
 	Accepted []string `toml:"accepted,omitempty" json:"accepted,omitempty"`
+	// Disposable are ignored files a worktree may lose (node_modules), for sorting worktrees.
+	Disposable []string `toml:"disposable,omitempty" json:"disposable,omitempty"`
 }
 
 var (
@@ -152,6 +155,12 @@ func (c *Config) Validate(home string) error {
 	}
 	for _, p := range c.Projects {
 		project(p.Path)
+		for _, d := range p.Disposable {
+			// path.Match reports a broken pattern only when it gets that far
+			if _, err := path.Match(d, d); err != nil || strings.Trim(d, "/*.") == "" || strings.HasPrefix(d, "/") || strings.Contains(d, "..") {
+				bad("project %s: %q cannot be disposable: give a name such as node_modules, or a path in the project", p.Path, d)
+			}
+		}
 		if p.Account != "" {
 			known("project "+p.Path, p.Account)
 		}

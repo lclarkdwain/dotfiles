@@ -20,20 +20,20 @@ import (
 )
 
 func init() {
-	Register(Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, account, folder, project, settings)", Run: cmdAgent})
+	Register(Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, account, folder, project, worktree, settings)", Run: cmdAgent})
 }
 
 func cmdAgent(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
 		"list": agentList, "which": agentWhich, "run": agentRun,
-		"account": agentAccount, "folder": agentFolder, "project": agentProject, "settings": agentSettings,
+		"account": agentAccount, "folder": agentFolder, "project": agentProject, "worktree": agentWorktree, "settings": agentSettings,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent", args, "list", "which", "run", "account", "folder", "project", "settings")
+	return UnknownSub(env, "agent", args, "list", "which", "run", "account", "folder", "project", "worktree", "settings")
 }
 
 func (env *Env) agentPath() string {
@@ -128,18 +128,23 @@ func (env *Env) agentDir(arg string) (full, short string, err error) {
 	return full, agent.Short(full, agent.Real(env.Roots.Home)), nil
 }
 
-func (env *Env) locate(dir string) agent.Place {
+// cleanEnv starts an `env` command line that drops the GIT_* variables: GIT_DIR would answer for
+// another repository.
+func (env *Env) cleanEnv() []string {
 	var clear []string
 	for _, kv := range os.Environ() {
 		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_") {
 			clear = append(clear, "-u", k)
 		}
 	}
-	return agent.Locate(func(args ...string) (string, error) {
-		argv := slices.Concat(clear, []string{"HOME=" + env.Roots.Home, "XDG_CONFIG_HOME=" + env.Roots.Config, "git"}, args)
-		return env.Run.Output(env.Ctx, "env", argv...)
-	}, dir)
+	return append(clear, "HOME="+env.Roots.Home, "XDG_CONFIG_HOME="+env.Roots.Config)
 }
+
+func (env *Env) cleanGit(args ...string) (string, error) {
+	return env.Run.Output(env.Ctx, "env", slices.Concat(env.cleanEnv(), []string{"git"}, args)...)
+}
+
+func (env *Env) locate(dir string) agent.Place { return agent.Locate(env.cleanGit, dir) }
 
 func (env *Env) warnMissing(c *agent.Config) {
 	for _, m := range c.Missing(env.Roots.Home) {
