@@ -126,6 +126,9 @@ type Store string
 func (s Store) Dir(id string) string      { return filepath.Join(string(s), id) }
 func (s Store) Settings(id string) string { return filepath.Join(s.Dir(id), "settings.json") }
 
+// PlannerSettings stay after the approval: they are what holds the planner back when its old chat is opened.
+func (s Store) PlannerSettings(id string) string { return filepath.Join(s.Dir(id), "planner.json") }
+
 // ReviewerSettings and reviewSignal are apart from the builder's, which rests but stays.
 func (s Store) ReviewerSettings(id string) string { return filepath.Join(s.Dir(id), "reviewer.json") }
 func (s Store) reviewSignal(id string) string     { return filepath.Join(s.Dir(id), "review.json") }

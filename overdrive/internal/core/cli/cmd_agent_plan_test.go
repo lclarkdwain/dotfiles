@@ -21,11 +21,11 @@ func TestTaskPlan(t *testing.T) {
 			t.Errorf("the planner was not started with %q: %s", want, calls)
 		}
 	}
-	settings := func() string {
-		s, _ := os.ReadFile(filepath.Join(b.dir("one"), "settings.json"))
+	settings := func(name string) string {
+		s, _ := os.ReadFile(filepath.Join(b.dir("one"), name))
 		return strings.Join(strings.Fields(string(s)), "")
 	}
-	if s := settings(); !strings.Contains(s, `"denyWrite":["`+b.api+`","`+at+`"]`) {
+	if s := settings("planner.json"); !strings.Contains(calls, "--settings "+b.dir("one")+"/planner.json") || !strings.Contains(s, `"denyWrite":["`+b.api+`","`+at+`"]`) {
 		t.Error("it could write: " + s)
 	}
 	b.do(ExitRefused, "task", "approve", "one", "--yes") // still working
@@ -66,8 +66,11 @@ func TestTaskPlan(t *testing.T) {
 			t.Errorf("the builder was not started with %q: %s", want, calls)
 		}
 	}
-	if s := settings(); strings.Contains(s, "denyWrite") {
+	if s := settings("settings.json"); s == "" || strings.Contains(s, "denyWrite") || !strings.Contains(calls, "--settings "+b.dir("one")+"/settings.json") {
 		t.Error("the builder cannot write: " + s)
+	}
+	if s := settings("planner.json"); !strings.Contains(s, "denyWrite") {
+		t.Error("the planner's old chat can write now: " + s)
 	}
 	if s := b.state("one"); s != "working" {
 		t.Error(s)

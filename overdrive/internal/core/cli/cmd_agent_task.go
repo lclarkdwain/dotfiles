@@ -458,7 +458,15 @@ func lastLines(s string, n int) string {
 	return strings.Join(l[max(0, len(l)-n):], "\n")
 }
 
-// writeSettings writes the builder's settings file; without it a session silently does not start.
+// settingsFile is the one of the bot in the task's Session.
+func (env *Env) settingsFile(t *task.Task) string {
+	if t.Planning {
+		return env.tasks().PlannerSettings(t.ID)
+	}
+	return env.tasks().Settings(t.ID)
+}
+
+// writeSettings writes that file; without it a session silently does not start.
 func (env *Env) writeSettings(c *agent.Config, t *task.Task) error {
 	r, err := env.rules(c, t)
 	if err != nil {
@@ -467,7 +475,7 @@ func (env *Env) writeSettings(c *agent.Config, t *task.Task) error {
 	if t.Planning {
 		env.readOnly(&r, t.Repo, t.Worktree)
 	}
-	return writeRules(r, env.tasks().Settings(t.ID))
+	return writeRules(r, env.settingsFile(t))
 }
 
 func writeRules(r claude.Rules, file string) error {
@@ -538,7 +546,7 @@ func (env *Env) startBuilder(c *agent.Config, t *task.Task) error {
 	if err := env.tasks().Save(*t); err != nil {
 		return err
 	}
-	t.Session, err = env.launchBot(c, t, claude.Start{Name: name, Settings: env.tasks().Settings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt, Alone: t.Planning})
+	t.Session, err = env.launchBot(c, t, claude.Start{Name: name, Settings: env.settingsFile(t), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt, Alone: t.Planning})
 	return err
 }
 
