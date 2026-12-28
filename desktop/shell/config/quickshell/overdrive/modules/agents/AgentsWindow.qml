@@ -17,8 +17,26 @@ Scope {
     GlobalShortcut {
         appid: "overdrive"
         name: "agents"
-        description: "Show or hide the agents workspace"
+        description: "Open or close the agents window"
         onPressed: Agents.toggle()
+    }
+
+    // merging a task into the shell's own files reloads it, which must not look like a crash
+    PersistentProperties {
+        id: kept
+        reloadableId: "overdriveAgents"
+        property bool open: false
+        property string page: ""
+        onReloaded: if (open) {
+            Agents.page = page;
+            Agents.open = true;
+            Agents.load();
+        }
+    }
+    Connections {
+        target: Agents
+        function onOpenChanged() { kept.open = Agents.open; kept.page = Agents.page; }
+        function onPageChanged() { kept.page = Agents.page; }
     }
 
     LazyLoader {

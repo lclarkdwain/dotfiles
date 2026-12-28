@@ -12,7 +12,7 @@ Singleton {
 
     property bool open: false
     // "accounts", "add", "new", "project:" and its path, or "task:" and its id
-    property string page: "accounts"
+    property string page: "new"
 
     // what `agent list` says: { accounts, folders, projects, uses }
     property var config: null
@@ -50,8 +50,9 @@ Singleton {
     readonly property int index: pages.findIndex(p => p.id === page)
 
     function show(id: string): void {
-        if (id)
-            page = id;
+        if (id || !open)
+            page = id || "new";
+        leaving = false;
         load();
         Tasks.load(true);
         Panels.open = "";
@@ -65,14 +66,25 @@ Singleton {
     readonly property bool showing: Hypr.special[Hyprland.focusedMonitor?.name ?? ""] === "agents"
     function toggle(): void {
         if (open && showing)
-            Hypr.toggleSpecial("agents");
+            leave();
         else
             show("");
+    }
+    // The window closes once its workspace is hidden: closed first, Hyprland could hide the then empty
+    // workspace by itself, and the toggle would show it again.
+    property bool leaving: false
+    function leave(): void {
+        leaving = true;
+        Hypr.toggleSpecial("agents");
+    }
+    onShowingChanged: if (!showing && leaving) {
+        leaving = false;
+        open = false;
     }
     // for the user's own work: a window opened now would land in the special workspace
     function outside(run: var): void {
         if (showing)
-            Hypr.toggleSpecial("agents");
+            leave();
         run();
     }
 
