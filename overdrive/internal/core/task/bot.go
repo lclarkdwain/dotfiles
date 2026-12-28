@@ -16,6 +16,9 @@ var builder string
 //go:embed reviewer.md
 var reviewer string
 
+//go:embed planner.md
+var planner string
+
 // Bot is a role file: a few settings between two --- lines, then the role in plain text.
 type Bot struct {
 	Name, Model, Mode, Role string
@@ -23,7 +26,7 @@ type Bot struct {
 
 // LoadBot reads the user's own file from dir, else the one that comes with Overdrive.
 func LoadBot(dir, name string) (Bot, error) {
-	text, from := map[string]string{"builder": builder, "reviewer": reviewer}[name], "overdrive's "+name
+	text, from := map[string]string{"builder": builder, "reviewer": reviewer, "planner": planner}[name], "overdrive's "+name
 	b, err := os.ReadFile(filepath.Join(dir, name+".md"))
 	if err == nil {
 		text, from = string(b), filepath.Join(dir, name+".md")
@@ -54,8 +57,8 @@ func LoadBot(dir, name string) (Bot, error) {
 		return Bot{}, fmt.Errorf("%s: a bot needs a permission mode, and never bypassPermissions", from)
 	}
 	// auto may run a command outside the sandbox without asking
-	if name == "reviewer" && bot.Mode != "dontAsk" {
-		return Bot{}, fmt.Errorf("%s: a reviewer needs permission_mode: dontAsk", from)
+	if name != "builder" && bot.Mode != "dontAsk" {
+		return Bot{}, fmt.Errorf("%s: a %s needs permission_mode: dontAsk", from, name)
 	}
 	return bot, nil
 }

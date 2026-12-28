@@ -80,9 +80,9 @@ type Rules struct {
 	Guard    string // the command that refuses a shell command
 	Outside  []string
 	DenyMore []string
-	// ReadOnly is the project's main folder for a bot that changes no files, "" for one that does.
-	// Its commands run in Claude Code's sandbox, which can write to the worktree and Caches only.
-	ReadOnly string
+	// ReadOnly are the folders a bot that changes no files cannot write to, none for a builder. Its
+	// commands run in Claude Code's sandbox, which can write to the worktree, unless named, and Caches.
+	ReadOnly []string
 	Caches   []string
 }
 
@@ -127,10 +127,10 @@ func Settings(r Rules) ([]byte, error) {
 			"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.blocked-by-overdrive:.pushInsteadOf", "GIT_CONFIG_VALUE_0": "",
 		},
 	})
-	if r.ReadOnly != "" {
+	if len(r.ReadOnly) > 0 {
 		all["sandbox"] = map[string]any{
 			"enabled": true, "failIfUnavailable": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false,
-			"filesystem": map[string]any{"denyWrite": []string{r.ReadOnly}, "allowWrite": r.Caches},
+			"filesystem": map[string]any{"denyWrite": r.ReadOnly, "allowWrite": r.Caches},
 			"network":    map[string]any{"strictAllowlist": true},
 		}
 		merge(all, map[string]any{"permissions": map[string]any{"deny": []any{"Edit", "Write", "NotebookEdit"}}})

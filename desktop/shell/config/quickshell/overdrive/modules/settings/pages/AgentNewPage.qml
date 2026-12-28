@@ -98,10 +98,21 @@ Page {
     }
 
     SettingsSection {
+        title: "START WITH"
+        Row {
+            spacing: Tokens.s4
+            Button { text: "BUILDER"; primary: !Tasks.planFirst; onClicked: Tasks.planFirst = false }
+            Button { text: "PLANNER FIRST"; primary: Tasks.planFirst; onClicked: Tasks.planFirst = true }
+        }
+        Txt { width: parent.width; wrapMode: Text.Wrap; text: Tasks.planFirst ? "For work that is big or not clear yet. It reads the project, asks you what it needs to know, and writes a plan." : "For work you can say in a few lines." }
+    }
+
+    SettingsSection {
         title: "HOW IT WORKS"
         Repeater {
             model: [
-                "One builder works on it. You can open its chat at any time",
+                ...(Tasks.planFirst ? ["The planner cannot change files. Nothing is built until you approve its plan"] : []),
+                (Tasks.planFirst ? "Then one builder works on it" : "One builder works on it") + ". You can open its chat at any time",
                 Tasks.worktree ? "It sees the work that is already there and goes on with it" : "It works in a folder of its own, so your files stay as they are",
                 "It commits on its own branch. Pushing and the pull request are yours"
             ]

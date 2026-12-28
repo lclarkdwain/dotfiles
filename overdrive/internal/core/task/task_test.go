@@ -81,6 +81,39 @@ func TestRecord(t *testing.T) {
 	}
 }
 
+func TestPlanned(t *testing.T) {
+	rest, plan := planned("The GOAL: is clear.\n\n**GOAL:** Remove coupons\nSTEPS:\n1. a\n2. b\n## FILES: a.go\nRISKS:\nOPEN: nothing")
+	want := []Part{{"GOAL", "Remove coupons"}, {"STEPS", "1. a\n2. b"}, {"FILES", "a.go"}, {"OPEN", "nothing"}}
+	if rest != "The GOAL: is clear." || !slices.Equal(plan, want) {
+		t.Errorf("%q %+v", rest, plan)
+	}
+	if rest, plan := planned("1. Which one?"); rest != "1. Which one?" || plan != nil {
+		t.Errorf("%q %+v", rest, plan)
+	}
+}
+
+func TestPlannedHeadings(t *testing.T) {
+	names := func(plan []Part) (s string) {
+		for _, p := range plan {
+			s += p.Name + "=" + p.Text + ";"
+		}
+		return s
+	}
+	for in, want := range map[string]string{
+		"## Goal\nIt works\n### 2. Steps:\n1. a\n**Files**\nx.go":                "GOAL=It works;STEPS=1. a;FILES=x.go;",
+		"GOAL\nIt works\n**Steps:** a\n**FILES: x.go**":                          "GOAL=It works;STEPS=a;FILES=x.go;",
+		"GOAL: a\nSTEPS:\n1. b\n   FILES: x\nFiles are many\nOpen: the door":     "GOAL=a;STEPS=1. b\n   FILES: x\nFiles are many\nOpen: the door;",
+		"GOAL: a\nSTEPS: b\n```\nGOAL: not this\nFILES: nor this\n```\nRISKS: c": "GOAL=a;STEPS=b\n```\nGOAL: not this\nFILES: nor this\n```;RISKS=c;",
+		"GOAL: old\nSTEPS: old\n\nGOAL: new\nSTEPS: new":                         "GOAL=new;STEPS=new;",
+		"GOAL: a\nSTEPS: b\nFILES: c\nDETAILS:\n### Goal\nx\n### Files\ny":       "GOAL=a;STEPS=b;FILES=c;DETAILS=### Goal\nx\n### Files\ny;",
+		"The goal is clear.\nGoal: maybe":                                        "",
+	} {
+		if _, plan := planned(in); names(plan) != want {
+			t.Errorf("%q:\n got %q\nwant %q", in, names(plan), want)
+		}
+	}
+}
+
 func TestFindings(t *testing.T) {
 	rest, found, clean, unchecked := findings("Mostly right.\n\nFINDING: must fix | `a.py:3` | it fails | always\n- **FINDING:** Minor | b.go:9 | unused\nUNCHECKED: the shop, no internet")
 	want := []Finding{{true, "a.py:3", "it fails | always"}, {false, "b.go:9", "unused"}}

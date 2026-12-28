@@ -25,6 +25,7 @@ Singleton {
     // the merged task it follows, and what the builder gets to know of that one
     property string after: ""
     property string told: ""
+    property bool planFirst: false
     function follow(t: var): void {
         if (after !== t.id)
             told = details[t.id].summary;
@@ -39,14 +40,24 @@ Singleton {
     }
     function say(t: var): string {
         return ({
-            "working": "BUILDER WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
+            "working": t.planning ? "PLANNER WORKING" : "BUILDER WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
             "done": "BUILDER DONE", "plan ready": "PLAN READY", "wants a reviewer": "WANTS A REVIEWER", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
             "chat gone": "ITS CHAT IS GONE", "pull request": "PULL REQUEST #" + t.pull_request, "pull request closed": "PULL REQUEST CLOSED"
         })[t.state] ?? t.state.toUpperCase();
     }
     // a bot's message without its Markdown marks; it is never rendered, as it could load pictures
     function plain(text: string): string {
-        return text.replace(/^#+ +/gm, "").replace(/^( *)[-*] +/gm, "$1·  ").replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/`([^`\n]+)`/g, "$1");
+        let code = false;
+        return text.split("\n").map(line => {
+            const fence = /^\s*(```|~~~)/.test(line);
+            if (fence)
+                code = !code;
+            if (fence || code)
+                return line;
+            // a path such as src/**/x/** is not bold
+            return line.replace(/^#+ +/, "").replace(/^( *)[-*] +/, "$1·  ")
+                .replace(/`([^`]+)`|(^|[\s("'])\*\*(?=[^\s\/])([^*]*[^\s\/*])\*\*(?![\w\/*])/g, (all, span, before, bold) => span ?? before + bold.replace(/`([^`]+)`/g, "$1"));
+        }).join("\n");
     }
     function tone(t: var): color {
         return t.needs_you ? Theme.head : ["working", "starting", "in review", "pull request"].includes(t.state) ? Theme.accent : Theme.muted;
@@ -147,6 +158,8 @@ Singleton {
     property var busy: ({})
     // how the last one ended: { text, bad }
     property var ended: ({})
+    // what is typed for a task's bot, by id, until it was sent
+    property var drafts: ({})
 
     function set(map: string, key: string, value: var): void {
         const m = Object.assign({}, root[map]);
@@ -162,10 +175,10 @@ Singleton {
             return;
         set("ended", key, null);
         set("busy", key, what);
-        action.createObject(root, { key: key, command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "overdrive", "--json", "--yes", "agent", "task", ...args] }).running = true;
+        action.createObject(root, { key: key, sends: ["send", "approve"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "overdrive", "--json", "--yes", "agent", "task", ...args] }).running = true;
     }
     function start(): void {
-        run("new", "Starting", ["new", ...(after ? ["--after", after, "--told=" + told] : worktree ? ["--worktree", worktree] : ["--project", project]), "--", goal]);
+        run("new", "Starting", ["new", ...(after ? ["--after", after, "--told=" + told] : worktree ? ["--worktree", worktree] : ["--project", project]), ...(planFirst ? ["--plan"] : []), "--", goal]);
     }
     function chat(id: string, reviewer = false): void {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "chat", "--mark", ...(reviewer ? ["--reviewer"] : []), id]);
@@ -177,6 +190,7 @@ Singleton {
             id: proc
             property string key: ""
             property string text: ""
+            property bool sends: false
             stdout: SplitParser {
                 onRead: line => {
                     proc.text += line + "\n";
@@ -190,6 +204,7 @@ Singleton {
                         root.worktree = "";
                         root.after = "";
                         root.told = "";
+                        root.planFirst = false;
                         if (Agents.page === "new" && root.find(l.message))
                             Agents.page = "task:" + l.message;
                         else if (Agents.page === "new")
@@ -206,6 +221,8 @@ Singleton {
                 // over several lines, unless it told its progress
                 const result = Agents.parse(text), bad = result?.exit !== 0;
                 root.set("busy", key, null);
+                if (sends && !bad)
+                    root.set("drafts", key, null);
                 // a step that failed is told by the task itself
                 if (bad ? !(result?.data?.problem) : true)
                     root.set("ended", key, { text: bad ? Agents.errorsOf(result) : ["Done", ...Agents.notes(result, "warning")].join("\n"), bad: bad });

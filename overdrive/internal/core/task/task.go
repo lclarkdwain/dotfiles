@@ -53,6 +53,10 @@ type Task struct {
 	After string `toml:"after,omitempty" json:"after,omitempty"` // the task it follows
 	Told  string `toml:"told,omitempty" json:"told,omitempty"`   // what its bots know of that one
 
+	Planning bool   `toml:"planning,omitempty" json:"planning,omitempty"` // Session is a planner's, and no builder has started
+	Plan     string `toml:"plan,omitempty" json:"plan,omitempty"`         // as the owner approved it
+	Replaced string `toml:"replaced,omitempty" json:"-"`                  // the session before Session, whose last hooks may still come
+
 	Session string  `toml:"session,omitempty" json:"session,omitempty"`
 	Review  *Review `toml:"review,omitempty" json:"-"`
 	PR      int     `toml:"pull_request,omitempty" json:"pull_request,omitempty"`
@@ -85,6 +89,15 @@ type Signal struct {
 	Findings  []Finding `json:"findings,omitempty"`
 	Clean     bool      `json:"clean,omitempty"` // it said there are none
 	Unchecked []string  `json:"unchecked,omitempty"`
+	// a planner's
+	Plan    []Part `json:"plan,omitempty"`
+	OldPlan bool   `json:"old_plan,omitempty"` // there was a prompt or a message after Plan, without a new one
+}
+
+// Part is one of a plan's, in the order of PlanParts.
+type Part struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
 }
 
 type Finding struct {
@@ -116,6 +129,14 @@ func (s Store) Settings(id string) string { return filepath.Join(s.Dir(id), "set
 // ReviewerSettings and reviewSignal are apart from the builder's, which rests but stays.
 func (s Store) ReviewerSettings(id string) string { return filepath.Join(s.Dir(id), "reviewer.json") }
 func (s Store) reviewSignal(id string) string     { return filepath.Join(s.Dir(id), "review.json") }
+
+// ForgetSignal drops what the planner said, before a builder takes its place.
+func (s Store) ForgetSignal(id string) error {
+	if err := os.Remove(filepath.Join(s.Dir(id), "signal.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
 
 // ForgetReview drops what the last reviewer said, before a new one starts.
 func (s Store) ForgetReview(id string) error {
@@ -246,6 +267,9 @@ func Record(dir string, reviewer bool, hook []byte, now time.Time) error {
 	// the first signals may come before the id is known here
 	s := Store(filepath.Dir(dir))
 	session, file := t.Session, filepath.Join(dir, "signal.json")
+	if !reviewer && session == "" && t.Replaced != "" && strings.HasPrefix(h.Session, t.Replaced) {
+		return nil
+	}
 	if reviewer {
 		if t.Review == nil {
 			return nil
@@ -256,15 +280,23 @@ func Record(dir string, reviewer bool, hook []byte, now time.Time) error {
 		return nil
 	}
 	before, _ := readSignal(file)
-	sig := Signal{Time: now, Event: h.Event, Proposal: before.Proposal, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked}
+	sig := Signal{Time: now, Event: h.Event, Proposal: before.Proposal, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked, Plan: before.Plan}
+	sig.OldPlan = len(sig.Plan) > 0 && (before.OldPlan || h.Event == "UserPromptSubmit" || h.Event == "Stop")
 	if h.Event == "Stop" {
 		sig.Status, sig.Message = closing(h.Last)
-		if message, p := proposed(sig.Message); p.Title != "" {
-			sig.Message, sig.Proposal = message, p
-		}
-		if reviewer {
+		// only what this bot is asked for: the others' headings may stand in its text
+		switch {
+		case reviewer:
 			if message, found, clean, unchecked := findings(sig.Message); clean || len(found) > 0 {
 				sig.Message, sig.Findings, sig.Clean, sig.Unchecked = message, found, clean && len(found) == 0, unchecked
+			}
+		case t.Planning:
+			if message, plan := planned(sig.Message); len(plan) > 0 {
+				sig.Message, sig.Plan, sig.OldPlan = message, plan, false
+			}
+		default:
+			if message, p := proposed(sig.Message); p.Title != "" {
+				sig.Message, sig.Proposal = message, p
 			}
 		}
 	}
@@ -319,6 +351,78 @@ func findings(message string) (rest string, found []Finding, clean bool, uncheck
 		}
 	}
 	return strings.TrimSpace(strings.Join(keep, "\n")), found, clean, unchecked
+}
+
+// PlanParts are what a plan has to have. It may have DETAILS too.
+var PlanParts = []string{"GOAL", "STEPS", "FILES", "TESTING", "RISKS", "OPEN"}
+
+var partRE = regexp.MustCompile(`^(#+ *(?:\d+[.)] *)?)?(\*\*)?(?i:(GOAL|STEPS|FILES|TESTING|RISKS|OPEN|DETAILS)) *(\*\*)? *(:?)(\*\*)?(?:$|\s+)(.*)$`)
+
+// heading reads a line that starts a part: GOAL: text, or in Markdown's marks also ## Goal and **Goal:** text.
+func heading(line string) (name, text string, ok bool) {
+	m := partRE.FindStringSubmatch(strings.TrimRight(line, " \t\r"))
+	if m == nil {
+		return "", "", false
+	}
+	name, text = strings.ToUpper(m[3]), m[7]
+	if m[1] == "" && m[2] == "" && m[3] != name || m[5] == "" && text != "" {
+		return "", "", false
+	}
+	if m[2] != "" && m[4] == "" && m[6] == "" {
+		text = strings.TrimSuffix(text, "**")
+	}
+	return name, text, true
+}
+
+var fenceRE = regexp.MustCompile("^\\s*(```+|~~~+)(.*)$")
+
+// planned takes the plan off the end of a message. It starts at the last GOAL that has STEPS. Headings in
+// code blocks, and those of a part it already has, are text.
+func planned(message string) (rest string, plan []Part) {
+	type head struct{ name, text string }
+	lines := strings.Split(message, "\n")
+	heads := map[int]head{}
+	start, goal, fence := -1, -1, ""
+	for i, l := range lines {
+		if m := fenceRE.FindStringSubmatch(l); m != nil {
+			if fence == "" {
+				fence = m[1]
+			} else if strings.HasPrefix(m[1], fence) && strings.TrimSpace(m[2]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		name, text, ok := heading(l)
+		if fence != "" || !ok {
+			continue
+		}
+		heads[i] = head{name, text}
+		if name == "GOAL" {
+			goal = i
+		} else if name == "STEPS" && goal >= 0 {
+			start = goal
+		}
+	}
+	if start < 0 {
+		start = goal
+	}
+	if start < 0 {
+		return message, nil
+	}
+	has := map[string]bool{}
+	for i, l := range lines[start:] {
+		if h, ok := heads[start+i]; ok && !has[h.name] {
+			has[h.name] = true
+			plan = append(plan, Part{h.name, h.text})
+		} else {
+			plan[len(plan)-1].Text += "\n" + l
+		}
+	}
+	for i := range plan {
+		plan[i].Text = strings.TrimSpace(plan[i].Text)
+	}
+	plan = slices.DeleteFunc(plan, func(p Part) bool { return p.Text == "" })
+	return strings.TrimSpace(strings.Join(lines[:start], "\n")), plan
 }
 
 // State is where a task stands, for the list and the page.

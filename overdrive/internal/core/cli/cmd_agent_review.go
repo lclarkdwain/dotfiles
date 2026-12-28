@@ -64,9 +64,22 @@ func (env *Env) writeReviewerSettings(c *agent.Config, t *task.Task) error {
 		return err
 	}
 	r.Signal += " reviewer"
-	r.ReadOnly = t.Repo
-	r.Caches = []string{filepath.Join(env.Roots.Home, ".cache/go-build")} // Go does not test without it
+	env.readOnly(&r, t.Repo)
 	return writeRules(r, env.tasks().ReviewerSettings(t.ID))
+}
+
+func (env *Env) readOnly(r *claude.Rules, folders ...string) {
+	r.ReadOnly = folders
+	r.Caches = []string{filepath.Join(env.Roots.Home, ".cache/go-build")} // Go does not test without it
+}
+
+// noWayOut refuses a project whose own settings let a bot's commands out of the sandbox.
+func noWayOut(t *task.Task) error {
+	way, err := claude.WayOut(filepath.Join(t.Worktree, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.local.json"), filepath.Join(t.Repo, ".claude/settings.local.json"))
+	if err == nil && len(way) > 0 {
+		err = fmt.Errorf("the project's Claude Code settings let commands out of the sandbox (excludedCommands: %s), so this bot could change files", strings.Join(way, ", "))
+	}
+	return err
 }
 
 // taskReview starts a reviewer on what is committed, stops it, or puts away what it changed.
@@ -97,6 +110,8 @@ func taskReview(env *Env, args []string) int {
 			return env.stashReview(t, d)
 		case t.Step != task.Ready:
 			return ExitRefused, errors.New("the task has not started yet")
+		case t.Planning:
+			return ExitRefused, errors.New("it is still being planned")
 		case d.State == task.Reviewing:
 			return ExitRefused, errors.New("a reviewer is already working")
 		case d.State == task.Working || d.State == task.Permission || d.State == task.Question || d.State == task.Unknown:
@@ -117,12 +132,8 @@ func taskReview(env *Env, args []string) int {
 			return ExitInterrupted, errors.New("nothing was started")
 		}
 
-		way, err := claude.WayOut(filepath.Join(t.Worktree, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.local.json"), filepath.Join(t.Repo, ".claude/settings.local.json"))
-		if err != nil {
-			return ExitFailed, err
-		}
-		if len(way) > 0 {
-			return ExitRefused, fmt.Errorf("the project's Claude Code settings let commands out of the sandbox (excludedCommands: %s), so a reviewer could change files", strings.Join(way, ", "))
+		if err := noWayOut(t); err != nil {
+			return ExitRefused, err
 		}
 		bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "reviewer")
 		if err != nil {
@@ -174,7 +185,7 @@ func taskReview(env *Env, args []string) int {
 // reviewPrompt has what was asked and what the builder says of it, never the builder's chat.
 func reviewPrompt(t *task.Task, d taskDetail) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Task: %s\n\n%s\n", t.Title, t.Goal+earlier(t))
+	fmt.Fprintf(&b, "Task: %s\n\n%s\n", t.Title, t.Goal+earlier(t)+approved(t))
 	if d.PRTitle != "" {
 		fmt.Fprintf(&b, "\nThe builder's pull request:\n%s\n\n%s\n", d.PRTitle, d.PRText)
 	}
@@ -242,11 +253,15 @@ func taskSend(env *Env, args []string) int {
 		case len(picked) == 0 && extra == "":
 			return ExitUsage, errors.New("nothing to send: pick findings, or write a note")
 		case t.Step != task.Ready || t.Session == "" || d.State == task.Gone:
-			return ExitRefused, errors.New("there is no builder to send it to")
+			return ExitRefused, errors.New("there is no bot to send it to")
 		case d.State == task.Working || d.State == task.Permission || d.State == task.Reviewing || d.State == task.Unknown:
 			return ExitRefused, fmt.Errorf("not now; the task is: %s", d.State)
 		}
 		var b strings.Builder
+		who, end := "builder", "Then run the checks, commit, and write the pull request again if it changed."
+		if t.Planning {
+			who, end = "planner", "Then ask what is still open, or write the whole plan again."
+		}
 		if len(picked) > 0 {
 			b.WriteString("A reviewer looked at your work, and the owner wants these findings solved:\n\n")
 			for _, f := range picked {
@@ -257,13 +272,13 @@ func taskSend(env *Env, args []string) int {
 		if extra != "" {
 			fmt.Fprintf(&b, "\nThe owner says: %s\n", extra)
 		}
-		b.WriteString("\nThen run the checks, commit, and write the pull request again if it changed.")
+		b.WriteString("\n" + end)
 		text := strings.TrimSpace(b.String())
 		env.Out.Printf("%s\n\n", text)
 		if env.Global.DryRun {
 			return ExitOK, nil
 		}
-		if ok, err := env.askYes("send", "Send this to the builder?", false); err != nil {
+		if ok, err := env.askYes("send", "Send this to the "+who+"?", false); err != nil {
 			return ExitRefused, err
 		} else if !ok {
 			return ExitInterrupted, errors.New("nothing was sent")
@@ -277,7 +292,7 @@ func taskSend(env *Env, args []string) int {
 				return ExitFailed, err
 			}
 		}
-		env.Out.Printf("the builder is working on it\n")
+		env.Out.Printf("the %s is working on it\n", who)
 		return ExitOK, nil
 	})
 }
@@ -305,31 +320,15 @@ func pickFindings(r *reviewView, which string) ([]task.Finding, error) {
 	return picked, nil
 }
 
-// tell says something to the builder. Its session has to have stopped: Claude Code answers for one
+// tell says something to the builder, or the planner before it. Its session has to have stopped: Claude Code answers for one
 // that runs with a copy, without the settings that hold a bot back.
 func (env *Env) tell(c *agent.Config, t *task.Task, text string) error {
-	if err := env.stopSessions(c, t.Account, t.Session); err != nil {
+	full, err := env.settle(c, t)
+	if err != nil {
 		return err
 	}
-	var full string
-	for until := time.Now().Add(stopWait); ; time.Sleep(500 * time.Millisecond) {
-		sessions, err := env.claudeSessions(c, t.Account)
-		if err != nil {
-			return err
-		}
-		i := slices.IndexFunc(sessions, func(s claude.Session) bool { return s.ID == t.Session })
-		if i < 0 {
-			return errors.New("the builder's chat is gone")
-		}
-		if full = sessions[i].SessionID; sessions[i].PID == 0 {
-			break
-		}
-		if time.Now().After(until) {
-			return errors.New("the builder's session does not stop; try again in a moment")
-		}
-	}
 	if full == "" {
-		return errors.New("no whole id from Claude Code for the builder's session")
+		return errors.New("the bot's chat is gone")
 	}
 	if err := env.writeSettings(c, t); err != nil {
 		return err
@@ -343,7 +342,31 @@ func (env *Env) tell(c *agent.Config, t *task.Task, text string) error {
 		return err
 	}
 	if id != t.Session {
-		return errors.Join(errors.New("a copy of the builder was started instead of going on with it, and stopped again"), env.stopSessions(c, t.Account, id))
+		return errors.Join(errors.New("a copy of the bot was started instead of going on with it, and stopped again"), env.stopSessions(c, t.Account, id))
 	}
 	return nil
+}
+
+// settle stops the task's bot, waits until it has, and gives its session's whole id, "" when that is gone.
+func (env *Env) settle(c *agent.Config, t *task.Task) (string, error) {
+	if err := env.stopSessions(c, t.Account, t.Session); err != nil {
+		return "", err
+	}
+	for until := time.Now().Add(stopWait); ; time.Sleep(500 * time.Millisecond) {
+		sessions, err := env.claudeSessions(c, t.Account)
+		if err != nil {
+			return "", err
+		}
+		i := slices.IndexFunc(sessions, func(s claude.Session) bool { return s.ID == t.Session })
+		switch {
+		case i < 0:
+			return "", nil
+		case sessions[i].PID == 0 && sessions[i].SessionID == "":
+			return "", errors.New("no whole id from Claude Code for the bot's session")
+		case sessions[i].PID == 0:
+			return sessions[i].SessionID, nil
+		case time.Now().After(until):
+			return "", errors.New("the bot's session does not stop; try again in a moment")
+		}
+	}
 }

@@ -65,7 +65,7 @@ func TestStarted(t *testing.T) {
 }
 
 func TestSettingsReadOnly(t *testing.T) {
-	b, err := Settings(Rules{Signal: "sig", Guard: "grd", ReadOnly: "/main", Caches: []string{"/cache"}})
+	b, err := Settings(Rules{Signal: "sig", Guard: "grd", ReadOnly: []string{"/main"}, Caches: []string{"/cache"}})
 	if err != nil {
 		t.Fatal(err)
 	}

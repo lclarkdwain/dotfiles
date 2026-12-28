@@ -28,14 +28,14 @@ import (
 
 func agentTask(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
-		"new": taskNew, "list": taskList, "show": taskShow, "chat": taskChat, "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
+		"new": taskNew, "approve": taskApprove, "list": taskList, "show": taskShow, "chat": taskChat, "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent task", args, "new", "list", "show", "chat", "retry", "pr", "review", "send", "merge", "undo", "finish", "discard")
+	return UnknownSub(env, "agent task", args, "new", "approve", "list", "show", "chat", "retry", "pr", "review", "send", "merge", "undo", "finish", "discard")
 }
 
 func (env *Env) tasks() task.Store {
@@ -142,6 +142,7 @@ func taskNew(env *Env, args []string) int {
 	in := fl.String("worktree", "", "go on in this worktree instead of a new one")
 	after := fl.String("after", "", "a merged task that this one follows")
 	told := fl.String("told", "", "with --after: what the builder gets to know of it; else what that task's builder wrote")
+	plan := fl.Bool("plan", false, "a planner first; the builder starts once you approve its plan")
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
@@ -150,7 +151,7 @@ func taskNew(env *Env, args []string) int {
 	fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	goal := strings.TrimSpace(strings.Join(words, " "))
 	if goal == "" || *after != "" && (*in != "" || given["project"]) || *after == "" && given["told"] {
-		return env.agentUsage("task new [--project DIR | --worktree DIR | --after TASK [--told TEXT]] [--title TITLE] GOAL")
+		return env.agentUsage("task new [--project DIR | --worktree DIR | --after TASK [--told TEXT]] [--title TITLE] [--plan] GOAL")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -197,7 +198,7 @@ func taskNew(env *Env, args []string) int {
 		return env.taskFail(ExitRefused, fmt.Errorf("the account %s has no Claude Code login", a.Account))
 	}
 
-	t := task.Task{Goal: goal, Title: strings.TrimSpace(*title), Created: time.Now().Truncate(time.Second), Repo: place.Repo, Account: a.Account, After: *after, Told: *told}
+	t := task.Task{Goal: goal, Title: strings.TrimSpace(*title), Created: time.Now().Truncate(time.Second), Repo: place.Repo, Account: a.Account, After: *after, Told: *told, Planning: *plan}
 	if t.Title == "" {
 		t.Title = firstWords(goal, 60)
 	}
@@ -323,6 +324,10 @@ func (env *Env) adopt(c *agent.Config, t *task.Task, place agent.Place, ref stri
 // finishStart does the steps that are left. Each is saved before it is done, and safe to do again.
 func (env *Env) finishStart(c *agent.Config, t *task.Task) int {
 	o, store := env.Out, env.tasks()
+	who := "builder"
+	if t.Planning {
+		who = "planner"
+	}
 	steps := []struct {
 		step task.Step
 		say  string
@@ -331,7 +336,7 @@ func (env *Env) finishStart(c *agent.Config, t *task.Task) int {
 		{task.MakeWorktree, "making the worktree", func() error { return env.makeWorktree(t) }},
 		{task.CopyFiles, "copying the files it needs", func() error { return env.copyIncluded(t) }},
 		{task.Setup, "running the project's setup", func() error { return env.setupWorktree(c, t) }},
-		{task.StartBot, "starting the builder", func() error { return env.startBuilder(c, t) }},
+		{task.StartBot, "starting the " + who, func() error { return env.startBuilder(c, t) }},
 	}
 	for i, s := range steps {
 		if t.Step != s.step {
@@ -459,6 +464,9 @@ func (env *Env) writeSettings(c *agent.Config, t *task.Task) error {
 	if err != nil {
 		return err
 	}
+	if t.Planning {
+		env.readOnly(&r, t.Repo, t.Worktree)
+	}
 	return writeRules(r, env.tasks().Settings(t.ID))
 }
 
@@ -495,7 +503,13 @@ func (env *Env) rules(c *agent.Config, t *task.Task) (claude.Rules, error) {
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func (env *Env) startBuilder(c *agent.Config, t *task.Task) error {
-	name := "overdrive " + t.ID
+	name, role := "overdrive "+t.ID, "builder"
+	if t.Planning {
+		name, role = name+" planner", "planner"
+		if err := noWayOut(t); err != nil {
+			return err
+		}
+	}
 	sessions, err := env.claudeSessions(c, t.Account)
 	if err != nil {
 		return fmt.Errorf("the Claude sessions could not be listed: %w", err)
@@ -507,22 +521,24 @@ func (env *Env) startBuilder(c *agent.Config, t *task.Task) error {
 			return nil
 		}
 	}
-	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "builder")
+	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), role)
 	if err != nil {
 		return err
 	}
 	if err := env.writeSettings(c, t); err != nil {
 		return err
 	}
-	prompt := "Task: " + t.Title + "\n\n" + t.Goal + earlier(t) + "\n\nYou are on the branch " + t.Branch + ", which goes into " + t.Base + "."
+	prompt := "Task: " + t.Title + "\n\n" + t.Goal + earlier(t) + approved(t) + "\n\nYou are on the branch " + t.Branch + ", which goes into " + t.Base + "."
 	if t.Adopted || t.Session != "" {
 		prompt += " There is earlier work here: look at git log and git status first."
 	}
-	t.Session = ""
+	if t.Session != "" {
+		t.Session, t.Replaced = "", t.Session
+	}
 	if err := env.tasks().Save(*t); err != nil {
 		return err
 	}
-	t.Session, err = env.launchBot(c, t, claude.Start{Name: name, Settings: env.tasks().Settings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt})
+	t.Session, err = env.launchBot(c, t, claude.Start{Name: name, Settings: env.tasks().Settings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt, Alone: t.Planning})
 	return err
 }
 
@@ -585,6 +601,10 @@ type taskView struct {
 	// the pull request as the bot last wrote it
 	PRTitle string      `json:"pull_request_title,omitempty"`
 	PRText  string      `json:"pull_request_text,omitempty"`
+	Draft   []task.Part `json:"draft,omitempty"` // the plan, until it is approved
+	DraftID string      `json:"draft_id,omitempty"`
+	OldPlan bool        `json:"old_plan,omitempty"` // Draft is not from the last message
+	Missing []string    `json:"missing,omitempty"`  // the parts it does not have
 	Review  *reviewView `json:"review,omitempty"`
 	Running bool        `json:"running"` // a session at rest starts again when its chat is opened
 }
@@ -610,6 +630,15 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 	sig, ok := env.tasks().Signal(t.ID)
 	s := sessions[t.Account]
 	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time, PRTitle: sig.Title, PRText: sig.Text}
+	if t.Planning {
+		v.Draft, v.DraftID, v.OldPlan, v.Missing = sig.Plan, draftID(sig.Plan), sig.OldPlan, missing(sig.Plan)
+		if v.State == task.Done {
+			v.State = task.PlanReady // it is told to say that
+		}
+		if v.State == task.PlanReady && (len(v.Draft) == 0 || v.OldPlan) {
+			v.State = task.Stopped
+		}
+	}
 	if t.Review != nil && t.Closed == "" {
 		v.Review = env.viewReview(t, s)
 		rs, _ := env.tasks().ReviewSignal(t.ID)
@@ -788,6 +817,11 @@ func taskShow(env *Env, args []string) int {
 	if d.Message != "" {
 		o.Printf("\n%s\n", d.Message)
 	}
+	if t.Planning && len(d.Draft) > 0 {
+		o.Printf("\n%s\n%s\n", o.paint(cyan, map[bool]string{true: "earlier plan", false: "plan"}[d.OldPlan]), planText(d.Draft))
+	} else if t.Plan != "" {
+		o.Printf("\n%s\n%s\n", o.paint(cyan, "approved plan"), t.Plan)
+	}
 	if d.Review != nil {
 		env.printReview(d.Review)
 	}
@@ -941,6 +975,8 @@ func unready(d taskDetail) (int, error) {
 		return ExitRefused, fmt.Errorf("it already has a pull request: %s", d.URL)
 	case d.Step != task.Ready:
 		return ExitRefused, errors.New("the task has not started yet")
+	case d.Planning:
+		return ExitRefused, errors.New("it is still being planned")
 	case d.State == task.Working || d.State == task.Permission:
 		return ExitRefused, errors.New("the builder is still working")
 	case d.State == task.Reviewing:
