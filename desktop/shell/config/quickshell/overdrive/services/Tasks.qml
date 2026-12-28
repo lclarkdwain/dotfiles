@@ -29,8 +29,24 @@ Singleton {
     // the chat that wrote the goal, and what it wrote; the goal may have been changed since
     property string chatId: ""
     property string chatDraft: ""
+    property string goalBefore: ""
     // also after a start, which empties the form
-    onGoalChanged: if (goal.trim() === "") chatId = ""
+    onGoalChanged: {
+        if (goal.trim() === "" || replaced(goalBefore, goal))
+            chatId = "";
+        goalBefore = goal;
+    }
+    // typing or pasting over all of a text is one change, without an empty text in between. A few letters
+    // can be the same at both ends by chance
+    function replaced(old: string, now: string): bool {
+        const most = Math.min(old.length, now.length);
+        let head = 0, tail = 0;
+        while (head < most && old[head] === now[head])
+            head++;
+        while (tail < most - head && old[old.length - 1 - tail] === now[now.length - 1 - tail])
+            tail++;
+        return head + tail < Math.min(10, old.length / 2);
+    }
     // the form is opened from elsewhere, where what is left in it may be about something else
     function leaveChat(): void {
         if (!goal.includes(chatDraft))
