@@ -17,6 +17,7 @@ Singleton {
     property alias idle: adapter.idle
     property alias input: adapter.input
     property alias displays: adapter.displays
+    property alias keyApps: adapter.keyApps
     property alias clock: adapter.clock
     property alias weather: adapter.weather
     property alias terminal: adapter.terminal
@@ -149,6 +150,11 @@ Singleton {
             // per-screen overrides by description: { mode, position, scale } or { disabled: true }
             property JsonObject displays: JsonObject {
                 property var overrides: ({})
+            }
+
+            // apps picked for the app keys, by keybind id: { id: desktop entry, command: what Hyprland runs }
+            property JsonObject keyApps: JsonObject {
+                property var picks: ({})
             }
 
             // minutes idle before each step, 0 for never; Settings writes them to hypr/user/idle.local.conf
