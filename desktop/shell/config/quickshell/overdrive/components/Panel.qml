@@ -51,7 +51,7 @@ Item {
             id: titleText
             role: "title"
             text: root.title
-            width: Math.min(implicitWidth, root.width - 2 * root.padding - header.width - (subtitleText.visible ? subtitleText.implicitWidth + Tokens.s5 : 0))
+            width: Math.min(implicitWidth, header.x - root.padding - Tokens.s5 - (subtitleText.visible ? subtitleText.implicitWidth + Tokens.s5 : 0))
         }
 
         Txt {
