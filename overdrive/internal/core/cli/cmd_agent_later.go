@@ -22,6 +22,8 @@ type leftView struct {
 	Lines  []task.Planned `json:"lines"`  // open or started
 	Goal   []leftPoint    `json:"goal"`   // points that nobody stands for
 	Noted  bool           `json:"noted"`  // there is a goal, or was a list
+	// what the agent wanted to add, while the list is full
+	Unlisted []string `json:"unlisted,omitempty"`
 }
 
 type leftPoint struct {
@@ -71,6 +73,9 @@ func (env *Env) planned(w task.Work) map[int]bool {
 func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 	// never null: the shell reads it
 	l := leftView{Lines: append([]task.Planned{}, env.laterLeft(w)...), Goal: []leftPoint{}, Noted: len(w.Goal) > 0 || w.LastLine > 0}
+	if task.Full(l.Lines) {
+		l.Unlisted = w.Unlisted
+	}
 	all, _ := env.chats().Started(ch.ID)
 	for _, st := range all {
 		if t, err := env.tasks().Load(st.Task); err == nil && t.Work && t.Merged() {
@@ -121,7 +126,8 @@ func lineText(p task.Planned) string {
 // listText is the list for the agent, "" without one.
 func (env *Env) listText(w task.Work) string {
 	var b strings.Builder
-	for _, p := range env.laterLeft(w) {
+	left := env.laterLeft(w)
+	for _, p := range left {
 		b.WriteString("\n" + lineText(p))
 		if p.Yours {
 			b.WriteString("  (the owner wrote this)")
@@ -133,12 +139,18 @@ func (env *Env) listText(w task.Work) string {
 	if b.Len() == 0 {
 		return ""
 	}
+	if len(w.Unlisted) > 0 && !task.Full(left) {
+		b.WriteString("\nThe list was full and has room again. Add these if they are still needed: " + strings.Join(w.Unlisted, "; "))
+	}
 	return "\n\nStill to do in later tasks, which the owner starts:" + b.String()
 }
 
-// workLater is the agent writing on the list.
-func (env *Env) workLater(ch task.Chat, text, why, goal string, drop int) int {
+// workLater is the agent writing on the list. given are the flags it used: a change keeps the rest of the line.
+func (env *Env) workLater(ch task.Chat, text, why, goal string, drop, edit int, given map[string]bool) int {
 	p := task.Planned{Text: text, Why: strings.TrimSpace(why)}
+	if goal == "none" {
+		goal = ""
+	}
 	for _, s := range strings.FieldsFunc(goal, func(r rune) bool { return r == ',' || r == ' ' }) {
 		n, err := strconv.Atoi(s)
 		if err != nil {
@@ -146,19 +158,40 @@ func (env *Env) workLater(ch task.Chat, text, why, goal string, drop int) int {
 		}
 		p.Goal = append(p.Goal, n)
 	}
-	id := drop
+	id, full := drop, false
 	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
 		if drop > 0 {
 			return w.Unplan(drop, false)
 		}
-		id, err = w.Plan(p, env.laterLeft(*w))
+		if edit > 0 {
+			id = edit
+			return w.Replan(edit, env.laterLeft(*w), func(l *task.Planned) {
+				l.Text = cmp.Or(p.Text, l.Text)
+				if given["why"] {
+					l.Why = p.Why
+				}
+				if given["goal"] {
+					l.Goal = p.Goal
+				}
+			})
+		}
+		if id, err = w.Plan(p, env.laterLeft(*w)); errors.Is(err, task.ErrFull) {
+			full = true
+			w.Unlist(p.Text)
+			return nil
+		}
 		return err
 	})
+	if full {
+		err = fmt.Errorf("%w, so this one is not. The owner sees that it did not fit. Drop or join lines of yours that are not needed any more, then add it again", task.ErrFull)
+	}
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
 	if drop > 0 {
 		env.Out.Printf("line %d is off the list\n", id)
+	} else if edit > 0 {
+		env.Out.Printf("line %d is changed\n", id)
 	} else {
 		env.Out.Printf("noted as line %d of what is still to do. The owner starts it\n", id)
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -251,6 +252,67 @@ func TestBeginInAnOpenChat(t *testing.T) {
 	}
 	w.is("tell it to go on", true)
 	if out := w.hook("UserPromptSubmit", "prompt", "go on"); strings.Count(out, "The owner started the next task") != 1 {
+		t.Error(out)
+	}
+}
+
+func TestLaterChange(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitOK, "", "later", "Two", "--why", "It comes after")
+	w.do(ExitOK, "work", "add", w.id, "Three")
+	w.says(ExitOK, "", "later", "Four")
+	w.says(ExitOK, "", "later", "--change", "1", "Two and a half")
+	w.says(ExitFailed, "", "later", "--change", "4", "--why", "Because")
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "1. Two and a half | It comes after\n2. Three  (the owner wrote this)\n3. Four") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "", "later", "--change", "3", "--why", "Because")
+	w.says(ExitOK, "", "later", "--change", "1", "--why", "")
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "1. Two and a half\n") || !strings.Contains(out, "3. Four | Because") {
+		t.Error(out)
+	}
+	w.says(ExitFailed, "", "later", "--change", "2", "Mine")
+	w.says(ExitFailed, "", "later", "--change", "1", "four")
+	w.says(ExitFailed, "", "later", "--change", "1", "--goal", "7")
+	w.says(ExitUsage, "", "later", "--change", "1")
+	w.says(ExitUsage, "", "later", "--change", "1", "x", "--drop", "1")
+	w.built("Two", "two", "1")
+	w.says(ExitFailed, "", "later", "--change", "1", "Something else")
+}
+
+func TestLaterFull(t *testing.T) {
+	w := laterBox(t)
+	for i := range 20 {
+		w.says(ExitOK, "", "later", fmt.Sprint("Line ", i+1))
+	}
+	if out := w.says(ExitFailed, "", "later", "One more"); !strings.Contains(out, "The owner sees that it did not fit") {
+		t.Error(out)
+	}
+	w.says(ExitFailed, "", "later", "one more")
+	if l := w.view().Left; len(l.Unlisted) != 1 || len(l.Lines) != 20 {
+		t.Errorf("%+v", l)
+	}
+	w.do(ExitOK, "work", "remove", w.id, "3")
+	if l := w.view().Left; len(l.Unlisted) != 0 {
+		t.Errorf("there is room: %+v", l.Unlisted)
+	}
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "has room again. Add these if they are still needed: one more") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "", "later", "One more")
+	if out := w.says(ExitOK, "", "show"); strings.Contains(out, "room again") {
+		t.Error(out)
+	}
+}
+
+func TestEachWorkCommandExplainsItself(t *testing.T) {
+	w := laterBox(t)
+	for sub, about := range workAbout {
+		if out := w.says(ExitOK, "", sub, "--help"); !strings.Contains(out, "usage: overdrive agent work "+sub) || !strings.Contains(out, about) {
+			t.Errorf("%s: %s", sub, out)
+		}
+	}
+	if out := w.says(ExitUsage, "", "later", "--wrong"); !strings.Contains(out, workAbout["later"]) {
 		t.Error(out)
 	}
 }

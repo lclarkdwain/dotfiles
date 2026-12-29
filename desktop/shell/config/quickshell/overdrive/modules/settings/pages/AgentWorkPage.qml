@@ -467,6 +467,7 @@ Page {
                         }
                     }
                 }
+                Txt { visible: !!root.chat?.left?.unlisted?.length; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: "The list is full. The agent also wanted to add: " + Redact.mask((root.chat?.left?.unlisted ?? []).join("; ")) + ". Remove a line to make room." }
                 Txt { visible: root.lines.length === 0; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "Nothing is planned after this. The agent notes here what comes later, and so can you." }
                 Field {
                     id: add

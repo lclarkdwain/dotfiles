@@ -40,9 +40,10 @@ type Work struct {
 	Wants     []Want     `json:"wants,omitempty"`   // separate agents it suggests
 	Later     []Planned  `json:"later,omitempty"`   // the tasks that come after this one, in order
 	LastLine  int        `json:"last_line,omitempty"`
-	Begun     *Begun     `json:"begun,omitempty"` // what START NEXT told it, until it has heard that
-	Start     string     `json:"start,omitempty"` // the first message of an agent that was not started yet
-	Adopt     string     `json:"adopt,omitempty"` // the worktree its first task goes on in
+	Unlisted  []string   `json:"unlisted,omitempty"` // what the agent wanted on the full list
+	Begun     *Begun     `json:"begun,omitempty"`    // what START NEXT told it, until it has heard that
+	Start     string     `json:"start,omitempty"`    // the first message of an agent that was not started yet
+	Adopt     string     `json:"adopt,omitempty"`    // the worktree its first task goes on in
 	// how many comments counted as answered when it took over a pull request that was there before; new works do not
 	Skipped int       `json:"skipped,omitempty"`
 	Woken   time.Time `json:"woken,omitzero"`    // when Overdrive last told it to go on

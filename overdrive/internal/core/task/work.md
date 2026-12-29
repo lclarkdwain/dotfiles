@@ -17,6 +17,7 @@ A work can have several tasks, one after another. Only one can be unfinished at 
 When something is planned for later, or comes up and does not belong to this task, put it on the owner's list. They see it on the page, can change it, and start the next line when they want:
   overdrive agent work later "A short name" --why "What and why, in a sentence"
   overdrive agent work later "A short name" --goal 3,4       when a later task covers these points of the goal. They then do not hold up this one
+  overdrive agent work later --change 2 "New name" --why "…"  other words for a line of yours, which keeps its number. What you leave out stays
   overdrive agent work later --drop 2                        a line of yours that is not needed any more
 Each line is one task that can be merged on its own. Not the steps of the task you are at, and not mere ideas. For a line of the list, make its task with "--line 2" before --title; for anything else while the list has open lines, "--line none".
 

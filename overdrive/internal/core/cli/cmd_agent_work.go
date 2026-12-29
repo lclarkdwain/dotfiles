@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -46,18 +47,42 @@ func (env *Env) stdinText() (string, error) {
 	return strings.TrimSpace(string(b)), err
 }
 
+// workAbout says what each command of the agent is for.
+var workAbout = map[string]string{
+	"goal":     "Suggests what is true afterwards. It counts once the owner accepts it in Overdrive.",
+	"task":     "Makes the folder and the branch that you work in.",
+	"now":      "Tells the owner what you are doing.",
+	"decided":  "Notes a choice that the owner did not make and would want to know of.",
+	"done":     "Says that a point of the goal is reached, once you saw its proof.",
+	"open":     "Takes back that a point of the goal is reached.",
+	"check":    "Has Overdrive run the command of a point of the goal, or of all of them, on what is committed.",
+	"review":   "Has a reviewer who has not read this chat look at what is committed.",
+	"answer":   "Answers a finding of a reviewer or from GitHub.",
+	"ask":      "Asks the owner, when you cannot go on without them. End your turn after it.",
+	"finished": "Says that this task is done, committed and checked.",
+	"send":     "Writes the pull request's text, which the owner reads before it is sent.",
+	"after":    "Says what the owner has to do after the merge.",
+	"separate": "Suggests an agent of its own for something else. The owner starts it.",
+	"later":    "Writes on the list of later tasks, which the owner starts. --change keeps the line's number and what you do not give; --goal none takes the points away.",
+	"title":    "Changes what the whole work is called.",
+	"role":     "Prints your instructions.",
+	"show":     "Prints what is agreed and noted, your task's folder and what is still to do.",
+}
+
 func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
-	line, points, drop := new(string), new(string), new(int)
+	line, points, drop, edit := new(string), new(string), new(int), new(int)
 	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] <<'EOF' (what should be different, and why)",
 		"now": "TEXT", "decided": "TEXT [--why WHY]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "title": "NAME",
-		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] | --drop NUMBER",
+		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] | --drop NUMBER",
 		"separate": "--title NAME <<'EOF' (what should be different, what was decided and why)",
 	}[sub]
+	fl.Usage = func() { env.agentUsage("work " + sub + " " + usage + "\n" + workAbout[sub]) }
+	wrong := func() int { fl.Usage(); return ExitUsage }
 	switch sub {
 	case "goal", "task", "send", "separate":
 		title = fl.String("title", "", "a short name")
@@ -78,6 +103,7 @@ func workReport(env *Env, sub string, args []string) int {
 	case "later":
 		points = fl.String("goal", "", "the points of the goal that this later task covers")
 		drop = fl.Int("drop", 0, "take this line off again")
+		edit = fl.Int("change", 0, "change this line; what is not given stays")
 	case "answer":
 		reply = fl.String("reply", "", "what to answer on GitHub, or none")
 	}
@@ -92,8 +118,8 @@ func workReport(env *Env, sub string, args []string) int {
 	}
 	text := strings.TrimSpace(strings.Join(words, " "))
 	fromStdin := usage != "" && strings.Contains(usage, "<<")
-	if (text == "") != (fromStdin || sub == "show" || sub == "role" || sub == "review" || *drop > 0) && sub != "check" {
-		return env.agentUsage("work " + sub + " " + usage)
+	if (text == "") != (fromStdin || sub == "show" || sub == "role" || sub == "review" || *drop > 0) && sub != "check" && *edit == 0 {
+		return wrong()
 	}
 	if err := env.sshWritable(); err != nil {
 		return env.taskFail(ExitRefused, err)
@@ -130,7 +156,7 @@ func workReport(env *Env, sub string, args []string) int {
 		n := 0
 		if text != "" {
 			if n, err = strconv.Atoi(text); err != nil {
-				return env.agentUsage("work check " + usage)
+				return wrong()
 			}
 		}
 		return env.workCheck(ch, n)
@@ -140,18 +166,23 @@ func workReport(env *Env, sub string, args []string) int {
 		num, how, _ := strings.Cut(text, " ")
 		n, err := strconv.Atoi(num)
 		if err != nil || !slices.Contains(task.Answers, how) || strings.TrimSpace(*why) == "" {
-			return env.agentUsage("work answer " + usage)
+			return wrong()
 		}
 		change = func(w *task.Work) error {
 			return w.AnswerPoint(n, how, strings.TrimSpace(*why), strings.TrimSpace(*reply))
 		}
 	case "task":
 		if name == "" {
-			return env.agentUsage("work task " + usage)
+			return wrong()
 		}
 		return env.workTask(ch, name, text, *line)
 	case "later":
-		return env.workLater(ch, text, *why, *points, *drop)
+		given := map[string]bool{}
+		fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
+		if *edit < 0 || *drop < 0 || *edit > 0 && (*drop > 0 || text == "" && !given["why"] && !given["goal"]) {
+			return wrong()
+		}
+		return env.workLater(ch, text, *why, *points, *drop, *edit, given)
 	case "title":
 		say = "the work is called that now"
 		change = func(w *task.Work) error { w.Title = task.FirstLine(text); return nil }
@@ -165,7 +196,7 @@ func workReport(env *Env, sub string, args []string) int {
 	case "done", "open":
 		n, err := strconv.Atoi(text)
 		if err != nil || sub == "done" && strings.TrimSpace(*shown) == "" {
-			return env.agentUsage("work " + sub + " " + usage)
+			return wrong()
 		}
 		t, in := env.workTaskOf(ch.ID), ""
 		if t != nil && !t.Merged() {
@@ -198,7 +229,7 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 	case "separate":
 		if name == "" {
-			return env.agentUsage("work separate " + usage)
+			return wrong()
 		}
 		say = "the owner sees it in Overdrive and starts that agent, or not. Go on with your own work"
 		change = func(w *task.Work) error { return w.Want(name, text) }
@@ -208,7 +239,7 @@ func workReport(env *Env, sub string, args []string) int {
 		case t == nil:
 			return env.taskFail(ExitRefused, errors.New("there is no task, so nothing to send"))
 		case name == "":
-			return env.agentUsage("work send " + usage)
+			return wrong()
 		case strings.TrimSpace(*after) == "" && !nothingLeft.MatchString(env.steps(*t)):
 			doubt := ""
 			if why := env.stepsDoubt(*t); why != "" {

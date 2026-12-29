@@ -34,23 +34,71 @@ type Begun struct {
 // mostLater keeps the list one that the owner reads.
 const mostLater = 20
 
+// ErrFull says that the list takes no more lines.
+var ErrFull = fmt.Errorf("%d tasks are on the list already", mostLater)
+
+// Full reports whether the list takes no more lines. open are the ones that are still to do.
+func Full(open []Planned) bool { return len(open) >= mostLater }
+
 // Plan adds a task to the list. open are the lines that are still to do.
 func (w *Work) Plan(p Planned, open []Planned) (id int, err error) {
-	if slices.ContainsFunc(open, func(o Planned) bool { return strings.EqualFold(o.Text, p.Text) }) {
-		return 0, fmt.Errorf("%q is on the list already", p.Text)
+	if err := w.fits(p, open); err != nil {
+		return 0, err
 	}
-	if len(open) >= mostLater {
-		return 0, fmt.Errorf("%d tasks are on the list already", len(open))
-	}
-	for _, n := range p.Goal {
-		if !slices.ContainsFunc(w.Goal, func(i Item) bool { return i.ID == n }) {
-			return 0, fmt.Errorf("the agreed goal has no item %d", n)
-		}
+	if Full(open) {
+		return 0, ErrFull
 	}
 	w.LastLine++
 	p.ID = w.LastLine
 	w.Later = append(w.Later, p)
+	w.listed(p.Text)
 	return p.ID, nil
+}
+
+// fits checks a line against the others and the goal.
+func (w *Work) fits(p Planned, open []Planned) error {
+	if slices.ContainsFunc(open, func(o Planned) bool { return o.ID != p.ID && strings.EqualFold(o.Text, p.Text) }) {
+		return fmt.Errorf("%q is on the list already", p.Text)
+	}
+	for _, n := range p.Goal {
+		if !slices.ContainsFunc(w.Goal, func(i Item) bool { return i.ID == n }) {
+			return fmt.Errorf("the agreed goal has no item %d", n)
+		}
+	}
+	return nil
+}
+
+// Unlist notes what found no room on the list, the newest few.
+func (w *Work) Unlist(text string) {
+	w.listed(text)
+	w.Unlisted = append(w.Unlisted, text)
+	w.Unlisted = w.Unlisted[max(0, len(w.Unlisted)-5):]
+}
+
+func (w *Work) listed(text string) {
+	w.Unlisted = slices.DeleteFunc(w.Unlisted, func(s string) bool { return strings.EqualFold(s, text) })
+}
+
+// Replan lets the agent change a line of its own that has not started. It keeps its number and place.
+func (w *Work) Replan(id int, open []Planned, change func(p *Planned)) error {
+	i := slices.IndexFunc(w.Later, func(p Planned) bool { return p.ID == id })
+	at := slices.IndexFunc(open, func(p Planned) bool { return p.ID == id })
+	switch {
+	case i < 0 || at < 0:
+		return fmt.Errorf("the list has no line %d", id)
+	case w.Later[i].Yours:
+		return errors.New("the owner wrote that line, so only they change it")
+	case open[at].State == PlanStarted || w.Begun != nil && w.Begun.Line == id:
+		return errors.New("the owner has started that line already")
+	}
+	p := w.Later[i]
+	change(&p)
+	if err := w.fits(p, open); err != nil {
+		return err
+	}
+	w.Later[i] = p
+	w.listed(p.Text)
+	return nil
 }
 
 // Unplan takes a line off the list. The agent takes off only its own.
