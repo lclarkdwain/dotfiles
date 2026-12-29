@@ -24,7 +24,7 @@ Page {
     readonly property var cleanable: tasks.filter(t => !t.closed && Tasks.merged(t) && !t.adopted)
     // what is left once no task is unfinished, as cmd_agent_later.go counts it
     readonly property var rest: chat?.left ?? ({ merged: 0, lines: [], goal: [], noted: false })
-    readonly property var lines: rest.lines
+    readonly property var lines: rest.lines ?? []
     readonly property var nextLine: lines.find(l => l.state === "open") ?? null
     readonly property bool canStart: nextLine !== null || rest.goal.some(g => !g.you)
     readonly property bool told: !!report.begun

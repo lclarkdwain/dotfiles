@@ -131,6 +131,9 @@ func TestLaterAfterUndo(t *testing.T) {
 	if w.view().Left.Noted {
 		t.Error("nobody noted anything")
 	}
+	if out := w.do(ExitOK, "chat", "list", "--json"); !strings.Contains(out, `"lines": []`) || !strings.Contains(out, `"goal": []`) {
+		t.Error("the shell cannot read null: ", out)
+	}
 	w.do(ExitOK, "work", "clean", w.id, "--yes")
 	w.is("your turn", false)
 	w.do(ExitOK, "task", "undo", "one", "--yes")

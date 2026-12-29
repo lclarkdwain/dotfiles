@@ -69,7 +69,8 @@ func (env *Env) planned(w task.Work) map[int]bool {
 }
 
 func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
-	l := leftView{Lines: env.laterLeft(w), Goal: []leftPoint{}, Noted: len(w.Goal) > 0 || w.LastLine > 0}
+	// never null: the shell reads it
+	l := leftView{Lines: append([]task.Planned{}, env.laterLeft(w)...), Goal: []leftPoint{}, Noted: len(w.Goal) > 0 || w.LastLine > 0}
 	all, _ := env.chats().Started(ch.ID)
 	for _, st := range all {
 		if t, err := env.tasks().Load(st.Task); err == nil && t.Work && t.Merged() {
