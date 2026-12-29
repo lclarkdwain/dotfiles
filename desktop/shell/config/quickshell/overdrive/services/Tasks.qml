@@ -132,6 +132,8 @@ Singleton {
 
     // ---- one task's changes, by id
     property var details: ({})
+    // details has the answer, and no newer one is asked for
+    signal inspected(id: string)
     readonly property bool looking: showP.running && showP.fresh
     // fresh: also asks GitHub when that was just done
     function inspect(id: string, fresh = false): void {
@@ -161,6 +163,8 @@ Singleton {
                     root.set("ended", showP.page, { text: wrong || Agents.errorsOf(env), bad: true });
                 if (env && env.exit === 0 && JSON.stringify(env.data) !== JSON.stringify(root.details[showP.ident]))
                     root.details = Object.assign({}, root.details, { [showP.ident]: env.data });
+                if (env?.exit === 0 && showP.next === "")
+                    root.inspected(showP.ident);
             }
         }
         onRunningChanged: if (!running && next !== "") {

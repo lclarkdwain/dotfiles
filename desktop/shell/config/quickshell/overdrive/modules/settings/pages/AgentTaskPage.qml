@@ -58,6 +58,22 @@ Page {
     // how it goes there: as the project is set, until another way is picked for this merge. "" with a program that does not know it yet
     property string pickedWay: ""
     onFormChanged: pickedWay = ""
+    readonly property bool sending: ["pr", "merge"].includes(form)
+    onSendingChanged: {
+        anew = false;
+        if (sending)
+            Tasks.inspect(ident);
+    }
+    // how the review stands, read again since the form opened
+    property bool anew: false
+    readonly property var looked: anew ? detail?.looked ?? null : { text: "Reading how the review stands…", fine: true }
+    Connections {
+        target: Tasks
+        function onInspected(id) {
+            if (id === root.ident)
+                root.anew = true;
+        }
+    }
     readonly property string mergeWay: pickedWay || (task?.merge_as ?? "")
     readonly property string mergeTitle: Redact.mask(task?.pull_request_title || task?.title || "")
     // what the main branch's history shows then, newest first
@@ -128,7 +144,7 @@ Page {
     readonly property string moment: state_ + (task?.since ?? "")
     onMomentChanged: if (task) Tasks.inspect(ident)
     // commits come without a signal
-    Timer { interval: 10000; repeat: true; running: root.state_ === "working"; onTriggered: Tasks.inspect(root.ident) }
+    Timer { interval: 10000; repeat: true; running: root.state_ === "working" || root.sending; onTriggered: Tasks.inspect(root.ident) }
     Component.onDestruction: Tasks.set("ended", ident, null)
 
     function act(what, args) {
@@ -479,7 +495,7 @@ Page {
             model: ["Pushes the branch " + (root.task?.branch ?? "") + ", then opens a pull request into " + (root.task?.base ?? ""), root.many(root.detail?.commits.length ?? 0, "commit").toLowerCase() + ", " + root.many(root.files.length, "file").toLowerCase(), ...root.loosely, "Nothing is merged here"]
             Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
         }
-        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: root.task?.looked?.fine ? Theme.fg : Theme.warn; text: root.task?.looked?.text ?? "" }
+        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: root.looked?.fine ? Theme.fg : Theme.warn; text: root.looked?.text ?? "" }
         Row {
             topPadding: Tokens.s3
             spacing: Tokens.s4
@@ -565,7 +581,7 @@ Page {
             ] : []
             Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
         }
-        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: root.task?.looked?.fine ? Theme.fg : Theme.warn; text: root.form === "merge" ? root.task?.looked?.text ?? "" : "" }
+        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: root.looked?.fine ? Theme.fg : Theme.warn; text: root.form === "merge" ? root.looked?.text ?? "" : "" }
         Txt {
             visible: root.detail?.live === true
             width: parent.width
