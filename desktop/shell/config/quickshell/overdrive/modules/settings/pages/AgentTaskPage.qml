@@ -142,7 +142,7 @@ Page {
         "pull request": task?.github?.queue ? "Its pull request is in the merge queue. GitHub merges it by itself." : "Its pull request is open. The task stays until that is merged or closed.",
         "pull request closed": "Its pull request was closed without merging.",
         "finished": Tasks.merged(task ?? {}) ? "Its work is in " + task.base + ", and nothing is left to do for it here." : task?.undo_commit ? "You put it away, and took its work out of " + task.base + " again." : "You put it away.",
-        "unchanged": "Its agent found that nothing had to change" + (task?.reason ? ": " + Tasks.plain(task.reason) : "."),
+        "unchanged": "Its agent found that nothing had to change" + (task?.reason ? ": " + Redact.mask(Tasks.plain(task.reason)) : "."),
         "discarded": "You discarded it. Anything it had done is on its branch."
     })[state_] ?? ""
 

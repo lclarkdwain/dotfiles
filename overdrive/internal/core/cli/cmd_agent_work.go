@@ -358,7 +358,7 @@ func workReport(env *Env, sub string, args []string) int {
 
 // unchanged reports whether a work's task can end without a trace: nothing that git knows would be lost.
 func (env *Env) unchanged(t *task.Task) bool {
-	if t.Merged() || t.Closed != "" || t.PR > 0 || t.Step != task.Ready {
+	if t.Merged() || t.Closed != "" || t.PR > 0 || t.Step != task.Ready || t.Adopted {
 		return false
 	}
 	if out, err := env.slowGit("-C", t.Worktree, "status", "--porcelain", "--untracked-files=all"); err != nil || strings.TrimSpace(out) != "" {
@@ -368,7 +368,19 @@ func (env *Env) unchanged(t *task.Task) bool {
 	if at, err := env.cleanGit("-C", t.Worktree, "rev-parse", "HEAD"); err != nil || head == "" || strings.TrimSpace(at) != head {
 		return false
 	}
-	return head == t.From || env.inBase(t, head)
+	return head == t.From || env.inBase(t, head) && env.onlyTook(t)
+}
+
+// onlyTook reports whether a task's branch never got a commit of its own, only what others did. One that somebody merged
+// by hand is in the main branch as well.
+func (env *Env) onlyTook(t *task.Task) bool {
+	out, err := env.cleanGit("-C", t.Repo, "reflog", "show", "--format=%gs", "refs/heads/"+t.Branch, "--")
+	if err != nil || strings.TrimSpace(out) == "" {
+		return false
+	}
+	return !slices.ContainsFunc(strings.Split(strings.TrimSpace(out), "\n"), func(how string) bool {
+		return !strings.HasPrefix(how, "branch: ") && !strings.HasSuffix(how, ": Fast-forward")
+	})
 }
 
 // inBase reports whether the branch that a task goes into has a commit.
@@ -379,7 +391,7 @@ func (env *Env) inBase(t *task.Task, commit string) bool {
 	})
 }
 
-// endUnchanged closes the task of a work that needed no changes. A folder that was there before the task stays.
+// endUnchanged closes the task of a work that needed no changes.
 func (env *Env) endUnchanged(ch task.Chat, why string) (*task.Task, error) {
 	found := env.workTaskOf(ch.ID)
 	if found == nil {
@@ -404,14 +416,12 @@ func (env *Env) endUnchanged(ch task.Chat, why string) (*task.Task, error) {
 	if err := env.stopBot(c, &t); err != nil {
 		return nil, err
 	}
-	if !t.Adopted {
-		head := env.headOf(&t)
-		if err := env.dropWorktree(&t); err != nil {
-			return nil, err
-		}
-		if env.headOf(&t) == head { // it had only what the main branch has
-			_, _ = env.cleanGit("-C", t.Repo, "update-ref", "-d", "refs/heads/"+t.Branch, head)
-		}
+	head := env.headOf(&t)
+	if err := env.dropWorktree(&t); err != nil {
+		return nil, err
+	}
+	if env.headOf(&t) == head { // it had only what the main branch has
+		_, _ = env.cleanGit("-C", t.Repo, "update-ref", "-d", "refs/heads/"+t.Branch, head)
 	}
 	t.Closed, t.Reason = string(task.Unchanged), why
 	t.End()
@@ -495,7 +505,7 @@ func (env *Env) stepsOf(chat, want string) (*task.Task, error) {
 	var waits []string
 	for _, st := range slices.Backward(all) {
 		t, err := env.tasks().Load(st.Task)
-		if err != nil || !t.Work || t.Closed == string(task.Discarded) {
+		if err != nil || !t.Work || t.Closed == string(task.Discarded) || t.Closed == string(task.Unchanged) {
 			continue
 		}
 		if t.ID == want {

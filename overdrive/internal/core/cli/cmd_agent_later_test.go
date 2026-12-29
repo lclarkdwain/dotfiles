@@ -588,6 +588,7 @@ func TestTaskWithoutChanges(t *testing.T) {
 	w.says(ExitOK, "x", "task", "--title", "Two", "--line", "2")
 	at = filepath.Join(w.sb, "home/company/.worktrees/api/two")
 	w.commit(w.api, "main", "x")
+	w.git("-C", w.api, "push", "--quiet", "origin", "main")
 	w.git("-C", at, "merge", "--quiet", "--ff-only", w.git("-C", w.api, "rev-parse", "HEAD"))
 	w.says(ExitOK, "", "finished", "Main has it now")
 	if k := load("two"); k.Closed != "unchanged" || !gone("two") {
@@ -600,6 +601,34 @@ func TestTaskWithoutChanges(t *testing.T) {
 	w.hook("UserPromptSubmit", "prompt", "x")
 	w.built("Three", "three", "none")
 	if k := load("three"); k.Closed != "" || gone("three") {
+		t.Errorf("%+v", k)
+	}
+	w.do(ExitOK, "task", "merge", "three", "--yes")
+	w.is("merged", false)
+
+	// after a merged one the owner hears of it as well, and what is to do after that merge is not lost
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "x", "task", "--title", "Four")
+	w.says(ExitOK, "", "finished", "Three did that")
+	w.says(ExitOK, "", "after", "Restart the shop")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("done", true)
+	if out := w.do(ExitOK, "task", "show", "three"); !strings.Contains(out, "Restart the shop") {
+		t.Error(out)
+	}
+	w.do(ExitOK, "work", "clean", w.id, "--yes")
+	w.is("done", true)
+	w.hook("UserPromptSubmit", "prompt", "Thanks")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("your turn", false)
+
+	// its own commits were merged by hand: that is no task without changes
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "x", "task", "--title", "Five")
+	w.commit(filepath.Join(w.sb, "home/company/.worktrees/api/five"), "five", "x")
+	w.git("-C", w.api, "merge", "--quiet", "--ff-only", "task/five")
+	w.says(ExitOK, "", "finished", "x")
+	if k := load("five"); k.Closed != "" || gone("five") {
 		t.Errorf("%+v", k)
 	}
 }

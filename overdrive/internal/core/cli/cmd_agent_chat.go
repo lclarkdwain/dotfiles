@@ -146,6 +146,12 @@ func chatList(env *Env, args []string) int {
 			}
 			w.Said = nil // for the reviewer only
 			now := workState(w, sig, v.State, listed[ch.Account], latest, latest == nil && left.Merged > 0, !unfinished && left.more())
+			if (now == task.Merged || now == yourTurn) && w.Finished != "" && len(v.Tasks) > 0 {
+				// an older task is not what its agent speaks of
+				if t, err := env.tasks().Load(v.Tasks[0]); err == nil && t.Closed == string(task.Unchanged) {
+					now = task.Done
+				}
+			}
 			v.Left = &left
 			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
 			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)
