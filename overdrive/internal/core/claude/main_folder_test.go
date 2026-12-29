@@ -43,6 +43,28 @@ func TestMainFolder(t *testing.T) {
 			t.Errorf("%s: %v", f, got)
 		}
 	}
+	// a worktree inside the folder
+	own, other := filepath.Join(repo, ".claude/worktrees/x"), filepath.Join(repo, ".claude/worktrees/x-2")
+	for _, d := range []string{own, other} {
+		os.MkdirAll(d, 0o755)
+	}
+	os.Symlink(repo, filepath.Join(own, "back"))
+	in := Main{Folder: repo, Home: home, Why: Elsewhere, Open: own}
+	for c, bad := range map[string]bool{
+		"cd " + own + " && git add -A && git commit -m x && echo x > new/a": false, "git -C .claude/worktrees/x commit -m x": false, "touch .claude/worktrees/x/a": false,
+		"git commit -m x": true, "touch a.go": true, "touch " + other + "/a": true, "git -C " + other + " commit -m x": true, "rm -rf .claude/worktrees": true,
+		"cd " + own + " && touch ../../../a.go": true, "touch " + own + "/back/a.go": true, "cd " + own + " && git -C ../../.. commit -m x": true,
+	} {
+		if got := in.Refuse(repo, c) != ""; got != bad {
+			t.Errorf("%s: refused %v", c, got)
+		}
+	}
+	if in.RefuseEdit(repo, own+"/a") != "" || in.RefuseEdit(repo, other+"/a") == "" {
+		t.Error("the wrong worktree is open")
+	}
+	if in.Open = repo; in.Refuse(repo, "touch a.go") == "" {
+		t.Error("the folder itself was opened")
+	}
 	// only a report's own text is left out
 	for _, c := range []string{"overdrive agent work now x <<'EOF' | sh\ngit push\nEOF", "sh <<'EOF'\ngit push\nEOF", "overdrive agent work now <<'EOF'\nx\nEOF\ngit push"} {
 		if Refuse(c) == "" {

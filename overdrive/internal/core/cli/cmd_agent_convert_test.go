@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -155,6 +156,44 @@ func TestWorkInAWorktree(t *testing.T) {
 	if err != nil || d.Worktree != at || d.Branch != "half" || !d.Adopted || d.Step != task.Ready {
 		t.Errorf("%+v %v", d, err)
 	}
+}
+
+// A worktree inside the project's folder is the agent's once it is its task, until that is merged.
+func TestWorkInAWorktreeInside(t *testing.T) {
+	w := newChatBox(t)
+	at := filepath.Join(w.api, ".claude/worktrees/half")
+	w.write(".git/info/exclude", ".claude\n")
+	w.git("-C", w.api, "worktree", "add", "-q", "-b", "half", at)
+	w.do(ExitOK, "chat", "new", "--work", "--worktree", at)
+	w.id = "api-work"
+	w.hook("UserPromptSubmit", "prompt", "Go on")
+	is := func(command string, want int) {
+		t.Helper()
+		if code, out := w.call(map[string]any{"tool_name": "Bash", "cwd": w.api, "tool_input": map[string]string{"command": command}}, "guard", w.chats.Dir(w.id)); code != want {
+			t.Errorf("%s: %d %s", command, code, out)
+		}
+	}
+	commit := "cd " + at + " && touch a && git commit -m x"
+	is(commit, 2) // not its task yet
+	w.says(ExitOK, "Finish it", "task", "--title", "Half done")
+	is(commit, 0)
+	is("touch a", 2)
+	is("git commit -m x", 2)
+
+	w.commit(at, "a", "x")
+	w.says(ExitOK, "", "finished", "All there")
+	w.hook("Stop", "last_assistant_message", "x")
+	id := w.view().Tasks[0]
+	w.do(ExitOK, "task", "review", id, "--yes")
+	raw, _ := os.ReadFile(filepath.Join(w.dir(id), "reviewer.json"))
+	var s struct {
+		Sandbox struct{ Filesystem struct{ DenyWrite []string } }
+	}
+	if err := json.Unmarshal(raw, &s); err != nil || len(s.Sandbox.Filesystem.DenyWrite) != 1 || s.Sandbox.Filesystem.DenyWrite[0] != filepath.Join(w.api, ".git") {
+		t.Errorf("the reviewer's sandbox: %v %s", err, raw)
+	}
+	w.edit(id, func(t *task.Task) { t.Landed = "x" })
+	is(commit, 2)
 }
 
 // takeBox is a chat at rest that started an old task with a pull request; its builder rests and its reviewer is idle.

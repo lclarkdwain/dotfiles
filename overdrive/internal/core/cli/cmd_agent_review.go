@@ -112,7 +112,18 @@ func (env *Env) writeReviewerSettings(c *agent.Config, t *task.Task) error {
 		return err
 	}
 	r.Signal += " reviewer"
-	env.readOnly(&r, t.Repo)
+	closed := t.Repo
+	if agent.Within(t.Worktree, t.Repo) {
+		// closing all of it would close the worktree too. The sandbox lets nothing else there be written but git's own folder
+		git, err := env.cleanGit("-C", t.Worktree, "rev-parse", "--path-format=absolute", "--git-common-dir")
+		if err != nil {
+			return err
+		}
+		if git = agent.Real(strings.TrimSpace(git)); !agent.Within(t.Worktree, git) { // it is in a bare repository
+			closed = git
+		}
+	}
+	env.readOnly(&r, closed)
 	return writeRules(r, env.tasks().ReviewerSettings(t.ID))
 }
 

@@ -804,7 +804,12 @@ func (env *Env) workGuard(dir string, in []byte) string {
 	const ours = "is where Overdrive notes what was agreed. Use its commands (overdrive agent work); the owner's decisions are theirs"
 	closed := []claude.Main{{Folder: filepath.Join(env.Roots.State, "overdrive"), Home: env.Roots.Home, Why: ours}, {Folder: env.agentPath(), Home: env.Roots.Home, Why: ours}}
 	if !w.Main {
-		closed = append(closed, claude.Main{Folder: ch.Repo, Home: env.Roots.Home, Why: claude.Elsewhere})
+		main := claude.Main{Folder: ch.Repo, Home: env.Roots.Home, Why: claude.Elsewhere}
+		// its worktree can be in there, as with .claude/worktrees
+		if t := env.workTaskOf(ch.ID); t != nil && !t.Merged() {
+			main.Open = t.Worktree
+		}
+		closed = append(closed, main)
 	}
 	for _, m := range closed {
 		why := ""

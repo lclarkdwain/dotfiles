@@ -13,6 +13,7 @@ import (
 type Main struct {
 	Folder, Home string
 	Why          string // what follows the name of a file that may not be changed
+	Open         string // a folder in it that is not closed, such as a worktree; "" without one
 }
 
 // real follows links as far as the path exists: a desktop's config files may link into the folder.
@@ -53,6 +54,15 @@ func (m Main) has(p string) bool {
 		return false
 	}
 	p, folder := real(p), real(m.Folder)
+	if m.Open != "" {
+		if open := real(m.Open); open != folder && within(open, folder) && within(p, open) {
+			return false
+		}
+	}
+	return within(p, folder)
+}
+
+func within(p, folder string) bool {
 	return p == folder || strings.HasPrefix(p, folder+string(filepath.Separator))
 }
 
