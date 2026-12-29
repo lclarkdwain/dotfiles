@@ -35,12 +35,11 @@ Singleton {
         return { id: "task:" + t.id, file: "AgentTaskPage", name: Redact.mask(t.title.toUpperCase()), label: Redact.mask(t.title), status: Tasks.say(t), tone: Tasks.tone(t),
             sub: Redact.mask(t.repo.split("/").pop() + " / " + t.id), words: Redact.active ? "" : t.goal };
     }
-    // an old task's place in the list is under its project, a closed one's only while it is open here. A work's own are
-    // under the work; one whose work is gone is not lost
-    readonly property var calm: Tasks.list.filter(t => t.work && quiet.some(c => c.id === t.chat) ? false : t.closed || t.work ? "task:" + t.id === page : true)
+    // a task that is under no work in the list, only while it is open here: an old one, or one whose work is gone
+    readonly property var calm: Tasks.list.filter(t => "task:" + t.id === page && !(t.work && quiet.some(c => c.id === t.chat)))
 
     // pages of what needs the user
-    readonly property var needing: [...Chats.needing.map(c => "chat:" + c.id), ...Tasks.waiting.map(t => "task:" + t.id)]
+    readonly property var needing: Chats.needing.map(c => "chat:" + c.id)
 
     function workPage(c: var): var {
         return { id: "chat:" + c.id, file: "AgentWorkPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: c.away ? "PUT AWAY" : Chats.say(c), tone: c.needs_you ? Theme.head : Chats.moves(c) ? Theme.accent : Theme.muted,

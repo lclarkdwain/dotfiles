@@ -251,7 +251,7 @@ Page {
                     Button { visible: root.working; text: "STOP"; confirm: true; onClicked: root.tellIt("Stopping it", ["stop", root.ident]) }
                     Button { visible: root.working && !!root.chat?.quiet && !root.chat.open; text: "OPEN CHAT"; primary: true; onClicked: Chats.resume(root.ident) }
                     Button { visible: root.state_ === "in review" && !!root.chat?.quiet; text: "STOP IT"; confirm: true; onClicked: Tasks.run(Agents.page, "Stopping the reviewer", ["review", "--stop", root.task.id]) }
-                    Button { visible: root.state_ === "in review" && !!root.chat?.quiet; text: "ITS CHAT"; primary: true; onClicked: Tasks.chat(root.task.id, true) }
+                    Button { visible: root.state_ === "in review" && !!root.chat?.quiet; text: "ITS CHAT"; primary: true; onClicked: Tasks.reviewer(root.task.id) }
                     Button { visible: root.state_ === "goal suggested"; text: "READ IT"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "goal"; } }
                     Button {
                         visible: !root.chat?.open && ["needs permission", "question", "stopped", "interrupted", "not started", "reviewed", "tell it to go on", "pull request closed"].includes(root.state_)
@@ -617,7 +617,7 @@ Page {
                 visible: root.review !== null && root.state_ !== "in review"
                 title: "LAST REVIEW"
                 spacing: Tokens.s2
-                headerRight: Go { text: "REVIEWER'S CHAT"; onClicked: Tasks.chat(root.task.id, true) }
+                headerRight: Go { text: "REVIEWER'S CHAT"; onClicked: Tasks.reviewer(root.task.id) }
                 Txt { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 5; text: Redact.mask(root.start(root.review?.message) || (root.review?.clean ? "It found nothing to report." : "It stopped before it was done.")) }
                 Txt { visible: root.review?.stale === true; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "The code changed after it" }
                 Repeater {

@@ -15,11 +15,7 @@ Page {
     readonly property string target: picked || chat?.for || ""
     readonly property string busy: Tasks.busy[Agents.page] ?? ""
     // why it cannot become work now
-    readonly property string hold: !chat?.project ? "ITS PROJECT IS NOT IN OVERDRIVE ANY MORE" : chat.open ? "CLOSE ITS TERMINAL FIRST" : Chats.busy(chat) ? "WAIT UNTIL IT HAS ANSWERED"
-        : open.length > 1 && !taken ? "PICK WHICH TASK COMES ALONG" : ["working", "needs permission", "in review"].includes(taken?.state) ? "SOMEBODY STILL WORKS ON THAT TASK" : ["starting", "not started"].includes(taken?.state) ? "THAT TASK IS NOT SET UP YET" : ""
-    // open tasks it started, of which one comes along when it becomes work
-    readonly property var open: (chat?.repo ? chat.tasks ?? [] : []).map(id => Tasks.find(id)).filter(t => t && !t.closed && !Tasks.merged(t) && t.pull_request_state !== "closed")
-    readonly property var taken: open.length === 1 ? open[0] : open.find(t => t.id === picked) ?? null
+    readonly property string hold: !chat?.project ? "ITS PROJECT IS NOT IN OVERDRIVE ANY MORE" : chat.open ? "CLOSE ITS TERMINAL FIRST" : Chats.busy(chat) ? "WAIT UNTIL IT HAS ANSWERED" : ""
     readonly property string can: !chat?.repo ? "" : chat.edits ? " It can change the project's files." : " It can read the project, but not change it."
     toast: Tasks.ended[key]?.text ?? Chats.error
     toastBad: Tasks.ended[key]?.bad ?? true
@@ -77,35 +73,12 @@ Page {
         Txt {
             width: parent.width
             wrapMode: Text.Wrap
-            text: "Make this chat a piece of work. It goes on with all that was said, and may then change files in " + (root.open.length ? "the folder of its task." : "a copy of the project.") + (root.chat?.edits ? " What it changed in the project's own folder stays there, and does not come along." : "")
-        }
-        Flow {
-            visible: root.open.length > 1
-            width: parent.width
-            spacing: Tokens.s4
-            Repeater {
-                model: root.open
-                Button {
-                    required property var modelData
-                    text: Redact.mask(modelData.title.toUpperCase()) + (modelData.pull_request ? "  #" + modelData.pull_request : "")
-                    primary: root.taken?.id === modelData.id
-                    onClicked: root.picked = modelData.id
-                }
-            }
-        }
-        Repeater {
-            model: !root.taken ? [] : [
-                "Its task comes along: " + Redact.mask(root.taken.title),
-                ...(root.taken.pull_request ? ["So does pull request #" + root.taken.pull_request + ". Its agent then hears of new reviews, comments and failed checks. What was written there before your own latest comment counts as answered"] : []),
-                "The builder and the reviewer of that task are stopped. The files stay as they are, also what is not committed",
-                ...(root.open.length > 1 ? ["The other tasks stay as they are"] : [])
-            ]
-            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+            text: "Make this chat a piece of work. It goes on with all that was said, and may then change files in a copy of the project." + (root.chat?.edits ? " What it changed in the project's own folder stays there, and does not come along." : "")
         }
         Row {
             topPadding: Tokens.s3
             spacing: Tokens.s4
-            Button { text: "MAKE IT WORK"; primary: true; enabled: root.hold === ""; busy: root.busy !== ""; onClicked: Chats.makeWork(root.chat, "", "", root.taken?.id ?? "") }
+            Button { text: "MAKE IT WORK"; primary: true; enabled: root.hold === ""; busy: root.busy !== ""; onClicked: Chats.makeWork(root.chat, "", "") }
             Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: root.busy ? root.busy.toUpperCase() + "…" : root.hold }
         }
     }

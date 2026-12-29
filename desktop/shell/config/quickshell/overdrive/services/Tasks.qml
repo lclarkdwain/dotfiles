@@ -1,6 +1,6 @@
 pragma Singleton
-// The tasks bots work on (ADR 0026). Reads and writes only through `overdrive agent task`; loaded with the
-// shell, as the bar and the notifications say when one needs the user.
+// The tasks of works (ADR 0027), and old ones from before. Reads and writes only through `overdrive agent task`;
+// the work says when one needs the user.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -14,8 +14,6 @@ Singleton {
     property bool known: false
     property string error: ""
     readonly property var open: list.filter(t => !t.closed)
-    // a work's own tasks are told of by the work
-    readonly property var waiting: open.filter(t => t.needs_you && !t.work)
     // no signal tells how these end when a session dies or a question is answered
     readonly property bool moving: open.some(t => ["starting", "working", "in review", "needs permission", "can't tell"].includes(t.state))
 
@@ -37,13 +35,12 @@ Singleton {
         // a work's: it is done with, and only its folder and branch may be left
         if (t.work && merged(t) && ["merged", "finished"].includes(t.state))
             return t.closed ? "MERGED" : t.adopted ? "MERGED, STILL OPEN" : "MERGED, NOT CLEANED UP";
-        const who = t.work ? "AGENT" : "BUILDER";
         if (t.quiet)
-            return (t.state === "in review" ? "REVIEWER" : who) + " IS QUIET";
+            return (t.state === "in review" ? "REVIEWER" : "AGENT") + " IS QUIET";
         return ({
-            "working": who + " WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
-            "done": who + " DONE", "wants a reviewer": "WANTS A REVIEWER", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
-            "chat gone": "ITS CHAT IS GONE", "pull request": "PULL REQUEST #" + t.pull_request, "pull request closed": "PULL REQUEST CLOSED"
+            "working": "AGENT WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
+            "done": "AGENT DONE", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
+            "pull request": "PULL REQUEST #" + t.pull_request, "pull request closed": "PULL REQUEST CLOSED"
         })[t.state] ?? t.state.toUpperCase();
     }
     // a bot's message without its Markdown marks; it is never rendered, as it could load pictures
@@ -100,17 +97,9 @@ Singleton {
         const now = JSON.stringify(env.data);
         if (now === raw && known)
             return;
-        const key = t => t.state + t.since + (t.quiet ? "quiet" : ""), before = {};
-        for (const t of list)
-            before[t.id] = key(t);
-        const news = known ? env.data.filter(t => t.needs_you && !t.work && before[t.id] !== key(t)) : [];
         raw = now;
         list = env.data.sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
         known = true;
-        for (const t of news)
-            if (!(Agents.open && Agents.showing && Agents.page === "task:" + t.id))
-                Quickshell.execDetached(["sh", "-c", '[ "$(notify-send -a overdrive -A open=Open -- "$1" "$2")" = open ] && exec qs -c overdrive ipc call agents show "task:$3"', "sh",
-                    t.title, say(t).charAt(0) + say(t).slice(1).toLowerCase(), t.id]);
     }
 
     // written by every change to a task and by the bots' hooks
@@ -207,8 +196,6 @@ Singleton {
     property var busy: ({})
     // how the last one ended: { text, bad }
     property var ended: ({})
-    // what is typed for a task's bot, by id (and ":change" for a change of it), until it was sent
-    property var drafts: ({})
 
     function set(map: string, key: string, value: var): void {
         const m = Object.assign({}, root[map]);
@@ -225,15 +212,10 @@ Singleton {
             return;
         set("ended", key, null);
         set("busy", key, what);
-        action.createObject(root, { key: key, sends: ["send", "change"].includes(args[0]), command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=OOMPolicy=continue", "overdrive", "--json", "--yes", "agent", group, ...args] }).running = true;
+        action.createObject(root, { key: key, command: ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=OOMPolicy=continue", "overdrive", "--json", "--yes", "agent", group, ...args] }).running = true;
     }
-    function chat(id: string, reviewer = false): void {
-        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "chat", "--mark", ...(reviewer ? ["--reviewer"] : []), id]);
-    }
-
-    // a chat about the task that changes nothing
-    function ask(id: string): void {
-        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "ask", "--mark", id]);
+    function reviewer(id: string): void {
+        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "task", "chat", "--mark", "--reviewer", id]);
     }
 
     Component {
@@ -242,7 +224,6 @@ Singleton {
             id: proc
             property string key: ""
             property string text: ""
-            property bool sends: false
             stdout: SplitParser {
                 onRead: line => {
                     proc.text += line + "\n";
@@ -257,10 +238,6 @@ Singleton {
                 // over several lines, unless it told its progress
                 const result = Agents.parse(text), bad = result?.exit !== 0;
                 root.set("busy", key, null);
-                if (sends && !bad) {
-                    root.set("drafts", key, null);
-                    root.set("drafts", key + ":change", null);
-                }
                 // a step that failed is told by the task itself
                 if (bad ? !(result?.data?.problem) : true)
                     root.set("ended", key, { text: bad ? Agents.errorsOf(result) : [result.data?.said ?? "Done", ...Agents.notes(result, "warning")].join("\n"), bad: bad });

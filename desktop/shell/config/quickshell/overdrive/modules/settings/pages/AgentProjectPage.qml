@@ -91,14 +91,6 @@ Page {
         Button { visible: works.away.length > 0 && !works.all; text: works.away.length + " PUT AWAY"; onClicked: works.all = true }
     }
     SettingsSection {
-        id: active
-        readonly property var them: root.tasks.filter(t => !t.closed && !t.work)
-        visible: root.tab === 0 && !root.inForm && them.length > 0
-        title: "TASKS OF THE OLD KIND"
-        spacing: 0
-        Repeater { model: active.them; TaskRow {} }
-    }
-    SettingsSection {
         id: chats
         readonly property var them: Chats.list.filter(c => !c.report && c.project === root.path)
         property bool all: false
@@ -363,10 +355,10 @@ Page {
                                 Button {
                                     readonly property var task: Tasks.open.find(t => t.worktree === row.modelData.path) ?? null
                                     visible: row.modelData.branch !== ""
-                                    text: !task ? "CONTINUE AS WORK" : task.work ? "OPEN ITS WORK" : "OPEN ITS TASK"
+                                    text: task ? "OPEN ITS WORK" : "CONTINUE AS WORK"
                                     onClicked: {
                                         if (task)
-                                            Agents.page = task.work ? "chat:" + task.chat : "task:" + task.id;
+                                            Agents.page = "chat:" + task.chat;
                                         else
                                             Chats.work(root.path, Agents.project(row.modelData.path).path);
                                     }

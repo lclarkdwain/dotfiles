@@ -33,15 +33,6 @@ Page {
     Group { title: "WAITING"; sign: Theme.muted; them: root.waiting }
     Group { title: "YOUR TURN, WHEN YOU LIKE"; sign: Theme.muted; them: root.resting }
     Group { title: "DONE"; sign: Theme.muted; them: root.done }
-    SettingsSection {
-        id: old
-        readonly property var them: Tasks.open.filter(t => !t.work)
-        visible: them.length > 0
-        sign: Theme.muted
-        title: "TASKS OF THE OLD KIND"
-        spacing: 0
-        Repeater { model: old.them; TaskRow {} }
-    }
 
     Row {
         visible: root.works.some(c => c.report.goal?.length)
