@@ -118,11 +118,17 @@ func (w *Work) Unplan(id int, owner bool) error {
 	return nil
 }
 
-// Apart gives an open line to a separate agent's work.
+// Apart gives an open line to a separate agent's work. What was found out here about its points does not count for what
+// that one builds.
 func (w *Work) Apart(id int, work string) {
 	for i := range w.Later {
 		if w.Later[i].ID == id {
 			w.Later[i].Task, w.Later[i].Work = "", work
+			for n := range w.Goal {
+				if g := &w.Goal[n]; slices.Contains(w.Later[i].Goal, g.ID) && !g.Reached() {
+					g.Done, g.Shown, g.In, g.Passed, g.Judged, g.Seen = false, "", "", nil, nil, nil
+				}
+			}
 			w.News = append(w.News, fmt.Sprintf("The owner gave line %d of the list, %q, to a separate agent, which builds it at the same time. Leave that to it.", id, w.Later[i].Text))
 		}
 	}

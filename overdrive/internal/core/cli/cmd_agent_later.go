@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,11 +78,11 @@ func (env *Env) apartState(id string) string {
 	return task.PlanStarted
 }
 
-// apart are the points of the goal that separate agents work on.
-func apart(lines []task.Planned) map[int]bool {
+// apart are the points of the goal that separate agents work on, or with PlanDone have built.
+func apart(lines []task.Planned, state string) map[int]bool {
 	points := map[int]bool{}
 	for _, p := range lines {
-		if p.Work != "" && p.State == task.PlanStarted {
+		if p.Work != "" && p.State == state {
 			for _, n := range p.Goal {
 				points[n] = true
 			}
@@ -98,10 +99,12 @@ func openLines(lines []task.Planned) []task.Planned {
 	return slices.DeleteFunc(slices.Clone(lines), func(p task.Planned) bool { return p.State != task.PlanOpen })
 }
 
-// planned are the points of the goal that a task covers which has not started, or that a separate agent works on.
+// planned are the points of the goal that a task covers which has not started, or that are a separate agent's: also what
+// it merged already, which this work's task may not have.
 func (env *Env) planned(w task.Work) map[int]bool {
 	lines := env.later(w)
-	points := apart(lines)
+	points := apart(lines, task.PlanStarted)
+	maps.Copy(points, apart(lines, task.PlanDone))
 	for _, p := range openLines(lines) {
 		if w.Begun != nil && w.Begun.Line == p.ID {
 			continue
@@ -125,11 +128,11 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 			l.Merged++
 		}
 	}
-	others := apart(l.Lines)
+	others, built := apart(l.Lines, task.PlanStarted), apart(env.later(w), task.PlanDone)
 	for _, i := range w.Goal {
 		if !i.Reached() {
 			who, _ := i.Vouched("")
-			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you", others[i.ID]})
+			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you" || built[i.ID], others[i.ID]})
 		}
 	}
 	return l
@@ -207,6 +210,9 @@ func (env *Env) workLater(ch task.Chat, text, why, goal string, drop, edit int, 
 	id, full := drop, false
 	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
 		if drop > 0 {
+			if slices.ContainsFunc(env.laterLeft(*w), func(p task.Planned) bool { return p.ID == drop && p.Work != "" && p.State == task.PlanStarted }) {
+				return errors.New("a separate agent builds that line, so only the owner takes it off")
+			}
 			return w.Unplan(drop, false)
 		}
 		if edit > 0 {
@@ -436,7 +442,7 @@ func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned) string {
 	points := ""
 	for _, i := range w.Goal {
 		if slices.Contains(p.Goal, i.ID) {
-			points += "\n- " + i.Text + " | " + i.Proof
+			points += "\n" + i.Line()
 		}
 	}
 	if points != "" {

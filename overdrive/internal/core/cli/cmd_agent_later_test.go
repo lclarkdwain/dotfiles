@@ -332,7 +332,7 @@ func TestEachWorkCommandExplainsItself(t *testing.T) {
 
 func TestLineInASeparateAgent(t *testing.T) {
 	w := laterBox(t)
-	w.says(ExitOK, "- Fast | a test\n- Small | a look", "goal", "--title", "Both")
+	w.says(ExitOK, "- Fast | a test | run: test -f fast\n- Small | a look", "goal", "--title", "Both")
 	w.hook("Stop", "last_assistant_message", "x")
 	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
 	w.hook("UserPromptSubmit", "prompt", "/goal x")
@@ -353,12 +353,12 @@ func TestLineInASeparateAgent(t *testing.T) {
 	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
 	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
 	c := w.calls()
-	for _, want := range []string{"--bg --name", "Two\nIt comes after", "- Fast | a test", "- Go stays (It is there)", "works on \"One\" at the same time"} {
+	for _, want := range []string{"--bg --name", "Two\nIt comes after", "1. Fast | a test | run: test -f fast", "- Go stays (It is there)", "works on \"One\" at the same time"} {
 		if !strings.Contains(c, want) {
 			t.Errorf("no %q: %s", want, c)
 		}
 	}
-	if strings.Contains(c, "- Small") || strings.Contains(c, "--resume") {
+	if strings.Contains(c, "Small") || strings.Contains(c, "--resume") {
 		t.Error(c)
 	}
 	w.sessions(string(first))
@@ -373,6 +373,7 @@ func TestLineInASeparateAgent(t *testing.T) {
 	}
 	w.do(ExitRefused, "work", "begin", w.id, "1", "--separate") // pressed again
 	w.says(ExitFailed, "", "later", "--change", "1", "Other")
+	w.says(ExitFailed, "", "later", "--drop", "1")
 	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "goal: 1  (a separate agent builds this") {
 		t.Error(out)
 	}
@@ -412,5 +413,30 @@ func TestLineInASeparateAgent(t *testing.T) {
 	}
 	if s := w.line(1); s != "" {
 		t.Error(s)
+	}
+
+	// that came first: it still holds up nothing here, and afterwards only the owner's look is left
+	at := filepath.Join(w.sb, "home/company/.worktrees/api/one")
+	w.commit(at, "one", "x")
+	if out := w.says(ExitFailed, "", "finished", "x"); strings.Contains(out, "point 1") || !strings.Contains(out, "point 2") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "", "done", "2", "--shown", "a look")
+	w.says(ExitOK, "It works.", "send", "--title", "One", "--after", "nothing")
+	w.says(ExitOK, "", "finished", "All there")
+	w.hook("Stop", "last_assistant_message", "x") // hears of the second one
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "task", "merge", "one", "--yes")
+	w.is("next is open", true)
+	v := w.view()
+	if len(v.Left.Goal) != 1 || !v.Left.Goal[0].You || v.Report.Goal[0].Vouch != "you" {
+		t.Errorf("%+v %+v", v.Left.Goal, v.Report.Goal)
+	}
+	w.do(ExitRefused, "work", "begin", w.id) // nothing for the agent
+	w.do(ExitFailed, "work", "seen", w.id, "2")
+	w.do(ExitOK, "work", "seen", w.id, "1")
+	w.is("merged", false)
+	if v := w.view().Report.Goal[0].Vouch; v != "seen" {
+		t.Error(v)
 	}
 }

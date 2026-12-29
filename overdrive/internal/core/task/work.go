@@ -227,6 +227,8 @@ func (i Item) Vouched(head string) (who string, stale bool) {
 		return "proven", true
 	case ok(i.Judged):
 		return "reviewer", true
+	case ok(i.Seen): // a separate agent built it, and the owner looked
+		return "seen", false
 	case i.Done:
 		return "agent", false
 	}
