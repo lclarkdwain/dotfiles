@@ -16,6 +16,7 @@ Page {
     Component.onCompleted: Agents.load()
     Component.onDestruction: { Agents.said = ""; Agents.asked = null; }
 
+    readonly property var browsers: Agents.config?.browsers ?? []
     function count(n, what) {
         return n + " " + what + (n === 1 ? "" : "S");
     }
@@ -35,6 +36,12 @@ Page {
                 readonly property int folders: Agents.folders.filter(f => f.account === modelData).length
                 readonly property int projects: Agents.projects.filter(p => p.account === modelData).length
                 readonly property var limits: Agents.limits(modelData)
+                readonly property var browser: root.browsers.find(b => b.id === it.browser) ?? null
+                readonly property bool lost: !!it.browser && !browser
+                readonly property bool lostProfile: !!browser && !!it.browser_profile && !browser.profiles.some(p => p.id === it.browser_profile)
+                function set(...args): void {
+                    Agents.change(["account", "set", modelData, ...args], "", false);
+                }
                 width: parent.width
                 spacing: Tokens.s3
 
@@ -62,6 +69,45 @@ Page {
                         }
                     }
                 }
+                SettingRow {
+                    visible: root.browsers.length > 0
+                    label: "GITHUB OPENS IN"
+                    description: row.lost ? row.it.browser + " is not installed any more, so the default browser is used." : "The browser where you are signed in to this account's GitHub."
+                    Row {
+                        spacing: Tokens.s3
+                        Button { text: "DEFAULT"; primary: !row.it.browser; enabled: !Agents.changing; onClicked: if (!primary) row.set("--browser", "default") }
+                        Repeater {
+                            model: root.browsers
+                            Button {
+                                required property var modelData
+                                text: modelData.name.toUpperCase()
+                                primary: row.it.browser === modelData.id
+                                enabled: !Agents.changing
+                                onClicked: if (!primary) row.set("--browser", modelData.id)
+                            }
+                        }
+                    }
+                }
+                SettingRow {
+                    visible: (row.browser?.profiles.length ?? 0) > 1 || row.lostProfile
+                    label: "BROWSER PROFILE"
+                    description: row.lostProfile ? "The one you chose is gone, so the one used last opens." : ""
+                    Row {
+                        spacing: Tokens.s3
+                        Button { text: "USED LAST"; primary: !row.it.browser_profile; enabled: !Agents.changing; onClicked: if (!primary) row.set("--profile", "last") }
+                        Repeater {
+                            model: row.browser?.profiles ?? []
+                            Button {
+                                required property var modelData
+                                text: Redact.mask(modelData.name.toUpperCase())
+                                primary: row.it.browser_profile === modelData.id
+                                enabled: !Agents.changing
+                                onClicked: if (!primary) row.set("--profile", modelData.id)
+                            }
+                        }
+                    }
+                }
+                Button { visible: root.browsers.length > 0; text: "TRY IT: OPEN GITHUB"; onClicked: Agents.web(row.modelData, "https://github.com") }
                 Repeater {
                     model: row.limits.windows
                     LimitBar { required property var modelData; how: modelData; label: modelData.name; barWidth: Tokens.px(180) }

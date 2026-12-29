@@ -268,7 +268,7 @@ Page {
                     Button { visible: root.state_ === "ready to send"; text: "LOOK AND SEND"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "send"; } }
                     Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }
                     Button { visible: ["waits its turn", "waits for the plan"].includes(root.state_); text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
-                    Button { visible: ["pull request", "approved", "others wrote"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Qt.openUrlExternally(root.task.url) }
+                    Button { visible: ["pull request", "approved", "others wrote"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Agents.web(root.task.account, root.task.url) }
                     Button { visible: root.state_ === "next is open" && root.told && !root.chat?.open; text: "OPEN CHAT"; primary: true; onClicked: Chats.resume(root.ident) }
                     Go { visible: root.state_ === "next is open" && root.cleanUp !== ""; anchors.verticalCenter: parent.verticalCenter; text: root.cleanUp; onClicked: root.askClean() }
                     Button { visible: root.state_ === "next is open" && root.canStart && !root.told; text: "START NEXT"; primary: true; onClicked: root.tellIt("Telling the agent", ["begin", root.ident, ...(root.nextLine ? [String(root.nextLine.id)] : [])]) }
@@ -641,7 +641,7 @@ Page {
                         required property var modelData
                         width: parent.width
                         bottomPadding: Tokens.s3
-                        Go { width: parent.width; text: Redact.mask(check.modelData.name); onClicked: Qt.openUrlExternally(check.modelData.url) }
+                        Go { width: parent.width; text: Redact.mask(check.modelData.name); onClicked: Agents.web(root.task.account, check.modelData.url) }
                         Txt {
                             width: parent.width
                             wrapMode: Text.Wrap
@@ -771,7 +771,7 @@ Page {
             readonly property string at: root.task?.worktree ?? root.chat?.repo ?? ""
             Entry { text: "Open a terminal there"; onPicked: Projects.terminal(Agents.project(rows.at), Config.agentTerminal) }
             Entry { text: "Open in the editor"; onPicked: Projects.edit(Agents.project(rows.at), Config.agentTerminal) }
-            Entry { shown: !!root.task?.url; text: "Open on GitHub"; onPicked: Qt.openUrlExternally(root.task.url) }
+            Entry { shown: !!root.task?.url; text: "Open on GitHub"; onPicked: Agents.web(root.task.account, root.task.url) }
             Entry { shown: root.canReview; text: root.review ? "Have it reviewed again" : "Have it reviewed"; onPicked: Tasks.run(Agents.page, "Starting a reviewer", ["review", root.task.id]) }
             Entry { shown: root.task !== null; text: "Show its task"; onPicked: root.openTask("") }
             Entry { shown: !root.chat?.away && root.report.main !== true; text: "Let it change the main folder…"; onPicked: { root.contentY = -root.topMargin; root.form = "main"; } }

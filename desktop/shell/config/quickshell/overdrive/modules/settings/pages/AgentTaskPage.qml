@@ -192,7 +192,7 @@ Page {
             Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge; onClicked: root.form = "pr" }
             Button { visible: root.mergeOff; text: "PROJECT SETTINGS"; onClicked: Agents.page = "project:" + root.task.project }
             Button { visible: root.canReview; text: root.review ? "REVIEW AGAIN…" : "HAVE IT REVIEWED…"; onClicked: root.form = "review" }
-            Button { visible: !root.closed && !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request"; onClicked: Qt.openUrlExternally(root.task.url) }
+            Button { visible: !root.closed && !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request"; onClicked: Agents.web(root.task.account, root.task.url) }
             Button {
                 // a work is put away as a whole, on its own page
                 visible: root.state_ === "merged"

@@ -52,6 +52,10 @@ type Account struct {
 	// Color marks the account in the status line, Background tints the terminal; both #rrggbb.
 	Color      string `toml:"color,omitempty" json:"color,omitempty"`
 	Background string `toml:"background,omitempty" json:"background,omitempty"`
+	// Browser is the desktop entry of the browser that is signed in to this account's GitHub; "" is the default
+	// browser. Profile is a directory of its profiles, "" for the one it used last.
+	Browser string `toml:"browser,omitempty" json:"browser,omitempty"`
+	Profile string `toml:"browser_profile,omitempty" json:"browser_profile,omitempty"`
 }
 
 // Folder gives everything below Path to an account.
@@ -90,8 +94,9 @@ type Project struct {
 var MergeWays = []string{"commits", "one", "merge"}
 
 var (
-	nameRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
-	colorRE = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	nameRE    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	browserRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+	colorRE   = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 )
 
 // ValidName reports whether name can be an account's name, which is also a directory name.
@@ -168,6 +173,12 @@ func (c *Config) Validate(home string) error {
 			if color != "" && !colorRE.MatchString(color) {
 				bad("account %s: the color %q must be #rrggbb", n, color)
 			}
+		}
+		if b := c.Accounts[n].Browser; b != "" && !browserRE.MatchString(b) {
+			bad("account %s: the browser %q must be the name of a desktop entry, such as firefox", n, b)
+		}
+		if p := c.Accounts[n].Profile; p != "" && (c.Accounts[n].Browser == "" || strings.ContainsAny(p, "/\n")) {
+			bad("account %s: the browser profile %q must be a directory of the account's browser", n, p)
 		}
 		if f := c.Accounts[n].Claude; f != "" {
 			accountFolder(f)

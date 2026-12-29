@@ -18,16 +18,17 @@ import (
 	"time"
 
 	"overdrive/internal/core/agent"
+	"overdrive/internal/core/browser"
 	"overdrive/internal/core/fsops"
 )
 
 func init() {
-	Register(Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, account, folder, project, worktree, task, chat, work, settings, limits)", Run: cmdAgent})
+	Register(Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, open, account, folder, project, worktree, task, chat, work, settings, limits)", Run: cmdAgent})
 }
 
 func cmdAgent(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
-		"list": agentList, "which": agentWhich, "run": agentRun,
+		"list": agentList, "which": agentWhich, "run": agentRun, "open": agentOpen,
 		"account": agentAccount, "folder": agentFolder, "project": agentProject, "worktree": agentWorktree, "settings": agentSettings,
 		"task": agentTask, "chat": agentChat, "work": agentWork, "hook": agentHook, "limits": agentLimits,
 	}
@@ -36,7 +37,7 @@ func cmdAgent(env *Env, args []string) int {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent", args, "list", "which", "run", "account", "folder", "project", "worktree", "task", "chat", "work", "settings", "limits")
+	return UnknownSub(env, "agent", args, "list", "which", "run", "open", "account", "folder", "project", "worktree", "task", "chat", "work", "settings", "limits")
 }
 
 func (env *Env) agentPath() string {
@@ -173,13 +174,17 @@ func agentList(env *Env, args []string) int {
 	if len(c.Accounts) == 0 {
 		o.Printf("no accounts yet: overdrive agent account add NAME --claude DIR\n")
 	}
-	limits := map[string]agent.Limits{}
+	limits, browsers := map[string]agent.Limits{}, env.browsers()
 	for _, n := range c.Names() {
 		a := c.Accounts[n]
 		o.Printf("%s  %s\n", o.paint(cyan, n), claudeOr(a))
 		if l := agent.ReadLimits(env.limitsDir(), n); l != (agent.Limits{}) {
 			limits[n] = l
 			o.Printf("  limits   %s\n", limitsLine(l, time.Now()))
+		}
+		if a.Browser != "" {
+			_, _, how := pickBrowser(browsers, a)
+			o.Printf("  browser  %s\n", how)
 		}
 		for _, g := range a.Git {
 			o.Printf("  git      %s\n", g)
@@ -206,7 +211,7 @@ func agentList(env *Env, args []string) int {
 			uses[p.Path] = p.Account
 		}
 	}
-	return o.Finish(ExitOK, agentListData{c, uses, limits})
+	return o.Finish(ExitOK, agentListData{c, uses, limits, browsers})
 }
 
 type agentListData struct {
@@ -214,7 +219,8 @@ type agentListData struct {
 	// Uses is the account of every project, also of those that follow their folder.
 	Uses map[string]string `json:"uses"`
 	// Limits has only the accounts whose limits were seen.
-	Limits map[string]agent.Limits `json:"limits"`
+	Limits   map[string]agent.Limits `json:"limits"`
+	Browsers []browser.Browser       `json:"browsers"`
 }
 
 func (env *Env) limitsDir() string {
@@ -558,11 +564,13 @@ func (l *stringList) String() string     { return strings.Join(*l, ", ") }
 func (l *stringList) Set(s string) error { *l = append(*l, s); return nil }
 
 func agentAccount(env *Env, args []string) int {
-	const usage = "account add NAME [--claude DIR] [--git HOST[/OWNER]]... | account set NAME [--color C] [--background C] | account remove NAME"
+	const usage = "account add NAME [--claude DIR] [--git HOST[/OWNER]]... | account set NAME [--color C] [--background C] [--browser NAME|default] [--profile NAME|last] | account remove NAME"
 	fl := env.Flags("agent account")
 	folder := fl.String("claude", "", "a Claude Code folder that exists; without it a new one is made")
 	color := fl.String("color", "", "the account's color in the status line, #rrggbb")
 	background := fl.String("background", "", "the terminal's background while the account runs, #rrggbb")
+	web := fl.String("browser", "", "the browser that is signed in to this account's GitHub, or default")
+	profile := fl.String("profile", "", "which of that browser's profiles, or last for the one it used last")
 	var git stringList
 	fl.Var(&git, "git", "a git host, SSH alias or host/owner that points to this account (repeatable)")
 	words, code, ok := parseMixed(fl, args)
@@ -573,6 +581,9 @@ func agentAccount(env *Env, args []string) int {
 		return env.agentUsage(usage)
 	}
 	name := words[1]
+	if words[0] != "set" && *web+*profile != "" {
+		return env.agentUsage(usage)
+	}
 	if words[0] == "remove" {
 		return env.changeAgents(func(c *agent.Config) (string, error) {
 			a, ok := c.Accounts[name]
@@ -599,7 +610,7 @@ func agentAccount(env *Env, args []string) int {
 		})
 	}
 	if words[0] == "set" {
-		if *folder != "" || len(git) > 0 || (*color == "" && *background == "") {
+		if *folder != "" || len(git) > 0 || *color+*background+*web+*profile == "" {
 			return env.agentUsage(usage)
 		}
 		return env.changeAgents(func(c *agent.Config) (string, error) {
@@ -608,6 +619,9 @@ func agentAccount(env *Env, args []string) int {
 				return "", fmt.Errorf("no account named %q", name)
 			}
 			a.Color, a.Background = cmp.Or(*color, a.Color), cmp.Or(*background, a.Background)
+			if err := env.setBrowser(&a, *web, *profile); err != nil {
+				return "", err
+			}
 			c.Accounts[name] = a
 			return "changed " + name, nil
 		})

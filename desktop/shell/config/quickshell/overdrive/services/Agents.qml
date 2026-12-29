@@ -307,6 +307,14 @@ Singleton {
         }
     }
 
+    // a page of an account's GitHub, in the browser that is signed in there
+    function web(account: string, url: string): void {
+        if (config?.browsers && account)
+            Jobs.openApart("the page", ["overdrive", "agent", "open", "--account", account, url]);
+        else // the program is older than this file
+            Qt.openUrlExternally(url);
+    }
+
     // ---- terminals
     function claude(account: string, folder: string): void {
         Jobs.openApart("Claude", [...Config.agentTerminal, "env", "-C", folder || Quickshell.env("HOME"), "overdrive", "agent", "run", "--mark", "--account", account, "claude"]);
