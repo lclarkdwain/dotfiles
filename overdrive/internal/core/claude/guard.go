@@ -21,18 +21,20 @@ var apart = []string{"env", "setsid", "nohup", "systemd-run", "hyprctl", "uwsm",
 // ownersWord reports whether these words after "overdrive" ask for something only the owner decides.
 func ownersWord(words []string) bool {
 	words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return strings.HasPrefix(w, "-") })
-	i := slices.Index(words, "agent")
-	if i < 0 || len(words) < i+3 {
-		return false
-	}
 	agents := map[string][]string{
-		"work": {"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "after", "separate", "later", "role", "show"},
-		"task": {"list", "show"},
-		"chat": {"list"},
-		"hook": nil,
+		"work":     {"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "after", "separate", "later", "role", "show"},
+		"task":     {"list", "show"},
+		"chat":     {"list"},
+		"worktree": {"list"},
+		"project":  nil,
+		"hook":     nil,
 	}
-	allowed, known := agents[words[i+1]]
-	return known && !slices.Contains(allowed, words[i+2])
+	for i := 0; i+2 < len(words); i++ { // each one, as the value of an option can be that word too
+		if allowed, known := agents[words[i+1]]; words[i] == "agent" && known && !slices.Contains(allowed, words[i+2]) {
+			return true
+		}
+	}
+	return false
 }
 
 func refuse(command string, depth int, hidden bool) string {

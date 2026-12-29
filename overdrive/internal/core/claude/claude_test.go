@@ -39,13 +39,15 @@ func TestRefuseOwnersWord(t *testing.T) {
 		"env -u CLAUDECODE overdrive agent work accept x", "setsid -f /usr/bin/overdrive agent task merge x --yes", "systemd-run --user overdrive --yes agent work allow x",
 		"hyprctl dispatch exec 'overdrive agent work accept x'", "script -qc 'cd a; overdrive agent chat open x' /dev/null", "ssh localhost \"sh -c 'overdrive agent work hear x 1'\"",
 		"nohup sh -c 'overdrive agent task pr x' &",
+		"systemd-run --user overdrive agent project merge x on", "systemd-run --user overdrive agent project reviews x off", "systemd-run --user overdrive --yes agent worktree remove --safe",
+		"systemd-run --user overdrive agent project --account a merge x on", "env -i overdrive --root agent agent work accept x",
 	} {
 		if Refuse(c) == "" {
 			t.Errorf("allowed: %s", c)
 		}
 	}
 	for _, c := range []string{
-		"env A=b overdrive agent work show", "nohup overdrive agent task list", "env A=b overdrive --root x status", "overdrive agent work accept x", // that one it refuses itself
+		"env A=b overdrive agent work show", "nohup overdrive agent task list", "nohup overdrive agent worktree list x", "env A=b overdrive --root x status", "overdrive agent work accept x", // that one it refuses itself
 		"git commit -m 'overdrive agent work accept is the env of the owner'", "env go test ./...",
 	} {
 		if why := Refuse(c); why != "" {
