@@ -223,6 +223,7 @@ func TestTaskToPullRequest(t *testing.T) {
 }
 
 func TestTaskAccountAndRetry(t *testing.T) {
+	t.Chdir(t.TempDir()) // opening a chat changes it, and it is put back at the end
 	b := newTaskBox(t)
 	b.do(ExitOK, "project", "setup", b.api, "test -e '"+b.sb+"/may'")
 	if out := b.makes(ExitFailed, "--project", b.api, "Do it"); !strings.Contains(out, "overdrive agent work task, in the same way") {
