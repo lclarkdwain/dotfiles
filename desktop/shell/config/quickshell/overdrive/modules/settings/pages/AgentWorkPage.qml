@@ -20,6 +20,7 @@ Page {
     // the latest; one that was cleaned up or discarded is history
     readonly property var task: tasks.find(t => !t.closed) ?? null
     readonly property var unmerged: tasks.filter(t => !t.closed && t.state !== "merged" && !Tasks.merged(t))
+    readonly property var over: tasks.filter(t => !t.closed && Tasks.merged(t))
     readonly property var cleanable: tasks.filter(t => !t.closed && Tasks.merged(t) && !t.adopted)
     readonly property var detail: task ? Tasks.details[task.id] ?? null : null
     readonly property var files: detail?.files ?? []
@@ -61,7 +62,7 @@ Page {
     readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "in review", "merged", "pull request"].includes(state_)
     readonly property string busy: Tasks.busy[Agents.page] ?? ""
     onBusyChanged: if (busy === "" && form === "send" && !Tasks.ended[Agents.page]?.bad) form = ""
-    // "goal": reading what it suggests; "send": what goes to GitHub; "away": what goes with the work
+    // "goal": reading what it suggests; "send": what goes to GitHub; "away": what goes with the work; "clean": its merged tasks
     property string form: ""
     property bool menu: false
 
@@ -139,7 +140,7 @@ Page {
         case "reviewed":
             return { head: "THE REVIEW IS THERE", text: chat?.open ? "The agent has not read it yet. Tell it in its chat to go on." : "The agent has not read it yet. Open its chat and tell it to go on." };
         case "merged":
-            return { head: "MERGED INTO " + (t?.base ?? "").toUpperCase(), calm: !chat.needs_you, text: (chat.needs_you ? "What you still have to do: " + Tasks.plain(t?.after_merging ?? "") + "\n" : "") + "Say in its chat what is next, or leave it." };
+            return { head: "MERGED INTO " + (t?.base ?? "").toUpperCase(), calm: !chat.needs_you, text: (chat.needs_you ? "What you still have to do: " : "") + (/^\W*(nothing\W*)?$/i.test(t?.after_merging ?? "") ? "" : Tasks.plain(t.after_merging) + "\n") + "Say in its chat what is next, or leave it." };
         case "pull request":
             return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: hub?.asked?.length ? "It waits for a review by " + hub.asked.join(" and ") + "." : hub?.ci === "running" ? "Its checks are running." : hub?.ci === "cut off" ? "A check was cut off, which says nothing about the code. You can run it again on GitHub." : "It waits for others.", calm: true };
         case "ready to send":
@@ -227,7 +228,7 @@ Page {
                     Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }
                     Button { visible: ["waits its turn", "waits for the plan"].includes(root.state_); text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
                     Button { visible: ["pull request", "approved"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Qt.openUrlExternally(root.task.url) }
-                    Button { visible: root.state_ === "merged" && root.task !== null; text: root.cleanable.includes(root.task) ? "CLEAN UP…" : "DONE WITH IT…"; onClicked: root.openTask("finish") }
+                    Button { visible: root.state_ === "merged" && root.task !== null; text: root.cleanUp || "DONE WITH IT…"; onClicked: root.cleanUp ? root.askClean() : root.openTask("finish") }
                     Button { visible: root.state_ === "done" && root.task === null; text: "PUT AWAY…"; onClicked: root.form = "away" }
                 }
             }
@@ -237,9 +238,40 @@ Page {
         form = "";
         Tasks.run(Agents.page, what, args, "work");
     }
+    readonly property string cleanUp: cleanable.length === 0 ? "" : cleanable.length === 1 ? "CLEAN UP…" : "CLEAN UP " + cleanable.length + "…"
+    function askClean() {
+        contentY = -topMargin;
+        form = "clean";
+    }
+    onOverChanged: if (over.length === 0 && form === "clean") form = ""
     function away(clean) {
         form = "";
         Tasks.run(Agents.page, "Putting it away", ["away", ...(clean ? ["--clean"] : []), ident], "chat");
+    }
+
+    // ---- the merged tasks, all at once
+    SettingsSection {
+        visible: root.form === "clean"
+        sign: Theme.head
+        title: root.over.length === 1 ? "CLEAN UP THIS TASK?" : "CLEAN UP " + root.over.length + " MERGED TASKS?"
+        Repeater {
+            model: root.form === "clean" ? root.over : []
+            Txt { required property var modelData; width: parent.width; elide: Text.ElideRight; font.bold: true; text: Redact.mask(modelData.title) + (modelData.adopted ? "   (its folder was there before, so it stays)" : "") }
+        }
+        Repeater {
+            model: [
+                (root.over.length === 1 ? "Its folder and branch go" : "Their folders and branches go") + ", here and on the remote. The work itself is in " + (root.over[0]?.base ?? "the main branch"),
+                root.over.length === 1 ? "It stays if something in it would be lost, and you hear why" : "One with something in it that would be lost stays, and you hear why. The others go all the same",
+                "The chat goes on" + (root.unmerged.length ? ", and " + root.unmerged.map(t => Redact.mask(t.title)).join(", ") + " is not touched" : "")
+            ]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+        }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: "GO BACK"; onClicked: root.form = "" }
+            Button { text: root.over.length === 1 ? "CLEAN UP" : "CLEAN UP ALL " + root.over.length; primary: true; onClicked: root.tellIt("Cleaning up", ["clean", root.ident]) }
+        }
     }
 
     // ---- the whole work, which is more than a task
@@ -339,7 +371,11 @@ Page {
                 visible: root.tasks.length > 0
                 title: "TASKS"
                 spacing: 0
-                headerRight: Txt { role: "caption"; text: String(root.tasks.length) }
+                headerRight: Row {
+                    spacing: Tokens.s5
+                    Go { visible: root.cleanUp !== "" && root.busy === ""; text: root.cleanUp; onClicked: root.askClean() }
+                    Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: String(root.tasks.length) }
+                }
                 Repeater { model: jobs.all ? root.tasks : root.tasks.slice(0, 5); TaskRow {} }
                 Go { visible: root.tasks.length > 5; text: jobs.all ? "SHOW FEWER" : "AND " + (root.tasks.length - 5) + " MORE"; onClicked: jobs.all = !jobs.all }
             }

@@ -58,7 +58,7 @@ Singleton {
         case "in review": return "A fresh reviewer checks the result";
         case "waits its turn": return "Starts by itself when fewer others work";
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
-        case "merged": return !t?.after_merging || /^nothing\W*$/i.test(t.after_merging) ? "Merged. Say what is next, or leave it" : "Merged. You still have to: " + first(t.after_merging);
+        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? "Merged. Say what is next, or leave it" : "Merged. You still have to: " + first(t.after_merging);
         case "pull request": {
             const checks = ({ "passed": "Checks passed", "running": "Checks are running", "waiting": "A check waits for somebody", "cut off": "A check was cut off, not failed. Run it again there", "failed": "A check failed" })[hub?.ci];
             return (hub?.asked?.length ? hub.asked.join(" and ") + (hub.asked.length === 1 ? " has" : " have") + " to review " + pr : pr + " waits for others") + (checks ? ". " + checks : "");
