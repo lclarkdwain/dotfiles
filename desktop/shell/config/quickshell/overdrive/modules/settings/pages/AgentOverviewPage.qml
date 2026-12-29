@@ -85,10 +85,17 @@ Page {
                 required property string modelData
                 readonly property var how: Agents.limits(modelData)
                 label: modelData.toUpperCase() + " PLAN"
-                description: how.text
-                Txt { visible: plan.how.high; role: "caption"; color: Theme.warn; text: "ALMOST USED UP" }
+                description: how.windows.length === 0 ? "Shows after the first chat" : (how.high ? "ALMOST USED UP   ·   " : "") + how.seen
+                Column {
+                    spacing: Tokens.s3
+                    Repeater {
+                        model: plan.how.windows
+                        LimitBar { required property var modelData; how: modelData; label: modelData.name; barWidth: Tokens.px(180) }
+                    }
+                }
             }
         }
+        Txt { width: parent.width; wrapMode: Text.Wrap; role: "caption"; text: "THE LINE ON A BAR IS HOW MUCH OF ITS TIME HAS PASSED. NUMBERS COME FROM OPEN CHATS, OLD ONES ARE DIM" }
     }
 
     component Square: Rectangle {

@@ -322,21 +322,25 @@ Singleton {
         const [n, unit] = h < 1 ? [h * 60, "MIN"] : h < 24 ? [h, "HOUR"] : h < 24 * 14 ? [h / 24, "DAY"] : [h / 24 / 7, "WEEK"];
         return n < 1 ? "JUST NOW" : Math.floor(n) + " " + unit + (unit === "MIN" || Math.floor(n) === 1 ? "" : "S");
     }
-    // an account's Claude limits: { text, high }; no text for one without a Claude login
+    // an account's Claude limits: { text, high, seen, windows }, the windows for LimitBar; none without a Claude login
     function limits(account: string): var {
         clock.date;
         if (!config?.accounts?.[account]?.claude)
-            return { text: "", high: false };
+            return { text: "", high: false, seen: "", windows: [] };
         const l = config.limits?.[account], now = Date.now() / 1000;
-        const windows = [["5H", l?.five_hour], ["WEEK", l?.seven_day]].filter(w => w[1]);
-        if (windows.length === 0)
-            return { text: "LIMITS SHOW AFTER THE FIRST CHAT", high: false };
         const left = s => s >= 2 * 86400 ? Math.floor(s / 86400) + "D" : (s >= 3600 ? Math.floor(s / 3600) + "H " : "") + Math.floor(s % 3600 / 60) + "M";
-        const seen = ago(new Date(Math.max(...windows.map(w => w[1].seen)) * 1000).toISOString());
+        const windows = [["5H", "5 HOURS", 5 * 3600, l?.five_hour], ["WEEK", "WEEK", 7 * 86400, l?.seven_day]].filter(w => w[3]).map(([short, name, length, w]) => {
+            const known = w.resets_at > now;
+            return { short: short, name: name, known: known, used: w.used, high: known && w.used >= 80, old: now - w.seen > 3600,
+                resets: known ? "RESETS IN " + left(w.resets_at - now) : "RESET SINCE", passed: Math.max(0, Math.min(1, 1 - (w.resets_at - now) / length)) };
+        });
+        if (windows.length === 0)
+            return { text: "LIMITS SHOW AFTER THE FIRST CHAT", high: false, seen: "", windows: [] };
+        const since = ago(new Date(Math.max(...[l.five_hour, l.seven_day].filter(w => w).map(w => w.seen)) * 1000).toISOString());
+        const seen = "SEEN " + since + (since === "JUST NOW" ? "" : " AGO");
         return {
-            text: [...windows.map(([name, w]) => w.resets_at <= now ? name + " RESET SINCE" : name + " " + w.used + "% · RESETS IN " + left(w.resets_at - now)),
-                "SEEN " + seen + (seen === "JUST NOW" ? "" : " AGO")].join("   ·   "),
-            high: windows.some(([, w]) => w.resets_at > now && w.used >= 80)
+            text: [...windows.map(w => w.known ? w.short + " " + w.used + "% · " + w.resets : w.short + " " + w.resets), seen].join("   ·   "),
+            high: windows.some(w => w.high), seen: seen, windows: windows
         };
     }
     function project(path: string): var {

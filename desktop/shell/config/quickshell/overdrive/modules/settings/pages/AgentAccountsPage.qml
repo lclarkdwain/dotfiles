@@ -62,14 +62,11 @@ Page {
                         }
                     }
                 }
-                Txt {
-                    visible: text !== ""
-                    width: parent.width
-                    wrapMode: Text.Wrap
-                    role: "caption"
-                    color: row.limits.high ? Theme.warn : Theme.muted
-                    text: row.limits.text
+                Repeater {
+                    model: row.limits.windows
+                    LimitBar { required property var modelData; how: modelData; label: modelData.name; barWidth: Tokens.px(180) }
                 }
+                Txt { visible: text !== ""; role: "caption"; text: row.limits.seen || row.limits.text }
             }
         }
 

@@ -70,6 +70,35 @@ Scope {
                     heading: "// AGENTS"
                     tag: "AGT-01"
                     searchable: Agents.pages.map(p => ({ name: p.name, words: p.words || "", group: "PAGE", sub: "", run: () => Agents.page = p.id }))
+                    foot: Column {
+                        id: plans
+                        // the 5 hours of each account, and its week once that is nearly used up
+                        readonly property var bars: Agents.accounts.reduce((all, a) => {
+                            const own = Agents.limits(a).windows;
+                            return [...all, ...own.filter(w => w.short === "5H").map(w => ({ label: a.toUpperCase(), how: w })),
+                                ...own.filter(w => w.short === "WEEK" && w.high).map(w => ({ label: own.length > 1 ? "· WEEK" : a.toUpperCase() + " WEEK", how: w }))];
+                        }, [])
+                        visible: bars.length > 0
+                        spacing: Tokens.s3
+                        // crossing hairlines, as over a project
+                        Item {
+                            width: parent.width
+                            height: Tokens.s4
+                            Rectangle { width: parent.width; height: 1; color: Qt.alpha(Theme.muted, 0.35) }
+                            Rectangle { x: Tokens.s3; y: -Tokens.s2; width: 1; height: 2 * Tokens.s2 + 1; color: Theme.muted }
+                            Rectangle { width: 2 * Tokens.s3 + 1; height: 1; color: Theme.muted }
+                        }
+                        Txt { role: "label"; text: "LIMITS, 5 HOURS" }
+                        Repeater {
+                            model: plans.bars
+                            LimitBar {
+                                required property var modelData
+                                label: modelData.label
+                                how: modelData.how
+                                resets: false
+                            }
+                        }
+                    }
                     onPicked: i => Agents.page = Agents.pages[i].id
                     onCloseRequested: Agents.open = false
                 }
