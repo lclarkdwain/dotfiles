@@ -940,7 +940,7 @@ func (env *Env) workHook(dir string, in []byte) error {
 	if tell == "" {
 		return nil
 	}
-	if tell, err = env.chats().Fit(id, tell); err != nil {
+	if tell, err = env.chats().Fit(id, h.Event, tell); err != nil {
 		return err
 	}
 	var out any = map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": h.Event, "additionalContext": tell}}

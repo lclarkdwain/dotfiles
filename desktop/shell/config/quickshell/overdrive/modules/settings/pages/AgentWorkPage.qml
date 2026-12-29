@@ -516,7 +516,7 @@ Page {
                             width: parent.width - end.width - Tokens.s5
                             spacing: Tokens.s1
                             Txt { visible: !!point.modelData.github; role: "caption"; text: point.modelData.from === "GitHub" ? "ON GITHUB" + (point.modelData.where ? "   " + Redact.mask(point.modelData.where) : "") : Redact.mask(point.modelData.from.toUpperCase()) + ", ON GITHUB" + (point.modelData.where ? "   " + Redact.mask(point.modelData.where) : "") }
-                            Txt { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: point.modelData.held === true && !point.modelData.answer ? 1000 : 6; elide: Text.ElideRight; text: Redact.mask(Tasks.plain(point.modelData.text)) }
+                            Txt { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: point.modelData.held === true && !point.modelData.answer ? 1000000 : 6; elide: Text.ElideRight; text: Redact.mask(Tasks.plain(point.modelData.text)) }
                             Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: point.modelData.why ? (point.modelData.answer === "closed" ? "" : "The agent: ") + Redact.mask(point.modelData.why) : "" }
                             Row {
                                 visible: point.modelData.held === true && !point.modelData.answer && root.busy === ""

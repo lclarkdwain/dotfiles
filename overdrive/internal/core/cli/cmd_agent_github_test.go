@@ -783,6 +783,20 @@ func TestLongReviewsArriveWhole(t *testing.T) {
 		t.Error("what is left is not short: ", len(out))
 	}
 
+	// what it is told at a start does not take the place of the news
+	if err := w.chats.ChangeWork(w.id, func(k *task.Work) error {
+		k.Decisions = append(k.Decisions, task.Decision{Text: strings.Repeat("Blue. ", 2000) + "the end"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out := w.hook("SessionStart", "source", "resume"); len(out) > 10_000 || strings.Contains(out, "--news") || !strings.Contains(out, "before you do anything else: overdrive agent work show\\n") {
+		t.Error(len(out), out[:min(300, len(out))])
+	}
+	if w.says(ExitOK, "", "show", "--news") != all || !strings.Contains(w.says(ExitOK, "", "show"), "the end") {
+		t.Error("something is lost")
+	}
+
 	h.rest()
 	w.calls()
 	w.do(ExitOK, "task", "review", "coupons", "--yes")

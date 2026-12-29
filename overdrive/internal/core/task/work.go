@@ -408,15 +408,19 @@ func (s Chats) news(id string) string { return filepath.Join(s.Dir(id), "news.tx
 // mostTold is what one message of a hook can have: Claude Code passes on 10,000 characters, or the first 2,000 of more.
 const mostTold = 9000
 
-// Fit cuts what an agent is told to what gets through, and keeps all of it for LongNews.
-func (s Chats) Fit(id, tell string) (string, error) {
+// Fit cuts what an agent is told to what gets through, and keeps all of it for LongNews. What it is told at a start is
+// only what show prints anyway, and news can come right after it.
+func (s Chats) Fit(id, event, tell string) (string, error) {
 	r := []rune(tell)
 	if len(r) <= mostTold {
 		return tell, nil
 	}
-	const all = "overdrive agent work show --news"
-	if err := fsops.WriteFile(s.news(id), []byte(tell), 0o600); err != nil {
-		return "", err
+	all := "overdrive agent work show"
+	if event != "SessionStart" {
+		all += " --news"
+		if err := fsops.WriteFile(s.news(id), []byte(tell), 0o600); err != nil {
+			return "", err
+		}
 	}
 	return "This is too long for one message and is cut below. Read all of it before you do anything else: " + all + "\n\n" + string(r[:mostTold-500]) + "\n… (cut here; all of it: " + all + ")", nil
 }
