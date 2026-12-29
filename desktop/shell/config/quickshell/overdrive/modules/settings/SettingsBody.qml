@@ -22,6 +22,8 @@ FocusScope {
     property string tag: "CFG-01"
     // what the search looks through: the launcher's commands for these pages
     property var searchable: Commands.settings
+    // what stays at the sidebar's foot, above the keys
+    property Component foot: null
     signal closeRequested
     signal picked(int index)
 
@@ -283,7 +285,8 @@ FocusScope {
             id: navView
             anchors.top: navHead.bottom
             anchors.topMargin: Tokens.s4
-            anchors.bottom: closeHint.top
+            anchors.bottom: footView.top
+            anchors.bottomMargin: footView.item ? Tokens.s5 : 0
             x: Tokens.s5
             width: parent.width - 2 * Tokens.s5
             clip: true
@@ -345,6 +348,15 @@ FocusScope {
                     text: "NOTHING MATCHES"
                 }
             }
+        }
+
+        Loader {
+            id: footView
+            x: Tokens.s5
+            width: parent.width - 2 * Tokens.s5
+            anchors.bottom: closeHint.top
+            anchors.bottomMargin: item ? Tokens.s5 : 0
+            sourceComponent: root.foot
         }
 
         Note {
@@ -424,15 +436,22 @@ FocusScope {
         height: under ? Tokens.px(35) : sub || code ? Tokens.px(40) : Tokens.px(30)
         navigable: true
 
+        // where a blueprint row's margin line is, which the rows under it go on from
+        readonly property real edge: code || inset ? Tokens.s3 : 0
         Rectangle {
-            anchors.fill: parent
+            x: row.edge
+            width: parent.width - x
+            height: parent.height
             color: row.active ? Qt.alpha(Theme.accent, 0.14) : row.hovered ? Qt.alpha(Theme.accent, 0.06) : "transparent"
         }
         // the active page's marker
         Rectangle {
             visible: row.active && row.code === ""
-            width: 2
-            height: parent.height
+            x: row.edge
+            // over the gap between the rows
+            y: row.inset ? -list.spacing : 0
+            width: 1
+            height: parent.height - y
             color: Theme.accent
         }
         Loader {
