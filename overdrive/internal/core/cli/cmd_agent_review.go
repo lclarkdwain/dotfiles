@@ -284,6 +284,9 @@ Write an UNCHECKED line for a point you could not judge. A point that is not met
 	}
 	var old []string
 	for _, p := range w.Findings {
+		if p.Held {
+			continue
+		}
 		how := map[string]string{"": "not answered", "fixed": "the agent says it is fixed", "disagreed": "the agent disagrees", "owner": "left to the owner", "closed": "it went away"}[p.Answer]
 		if p.Why != "" {
 			how += ": " + p.Why

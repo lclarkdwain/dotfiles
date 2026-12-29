@@ -26,13 +26,13 @@ func agentWork(env *Env, args []string) int {
 	if len(args) > 0 && slices.Contains(agents, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
-	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "begin", "next", "together", "allow")...)
+	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "begin", "next", "together", "allow", "hear")...)
 }
 
 // ---- for the agent
@@ -890,6 +890,7 @@ const (
 	hearing     task.State = "news from github"
 	readyToSend task.State = "ready to send"
 	mayMerge    task.State = "approved"
+	othersWrote task.State = "others wrote" // see task.Point.Held
 )
 
 // workState is how a work stands. running is what its session does, "" at rest; t its latest task.
@@ -945,7 +946,7 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 func prStateOf(w task.Work, t *taskView, now time.Time) task.State {
 	newest := time.Time{}
 	for _, p := range w.Findings {
-		if p.GitHub != nil && p.Answer == "" && p.Time.After(newest) {
+		if p.GitHub != nil && p.Open() && p.Time.After(newest) {
 			newest = p.Time
 		}
 	}
@@ -960,6 +961,8 @@ func prStateOf(w task.Work, t *taskView, now time.Time) task.State {
 		return readyToSend
 	case t.GitHub != nil && t.GitHub.Approved():
 		return mayMerge
+	case slices.ContainsFunc(w.Findings, func(p task.Point) bool { return p.Held && p.Answer == "" }):
+		return othersWrote
 	}
 	return task.PullRequest
 }

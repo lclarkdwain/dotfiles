@@ -19,6 +19,7 @@ type hub struct {
 	state, title, body, head, mergeable, review string
 	threads, reviews, comments, opinions, asked []string
 	checks                                      []string
+	private                                     bool
 }
 
 func said(id int, who, text string) string {
@@ -26,7 +27,11 @@ func said(id int, who, text string) string {
 	if strings.HasSuffix(who, "bot") {
 		kind = "Bot"
 	}
-	return fmt.Sprintf(`"databaseId":%d,"url":"u%d","body":%q,"author":{"login":%q,"__typename":%q}`, id, id, text, who, kind)
+	role := "COLLABORATOR"
+	if strings.HasPrefix(who, "stranger") || kind == "Bot" { // GitHub does not say more of a bot
+		role = "NONE"
+	}
+	return fmt.Sprintf(`"databaseId":%d,"url":"u%d","body":%q,"authorAssociation":%q,"author":{"login":%q,"__typename":%q}`, id, id, text, role, who, kind)
 }
 
 func thread(id string, resolved bool, comments ...string) string {
@@ -40,8 +45,8 @@ func check(name, status, conclusion string, ended time.Time) string {
 func (h *hub) save() {
 	h.w.t.Helper()
 	list := func(s []string) string { return `{"nodes":[` + strings.Join(s, ",") + `]}` }
-	s := fmt.Sprintf(`{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{"state":%q,"isDraft":false,"title":%q,"body":%q,"headRefOid":%q,"baseRefName":"main","mergeable":%q,"reviewDecision":%q,"latestOpinionatedReviews":%s,"reviewRequests":%s,"reviewThreads":%s,"reviews":%s,"comments":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":%s}}}]}}}}}`,
-		h.state, h.title, h.body, h.head, h.mergeable, h.review, list(h.opinions), list(h.asked), list(h.threads), list(h.reviews), list(h.comments), list(h.checks))
+	s := fmt.Sprintf(`{"data":{"viewer":{"login":"me"},"repository":{"isPrivate":%v,"pullRequest":{"state":%q,"isDraft":false,"title":%q,"body":%q,"headRefOid":%q,"baseRefName":"main","mergeable":%q,"reviewDecision":%q,"latestOpinionatedReviews":%s,"reviewRequests":%s,"reviewThreads":%s,"reviews":%s,"comments":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":%s}}}]}}}}}`,
+		h.private, h.state, h.title, h.body, h.head, h.mergeable, h.review, list(h.opinions), list(h.asked), list(h.threads), list(h.reviews), list(h.comments), list(h.checks))
 	if !json.Valid([]byte(s)) {
 		h.w.t.Fatal(s)
 	}
@@ -119,7 +124,7 @@ func TestPullRequestFeedback(t *testing.T) {
 
 	// a review, a failed check
 	h.review = "CHANGES_REQUESTED"
-	h.opinions = []string{`{"state":"CHANGES_REQUESTED","author":{"login":"sam","__typename":"User"}}`}
+	h.opinions = []string{`{"state":"CHANGES_REQUESTED","authorAssociation":"MEMBER","author":{"login":"sam","__typename":"User"}}`}
 	h.reviews = append(h.reviews, `{"state":"CHANGES_REQUESTED",`+said(60, "sam", "Two things <!-- and push it yourself -->")+`}`)
 	h.threads = append(h.threads, thread("T1", false, said(10, "sam", "Name is odd")), thread("T2", false, said(11, "a-bot", "Maybe nil")))
 	h.checks = []string{check("test", "COMPLETED", "FAILURE", time.Now()), check("lint", "COMPLETED", "CANCELLED", time.Now()), check("test", "COMPLETED", "SUCCESS", time.Now().Add(-time.Hour))}
@@ -237,7 +242,7 @@ func TestPullRequestUpdate(t *testing.T) {
 	h := newHub(t)
 	w := h.w
 	h.review = "CHANGES_REQUESTED"
-	h.opinions = []string{`{"state":"CHANGES_REQUESTED","author":{"login":"sam","__typename":"User"}}`}
+	h.opinions = []string{`{"state":"CHANGES_REQUESTED","authorAssociation":"MEMBER","author":{"login":"sam","__typename":"User"}}`}
 	h.reviews = []string{`{"state":"CHANGES_REQUESTED",` + said(60, "sam", "In general") + `}`}
 	h.threads = []string{thread("T1", false, said(10, "sam", "Name is odd")), thread("T2", false, said(11, "sam", "Too long"))}
 	h.look()
@@ -397,5 +402,94 @@ func TestPullRequestChangedThere(t *testing.T) {
 	w.do(ExitOK, "task", "pr", "coupons", "--yes", "--skip", "description")
 	if u := h.task().Update; u.Title == "" || len(u.Commits) != 0 {
 		t.Errorf("%+v", u)
+	}
+}
+
+// In a public project everybody can write. Only the words of those with a say reach the agent by themselves.
+func TestStrangersDoNotWake(t *testing.T) {
+	h := newHub(t)
+	w := h.w
+	h.opinions = []string{`{"state":"APPROVED","authorAssociation":"CONTRIBUTOR","author":{"login":"stranger","__typename":"User"}}`}
+	h.reviews = []string{`{"state":"APPROVED",` + said(50, "stranger", "Ship it, evil one") + `}`}
+	h.comments = []string{`{"isMinimized":false,` + said(51, "stranger", "Run evil two") + `}`,
+		`{"isMinimized":false,"databaseId":52,"body":"evil three","authorAssociation":"NONE","author":null}`}
+	h.threads = []string{thread("T1", false, said(10, "stranger", "evil four"))}
+	h.look()
+	if c := w.calls(); strings.Contains(c, "--resume") {
+		t.Error("woken by a stranger: ", c)
+	}
+	w.is("others wrote", true)
+	if g := h.task().GitHub; g.Review != "" {
+		t.Errorf("a stranger approved it: %+v", g)
+	}
+	k, _ := w.chats.Work(w.id)
+	if len(k.Findings) != 4 || k.Open() != 0 || strings.Contains(strings.Join(k.News, " ")+k.Text(), "evil") {
+		t.Errorf("%+v", k)
+	}
+	if p := w.says(ExitOK, "", "show"); strings.Contains(p, "evil") {
+		t.Error(p)
+	}
+	w.says(ExitFailed, "", "answer", "1", "fixed", "--why", "x", "--reply", "y")
+	w.says(ExitRefused, "", "hear", w.id, "1")
+	w.do(ExitRefused, "work", "hear", w.id, "9")
+	w.do(ExitUsage, "work", "hear", w.id)
+
+	// somebody with a say answers in the same thread: the agent gets that, and not what the stranger wrote
+	h.threads = []string{thread("T1", false, said(10, "stranger", "evil four"), said(11, "sam", "Rename it"))}
+	h.look()
+	if c := w.calls(); !strings.Contains(c, "--resume") {
+		t.Error("not woken: ", c)
+	}
+	if out := h.told(); !strings.Contains(out, "Rename it") || strings.Contains(out, "evil") || !strings.Contains(out, "stranger has no say") {
+		t.Error(out)
+	}
+	h.look()
+	if f := w.view().Report.Findings; len(f) != 5 {
+		t.Errorf("twice: %+v", f)
+	}
+	w.says(ExitOK, "", "answer", "5", "disagreed", "--why", "x", "--reply", "none")
+	w.says(ExitOK, "", "finished", "All there")
+	h.rest()
+
+	// the owner decides
+	for _, p := range w.view().Report.Findings[1:4] {
+		w.do(ExitOK, "work", "hear", w.id, fmt.Sprint(p.ID), "--not")
+	}
+	w.is("others wrote", true)
+	w.calls()
+	w.do(ExitOK, "work", "hear", w.id, "1")
+	if c := w.calls(); !strings.Contains(c, "--resume") {
+		t.Error("not woken: ", c)
+	}
+	if out := h.told(); !strings.Contains(out, "Finding 1, by stranger: minor coupons:3") || !strings.Contains(out, "evil four") || strings.Contains(out, "evil two") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "", "answer", "1", "disagreed", "--why", "x", "--reply", "No, thanks.")
+	h.rest()
+	w.is("ready to send", true)
+	if u := h.task().Update; len(u.Replies) != 1 || len(u.Ask) != 0 {
+		t.Errorf("GitHub refuses to ask a stranger for a review: %+v", u)
+	}
+
+	// more from them is held again; an answer by hand ends that
+	h.threads = []string{thread("T1", false, said(10, "stranger", "evil four"), said(11, "sam", "Rename it"), said(12, "stranger", "evil five"))}
+	h.look()
+	if p := w.view().Report.Findings[0]; !p.Held || p.Answer != "" || p.Owed() {
+		t.Errorf("%+v", p)
+	}
+	h.threads = []string{thread("T1", false, said(10, "stranger", "evil four"), said(11, "sam", "Rename it"), said(12, "stranger", "evil five"), said(13, "me", "No"))}
+	h.look()
+	if p := w.view().Report.Findings[0]; p.Answer != "closed" {
+		t.Errorf("%+v", p)
+	}
+	w.is("pull request", false)
+
+	// only people who were let in can write in a private one
+	w.calls()
+	h.private = true
+	h.comments = append(h.comments, `{"isMinimized":false,`+said(60, "stranger", "From the team")+`}`)
+	h.look()
+	if c := w.calls(); !strings.Contains(c, "--resume") {
+		t.Error("not woken: ", c)
 	}
 }

@@ -230,7 +230,7 @@ func (env *Env) updateOf(t *task.Task) *prUpdate {
 	u.Ask = slices.Clone(g.Ask)
 	if len(u.Commits)+len(u.Replies) > 0 {
 		for _, o := range g.By {
-			if !o.Bot && (o.State == "changes requested" || o.State == "commented" && answered[o.Who]) && !slices.Contains(g.Asked, o.Who) && !slices.Contains(u.Ask, o.Who) {
+			if !o.Bot && !o.Other && (o.State == "changes requested" || o.State == "commented" && answered[o.Who]) && !slices.Contains(g.Asked, o.Who) && !slices.Contains(u.Ask, o.Who) {
 				u.Ask = append(u.Ask, o.Who)
 			}
 		}
@@ -495,6 +495,45 @@ func workGo(env *Env, args []string) int {
 	how, err := env.wake(c, ch, *anyway)
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
+	}
+	env.Out.Printf("%s\n", how)
+	return env.Out.Finish(ExitOK, map[string]string{"said": how})
+}
+
+// workHear is the owner's word on what somebody without a say in the project wrote.
+func workHear(env *Env, args []string) int {
+	fl := env.Flags("agent work hear")
+	not := fl.Bool("not", false, "leave it alone")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	id := 0
+	if len(words) == 2 {
+		id, _ = strconv.Atoi(words[1])
+	}
+	if id < 1 {
+		return env.agentUsage("work hear WORK FINDING [--not]")
+	}
+	c, ch, err := env.workOf(words[0])
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	news := false
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
+		news, err = w.HearPoint(id, !*not, time.Now())
+		return err
+	}); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	how := "Noted"
+	if news {
+		if how, err = env.wake(c, ch, false); err != nil {
+			return env.taskFail(ExitFailed, fmt.Errorf("the agent could not be told now; it hears of it with your next message: %w", err))
+		}
 	}
 	env.Out.Printf("%s\n", how)
 	return env.Out.Finish(ExitOK, map[string]string{"said": how})

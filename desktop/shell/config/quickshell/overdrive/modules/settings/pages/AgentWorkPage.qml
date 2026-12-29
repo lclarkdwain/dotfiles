@@ -44,7 +44,7 @@ Page {
     function rank(f) {
         return !f.answer ? 0 : f.answer === "owner" ? 1 : 2;
     }
-    readonly property bool canReview: task !== null && detail?.pending === true && loose.length === 0 && ["done", "stopped", "tell it to go on", "your turn", "interrupted", "pull request", "ready to send", "approved"].includes(state_)
+    readonly property bool canReview: task !== null && detail?.pending === true && loose.length === 0 && ["done", "stopped", "tell it to go on", "your turn", "interrupted", "pull request", "ready to send", "approved", "others wrote"].includes(state_)
     // who stands for a point of the goal
     function vouch(i) {
         const now = i.vouch ?? (i.done ? "agent" : "open");
@@ -168,7 +168,9 @@ Page {
         case "ready to send":
             return { head: "READY TO SEND", text: (report.finished ? report.finished + "\n" : "") + "Not on GitHub yet: " + unsent.join(", ") + "." };
         case "feedback":
-            return { head: "NEWS FROM GITHUB", text: many(findings.filter(f => !f.answer).length, "finding").toLowerCase() + (chat?.open ? ". Tell the agent in its chat to go on." : ". The agent has not started on it.") };
+            return { head: "NEWS FROM GITHUB", text: many(findings.filter(f => !f.answer && !f.held).length, "finding").toLowerCase() + (chat?.open ? ". Tell the agent in its chat to go on." : ". The agent has not started on it.") };
+        case "others wrote":
+            return { head: "SOMEBODY ELSE WROTE ON GITHUB", text: "They have no say in the project, so the agent did not get it. Decide under FINDINGS whether it should look." };
         case "news from github":
             return { head: "NEWS FROM GITHUB", text: "The agent is about to read it.", calm: true };
         case "approved":
@@ -249,7 +251,7 @@ Page {
                     Button { visible: root.state_ === "ready to send"; text: "LOOK AND SEND"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "send"; } }
                     Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }
                     Button { visible: ["waits its turn", "waits for the plan"].includes(root.state_); text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
-                    Button { visible: ["pull request", "approved"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Qt.openUrlExternally(root.task.url) }
+                    Button { visible: ["pull request", "approved", "others wrote"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Qt.openUrlExternally(root.task.url) }
                     Button { visible: root.state_ === "next is open" && root.told && !root.chat?.open; text: "OPEN CHAT"; primary: true; onClicked: Chats.resume(root.ident) }
                     Go { visible: root.state_ === "next is open" && root.cleanUp !== ""; anchors.verticalCenter: parent.verticalCenter; text: root.cleanUp; onClicked: root.askClean() }
                     Button { visible: root.state_ === "next is open" && root.canStart && !root.told; text: "START NEXT"; primary: true; onClicked: root.tellIt("Telling the agent", ["begin", root.ident, ...(root.nextLine ? [String(root.nextLine.id)] : [])]) }
@@ -498,7 +500,13 @@ Page {
                             spacing: Tokens.s1
                             Txt { visible: !!point.modelData.github; role: "caption"; text: point.modelData.from === "GitHub" ? "ON GITHUB" + (point.modelData.where ? "   " + Redact.mask(point.modelData.where) : "") : Redact.mask(point.modelData.from.toUpperCase()) + ", ON GITHUB" + (point.modelData.where ? "   " + Redact.mask(point.modelData.where) : "") }
                             Txt { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 6; elide: Text.ElideRight; text: Redact.mask(Tasks.plain(point.modelData.text)) }
-                            Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: point.modelData.why ? "The agent: " + Redact.mask(point.modelData.why) : "" }
+                            Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: point.modelData.why ? (point.modelData.answer === "closed" ? "" : "The agent: ") + Redact.mask(point.modelData.why) : "" }
+                            Row {
+                                visible: point.modelData.held === true && !point.modelData.answer && root.busy === ""
+                                spacing: Tokens.s5
+                                Go { text: "LET THE AGENT LOOK"; onClicked: root.tellIt("Telling the agent", ["hear", root.ident, String(point.modelData.id)]) }
+                                Go { text: "LEAVE IT"; onClicked: root.tellIt("Noting it", ["hear", root.ident, String(point.modelData.id), "--not"]) }
+                            }
                         }
                         Txt {
                             id: end
@@ -506,7 +514,7 @@ Page {
                             y: Tokens.px(2)
                             role: "caption"
                             color: root.rank(point.modelData) === 1 ? Theme.head : point.modelData.answer ? Theme.muted : point.modelData.must ? Theme.warn : Theme.fg
-                            text: ({ "fixed": "FIXED", "disagreed": "DISAGREES", "owner": "YOU DECIDE", "closed": "GONE" })[point.modelData.answer] ?? (point.modelData.must ? "MUST FIX" : "MINOR")
+                            text: ({ "fixed": "FIXED", "disagreed": "DISAGREES", "owner": "YOU DECIDE", "closed": "GONE", "left": "LEFT ALONE" })[point.modelData.answer] ?? (point.modelData.held ? "NO SAY HERE" : point.modelData.must ? "MUST FIX" : "MINOR")
                         }
                     }
                 }

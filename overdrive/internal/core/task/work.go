@@ -245,10 +245,15 @@ type Point struct {
 	Commit string    `json:"commit,omitempty"`
 	Time   time.Time `json:"time"`
 	Finding
-	Answer string  `json:"answer,omitempty"` // fixed, disagreed, owner; closed when it went away by itself; "" is open
+	Answer string  `json:"answer,omitempty"` // fixed, disagreed, owner; closed when it went away by itself; left when the owner does not want it heard; "" is open
 	Why    string  `json:"why,omitempty"`
 	GitHub *Remote `json:"github,omitempty"`
+	// Held is what somebody without a say in the project wrote: the owner decides whether the agent gets it
+	Held bool `json:"held,omitempty"`
 }
+
+// Open reports whether the agent has to answer it.
+func (p Point) Open() bool { return p.Answer == "" && !p.Held }
 
 // Answers are how a finding can end; "owner" leaves it to them.
 var Answers = []string{"fixed", "disagreed", "owner"}
@@ -271,7 +276,7 @@ func (w Work) Left(head string, later map[int]bool) (left []string) {
 		}
 	}
 	for _, p := range w.Findings {
-		if p.Answer == "" {
+		if p.Open() {
 			left = append(left, fmt.Sprintf("finding %d has no answer: %s", p.ID, p.Text))
 		}
 	}
@@ -281,7 +286,7 @@ func (w Work) Left(head string, later map[int]bool) (left []string) {
 // Open is how many findings have no answer.
 func (w Work) Open() (n int) {
 	for _, p := range w.Findings {
-		if p.Answer == "" {
+		if p.Open() {
 			n++
 		}
 	}
@@ -296,6 +301,8 @@ func (w *Work) AnswerPoint(id int, answer, why, reply string) error {
 	}
 	p := &w.Findings[i]
 	switch {
+	case p.Held:
+		return fmt.Errorf("finding %d is from somebody without a say in the project, and the owner decides about it", id)
 	case !p.GitHub.Written():
 		if reply != "" {
 			return fmt.Errorf("nobody on GitHub waits for a reply to finding %d; leave out --reply", id)
@@ -591,7 +598,7 @@ func (w Work) Text() string {
 		b.WriteString("You suggested this goal, and the owner has not answered yet:\n" + goalText(w.Suggested.Items) + "\n")
 	}
 	for _, p := range w.Findings {
-		if p.Answer == "" {
+		if p.Open() {
 			fmt.Fprintf(&b, "Finding %d has no answer yet: %s\n\n", p.ID, p.Finding)
 		}
 	}
