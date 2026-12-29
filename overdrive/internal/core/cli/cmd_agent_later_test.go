@@ -440,6 +440,12 @@ func TestLineInASeparateAgent(t *testing.T) {
 	}
 	w.do(ExitRefused, "work", "begin", w.id) // nothing for the agent
 	w.do(ExitFailed, "work", "seen", w.id, "2")
+	if err := w.chats.ChangeWork(w.id, func(k *task.Work) error {
+		k.Goal[0].Passed, k.Goal[0].Judged = &task.Proof{Commit: "a"}, &task.Proof{Commit: "a"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	w.do(ExitOK, "work", "seen", w.id, "1")
 	w.is("merged", false)
 	if v := w.view().Report.Goal[0].Vouch; v != "seen" {

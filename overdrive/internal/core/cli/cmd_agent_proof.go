@@ -357,6 +357,9 @@ func workSeen(env *Env, args []string) int {
 			return fmt.Errorf("the goal has no point %d that is for you to judge", n)
 		}
 		w.Goal[i].Seen = &task.Proof{Commit: head, Time: time.Now(), OK: true}
+		if !w.Goal[i].You { // a check that failed before the separate agent merged says nothing any more
+			w.Goal[i].Passed, w.Goal[i].Judged = nil, nil
+		}
 		return nil
 	}); err != nil {
 		return env.taskFail(ExitFailed, err)
