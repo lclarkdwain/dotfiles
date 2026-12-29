@@ -21,10 +21,12 @@ const thenStop = " Do not start the next task by yourself: the owner starts it i
 
 // leftView is what is left of a work.
 type leftView struct {
-	Merged int            `json:"merged"` // its tasks that are merged, also those cleaned up
-	Lines  []task.Planned `json:"lines"`  // open or started
-	Goal   []leftPoint    `json:"goal"`   // points that nobody stands for
-	Noted  bool           `json:"noted"`  // there is a goal, or was a list
+	Merged int `json:"merged"` // its tasks that are merged, also those cleaned up
+	// its tasks that ended without changes
+	Unchanged int            `json:"unchanged,omitempty"`
+	Lines     []task.Planned `json:"lines"` // open or started
+	Goal      []leftPoint    `json:"goal"`  // points that nobody stands for
+	Noted     bool           `json:"noted"` // there is a goal, or was a list
 	// what the agent wanted to add, while the list is full
 	Unlisted []string `json:"unlisted,omitempty"`
 }
@@ -48,7 +50,7 @@ func (env *Env) later(w task.Work) []task.Planned {
 		if all[i].Task == "" {
 			continue
 		}
-		if t, err := env.tasks().Load(all[i].Task); err == nil && t.Merged() {
+		if t, err := env.tasks().Load(all[i].Task); err == nil && (t.Merged() || t.Closed == string(task.Unchanged)) {
 			all[i].State = task.PlanDone
 		} else if err == nil && t.Closed == "" {
 			all[i].State = task.PlanStarted
@@ -57,7 +59,8 @@ func (env *Env) later(w task.Work) []task.Planned {
 	return all
 }
 
-// apartState is how a line stands that a separate agent builds. One that was put away without a merge does not any more.
+// apartState is how a line stands that a separate agent builds. One that was put away before any of its
+// tasks was over does not any more.
 func (env *Env) apartState(id string) string {
 	ch, err := env.chats().Load(id)
 	if err != nil {
@@ -69,10 +72,11 @@ func (env *Env) apartState(id string) string {
 	}
 	left := env.leftOf(ch, w)
 	unfinished := slices.ContainsFunc(env.openTasks(ch), func(t task.Task) bool { return !t.Merged() })
+	over := left.Merged+left.Unchanged > 0
 	switch {
-	case ch.Away && left.Merged == 0:
+	case ch.Away && !over:
 		return task.PlanOpen
-	case ch.Away || left.Merged > 0 && !unfinished && !left.more() && len(left.Lines) == 0:
+	case ch.Away || over && !unfinished && !left.more() && len(left.Lines) == 0:
 		return task.PlanDone
 	}
 	return task.PlanStarted
@@ -136,6 +140,8 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 	for _, st := range all {
 		if t, err := env.tasks().Load(st.Task); err == nil && t.Work && t.Merged() {
 			l.Merged++
+		} else if err == nil && t.Work && t.Closed == string(task.Unchanged) {
+			l.Unchanged++
 		}
 	}
 	others, look := apart(l.Lines), built(env.later(w))

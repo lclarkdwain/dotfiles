@@ -69,7 +69,8 @@ type Task struct {
 	Sent    string  `toml:"pull_request_head,omitempty" json:"-"`                             // the commit GitHub merged, once PRState is merged
 	Onto    string  `toml:"pull_request_onto,omitempty" json:"-"`                             // what Sent's own changes start from
 	Undone  string  `toml:"undo_commit,omitempty" json:"undo_commit,omitempty"`               // took Landed's work out again
-	Closed  string  `toml:"closed,omitempty" json:"closed,omitempty"`                         // finished, discarded
+	Closed  string  `toml:"closed,omitempty" json:"closed,omitempty"`                         // finished, discarded, unchanged
+	Reason  string  `toml:"reason,omitempty,multiline" json:"reason,omitempty"`               // why it ended unchanged, as its agent said
 	// Ended is when it was merged, else closed. Not known of older tasks
 	Ended *time.Time `toml:"ended,omitempty" json:"-"`
 
@@ -413,6 +414,7 @@ const (
 	Declined    State = "pull request closed"
 	Finished    State = "finished"
 	Discarded   State = "discarded"
+	Unchanged   State = "unchanged" // a work's: its agent found that nothing had to change
 	// a work that Overdrive starts later by itself
 	Queued  State = "waits its turn"
 	Limited State = "waits for the plan"
@@ -426,7 +428,7 @@ const YourTurn State = "your turn"
 
 // NeedsYou reports whether the task waits for the user.
 func (s State) NeedsYou() bool {
-	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded, Queued, Limited, Helped, Merging}, s)
+	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded, Unchanged, Queued, Limited, Helped, Merging}, s)
 }
 
 // Now is a task's state. sessions is nil when Claude Code's list could not be read.

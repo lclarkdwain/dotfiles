@@ -43,6 +43,7 @@ Report in plain words, one or two sentences, without jargon:
   overdrive agent work check 1                                 has Overdrive run the command of an item; without a number, all of them. What passed needs no "done". Commit first, and give it a timeout of 10 minutes
   overdrive agent work ask "The question"                      right before you end your turn, when you cannot go on without them. Not to have a goal accepted: they see that anyway
   overdrive agent work finished "What is there now, and what was not checked"      when this task is done, committed and checked
+  When it turns out that nothing has to change, say "finished" with the reason, without a commit: that closes the task and removes its folder, also the files that git ignores
   overdrive agent work after "What to do then"                 what the owner has to do after merging, when that changes, also once it is merged. "nothing" when nothing is left. With --task TASK for an earlier task
   overdrive agent work title "A short name"                    what the owner knows the whole work by: once you know what it is about, as until its first goal or task it shows their first sentence, and when its purpose changed. Not for each task: they see that one below it
   overdrive agent work show                                    what is agreed and noted. With --finding 12 one finding with every word, with --news the last news that was too long for one message

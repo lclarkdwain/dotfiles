@@ -137,6 +137,7 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 	}
 	now, say := time.Now(), "noted"
+	same := false // finished, and its task has no changes
 	name := strings.TrimSpace(*title)
 	change := func(w *task.Work) error { return nil }
 	switch sub {
@@ -219,11 +220,13 @@ func workReport(env *Env, sub string, args []string) int {
 		change = func(w *task.Work) error { w.Asks, w.Finished = text, ""; return nil }
 	case "finished":
 		head, merged := "", false
-		if t := env.workTaskOf(ch.ID); t != nil {
+		t := env.workTaskOf(ch.ID)
+		same = t != nil && env.unchanged(t)
+		if t != nil {
 			if out, err := env.cleanGit("-C", t.Worktree, "--no-optional-locks", "status", "--porcelain"); err == nil && strings.TrimSpace(out) != "" {
 				return env.taskFail(ExitRefused, errors.New("not everything is committed yet: git status in "+t.Worktree))
 			}
-			if sig, _ := env.tasks().Signal(t.ID); sig.Title == "" && !t.Merged() {
+			if sig, _ := env.tasks().Signal(t.ID); sig.Title == "" && !t.Merged() && !same {
 				say += ". You have not written what would be sent yet: overdrive agent work send"
 			}
 			head, merged = env.headOf(t), t.Merged()
@@ -333,6 +336,13 @@ func workReport(env *Env, sub string, args []string) int {
 	}); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
+	if same {
+		if t, err := env.endUnchanged(ch, text); err != nil {
+			env.Out.Note("warning", "nothing was changed, but the task could not be closed: %v", err)
+		} else {
+			env.Out.Printf("nothing was changed, so the task %s is closed and its line of the list is done. If something has to change after all, make a new task.%s\n", t.ID, thenStop)
+		}
+	}
 	if from, err := chats.Load(ch.From); sub == "finished" && err == nil && from.Work {
 		// for its next turn; it is not woken for this
 		if err := chats.ChangeWork(ch.From, func(w *task.Work) error {
@@ -344,6 +354,72 @@ func workReport(env *Env, sub string, args []string) int {
 	}
 	env.Out.Printf("%s\n", say)
 	return env.Out.Finish(ExitOK, nil)
+}
+
+// unchanged reports whether a work's task can end without a trace: nothing that git knows would be lost.
+func (env *Env) unchanged(t *task.Task) bool {
+	if t.Merged() || t.Closed != "" || t.PR > 0 || t.Step != task.Ready {
+		return false
+	}
+	if out, err := env.slowGit("-C", t.Worktree, "status", "--porcelain", "--untracked-files=all"); err != nil || strings.TrimSpace(out) != "" {
+		return false
+	}
+	head := env.headOf(t)
+	if at, err := env.cleanGit("-C", t.Worktree, "rev-parse", "HEAD"); err != nil || head == "" || strings.TrimSpace(at) != head {
+		return false
+	}
+	return head == t.From || env.inBase(t, head)
+}
+
+// inBase reports whether the branch that a task goes into has a commit.
+func (env *Env) inBase(t *task.Task, commit string) bool {
+	return slices.ContainsFunc([]string{"refs/remotes/origin/" + t.Base, "refs/heads/" + t.Base}, func(base string) bool {
+		_, err := env.cleanGit("-C", t.Repo, "merge-base", "--is-ancestor", commit, base)
+		return err == nil
+	})
+}
+
+// endUnchanged closes the task of a work that needed no changes. A folder that was there before the task stays.
+func (env *Env) endUnchanged(ch task.Chat, why string) (*task.Task, error) {
+	found := env.workTaskOf(ch.ID)
+	if found == nil {
+		return nil, errors.New("it is gone")
+	}
+	unlock, err := env.tasks().Lock(found.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	t, err := env.tasks().Load(found.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !env.unchanged(&t) {
+		return nil, errors.New("something changed there just now; say finished again")
+	}
+	c, err := env.agentConfig()
+	if err != nil {
+		return nil, err
+	}
+	if err := env.stopBot(c, &t); err != nil {
+		return nil, err
+	}
+	if !t.Adopted {
+		head := env.headOf(&t)
+		if err := env.dropWorktree(&t); err != nil {
+			return nil, err
+		}
+		if env.headOf(&t) == head { // it had only what the main branch has
+			_, _ = env.cleanGit("-C", t.Repo, "update-ref", "-d", "refs/heads/"+t.Branch, head)
+		}
+	}
+	t.Closed, t.Reason = string(task.Unchanged), why
+	t.End()
+	if err := env.tasks().Save(t); err != nil {
+		return nil, err
+	}
+	env.forgetReviewers(c, &t)
+	return &t, nil
 }
 
 // workTaskOf is the latest task of a work that is not put away or discarded, nil without one. One that is not merged goes

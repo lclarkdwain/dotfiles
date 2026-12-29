@@ -40,7 +40,7 @@ Singleton {
         return ({
             "working": "AGENT WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
             "done": "AGENT DONE", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
-            "pull request": "PULL REQUEST #" + t.pull_request, "pull request closed": "PULL REQUEST CLOSED"
+            "pull request": "PULL REQUEST #" + t.pull_request, "pull request closed": "PULL REQUEST CLOSED", "unchanged": "NOTHING TO CHANGE"
         })[t.state] ?? t.state.toUpperCase();
     }
     // a bot's message without its Markdown marks; it is never rendered, as it could load pictures

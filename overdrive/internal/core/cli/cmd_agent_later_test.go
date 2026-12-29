@@ -543,3 +543,83 @@ func TestTwoLinesForOnePoint(t *testing.T) {
 	w.says(ExitOK, "", "check")
 	w.says(ExitOK, "", "finished", "x")
 }
+
+func TestTaskWithoutChanges(t *testing.T) {
+	w := laterBox(t)
+	load := func(id string) task.Task {
+		t.Helper()
+		k, err := task.Store(filepath.Join(w.sb, "home/.local/state/overdrive/tasks")).Load(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	gone := func(id string) bool {
+		_, err := os.Stat(filepath.Join(w.sb, "home/company/.worktrees/api", id))
+		return os.IsNotExist(err) && w.git("-C", w.api, "for-each-ref", "refs/heads/task/"+id) == ""
+	}
+	w.says(ExitOK, "", "later", "One")
+	w.says(ExitOK, "", "later", "Two")
+	w.says(ExitOK, "x", "task", "--title", "One", "--line", "1")
+	at := filepath.Join(w.sb, "home/company/.worktrees/api/one")
+
+	// something that is not committed is never taken away
+	os.WriteFile(filepath.Join(at, "note"), []byte("x"), 0o644)
+	w.says(ExitRefused, "", "finished", "It is there already")
+	if k := load("one"); k.Closed != "" || gone("one") {
+		t.Fatalf("%+v", k)
+	}
+	os.Remove(filepath.Join(at, "note"))
+	if out := w.says(ExitOK, "", "finished", "It is there already"); !strings.Contains(out, "is closed") || strings.Contains(out, "work send") {
+		t.Error(out)
+	}
+	if k := load("one"); k.Closed != "unchanged" || k.Reason != "It is there already" || k.Ended == nil || !gone("one") {
+		t.Errorf("%+v", k)
+	}
+	if s := w.line(1); s != "" {
+		t.Error("its line is still there: ", s)
+	}
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("next is open", true)
+	w.do(ExitOK, "work", "begin", w.id)
+	w.hook("UserPromptSubmit", "prompt", "x")
+
+	// it took in the newest main branch and nothing else
+	w.says(ExitOK, "x", "task", "--title", "Two", "--line", "2")
+	at = filepath.Join(w.sb, "home/company/.worktrees/api/two")
+	w.commit(w.api, "main", "x")
+	w.git("-C", at, "merge", "--quiet", "--ff-only", w.git("-C", w.api, "rev-parse", "HEAD"))
+	w.says(ExitOK, "", "finished", "Main has it now")
+	if k := load("two"); k.Closed != "unchanged" || !gone("two") {
+		t.Errorf("%+v", k)
+	}
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("done", true)
+
+	// with a commit it waits for the owner as before
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.built("Three", "three", "none")
+	if k := load("three"); k.Closed != "" || gone("three") {
+		t.Errorf("%+v", k)
+	}
+}
+
+// A line is done as well when its separate agent finds that nothing has to change.
+func TestSeparateAgentWithoutChanges(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitOK, "", "later", "One")
+	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+	w.sessions(string(first))
+	child := w.view().Left.Lines[0].Work
+	k := task.Task{ID: "one", Title: "One", Chat: child, Work: true, Repo: w.api, Created: time.Now(), Step: task.Ready, Closed: "unchanged"}
+	if err := task.Store(filepath.Join(w.sb, "home/.local/state/overdrive/tasks")).Save(k); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.chats.Start(child, task.Started{Task: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := w.line(1); s != "" {
+		t.Error(s)
+	}
+}

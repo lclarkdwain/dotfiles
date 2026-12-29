@@ -19,6 +19,8 @@ Page {
     readonly property var tasks: (chat?.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work)
     // the latest, and one that is not merged before the others; one that was cleaned up or discarded is history
     readonly property var task: unmerged[0] ?? tasks.find(t => !t.closed) ?? null
+    // the newest one, when it ended without changes
+    readonly property var idle: tasks[0]?.state === "unchanged" ? tasks[0] : null
     readonly property var unmerged: tasks.filter(t => !t.closed && t.state !== "merged" && !Tasks.merged(t))
     readonly property var over: tasks.filter(t => !t.closed && Tasks.merged(t))
     readonly property var cleanable: tasks.filter(t => !t.closed && Tasks.merged(t) && !t.adopted)
@@ -172,8 +174,8 @@ Page {
         case "reviewed":
             return { head: "THE REVIEW IS THERE", text: chat?.open ? "The agent has not read it yet. Tell it in its chat to go on." : "The agent has not read it yet. Open its chat and tell it to go on." };
         case "next is open":
-            return { head: told ? "TOLD, OPEN ITS CHAT" : nextLine ? (rest.merged ? "MERGED. NEXT: " : "NEXT: ") + Redact.mask(nextLine.text).toUpperCase() : canStart ? "MERGED, BUT THE GOAL IS NOT REACHED" : "MERGED. THE GOAL WAITS FOR YOUR LOOK",
-                text: (told ? "The agent could not be reached. Open its chat and write \"go on\".\n" : nextLine?.why ? nextLine.why + "\n" : "") + Chats.count(chat) + "." + (steps.length ? "\nWhat you still have to do: " + stepsText() : "") };
+            return { head: told ? "TOLD, OPEN ITS CHAT" : nextLine ? (idle ? "NOTHING TO CHANGE. NEXT: " : rest.merged ? "MERGED. NEXT: " : "NEXT: ") + Redact.mask(nextLine.text).toUpperCase() : canStart ? "MERGED, BUT THE GOAL IS NOT REACHED" : "MERGED. THE GOAL WAITS FOR YOUR LOOK",
+                text: (idle ? Redact.mask(idle.title) + " needed no changes: " + start(idle.reason) + "\n" : "") + (told ? "The agent could not be reached. Open its chat and write \"go on\".\n" : nextLine?.why ? nextLine.why + "\n" : "") + Chats.count(chat) + "." + (steps.length ? "\nWhat you still have to do: " + stepsText() : "") };
         case "merged":
             return steps.length ? { head: "MERGED. SOMETHING IS LEFT FOR YOU", text: stepsText() + "\nClean up when you have done that." }
                 : Chats.allDone(chat) ? { head: "ALL DONE", text: Chats.count(chat) + ".", calm: true }
