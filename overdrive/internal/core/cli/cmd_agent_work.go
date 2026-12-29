@@ -63,7 +63,7 @@ var workAbout = map[string]string{
 	"send":     "Writes the pull request's text, which the owner reads before it is sent.",
 	"after":    "Says what the owner has to do after the merge.",
 	"separate": "Suggests an agent of its own for something else. The owner starts it.",
-	"later":    "Writes on the list of later tasks, which the owner starts. --change keeps the line's number and what you do not give; --goal none takes the points away.",
+	"later":    "Writes on the list of later tasks, which the owner starts. --change keeps the line's number and what you do not give; --goal none takes the points away. --forget is for what did not fit on the full list and is not needed any more.",
 	"title":    "Changes what the whole work is called.",
 	"role":     "Prints your instructions.",
 	"show":     "Prints what is agreed and noted, your task's folder and what is still to do.",
@@ -72,13 +72,14 @@ var workAbout = map[string]string{
 func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
 	line, points, drop, edit := new(string), new(string), new(int), new(int)
+	forget := new(bool)
 	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] <<'EOF' (what should be different, and why)",
 		"now": "TEXT", "decided": "TEXT [--why WHY]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "title": "NAME",
-		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] | --drop NUMBER",
+		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] | --drop NUMBER | --forget",
 		"separate": "--title NAME <<'EOF' (what should be different, what was decided and why)",
 	}[sub]
 	fl.Usage = func() { env.agentUsage("work " + sub + " " + usage + "\n" + workAbout[sub]) }
@@ -103,6 +104,7 @@ func workReport(env *Env, sub string, args []string) int {
 	case "later":
 		points = fl.String("goal", "", "the points of the goal that this later task covers")
 		drop = fl.Int("drop", 0, "take this line off again")
+		forget = fl.Bool("forget", false, "forget what did not fit on the full list")
 		edit = fl.Int("change", 0, "change this line; what is not given stays")
 	case "answer":
 		reply = fl.String("reply", "", "what to answer on GitHub, or none")
@@ -118,7 +120,7 @@ func workReport(env *Env, sub string, args []string) int {
 	}
 	text := strings.TrimSpace(strings.Join(words, " "))
 	fromStdin := usage != "" && strings.Contains(usage, "<<")
-	if (text == "") != (fromStdin || sub == "show" || sub == "role" || sub == "review" || *drop > 0) && sub != "check" && *edit == 0 {
+	if (text == "") != (fromStdin || sub == "show" || sub == "role" || sub == "review" || *drop > 0) && sub != "check" && *edit == 0 && !*forget {
 		return wrong()
 	}
 	if err := env.sshWritable(); err != nil {
@@ -177,12 +179,20 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		return env.workTask(ch, name, text, *line)
 	case "later":
+		if *forget {
+			if text != "" || *edit != 0 || *drop != 0 {
+				return wrong()
+			}
+			say = "forgotten"
+			change = func(w *task.Work) error { w.Unlisted = nil; return nil }
+			break
+		}
 		given := map[string]bool{}
 		fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
 		if *edit < 0 || *drop < 0 || *edit > 0 && (*drop > 0 || text == "" && !given["why"] && !given["goal"]) {
 			return wrong()
 		}
-		return env.workLater(ch, text, *why, *points, *drop, *edit, given)
+		return env.workLater(ch, text, *why, *points, *drop, *edit, given, wrong)
 	case "title":
 		say = "the work is called that now"
 		change = func(w *task.Work) error { w.Title = task.FirstLine(text); return nil }

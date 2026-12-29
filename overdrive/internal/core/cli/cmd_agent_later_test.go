@@ -275,6 +275,9 @@ func TestLaterChange(t *testing.T) {
 	w.says(ExitFailed, "", "later", "--change", "1", "four")
 	w.says(ExitFailed, "", "later", "--change", "1", "--goal", "7")
 	w.says(ExitUsage, "", "later", "--change", "1")
+	if out := w.says(ExitUsage, "", "later", "--change", "1", "--goal", "x"); !strings.Contains(out, workAbout["later"]) {
+		t.Error(out)
+	}
 	w.says(ExitUsage, "", "later", "--change", "1", "x", "--drop", "1")
 	w.built("Two", "two", "1")
 	w.says(ExitFailed, "", "later", "--change", "1", "Something else")
@@ -292,6 +295,12 @@ func TestLaterFull(t *testing.T) {
 	if l := w.view().Left; len(l.Unlisted) != 1 || len(l.Lines) != 20 {
 		t.Errorf("%+v", l)
 	}
+	w.says(ExitUsage, "", "later", "x", "--forget")
+	w.says(ExitOK, "", "later", "--forget") // it is part of another line now
+	if l := w.view().Left; len(l.Unlisted) != 0 {
+		t.Errorf("not forgotten: %+v", l.Unlisted)
+	}
+	w.says(ExitFailed, "", "later", "one more")
 	w.do(ExitOK, "work", "remove", w.id, "3")
 	if l := w.view().Left; len(l.Unlisted) != 0 {
 		t.Errorf("there is room: %+v", l.Unlisted)

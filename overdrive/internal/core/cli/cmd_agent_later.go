@@ -140,13 +140,13 @@ func (env *Env) listText(w task.Work) string {
 		return ""
 	}
 	if len(w.Unlisted) > 0 && !task.Full(left) {
-		b.WriteString("\nThe list was full and has room again. Add these if they are still needed: " + strings.Join(w.Unlisted, "; "))
+		b.WriteString("\nThe list was full and has room again. Add these if they are still needed: " + strings.Join(w.Unlisted, "; ") + ". If not: overdrive agent work later --forget")
 	}
 	return "\n\nStill to do in later tasks, which the owner starts:" + b.String()
 }
 
 // workLater is the agent writing on the list. given are the flags it used: a change keeps the rest of the line.
-func (env *Env) workLater(ch task.Chat, text, why, goal string, drop, edit int, given map[string]bool) int {
+func (env *Env) workLater(ch task.Chat, text, why, goal string, drop, edit int, given map[string]bool, wrong func() int) int {
 	p := task.Planned{Text: text, Why: strings.TrimSpace(why)}
 	if goal == "none" {
 		goal = ""
@@ -154,7 +154,7 @@ func (env *Env) workLater(ch task.Chat, text, why, goal string, drop, edit int, 
 	for _, s := range strings.FieldsFunc(goal, func(r rune) bool { return r == ',' || r == ' ' }) {
 		n, err := strconv.Atoi(s)
 		if err != nil {
-			return env.agentUsage("work later NAME --goal NUMBER,NUMBER")
+			return wrong()
 		}
 		p.Goal = append(p.Goal, n)
 	}
@@ -183,7 +183,7 @@ func (env *Env) workLater(ch task.Chat, text, why, goal string, drop, edit int, 
 		return err
 	})
 	if full {
-		err = fmt.Errorf("%w, so this one is not. The owner sees that it did not fit. Drop or join lines of yours that are not needed any more, then add it again", task.ErrFull)
+		err = fmt.Errorf("%w, so this one is not. The owner sees that it did not fit. Drop or join lines of yours that are not needed any more, then add it again. If you joined it with another line: overdrive agent work later --forget", task.ErrFull)
 	}
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
