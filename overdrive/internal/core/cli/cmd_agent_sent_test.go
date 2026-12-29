@@ -104,3 +104,27 @@ func TestWorkAfterAMergedPullRequest(t *testing.T) {
 		t.Error(out)
 	}
 }
+
+// A commit that was made on GitHub counts, also while the branch here does not have it.
+func TestMergedWithACommitFromGitHub(t *testing.T) {
+	h := newHub(t)
+	w := h.w
+	there := filepath.Join(t.TempDir(), "there")
+	w.git("clone", "-q", filepath.Join(w.sb, "remote.git"), there)
+	w.git("-C", there, "fetch", "-q", h.at, "HEAD:pr")
+	w.git("-C", there, "checkout", "-q", "pr")
+	w.commit(there, "suggested", "good")
+	h.head = w.git("-C", there, "rev-parse", "pr")
+	w.git("-C", there, "checkout", "-q", "main")
+	w.git("-C", there, "merge", "-q", "--squash", "pr")
+	w.git("-C", there, "commit", "-qm", "All in one")
+	w.git("-C", there, "push", "-q", "origin", "main", "pr:refs/pull/12/head")
+	h.state = "MERGED"
+	h.look()
+	if out := w.do(ExitOK, "task", "sizes", "coupons"); out != "coupons  2 files, +2 -0\n" {
+		t.Error(out)
+	}
+	if out := w.do(ExitOK, "task", "show", "coupons", "--json"); strings.Contains(out, `"pending": true`) || !strings.Contains(out, "suggested good") {
+		t.Error(out)
+	}
+}

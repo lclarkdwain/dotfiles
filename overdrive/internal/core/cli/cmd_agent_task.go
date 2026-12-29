@@ -701,7 +701,8 @@ func (env *Env) span(t task.Task) (since, until string, pending bool) {
 		return t.LandedOnto(), t.Landed, false
 	}
 	if sent, onto := env.sentOf(t); onto != "" {
-		if at, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err != nil || strings.TrimSpace(at) == sent || !pending || t.Closed != "" {
+		// GitHub may have more than the branch here, such as a suggestion that was accepted there
+		if _, err := env.cleanGit("-C", t.Repo, "merge-base", "--is-ancestor", "refs/heads/"+t.Branch, sent); err == nil || !pending || t.Closed != "" {
 			return onto, sent, false
 		}
 	}
