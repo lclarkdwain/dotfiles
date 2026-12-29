@@ -21,9 +21,6 @@ import (
 // the chat.
 const endTurn = "OVERDRIVE: you may end your turn now"
 
-// ifOpen goes where the agent is promised news; see wake.
-const ifOpen = "If this chat is open in a terminal then, you hear of it only with the owner's next message: ask them to write \"go on\" here."
-
 // untilTold is all that Claude Code's /goal gets. Its checker takes every word for a part of the condition: with a line
 // about the news in it, it waited for more news, also when all was done.
 const untilTold = task.Until + " since this message says \"" + endTurn + "\". Nothing else counts, also not that somebody still has to answer. Give up after 30 turns."
@@ -233,7 +230,7 @@ func (env *Env) workReview(ch task.Chat) int {
 	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Reviews++; return nil }); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	env.Out.Printf("a reviewer is looking at your commit. Change nothing in the task's folder until you hear what it found; that comes by itself. %s %s\n", ifOpen, endTurn)
+	env.Out.Printf("a reviewer is looking at your commit. Change nothing in the task's folder until you hear what it found; that comes by itself. %s\n", endTurn)
 	return env.Out.Finish(ExitOK, nil)
 }
 

@@ -82,6 +82,7 @@ type Rules struct {
 	Shared   string   // the settings file every account gets; "" without one
 	Signal   string   // the command that records a hook's event
 	Guard    string   // the command that refuses a shell command
+	Wait     string   // the command that waits at the end of a turn and wakes the session by failing with 2; "" for none
 	Remotes  []string // the project's git remotes, which a bot cannot push to
 	Outside  []string
 	DenyMore []string
@@ -208,6 +209,11 @@ func listen(r Rules) (map[string]any, error) {
 		hooks["SubagentStart"], hooks["SubagentStop"] = []any{hook(r.Signal)}, []any{hook(r.Signal)}
 		start, _ := hooks["SessionStart"].([]any)
 		hooks["SessionStart"] = append(start, hook(r.Signal))
+	}
+	if r.Wait != "" {
+		// Claude Code counts the session as idle meanwhile, and stops the command after this many seconds
+		wait := map[string]any{"type": "command", "command": r.Wait, "asyncRewake": true, "timeout": 7 * 24 * 60 * 60}
+		hooks["Stop"] = append(hooks["Stop"].([]any), map[string]any{"hooks": []any{wait}})
 	}
 	merge(all, map[string]any{"hooks": hooks})
 	return all, nil

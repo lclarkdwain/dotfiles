@@ -107,7 +107,7 @@ func workReport(env *Env, sub string, args []string) int {
 	change := func(w *task.Work) error { return nil }
 	switch sub {
 	case "goal":
-		say = "the owner sees it in Overdrive now. It counts once they accept it there, and you are told when they did. " + ifOpen + "\nIf nothing is left that does not depend on it: " + endTurn
+		say = "the owner sees it in Overdrive now. It counts once they accept it there, and you are told when they did.\nIf nothing is left that does not depend on it: " + endTurn
 		change = func(w *task.Work) error {
 			w.Title = cmp.Or(name, w.Title)
 			if err := w.Suggest(text, *why, now); err != nil {
@@ -622,9 +622,17 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 	case s.PID > 0 && sig.Event != "Stop" && sig.Event != "StopFailure" && (s.Status == "busy" || s.WaitingFor != ""):
 		return alone("The agent hears of it as soon as it is done with what it does now.")
 	case s.PID > 0 && (s.Kind != "background" || env.attached()[s.ID]):
+		if env.chats().Awaits(ch.ID) {
+			if how, err := env.mustWait(c, ch, anyway); how != "" || err != nil {
+				return how, err
+			}
+			if ok, err := env.callWork(ch); ok || err != nil {
+				return "The agent goes on.", err
+			}
+		}
 		return "Its chat is open in a terminal. Say there that it can go on.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 			w.Leave()
-			w.Unheard = len(w.News) > 0
+			w.Called, w.Woken, w.Unheard = false, time.Time{}, len(w.News) > 0
 			return nil
 		})
 	case s.PID > 0 && w.Helped(time.Now()):
@@ -640,6 +648,22 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 		return how, err
 	}
 	return "The agent goes on.", env.goOn(ch, func() error { return env.tellWork(c, ch, s.ID, env.newsText(ch)) })
+}
+
+// callWait is how long an agent may take to hear a call. A variable for the tests.
+var callWait = 10 * time.Second
+
+// callWork wakes an agent through what waits in its session, and is false when it did not take in its news.
+func (env *Env) callWork(ch task.Chat) (bool, error) {
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Go(time.Now()); w.Called = true; return nil }); err != nil {
+		return false, err
+	}
+	for until := time.Now().Add(callWait); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
+		if w, err := env.chats().Work(ch.ID); err != nil || !w.Called {
+			return err == nil, err
+		}
+	}
+	return false, nil
 }
 
 // tellWork says something to a work's agent at rest.
@@ -702,6 +726,7 @@ func (env *Env) workRules(c *agent.Config, ch task.Chat) (claude.Rules, error) {
 	dir := shellQuote(env.chats().Dir(ch.ID))
 	r.Work, r.Folders = true, []string{treesOf(ch.Repo)}
 	r.Signal, r.Guard = shellQuote(self)+" agent hook work "+dir, shellQuote(self)+" agent hook guard "+dir
+	r.Wait = shellQuote(self) + " agent hook wait " + dir
 	r.Allow = []any{"Bash(overdrive agent work:*)"}
 	r.Hello = "Say what you want done in " + filepath.Base(ch.Repo) + ", or just ask. Overdrive shows what happens."
 	return r, os.MkdirAll(treesOf(ch.Repo), 0o755)

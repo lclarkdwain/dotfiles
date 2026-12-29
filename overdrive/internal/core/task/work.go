@@ -48,6 +48,7 @@ type Work struct {
 	Skipped int       `json:"skipped,omitempty"`
 	Woken   time.Time `json:"woken,omitzero"`    // when Overdrive last told it to go on
 	Unheard bool      `json:"unheard,omitempty"` // it could not be told, as its chat was open in a terminal
+	Called  bool      `json:"called,omitempty"`  // what waits in its session has to wake it; see Chats.Await
 	Main    bool      `json:"main,omitempty"`    // the owner lets it change the project's main folder
 	// Waits says that Overdrive starts it later: Queued until fewer others work, Limited until the plan has room again,
 	// Helped until its helpers are done
@@ -110,6 +111,13 @@ func (w Work) Helped(now time.Time) bool {
 // fromProgram reports that Claude Code itself wrote a message, as when a helper or a command in the background is done.
 func fromProgram(said string) bool {
 	return strings.HasPrefix(said, "<task-notification") || strings.HasPrefix(said, "<agent-message")
+}
+
+// fromOverdrive reports that a message only wakes the agent. What waits in its session does that by failing, which Claude Code
+// puts into words of its own.
+func fromOverdrive(said string) bool {
+	return strings.HasPrefix(said, "/goal ") || strings.HasPrefix(said, NewsText) ||
+		strings.HasPrefix(said, "<task-notification>\n<summary>Stop hook feedback") && strings.Contains(said, NewsText)
 }
 
 // mostSaid is how many of the owner's messages are kept.
@@ -622,8 +630,7 @@ type WorkHook struct {
 	Agent   string `json:"agent_id"`
 	Kind    string `json:"agent_type"`
 	Source  string `json:"source"` // of a SessionStart
-	Again   bool   `json:"stop_hook_active"`
-	Error   string `json:"error"` // of a StopFailure
+	Error   string `json:"error"`  // of a StopFailure
 	Dialog
 }
 
@@ -636,7 +643,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 	err = s.ChangeWork(id, func(w *Work) error {
 		news := func() {
 			tell = strings.Join(w.News, "\n\n")
-			w.News, w.Unheard, w.Begun = nil, false, nil
+			w.News, w.Unheard, w.Called, w.Begun = nil, false, false, nil
 		}
 		switch h.Event {
 		case "SubagentStart":
@@ -655,9 +662,9 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 			said := strings.TrimSpace(h.Prompt)
 			w.Start = ""
 			w.Leave()
-			if !fromProgram(said) { // else its question and what it finished still stand
+			if ours := fromOverdrive(said); ours || !fromProgram(said) { // else its question and what it finished still stand
 				w.Asks, w.Finished = "", ""
-				if said != "" && !strings.HasPrefix(said, "/goal ") && !strings.HasPrefix(said, NewsText) {
+				if said != "" && !ours {
 					w.Reviews = 0
 					w.hear(said)
 				}
@@ -673,7 +680,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 			}
 			if commit != "" && commit != w.Reported {
 				w.Reported = commit
-				if !h.Again && w.Finished == "" && w.Asks == "" {
+				if w.Finished == "" && w.Asks == "" {
 					tell = "There are new commits, and the owner sees nothing of what they bring. Report with overdrive agent work: decided, done, check, now, and finished or ask when it fits. Then end your turn."
 					return nil
 				}

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"overdrive/internal/core/task"
 )
@@ -477,27 +478,89 @@ func TestWorkAwayWithItsTasks(t *testing.T) {
 	}
 }
 
+// Its agent hears of news by itself, so nothing asks the owner to write "go on".
 func TestOpenChatTexts(t *testing.T) {
 	w := newWorkBox(t)
-	open := func(what, text string) {
-		t.Helper()
-		if !strings.Contains(text, "open in a terminal") || !strings.Contains(text, `write "go on" here`) {
-			t.Errorf("%s: %s", what, text)
-		}
-	}
 	bot, err := (&Env{}).workBot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	open("instructions", bot.Role)
-	if n := strings.Count(bot.Role, `but see "When this chat is open"`); n != 2 || !strings.Contains(bot.Role, "\n## When this chat is open\n") {
-		t.Errorf("%d promises point to it", n)
+	if !strings.Contains(bot.Role, "\n## News\n") || strings.Contains(bot.Role, "When this chat is open") {
+		t.Error(bot.Role)
 	}
-	open("goal", w.says(ExitOK, "- Coupons work | a test", "goal", "--title", "Coupons"))
-	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
-	w.says(ExitOK, "Add them", "task", "--title", "Coupons")
-	w.commit(filepath.Join(w.sb, "home/company/.worktrees/api/coupons"), "coupons", "good")
-	open("review", w.says(ExitOK, "", "review"))
+	if out := w.says(ExitOK, "- Coupons work | a test", "goal", "--title", "Coupons"); strings.Contains(out, "go on") {
+		t.Error(out)
+	}
+	raw, _ := os.ReadFile(w.chats.Settings(w.id))
+	if s := string(raw); !strings.Contains(s, "agent hook wait") || !strings.Contains(s, `"asyncRewake": true`) {
+		t.Error(s)
+	}
+}
+
+// as Claude Code words it, seen in 2.1.358
+const wokenPrompt = "<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command \"Stop\": " + task.NewsText + ", which comes with this message.\n\n</system-reminder>"
+
+func TestOpenChatIsCalled(t *testing.T) {
+	w := newWorkBox(t)
+	w.inTerminal(true)
+	w.says(ExitOK, "", "ask", "Which ones?")
+	w.hook("Stop", "last_assistant_message", "x")
+	heard := make(chan string, 1)
+	go func() {
+		if code, out := w.call(map[string]any{"hook_event_name": "Stop"}, "wait", w.chats.Dir(w.id)); code != 2 || !strings.Contains(out, task.NewsText) {
+			heard <- out
+			return
+		}
+		raw, _ := json.Marshal(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "abc12345-1", "prompt": wokenPrompt})
+		_, tell, err := w.chats.RecordWork(w.id, raw, "", time.Now())
+		if err != nil {
+			tell = err.Error()
+		}
+		heard <- tell
+	}()
+	for end := time.Now().Add(5 * time.Second); !w.chats.Awaits(w.id) && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	w.calls()
+	if out := w.do(ExitOK, "work", "allow", w.id); !strings.Contains(out, "The agent goes on") {
+		t.Error(out)
+	}
+	if out := <-heard; !strings.Contains(out, "lets you change files") {
+		t.Error(out)
+	}
+	if c := w.calls(); strings.Contains(c, "stop") || strings.Contains(c, "--resume") {
+		t.Error("it was ended in its terminal: ", c)
+	}
+	k, _ := w.chats.Work(w.id)
+	if k.Asks != "" || k.Unheard || k.Called || len(k.News) > 0 || len(k.OwnWords()) != 1 {
+		t.Errorf("%+v", k)
+	}
+}
+
+// What waits is there, but Claude Code does not start a turn: the owner is told, and the news stays.
+func TestOpenChatDoesNotHearTheCall(t *testing.T) {
+	w := newWorkBox(t)
+	prev := callWait
+	callWait = 0
+	t.Cleanup(func() { callWait = prev })
+	w.inTerminal(true)
+	w.hook("Stop", "last_assistant_message", "x")
+	ended := make(chan bool, 1)
+	go func() { w.call(map[string]any{}, "wait", w.chats.Dir(w.id)); ended <- true }()
+	for end := time.Now().Add(5 * time.Second); !w.chats.Awaits(w.id) && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if out := w.do(ExitOK, "work", "allow", w.id); !strings.Contains(out, "open in a terminal") {
+		t.Error(out)
+	}
+	w.is("tell it to go on", true)
+	if err := os.WriteFile(filepath.Join(w.chats.Dir(w.id), "await"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	<-ended
+	if k, _ := w.chats.Work(w.id); k.Called || len(k.News) != 1 {
+		t.Errorf("%+v", k)
+	}
 }
 
 // inTerminal opens the chat in a terminal, or closes that.

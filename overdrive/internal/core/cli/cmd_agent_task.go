@@ -1532,6 +1532,17 @@ func agentHook(env *Env, args []string) int {
 			return ExitFailed
 		}
 		return ExitOK
+	case len(args) == 2 && args[0] == "wait" && filepath.IsAbs(args[1]):
+		called, err := env.chats().Await(env.Ctx, filepath.Base(filepath.Clean(args[1])))
+		if err != nil {
+			fmt.Fprintln(env.Stderr, "Overdrive:", err)
+			return ExitFailed
+		}
+		if called {
+			fmt.Fprintln(env.Stderr, task.NewsText+", which comes with this message. If you do not see it, run: overdrive agent work show")
+			return 2 // wakes the session
+		}
+		return ExitOK
 	case len(args) == 1 && args[0] == "next":
 		// the session whose end called this still counts as busy for a moment
 		for range 6 {
@@ -1553,5 +1564,5 @@ func agentHook(env *Env, args []string) int {
 		}
 		return ExitOK
 	}
-	return env.agentUsage("hook guard [DIR] | hook signal DIR [reviewer | helper] | hook chat DIR | hook work DIR | hook wake DIR | hook next (called by a bot's settings)")
+	return env.agentUsage("hook guard [DIR] | hook signal DIR [reviewer | helper] | hook chat DIR | hook work DIR | hook wake DIR | hook wait DIR | hook next (called by a bot's settings)")
 }
