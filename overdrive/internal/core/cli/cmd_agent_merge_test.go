@@ -147,6 +147,136 @@ func TestTaskMergeAndUndo(t *testing.T) {
 	}
 }
 
+// what main gets by each way, and that undoing, merging again and cleaning up work after every one
+func TestTaskMergeWays(t *testing.T) {
+	prev := stopWait
+	stopWait = 0
+	t.Cleanup(func() { stopWait = prev })
+	type step struct{ in, file, text, message string }
+	mine := func(file, text, message string) step { return step{"task", file, text, message} }
+	const body = "fix: b\n\nWhy it was wrong."
+	for name, c := range map[string]struct {
+		set, as string
+		moved   bool // main moved on, so its newest work is merged into the branch first
+		clash   bool // the same lines changed on both sides, which the branch solved in a merge of its own
+		steps   []step
+		want    string // main's new subjects, oldest first
+		says    string
+	}{
+		"default":           {steps: []step{mine("a", "1\n", "feat: a"), mine("b", "1\n", body)}, want: "feat: a|fix: b"},
+		"main moved":        {moved: true, steps: []step{mine("a", "1\n", "feat: a"), mine("b", "1\n", body)}, want: "feat: a|fix: b"},
+		"nothing in a file": {moved: true, steps: []step{mine("a", "1\n", "feat: a"), mine("", "", "chore: empty")}, want: "feat: a|chore: empty"},
+		"there already":     {moved: true, steps: []step{mine("later", "x\n", "feat: later"), mine("a", "1\n", "feat: a")}, want: "feat: a"},
+		"solved a clash":    {clash: true, steps: []step{mine("a", "1\n", "feat: a"), mine("README", "task\n", "feat: c")}, want: "feat: one", says: "went in as one"},
+		"one, picked":       {as: "one", moved: true, steps: []step{mine("a", "1\n", "feat: a"), mine("b", "1\n", body)}, want: "feat: one"},
+		"one, as set":       {set: "one", steps: []step{mine("a", "1\n", "feat: a"), mine("b", "1\n", body)}, want: "feat: one"},
+		"one of one":        {as: "one", moved: true, steps: []step{mine("b", "1\n", body)}, want: "fix: b"},
+		"merge, as set":     {set: "merge", steps: []step{mine("a", "1\n", "feat: a")}, want: "feat: a|Merge branch 'task/one'"},
+		"picked over set":   {set: "merge", as: "commits", steps: []step{mine("a", "1\n", "feat: a")}, want: "feat: a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newTaskBox(t)
+			b.do(ExitOK, "project", "merge", b.api, "on")
+			if c.set != "" {
+				b.do(ExitOK, "project", "merge", b.api, c.set)
+			}
+			b.old(ExitOK, "--project", b.api, "One")
+			at, remote := filepath.Join(b.sb, "home/company/.worktrees/api/one"), filepath.Join(b.sb, "remote.git")
+			commit := func(dir, file, text, message string) {
+				t.Helper()
+				if file != "" {
+					os.WriteFile(filepath.Join(dir, file), []byte(text), 0o644)
+				}
+				b.git("-C", dir, "add", "-A")
+				b.git("-C", dir, "-c", "user.name=t", "commit", "-q", "--allow-empty", "--author", "Ann <ann@example.org>", "--date", "2020-01-02T03:04:05+0800", "-m", message)
+			}
+			for _, s := range c.steps {
+				commit(at, s.file, s.text, s.message)
+			}
+			if c.moved || c.clash {
+				file, text := "later", "x\n"
+				if c.clash {
+					file, text = "README", "main\n"
+				}
+				commit(b.api, file, text, "main went on")
+				b.git("-C", b.api, "push", "-q", "origin", "main")
+			}
+			if c.clash {
+				b.git("-C", at, "merge", "-q", "-X", "ours", "--no-edit", "main")
+			}
+			b.signal("one", "PULL REQUEST: feat: one\nText.\n\nSTATUS: done")
+			before, tip := b.git("-C", b.api, "rev-parse", "main"), b.git("-C", at, "rev-parse", "HEAD")
+			merge := []string{"task", "merge", "one", "--yes"}
+			if c.as != "" {
+				merge = append(merge, "--as", c.as)
+			}
+			out := b.do(ExitOK, merge...)
+			if !strings.Contains(out, c.says) || c.says == "" && strings.Contains(out, "went in as one") {
+				t.Error(out)
+			}
+			landed := b.git("-C", b.api, "rev-parse", "main")
+			if there := b.git("-C", remote, "rev-parse", "main"); there != landed {
+				t.Error("the remote has something else")
+			}
+			got := strings.Join(strings.Split(b.git("-C", b.api, "log", "--reverse", "--topo-order", "--format=%s", before+"..main"), "\n"), "|")
+			if got != c.want {
+				t.Errorf("main got %s, want %s", got, c.want)
+			}
+			merges := b.git("-C", b.api, "rev-list", "--count", "--merges", before+"..main")
+			if (merges != "0") != strings.Contains(c.want, "Merge") {
+				t.Errorf("%s merge commits", merges)
+			}
+			if !c.clash && strings.Contains(c.want, "fix: b") {
+				if s := b.git("-C", b.api, "log", "-1", "--format=%an %aI%n%B"); s != "Ann 2020-01-02T03:04:05+08:00\n"+body {
+					t.Errorf("the last commit is not the task's own any more: %s", s)
+				}
+			}
+			if c.want == "feat: one" {
+				if s := b.git("-C", b.api, "log", "-1", "--format=%b"); !strings.HasPrefix(s, "- feat: a\n- ") {
+					t.Errorf("it does not say what is in it: %q", s)
+				}
+			}
+			// main and the task have the same files, and the worktree saw nothing of it
+			if d := b.git("-C", at, "status", "--porcelain") + b.git("-C", at, "diff", "main", "HEAD") + b.git("-C", b.api, "status", "--porcelain"); d != "" {
+				t.Error("not the same or not clean: " + d)
+			}
+			if b.state("one") != "merged" {
+				t.Error(b.state("one"))
+			}
+			if !c.moved && !c.clash && c.want == "feat: a|fix: b" && landed != tip {
+				t.Error("commits that fitted as they were got copied")
+			}
+
+			// taken out as a whole, mended and merged again
+			b.do(ExitOK, "task", "undo", "one", "--yes")
+			if d := b.git("-C", b.api, "diff", before, "main"); d != "" {
+				t.Error("undone, but not as before: " + d)
+			}
+			if n := b.git("-C", b.api, "rev-list", "--count", landed+"..main"); n != "1" {
+				t.Errorf("undone with %s commits", n)
+			}
+			if d := b.git("-C", at, "diff", landed, "HEAD"); d != "" {
+				t.Error("the work is not back on its branch: " + d)
+			}
+			commit(at, "mended", "1\n", "fix: mended")
+			b.do(ExitOK, merge...)
+			if d := b.git("-C", b.api, "diff", "--name-only", landed, "main"); d != "mended" {
+				t.Error("merged again: " + d)
+			}
+			b.do(ExitOK, "task", "finish", "one", "--clean", "--yes")
+			if _, err := os.Stat(at); err == nil || b.git("-C", b.api, "branch", "--list", "task/one") != "" {
+				t.Error("not cleaned up")
+			}
+			b.do(ExitOK, "task", "undo", "one", "--yes")
+			if d := b.git("-C", b.api, "diff", before, "main"); d != "" {
+				t.Error("undone after it was put away, but not as before: " + d)
+			}
+		})
+	}
+	b := newTaskBox(t)
+	b.do(ExitUsage, "task", "merge", "one", "--as", "rebase", "--yes")
+}
+
 // without a remote, and with the main folder on another branch
 func TestTaskMergeLocal(t *testing.T) {
 	b := newTaskBox(t)

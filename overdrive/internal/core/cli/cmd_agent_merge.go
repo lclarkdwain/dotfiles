@@ -138,6 +138,11 @@ func (env *Env) moveMain(t *task.Task, m mainBranch, commit string, landed func(
 
 // commitTree makes a commit without a checkout, signed when the project's are.
 func (env *Env) commitTree(t *task.Task, tree, message string, parents ...string) (string, error) {
+	return env.commitTreeBy(t, nil, tree, message, parents...)
+}
+
+// commitTreeBy also takes GIT_AUTHOR variables, for somebody else's commit.
+func (env *Env) commitTreeBy(t *task.Task, author []string, tree, message string, parents ...string) (string, error) {
 	args := []string{"-C", t.Repo, "commit-tree", tree, "-m", message}
 	for _, p := range parents {
 		args = append(args, "-p", p)
@@ -145,8 +150,120 @@ func (env *Env) commitTree(t *task.Task, tree, message string, parents ...string
 	if sign, _ := env.cleanGit("-C", t.Repo, "config", "--type=bool", "commit.gpgsign"); strings.TrimSpace(sign) == "true" {
 		args = append(args, "-S")
 	}
-	out, err := env.slowGit(args...)
+	out, err := slowRunner().Output(env.Ctx, "env", slices.Concat(env.cleanEnv(), author, []string{"git"}, args)...)
 	return strings.TrimSpace(out), err
+}
+
+// mergeSays is what each of agent.MergeWays does.
+var mergeSays = map[string]string{
+	"commits": "each with its own commits in a straight line",
+	"one":     "each as one commit",
+	"merge":   "each with a merge commit",
+}
+
+func mergeAs(p agent.Project) string { return cmp.Or(p.MergeAs, agent.MergeWays[0]) }
+
+// ownCommit is one of a task's commits, without what its files are.
+type ownCommit struct {
+	id, message string
+	author      []string
+}
+
+// ownCommits lists what is in head and not in onto, oldest first, without merges.
+func (env *Env) ownCommits(t *task.Task, onto, head string) ([]ownCommit, error) {
+	out, err := env.slowGit("-C", t.Repo, "log", "-z", "--reverse", "--topo-order", "--no-merges", "--no-show-signature", "--date=raw", "--format=%H%n%an%n%ae%n%ad%n%B", onto+".."+head, "--")
+	if err != nil {
+		return nil, err
+	}
+	var all []ownCommit
+	for _, one := range strings.Split(strings.Trim(out, "\x00"), "\x00") {
+		if f := strings.SplitN(one, "\n", 5); len(f) == 5 {
+			all = append(all, ownCommit{f[0], strings.TrimSpace(f[4]), []string{"GIT_AUTHOR_NAME=" + f[1], "GIT_AUTHOR_EMAIL=" + f[2], "GIT_AUTHOR_DATE=@" + f[3]}})
+		}
+	}
+	return all, nil
+}
+
+// replay copies commits one by one onto another, without a checkout. It gives "" when they do not fit there
+// one by one, or do not end with the files of head, which are what was checked.
+func (env *Env) replay(t *task.Task, commits []ownCommit, onto, head string) (string, error) {
+	git := func(args ...string) (string, error) {
+		out, err := env.slowGit(append([]string{"-C", t.Repo}, args...)...)
+		return strings.TrimSpace(out), err
+	}
+	files, err := git("rev-parse", onto+"^{tree}")
+	if err != nil {
+		return "", err
+	}
+	at := onto
+	for _, c := range commits {
+		tree, err := git("merge-tree", "--write-tree", "--no-messages", "--merge-base="+c.id+"^", at, c.id)
+		if exit := (*run.ExitError)(nil); errors.As(err, &exit) && exit.Code == 1 {
+			return "", nil // a clash, which a later commit or merge of the task solved
+		} else if err != nil {
+			return "", err
+		}
+		if tree == files {
+			// it is there already, unless it never changed a file
+			if _, err := git("diff", "--quiet", c.id+"^", c.id, "--"); err != nil {
+				continue
+			}
+		}
+		if at, err = env.commitTreeBy(t, c.author, tree, c.message, at); err != nil {
+			return "", err
+		}
+		files = tree
+	}
+	if want, err := git("rev-parse", head+"^{tree}"); err != nil || files != want || at == onto {
+		return "", err
+	}
+	return at, nil
+}
+
+// landing makes the commit that the main branch moves to, with the files of head and on top of onto.
+func (env *Env) landing(t *task.Task, how, name, onto, head string) (string, error) {
+	if how == "merge" {
+		return env.commitTree(t, head+"^{tree}", fmt.Sprintf("Merge branch '%s'\n\n%s", t.Branch, name), onto, head)
+	}
+	commits, err := env.ownCommits(t, onto, head)
+	if err != nil {
+		return "", err
+	}
+	if how == "commits" {
+		merges, err := env.slowGit("-C", t.Repo, "rev-list", "--count", "--merges", onto+".."+head, "--")
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(merges) == "0" {
+			return head, nil // they are in a straight line on top of it already
+		}
+		if at, err := env.replay(t, commits, onto, head); err != nil || at != "" {
+			return at, err
+		}
+		env.Out.Note("warning", "its commits could not be copied one by one with the same result, so they went in as one")
+	}
+	if len(commits) == 1 {
+		return env.commitTreeBy(t, commits[0].author, head+"^{tree}", commits[0].message, onto)
+	}
+	for i, c := range commits {
+		subject, _, _ := strings.Cut(c.message, "\n")
+		if i == 0 {
+			name += "\n"
+		}
+		name += "\n- " + subject
+	}
+	return env.commitTree(t, head+"^{tree}", name, onto)
+}
+
+// moveBranch puts a merged task's branch on what the main branch got for it, so git too sees it as merged.
+// Both have the same files, so the worktree stays as it is. A branch that went on is left alone.
+func (env *Env) moveBranch(t *task.Task) error {
+	ref := "refs/heads/" + t.Branch
+	if at, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", ref); t.Landed == "" || t.Tip == "" || err != nil || strings.TrimSpace(at) != t.Tip {
+		return nil
+	}
+	_, err := env.cleanGit("-C", t.Repo, "update-ref", "-m", "overdrive: merged", ref, t.Landed, t.Tip)
+	return err
 }
 
 // pushHook is the check of the project's own that a push from the task's worktree runs, "" without one.
@@ -275,11 +392,15 @@ func (env *Env) noPush(t *task.Task) []string {
 func taskMerge(env *Env, args []string) int {
 	fl := env.Flags("agent task merge")
 	anyway := fl.Bool("anyway", false, "also when a command that proves the goal of a work fails")
+	as := fl.String("as", "", "how: commits (its own, in a straight line), one (all in one commit) or merge (with a merge commit); without it, as the project is set")
 	args, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
 	}
-	return env.changeTask(args, "task merge TASK [--anyway]", func(t *task.Task) (int, error) {
+	if *as != "" && !slices.Contains(agent.MergeWays, *as) {
+		return env.agentUsage("task merge TASK [--as commits|one|merge] [--anyway]")
+	}
+	return env.changeTask(args, "task merge TASK [--as commits|one|merge] [--anyway]", func(t *task.Task) (int, error) {
 		c, err := env.agentConfig()
 		if err != nil {
 			return ExitFailed, err
@@ -291,6 +412,7 @@ func taskMerge(env *Env, args []string) int {
 		if code, err := unready(d); err != nil {
 			return code, err
 		}
+		how := cmp.Or(*as, d.MergeAs)
 		name := cmp.Or(d.PRTitle, t.Title)
 		o.Printf("%s\n\n", o.paint(cyan, name))
 		for _, l := range d.Commits {
@@ -300,7 +422,7 @@ func taskMerge(env *Env, args []string) int {
 			o.Printf("this is the desktop that is running: it changes as soon as this is merged\n")
 		}
 		if env.Global.DryRun {
-			o.Printf("would merge %s into %s\n", t.Branch, t.Base)
+			o.Printf("would merge %s into %s, %s\n", t.Branch, t.Base, strings.TrimPrefix(mergeSays[how], "each "))
 			return ExitOK, nil
 		}
 		if ok, err := env.askYes("merge", fmt.Sprintf("Merge %s into %s, here and on the remote?", t.Branch, t.Base), false); err != nil {
@@ -385,8 +507,7 @@ func taskMerge(env *Env, args []string) int {
 			return code, err
 		}
 		untested := t.Untested && !hook
-		// one commit that can be taken out again as a whole
-		commit, err := env.commitTree(t, head+"^{tree}", fmt.Sprintf("Merge branch '%s'\n\n%s", t.Branch, name), m.at, head)
+		commit, err := env.landing(t, how, name, m.at, head)
 		if err != nil {
 			return ExitFailed, err
 		}
@@ -397,13 +518,19 @@ func taskMerge(env *Env, args []string) int {
 		}
 		// from the worktree: a check before the push then runs on what is merged
 		if err := env.moveMain(t, m, commit, func() error {
-			t.Landed, t.Undone, t.Untested = commit, "", false
+			t.Landed, t.Before, t.Tip, t.Undone, t.Untested = commit, m.at, "", "", false
+			if how != "merge" {
+				t.Tip = head
+			}
 			t.End()
 			return env.tasks().Save(*t)
 		}, func(ref string) error { return env.pushWorktree(c, t, ref) }); errors.Is(err, context.Canceled) {
 			return ExitInterrupted, err
 		} else if err != nil {
 			return ExitFailed, err
+		}
+		if err := env.moveBranch(t); err != nil {
+			o.Note("warning", "the branch %s still has the commits from before the merge: %v", t.Branch, err)
 		}
 		if untested && submodules {
 			o.Note("warning", "%s had moved on, and its new work and this task's were not checked together: a check command does not run in a project with submodules", t.Base)
@@ -420,6 +547,17 @@ func taskMerge(env *Env, args []string) int {
 		}
 		return ExitOK, nil
 	})
+}
+
+// wentIn names what the main branch got for a merged task.
+func (env *Env) wentIn(t *task.Task) string {
+	if t.Tip == "" {
+		return "the merge " + t.Landed
+	}
+	if n, err := env.cleanGit("-C", t.Repo, "rev-list", "--count", t.Onto()+".."+t.Landed, "--"); err == nil && strings.TrimSpace(n) == "1" {
+		return "commit " + t.Landed
+	}
+	return "the commits " + t.Before + ".." + t.Landed
 }
 
 // taskUndo takes a merged task out of the main branch with a commit that reverses it. An open task
@@ -458,7 +596,7 @@ func taskUndo(env *Env, args []string) int {
 		if _, err := env.cleanGit("-C", t.Repo, "merge-base", "--is-ancestor", t.Landed, m.at); err != nil {
 			return ExitRefused, fmt.Errorf("its merge is not in %s any more", t.Base)
 		}
-		tree, err := env.cleanGit("-C", t.Repo, "merge-tree", "--write-tree", "--name-only", "--no-messages", "--merge-base="+t.Landed, m.at, t.Landed+"^1")
+		tree, err := env.cleanGit("-C", t.Repo, "merge-tree", "--write-tree", "--name-only", "--no-messages", "--merge-base="+t.Landed, m.at, t.Onto())
 		if err != nil {
 			files := strings.Fields(tree)
 			if len(files) < 2 {
@@ -470,14 +608,14 @@ func taskUndo(env *Env, args []string) int {
 			return ExitRefused, fmt.Errorf("its work is not in %s any more", t.Base)
 		}
 		name := cmp.Or(d.PRTitle, t.Title)
-		commit, err := env.commitTree(t, strings.TrimSpace(tree), fmt.Sprintf("revert: %s\n\nThis reverses the merge %s.", name, t.Landed), m.at)
+		commit, err := env.commitTree(t, strings.TrimSpace(tree), fmt.Sprintf("revert: %s\n\nThis reverses %s.", name, env.wentIn(t)), m.at)
 		if err != nil {
 			return ExitFailed, err
 		}
 		env.event("push", "Pushing %s", t.Base)
 		// a check before the push would look at the main folder, which still has the work
 		if err := env.moveMain(t, m, commit, func() error {
-			t.Landed, t.Undone = "", commit
+			t.Landed, t.Before, t.Tip, t.Undone = "", "", "", commit
 			if t.Closed == "" {
 				t.Ended = nil
 			}

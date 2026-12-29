@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -34,7 +35,11 @@ func (env *Env) viewReview(t task.Task, sessions []claude.Session) *reviewView {
 	r := &reviewView{State: t.ReviewNow(sig, ok, sessions), Commit: t.Review.Commit, Since: sig.Time, Message: sig.Message,
 		Findings: append([]task.Finding{}, sig.Findings...), Clean: sig.Clean, Unchecked: append([]string{}, sig.Unchecked...), Sent: t.Review.Sent != ""}
 	if at, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
-		r.Stale = strings.TrimSpace(at) != t.Review.Commit
+		at = strings.TrimSpace(at)
+		if at == t.Landed {
+			at = cmp.Or(t.Tip, at)
+		}
+		r.Stale = at != t.Review.Commit
 	}
 	r.Stale = r.Stale || t.Review.Changes != len(t.Changes)
 	return r

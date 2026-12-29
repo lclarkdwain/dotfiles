@@ -79,9 +79,15 @@ type Project struct {
 	Check string `toml:"check,omitempty" json:"check,omitempty"`
 	// Merge lets a task go into the main branch without a pull request.
 	Merge bool `toml:"merge,omitempty" json:"merge,omitempty"`
+	// MergeAs is how it goes there when the owner does not say, one of MergeWays; "" is the first.
+	MergeAs string `toml:"merge_as,omitempty" json:"merge_as"`
 	// Quiet leaves it to the owner when an agent works on what came from GitHub.
 	Quiet bool `toml:"quiet,omitempty" json:"quiet,omitempty"`
 }
+
+// MergeWays are how a task can go into the main branch: its commits one after another, all of it in
+// one commit, or with a merge commit.
+var MergeWays = []string{"commits", "one", "merge"}
 
 var (
 	nameRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
@@ -194,6 +200,9 @@ func (c *Config) Validate(home string) error {
 			if _, err := path.Match(d, d); err != nil || strings.Trim(d, "/*.") == "" || strings.HasPrefix(d, "/") || strings.Contains(d, "..") {
 				bad("project %s: %q cannot be disposable: give a name such as node_modules, or a path in the project", p.Path, d)
 			}
+		}
+		if p.MergeAs != "" && !slices.Contains(MergeWays, p.MergeAs) {
+			bad("project %s: merge_as %q must be one of %s", p.Path, p.MergeAs, strings.Join(MergeWays, ", "))
 		}
 		if p.Account != "" {
 			known("project "+p.Path, p.Account)
