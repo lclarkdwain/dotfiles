@@ -120,6 +120,9 @@ func (env *Env) known(t task.Task, d taskDetail) string {
 	}
 	if d.Merging != "" {
 		fmt.Fprintf(&b, "\nWhat the owner has to do after merging, says the builder: %s\n", d.Merging)
+		if d.Doubt != "" {
+			fmt.Fprintf(&b, "Nobody checked that since: %s\n", stepsWhy[d.Doubt])
+		}
 	}
 	if r := d.Review; r != nil {
 		fmt.Fprintf(&b, "\nThe last review looked at commit %s", short(r.Commit))

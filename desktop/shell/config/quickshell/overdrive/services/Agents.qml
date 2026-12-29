@@ -49,7 +49,7 @@ Singleton {
     // a work, and under it the task that is not finished and the one that is open here: its page lists the others
     function workPages(all: var, c: var): var {
         const own = (c.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work && ("task:" + t.id === page || !t.closed && !Tasks.merged(t)));
-        return [...all, workPage(c), ...own.map(t => Object.assign(taskPage(t), { under: true }))];
+        return [...all, workPage(c), ...own.map(t => Object.assign(taskPage(t), { under: true, status: "TASK · " + (Tasks.merged(t) && t.state === "merged" ? "MERGED" : Tasks.say(t)) }))];
     }
     function chatPage(c: var): var {
         if (c.report)

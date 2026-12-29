@@ -326,3 +326,72 @@ func TestChatTakesTaskAndWaits(t *testing.T) {
 		t.Errorf("%q", k.News)
 	}
 }
+
+// What a builder wrote of the time after merging can be wrong once the chat went on, and following it does harm.
+func TestTakenStepsAreDoubted(t *testing.T) {
+	h := takeBox(t)
+	w := h.w
+	w.edit("one", func(t *task.Task) { t.Session = "abc12345" })
+	w.signal("one", "Nothing is pushed yet.\n\nAFTER MERGING: Seed prod\nSTATUS: done")
+	w.edit("one", func(t *task.Task) { t.Session = "bbb00001" })
+	if v := w.taskBox.view("one"); v.Merging != "Seed prod" || v.Doubt != "" {
+		t.Fatalf("an old task changed: %+v", v)
+	}
+	w.rest("idle")
+	w.calls()
+	w.do(ExitOK, "chat", "work", w.id)
+	if c := w.calls(); !strings.Contains(c, "> Seed prod") || !strings.Contains(c, "overdrive agent work after") {
+		t.Error("the agent is not asked to check it: ", c)
+	}
+	h.told()
+	if out := w.says(ExitRefused, "New words", "send", "--title", "One"); !strings.Contains(out, "Seed prod") {
+		t.Error(out)
+	}
+	if out := w.do(ExitOK, "task", "show", "one"); !strings.Contains(out, "ask its agent before you do that") {
+		t.Error(out)
+	}
+
+	// merged before anybody checked
+	h.rest()
+	h.state = "MERGED"
+	h.look()
+	if v := w.taskBox.view("one"); v.State != "merged" || v.Doubt != "builder" || v.Message != "" {
+		t.Errorf("%+v", v)
+	}
+	if out := h.told(); !strings.Contains(out, "Seed prod") {
+		t.Error("not asked again: ", out)
+	}
+	w.says(ExitOK, "", "after", "Wait for Kim, then seed prod")
+	if v := w.taskBox.view("one"); v.Doubt != "" || v.Merging != "Wait for Kim, then seed prod" || v.PRTitle != "One, edited there" {
+		t.Errorf("%+v", v)
+	}
+	w.says(ExitOK, "", "after", "nothing")
+	h.rest()
+	w.is("merged", false)
+}
+
+func TestStepsBeforeADescriptionChanged(t *testing.T) {
+	h := newHub(t)
+	w := h.w
+	h.look()
+	w.says(ExitOK, "", "after", "Seed prod")
+	h.look()
+	if v := h.task(); v.Doubt != "" {
+		t.Errorf("%+v", v)
+	}
+	h.body = "They work. Wait for Kim before the seed."
+	h.look()
+	if v := h.task(); v.Doubt != "edited" || v.PRText != h.body {
+		t.Errorf("%q %q", v.Doubt, v.PRText)
+	}
+	if c := w.calls(); strings.Contains(c, "--resume") {
+		t.Error("woken for that alone: ", c)
+	}
+	if out := h.told(); !strings.Contains(out, "Somebody changed the description") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "They work. Wait.", "send", "--title", "Add coupons", "--after", "Wait for Kim, then seed prod")
+	if v := h.task(); v.Doubt != "" || v.PRText != "They work. Wait." || v.Merging != "Wait for Kim, then seed prod" {
+		t.Errorf("%+v", v)
+	}
+}

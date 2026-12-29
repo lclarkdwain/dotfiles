@@ -56,17 +56,25 @@ func (env *Env) lookPR(t *task.Task) (g task.GitHub, news bool, err error) {
 	}
 	g.Based, g.Told, g.Ask = old.Based, old.Told, old.Ask
 	sig, _ := env.tasks().Signal(t.ID)
-	note, adopt := "", old.Read.IsZero() || sig.Title == ""
+	note, doubt, adopt := "", false, old.Read.IsZero() || sig.Title == ""
 	if !there.Same(g.Based) {
 		if adopt || sig.Proposal.Same(g.Based) || sig.Proposal.Same(there) {
 			g.Based, adopt = there, true
+			if doubt = !sig.Proposal.Same(there) && !nothingLeft.MatchString(sig.Merging); doubt {
+				note = "Somebody changed the description of your pull request on GitHub. Check whether what the owner has to do after merging is still right, and write it again: overdrive agent work after \"...\". It says now:\n> " + strings.ReplaceAll(sig.Merging, "\n", "\n> ")
+			}
 		} else if !there.Same(g.Told) {
-			g.Told, news = there, true
+			g.Told, news, doubt = there, true, !nothingLeft.MatchString(sig.Merging)
 			note = "Somebody changed the description of your pull request on GitHub after you wrote your new one. Take their change into yours and write it again with overdrive agent work send. It is now:\n> " + strings.ReplaceAll(g.Title+"\n\n"+g.Text, "\n", "\n> ")
 		}
 	}
 	if adopt && !sig.Proposal.Same(there) {
 		if err := env.tasks().Propose(t.ID, there, sig.Merging); err != nil {
+			return g, false, err
+		}
+	}
+	if doubt {
+		if err := env.tasks().DoubtSteps(t.ID); err != nil {
 			return g, false, err
 		}
 	}
@@ -104,7 +112,7 @@ func (env *Env) prState(t *task.Task, state string) error {
 		t.End()
 	}
 	if t.Work && state != "open" {
-		env.workNews(t, "Your pull request was "+state+": "+t.URL)
+		env.workNews(t, "Your pull request was "+state+": "+t.URL+env.checkSteps(*t))
 	}
 	return env.tasks().Save(*t)
 }

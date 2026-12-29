@@ -260,6 +260,9 @@ func (env *Env) takeable(t task.Task, own string, sessions []claude.Session) err
 // takenOver tells the agent of the task that comes along.
 func (env *Env) takenOver(t *task.Task) string {
 	s := "This chat started a task, which another agent, the builder, worked on. It is yours now. Look at its git log and git status before you go on.\n" + placeOf(t)
+	was := *t
+	was.Work = true
+	s += env.checkSteps(was)
 	if out, err := env.cleanGit("-C", t.Worktree, "--no-optional-locks", "status", "--porcelain"); err == nil && strings.TrimSpace(out) != "" {
 		s += "\nThere are changes in it that are not committed. Find out what they are before you change or commit them."
 	}

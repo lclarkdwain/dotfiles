@@ -140,7 +140,7 @@ Page {
         case "reviewed":
             return { head: "THE REVIEW IS THERE", text: chat?.open ? "The agent has not read it yet. Tell it in its chat to go on." : "The agent has not read it yet. Open its chat and tell it to go on." };
         case "merged":
-            return { head: "MERGED INTO " + (t?.base ?? "").toUpperCase(), calm: !chat.needs_you, text: (chat.needs_you ? "What you still have to do: " : "") + (/^\W*(nothing\W*)?$/i.test(t?.after_merging ?? "") ? "" : Tasks.plain(t.after_merging) + "\n") + "Say in its chat what is next, or leave it." };
+            return { head: "MERGED INTO " + (t?.base ?? "").toUpperCase(), calm: !chat.needs_you, text: (Tasks.doubt(t) ? "Ask the agent before you do this. " + Tasks.doubt(t) + ", so it may be out of date:\n" : chat.needs_you ? "What you still have to do: " : "") + (/^\W*(nothing\W*)?$/i.test(t?.after_merging ?? "") ? "" : Tasks.plain(t.after_merging) + "\n") + "Say in its chat what is next, or leave it." };
         case "pull request":
             return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: hub?.asked?.length ? "It waits for a review by " + hub.asked.join(" and ") + "." : hub?.ci === "running" ? "Its checks are running." : hub?.ci === "cut off" ? "A check was cut off, which says nothing about the code. You can run it again on GitHub." : "It waits for others.", calm: true };
         case "ready to send":
