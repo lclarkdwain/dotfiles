@@ -89,8 +89,24 @@ func (env *Env) runOn(e projectEnv, t *task.Task, head, command string) (out str
 	if errors.Is(failed, exec.ErrWaitDelay) {
 		failed = nil // it passed, and a program it started is still running
 	}
-	if now, left, err := env.stands(t, "no"); err != nil || now != head || left != "" {
-		changed = fmt.Errorf("files or commits changed while this ran: %s", command)
+	now, left, err := env.stands(t, "all")
+	var known, fresh []string
+	for _, l := range strings.Split(strings.TrimRight(left, "\n"), "\n") {
+		if name, ok := strings.CutPrefix(l, "?? "); ok {
+			fresh = append(fresh, name)
+		} else if len(l) > 3 {
+			known = append(known, l[3:])
+		}
+	}
+	switch {
+	case err != nil:
+		changed = err
+	case now != head:
+		changed = fmt.Errorf("there is another commit since this started: %s", command)
+	case len(known) > 0:
+		changed = fmt.Errorf("files changed while this ran, by somebody at work or by the command itself: %s: %s", command, lastLines(strings.Join(known, "\n"), 5))
+	case len(fresh) > 0:
+		env.Out.Note("warning", "there are new files since this ran: %s: %s. If the command made them, delete them, and have git ignore them: a review and a merge need a clean folder", command, lastLines(strings.Join(fresh, "\n"), 5))
 	}
 	return out, failed, changed
 }

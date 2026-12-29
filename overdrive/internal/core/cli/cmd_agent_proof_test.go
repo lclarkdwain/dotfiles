@@ -206,9 +206,11 @@ func TestWorkReview(t *testing.T) {
 func TestReviewerGetsTheTests(t *testing.T) {
 	w, at := proofBox(t)
 	runs := filepath.Join(t.TempDir(), "runs")
-	w.do(ExitOK, "project", "check", w.api, "echo x >> "+runs+"; echo 3 broken; exit 1")
+	w.do(ExitOK, "project", "check", w.api, "echo x >> "+runs+"; touch report; echo 3 broken; exit 1")
 	w.commit(at, "coupons", "good")
-	w.says(ExitOK, "", "review")
+	if out := w.says(ExitOK, "", "review"); !strings.Contains(out, "report. If the command made them") {
+		t.Error(out)
+	}
 	c := w.calls()
 	for _, want := range []string{"- passed: grep -q good coupons", "- FAILED: echo x", "3 broken"} {
 		if !strings.Contains(c, want) {
@@ -238,7 +240,7 @@ func TestWorkWhileTheTestsRun(t *testing.T) {
 			w.commit(at, "coupons", "good")
 			w.do(ExitOK, "project", "check", w.api, meanwhile+"; exit 1")
 			w.calls()
-			if out := w.says(ExitRefused, "", "review"); !strings.Contains(out, "no review was started") {
+			if out := w.says(ExitRefused, "", "review"); !strings.Contains(out, "no review was started") || !strings.Contains(out, map[string]string{"edits": "by the command itself: ", "commits": "another commit"}[name]) {
 				t.Error(out)
 			}
 			if c := w.calls(); strings.Contains(c, "reviewer") {
