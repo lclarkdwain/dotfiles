@@ -72,6 +72,29 @@ func (env *Env) saveProof(chat string, was task.Item, p task.Proof) error {
 	})
 }
 
+// stands is the commit a task's worktree is at, and what is not committed there. untracked is as git status takes it.
+func (env *Env) stands(t *task.Task, untracked string) (head, left string, err error) {
+	if head, err = env.slowGit("-C", t.Worktree, "rev-parse", "HEAD"); err != nil {
+		return "", "", err
+	}
+	left, err = env.slowGit("-C", t.Worktree, "status", "--porcelain", "--untracked-files="+untracked)
+	return strings.TrimSpace(head), left, err
+}
+
+// runOn runs a command in the task's worktree, which is at head, and moves nothing there. changed says that somebody
+// worked there meanwhile, so that failed does not count.
+func (env *Env) runOn(e projectEnv, t *task.Task, head, command string) (out string, failed, changed error) {
+	argv := slices.Concat([]string{"-C", t.Worktree}, env.cleanEnv(), env.noPush(t), []string{"sh", "-c", "exec 2>&1\n" + command})
+	out, failed = e.output(env.Ctx, argv...)
+	if errors.Is(failed, exec.ErrWaitDelay) {
+		failed = nil // it passed, and a program it started is still running
+	}
+	if now, left, err := env.stands(t, "no"); err != nil || now != head || left != "" {
+		changed = fmt.Errorf("files or commits changed while this ran: %s", command)
+	}
+	return out, failed, changed
+}
+
 // workCheck runs the goal's commands for its agent, on what is committed. n is one item's number, 0 for all.
 func (env *Env) workCheck(ch task.Chat, n int) int {
 	found := env.workTaskOf(ch.ID)
@@ -99,15 +122,7 @@ func (env *Env) workCheck(ch task.Chat, n int) int {
 	if len(items) == 0 {
 		return env.taskFail(ExitFailed, errors.New("no such point of the agreed goal has a command"))
 	}
-	state := func(untracked string) (string, string, error) {
-		head, err := env.slowGit("-C", t.Worktree, "rev-parse", "HEAD")
-		if err != nil {
-			return "", "", err
-		}
-		left, err := env.slowGit("-C", t.Worktree, "status", "--porcelain", "--untracked-files="+untracked)
-		return strings.TrimSpace(head), left, err
-	}
-	head, left, err := state("all")
+	head, left, err := env.stands(&t, "all")
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
@@ -124,16 +139,12 @@ func (env *Env) workCheck(ch task.Chat, n int) int {
 	env.warnEnv(e, "the commands")
 	failed := false
 	for _, i := range items {
-		argv := slices.Concat([]string{"-C", t.Worktree}, env.cleanEnv(), env.noPush(&t), []string{"sh", "-c", "exec 2>&1\n" + i.Run})
-		out, err := e.output(env.Ctx, argv...)
-		if errors.Is(err, exec.ErrWaitDelay) {
-			err = nil // it passed, and a program it started is still running
-		}
+		out, err, changed := env.runOn(e, &t, head, i.Run)
 		if env.Ctx.Err() != nil {
 			return env.taskFail(ExitInterrupted, env.Ctx.Err())
 		}
-		if now, left, serr := state("no"); serr != nil || now != head || left != "" {
-			return env.taskFail(ExitFailed, fmt.Errorf("files or commits changed while point %d was checked, so it does not count: %s", i.ID, i.Run))
+		if changed != nil {
+			return env.taskFail(ExitFailed, fmt.Errorf("point %d does not count: %w", i.ID, changed))
 		}
 		p := task.Proof{Commit: head, Time: time.Now(), OK: err == nil, Text: lastLines(out, 5)}
 		if serr := env.saveProof(ch.ID, i, p); serr != nil {

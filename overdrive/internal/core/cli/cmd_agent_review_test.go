@@ -239,7 +239,7 @@ func TestTaskForgetsReviewers(t *testing.T) {
 }
 
 func TestLookedAt(t *testing.T) {
-	must, minor := task.Finding{Must: true}, task.Finding{}
+	must, minor, ran := task.Finding{Must: true}, task.Finding{}, &task.Tests{State: "passed"}
 	for _, c := range []struct {
 		r    *reviewView
 		want string
@@ -249,10 +249,12 @@ func TestLookedAt(t *testing.T) {
 		{&reviewView{}, "stopped before it was done", false},
 		{&reviewView{Ended: true, Stale: true, Clean: true}, "an earlier version", false},
 		{&reviewView{Ended: true, Findings: []task.Finding{must, minor}}, "1 thing must be fixed", false},
-		{&reviewView{Ended: true, Findings: []task.Finding{minor}}, "only minor things: 1", true},
-		{&reviewView{Ended: true, Clean: true, Unchecked: []string{"x", "y"}}, "found nothing. It could not check 2 things", true},
+		{&reviewView{Ended: true, Findings: []task.Finding{minor}, Tests: ran}, "only minor things: 1", true},
+		{&reviewView{Ended: true, Clean: true, Tests: ran, Unchecked: []string{"x", "y"}}, "found nothing. It could not check 2 things", true},
 		{&reviewView{Ended: true, Clean: true, Tests: &task.Tests{State: "not run"}}, "found nothing. But no tests ran", false},
 		{&reviewView{Ended: true, Clean: true, Tests: &task.Tests{State: "not needed"}}, "found nothing", true},
+		{&reviewView{Ended: true, Clean: true, Tests: &task.Tests{State: "failed"}}, "But tests failed", false},
+		{&reviewView{Ended: true, Clean: true}, "does not say whether tests ran", false},
 		{&reviewView{Ended: true}, "gave no list", false},
 	} {
 		if got := lookedAt(c.r); !strings.Contains(got.Text, c.want) || got.Fine != c.fine {

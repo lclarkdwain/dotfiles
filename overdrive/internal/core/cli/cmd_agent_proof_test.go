@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"overdrive/internal/core/task"
 )
 
 func (w *workBox) vouch(n int, want string) {
@@ -204,7 +206,7 @@ func TestWorkReview(t *testing.T) {
 func TestReviewerGetsTheTests(t *testing.T) {
 	w, at := proofBox(t)
 	runs := filepath.Join(t.TempDir(), "runs")
-	w.do(ExitOK, "project", "check", w.api, "echo x >> "+runs+"; touch left; echo 3 broken; exit 1")
+	w.do(ExitOK, "project", "check", w.api, "echo x >> "+runs+"; echo 3 broken; exit 1")
 	w.commit(at, "coupons", "good")
 	w.says(ExitOK, "", "review")
 	c := w.calls()
@@ -217,9 +219,6 @@ func TestReviewerGetsTheTests(t *testing.T) {
 	if n, _ := os.ReadFile(runs); string(n) != "x\n" {
 		t.Errorf("ran %q", n)
 	}
-	if out := w.git("-C", at, "status", "--porcelain"); out != "" {
-		t.Error("the check left something behind: ", out)
-	}
 
 	w.hook("Stop", "last_assistant_message", "x")
 	w.reviewer("Stop", "NOT TESTED: looks right.\n\nFINDING: none\nTESTS: not run | they need a server\nSTATUS: done")
@@ -228,5 +227,46 @@ func TestReviewerGetsTheTests(t *testing.T) {
 	}
 	if out := w.do(ExitOK, "task", "show", "coupons"); !strings.Contains(out, "tests not run: they need a server") {
 		t.Error(out)
+	}
+}
+
+// Tests can take long. What the agent does in its folder meanwhile stays there, and nothing false is said of it.
+func TestWorkWhileTheTestsRun(t *testing.T) {
+	for name, meanwhile := range map[string]string{"edits": "echo more >> coupons", "commits": "echo more >> coupons; git commit -qam more"} {
+		t.Run(name, func(t *testing.T) {
+			w, at := proofBox(t)
+			w.commit(at, "coupons", "good")
+			w.do(ExitOK, "project", "check", w.api, meanwhile+"; exit 1")
+			w.calls()
+			if out := w.says(ExitRefused, "", "review"); !strings.Contains(out, "no review was started") {
+				t.Error(out)
+			}
+			if c := w.calls(); strings.Contains(c, "reviewer") {
+				t.Error("a reviewer was started: ", c)
+			}
+			if b, _ := os.ReadFile(filepath.Join(at, "coupons")); string(b) != "goodmore\n" {
+				t.Errorf("its work was changed: %q", b)
+			}
+			w.vouch(1, map[string]string{"edits": "proven", "commits": "proven stale"}[name])
+		})
+	}
+}
+
+// A command that failed runs again, as the cause can be elsewhere; one on the commits after a merge runs on those.
+func TestReviewRunsWhatFailedAgain(t *testing.T) {
+	w, at := proofBox(t)
+	w.commit(at, "coupons", "bad")
+	w.says(ExitFailed, "", "check", "1")
+	w.commit(at, "coupons", "good")
+	w.says(ExitOK, "", "check", "1")
+	if err := w.chats.ChangeWork(w.id, func(k *task.Work) error { k.Goal[0].Passed.OK = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	w.edit("coupons", func(t *task.Task) { t.PRState = "merged" })
+	w.hook("Stop", "last_assistant_message", "x")
+	w.calls()
+	w.do(ExitOK, "task", "review", "coupons", "--yes")
+	if c := w.calls(); !strings.Contains(c, "- passed: grep -q good coupons") {
+		t.Error(c)
 	}
 }

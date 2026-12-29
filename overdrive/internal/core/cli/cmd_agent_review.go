@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -64,8 +63,13 @@ func lookedAt(r *reviewView) looked {
 	default:
 		text, fine = text+", but gave no list. Read what it says", false
 	}
-	if r.Tests != nil && r.Tests.State == "not run" {
+	switch {
+	case r.Tests == nil:
+		text, fine = text+". It does not say whether tests ran", false
+	case r.Tests.State == "not run":
 		text, fine = text+". But no tests ran", false
+	case r.Tests.State == "failed":
+		text, fine = text+". But tests failed", false
 	}
 	if n := len(r.Unchecked); n > 0 {
 		text += ". It could not check " + count(n, "thing")
@@ -237,24 +241,24 @@ func (env *Env) startReview(c *agent.Config, t *task.Task, d taskDetail) (int, e
 	if err != nil {
 		return ExitFailed, err
 	}
-	ran, err := env.runTests(c, t, w)
+	head, _, err := env.stands(t, "no")
 	if err != nil {
-		return ExitInterrupted, err
+		return ExitFailed, err
+	}
+	ran, err := env.runTests(c, t, w, head)
+	if err != nil {
+		return ExitRefused, err
 	}
 	// an earlier one, also from just before a crash
 	if err := env.stopSessions(c, t.Account, reviewersOf(t, sessions)...); err != nil {
 		return ExitFailed, err
 	}
 
-	head, err := env.cleanGit("-C", t.Worktree, "rev-parse", "HEAD")
-	if err != nil {
-		return ExitFailed, err
-	}
 	prompt := reviewPrompt(t, d) + ran + workPrompt(w, env.planned(w))
 	if err := env.tasks().ForgetReview(t.ID); err != nil {
 		return ExitFailed, err
 	}
-	t.Review = &task.Review{Commit: strings.TrimSpace(head), Started: time.Now(), Goal: w.GoalText()}
+	t.Review = &task.Review{Commit: head, Started: time.Now(), Goal: w.GoalText()}
 	if err := env.tasks().Save(*t); err != nil {
 		return ExitFailed, err
 	}
@@ -271,11 +275,12 @@ func (env *Env) startReview(c *agent.Config, t *task.Task, d taskDetail) (int, e
 	return ExitOK, nil
 }
 
-// runTests runs the goal's commands and the project's check on the newest commit and says how they went, as some tests
-// cannot run in a reviewer's sandbox. An error means that it was interrupted.
-func (env *Env) runTests(c *agent.Config, t *task.Task, w task.Work) (string, error) {
+// runTests runs the goal's commands and the project's check on head and says how they went, as some tests cannot run in a
+// reviewer's sandbox. An error means that there is no result: it was interrupted, or somebody worked there meanwhile.
+func (env *Env) runTests(c *agent.Config, t *task.Task, w task.Work, head string) (string, error) {
 	var b strings.Builder
-	head, later, done := env.headOf(t), env.planned(w), map[string]bool{}
+	var e *projectEnv
+	later, done := env.planned(w), map[string]bool{}
 	say := func(command string, p task.Proof) {
 		if done[command] = true; p.OK {
 			fmt.Fprintf(&b, "- passed: %s\n", command)
@@ -284,14 +289,25 @@ func (env *Env) runTests(c *agent.Config, t *task.Task, w task.Work) (string, er
 		}
 	}
 	run := func(command string) (p task.Proof, err error) {
-		env.event("check", "Running %s", command)
-		err = env.checkCombined(c, t, command, head, "it does not pass", env.noPush(t)...)
-		if errors.Is(err, context.Canceled) {
-			return p, err
+		if e == nil {
+			loaded, err := env.interruptible(c, t)
+			if err != nil {
+				return p, err
+			}
+			env.warnEnv(loaded, "the commands")
+			e = &loaded
 		}
-		p = task.Proof{Commit: head, Time: time.Now(), OK: err == nil}
-		if err != nil {
-			p.Text = lastLines(strings.TrimPrefix(err.Error(), t.Base+" was not changed: "), 12)
+		env.event("check", "Running %s", command)
+		out, failed, changed := env.runOn(*e, t, head, command)
+		if env.Ctx.Err() != nil {
+			return p, env.Ctx.Err()
+		}
+		if changed != nil {
+			return p, fmt.Errorf("no review was started, as it would not be of what was tested: %w. Nothing was lost; start it again when the work is committed", changed)
+		}
+		p = task.Proof{Commit: head, Time: time.Now(), OK: failed == nil}
+		if failed != nil {
+			p.Text = lastLines(failed.Error()+"\n"+out, 12)
 		}
 		return p, nil
 	}
@@ -299,7 +315,7 @@ func (env *Env) runTests(c *agent.Config, t *task.Task, w task.Work) (string, er
 		if i.Run == "" || later[i.ID] || done[i.Run] {
 			continue
 		}
-		if i.Passed == nil || i.Passed.Commit != head {
+		if i.Passed == nil || !i.Passed.OK || i.Passed.Commit != head {
 			p, err := run(i.Run)
 			if err != nil {
 				return "", err
