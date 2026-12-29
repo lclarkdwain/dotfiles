@@ -744,3 +744,61 @@ func TestAskAgainAfterFailure(t *testing.T) {
 		}
 	}
 }
+
+// Every word of a long review reaches the agent and the reviewer, also when it does not fit in one message.
+func TestLongReviewsArriveWhole(t *testing.T) {
+	h := newHub(t)
+	w := h.w
+	long := func(what string) string {
+		return "first " + what + "\n" + strings.Repeat("because. ", 850) + "\nlast " + what
+	}
+	h.review = "CHANGES_REQUESTED"
+	h.reviews = []string{`{"state":"CHANGES_REQUESTED",` + said(60, "sam", long("one")) + `}`}
+	h.look()
+	w.calls()
+	if out := h.told(); !strings.Contains(out, "last one") || strings.Contains(out, "cut here") {
+		t.Error("one long review fits: ", len(out))
+	}
+
+	h.reviews = append(h.reviews, `{"state":"CHANGES_REQUESTED",`+said(61, "sam", long("two"))+`}`, `{"state":"APPROVED",`+said(62, "kim", long("three"))+`}`)
+	h.look()
+	out := h.told()
+	if len(out) > 10_000 || !strings.Contains(out, "Read all of it before you do anything else: overdrive agent work show --news") {
+		t.Error(len(out), out[:min(300, len(out))])
+	}
+	all := w.says(ExitOK, "", "show", "--news")
+	for _, want := range []string{"first two", "last two", "last three", "answer every one"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no %q in the news", want)
+		}
+	}
+	if out := w.says(ExitOK, "", "show", "--finding", "2"); !strings.Contains(out, "last two") || strings.Contains(out, "one\n") || !strings.Contains(out, "u61") {
+		t.Error(out)
+	}
+	w.says(ExitRefused, "", "show", "--finding", "9")
+	if out := w.says(ExitOK, "", "show"); strings.Contains(out, "last two") || !strings.Contains(out, "overdrive agent work show --finding 2") {
+		t.Error("the overview is not short: ", len(out))
+	}
+	if out := w.says(ExitFailed, "", "finished", "x"); len(out) > 1500 {
+		t.Error("what is left is not short: ", len(out))
+	}
+
+	h.rest()
+	w.calls()
+	w.do(ExitOK, "task", "review", "coupons", "--yes")
+	if c := w.calls(); !strings.Contains(c, "last one") || !strings.Contains(c, "last two") {
+		t.Error("the reviewer does not get all of it: ", len(c))
+	}
+}
+
+// A reviewer is started with one argument, which cannot be of any length.
+func TestReviewerPromptHasALimit(t *testing.T) {
+	var w task.Work
+	for i := range 40 {
+		w.Findings = append(w.Findings, task.Point{ID: i + 1, From: "sam", GitHub: &task.Remote{}, Finding: task.Finding{Text: fmt.Sprintf("number %d %s end %d", i+1, strings.Repeat("é", 4000), i+1)}})
+	}
+	p := workPrompt(w, nil)
+	if len(p) > 110_000 || strings.Contains(p, "number 10 ") || !strings.Contains(p, "number 11 ") || strings.Contains(p, "end 11\n") || !strings.Contains(p, "end 40\n") || strings.Index(p, "number 39 ") > strings.Index(p, "number 40 ") {
+		t.Error(len(p))
+	}
+}

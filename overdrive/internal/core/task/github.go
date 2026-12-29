@@ -181,9 +181,12 @@ func visible(s string) string {
 	return strings.TrimSpace(hidden.ReplaceAllString(strings.ReplaceAll(s, "\r\n", "\n"), ""))
 }
 
-func clip(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "\n… (cut here, the rest is on GitHub)"
+// mostWritten is more than GitHub takes in one comment. Only a very long thread gets there.
+const mostWritten = 100_000
+
+func clip(s string) string {
+	if r := []rune(s); len(r) > mostWritten {
+		return string(r[:mostWritten]) + "\n… (cut here, the rest is on GitHub)"
 	}
 	return s
 }
@@ -483,7 +486,7 @@ func (w *Work) TakeGitHub(url string, g GitHub, talk Discussion, known bool, now
 				}
 				all = append(all, c.Text)
 			}
-			put(last.Who, Finding{!other && objects(last.Who), t.Where, clip(strings.Join(all, "\n\n"), 4000)},
+			put(last.Who, Finding{!other && objects(last.Who), t.Where, clip(strings.Join(all, "\n\n"))},
 				Remote{Key: key, Bot: last.Bot, URL: last.URL, Under: t.Comments[0].ID, Last: last.ID}, other)
 		}
 	}
@@ -500,14 +503,14 @@ func (w *Work) TakeGitHub(url string, g GitHub, talk Discussion, known bool, now
 			continue
 		}
 		if state == "APPROVED" && !r.Other {
-			notes = append(notes, r.Who+" approved the pull request and wrote:\n> "+strings.ReplaceAll(clip(r.Text, 2000), "\n", "\n> "))
+			notes = append(notes, r.Who+" approved the pull request and wrote:\n> "+strings.ReplaceAll(clip(r.Text), "\n", "\n> "))
 			continue
 		}
-		put(r.Who, Finding{state == "CHANGES_REQUESTED" && !r.Other, "", clip(r.Text, 4000)}, Remote{Key: key, Bot: r.Bot, URL: r.URL}, r.Other)
+		put(r.Who, Finding{state == "CHANGES_REQUESTED" && !r.Other, "", clip(r.Text)}, Remote{Key: key, Bot: r.Bot, URL: r.URL}, r.Other)
 	}
 	for _, c := range talk.Comments {
 		if key := fmt.Sprintf("comment:%d", c.ID); !c.Me && !c.Bot && c.Text != "" && !heard(key) {
-			put(c.Who, Finding{false, "", clip(c.Text, 4000)}, Remote{Key: key, URL: c.URL}, c.Other)
+			put(c.Who, Finding{false, "", clip(c.Text)}, Remote{Key: key, URL: c.URL}, c.Other)
 		}
 	}
 	// a send that was cut off right after its comment was posted

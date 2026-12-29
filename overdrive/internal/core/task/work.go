@@ -277,10 +277,18 @@ func (w Work) Left(head string, later map[int]bool) (left []string) {
 	}
 	for _, p := range w.Findings {
 		if p.Open() {
-			left = append(left, fmt.Sprintf("finding %d has no answer: %s", p.ID, p.Text))
+			left = append(left, fmt.Sprintf("finding %d has no answer: %s", p.ID, p.Short(200)))
 		}
 	}
 	return left
+}
+
+// Short is the start of a finding, with how its agent reads all of it.
+func (p Point) Short(most int) string {
+	if r := []rune(p.Text); len(r) > most {
+		return string(r[:most]) + fmt.Sprintf("… (cut here; all of it: overdrive agent work show --finding %d)", p.ID)
+	}
+	return p.Text
 }
 
 // Open is how many findings have no answer.
@@ -393,6 +401,33 @@ type Helper struct {
 	ID    string    `json:"id"`
 	Kind  string    `json:"kind"`
 	Since time.Time `json:"since"`
+}
+
+func (s Chats) news(id string) string { return filepath.Join(s.Dir(id), "news.txt") }
+
+// mostTold is what one message of a hook can have: Claude Code passes on 10,000 characters, or the first 2,000 of more.
+const mostTold = 9000
+
+// Fit cuts what an agent is told to what gets through, and keeps all of it for LongNews.
+func (s Chats) Fit(id, tell string) (string, error) {
+	r := []rune(tell)
+	if len(r) <= mostTold {
+		return tell, nil
+	}
+	const all = "overdrive agent work show --news"
+	if err := fsops.WriteFile(s.news(id), []byte(tell), 0o600); err != nil {
+		return "", err
+	}
+	return "This is too long for one message and is cut below. Read all of it before you do anything else: " + all + "\n\n" + string(r[:mostTold-500]) + "\n… (cut here; all of it: " + all + ")", nil
+}
+
+// LongNews is the last message that Fit had to cut.
+func (s Chats) LongNews(id string) (string, error) {
+	b, err := os.ReadFile(s.news(id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", errors.New("no message was too long for this chat")
+	}
+	return string(b), err
 }
 
 func (s Chats) work(id string) string { return filepath.Join(s.Dir(id), "work.json") }
@@ -605,7 +640,9 @@ func (w Work) Text() string {
 	}
 	for _, p := range w.Findings {
 		if p.Open() {
-			fmt.Fprintf(&b, "Finding %d has no answer yet: %s\n\n", p.ID, p.Finding)
+			f := p.Finding
+			f.Text = p.Short(1000)
+			fmt.Fprintf(&b, "Finding %d has no answer yet: %s\n\n", p.ID, f)
 		}
 	}
 	for _, o := range w.Wants {

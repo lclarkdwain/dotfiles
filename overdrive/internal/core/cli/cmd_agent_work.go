@@ -54,7 +54,7 @@ func workReport(env *Env, sub string, args []string) int {
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] <<'EOF' (what should be different, and why)",
 		"now": "TEXT", "decided": "TEXT [--why WHY]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
-		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "", "role": "", "title": "NAME",
+		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "title": "NAME",
 		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] | --drop NUMBER",
 		"separate": "--title NAME <<'EOF' (what should be different, what was decided and why)",
 	}[sub]
@@ -80,6 +80,11 @@ func workReport(env *Env, sub string, args []string) int {
 		drop = fl.Int("drop", 0, "take this line off again")
 	case "answer":
 		reply = fl.String("reply", "", "what to answer on GitHub, or none")
+	}
+	finding, news := new(int), new(bool)
+	if sub == "show" {
+		finding = fl.Int("finding", 0, "only this finding, with every word")
+		news = fl.Bool("news", false, "the last news that was too long for one message, all of it")
 	}
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
@@ -248,6 +253,26 @@ func workReport(env *Env, sub string, args []string) int {
 		w, err := chats.Work(ch.ID)
 		if err != nil {
 			return env.taskFail(ExitFailed, err)
+		}
+		if *finding != 0 {
+			i := slices.IndexFunc(w.Findings, func(p task.Point) bool { return p.ID == *finding && !p.Held })
+			if i < 0 {
+				return env.taskFail(ExitRefused, fmt.Errorf("there is no finding %d for you", *finding))
+			}
+			p := w.Findings[i]
+			env.Out.Printf("Finding %d, by %s: %s\n", p.ID, p.From, p.Finding)
+			if p.GitHub != nil {
+				env.Out.Printf("%s\n", p.GitHub.URL)
+			}
+			return env.Out.Finish(ExitOK, p)
+		}
+		if *news {
+			all, err := chats.LongNews(ch.ID)
+			if err != nil {
+				return env.taskFail(ExitRefused, err)
+			}
+			env.Out.Printf("%s\n", all)
+			return env.Out.Finish(ExitOK, nil)
 		}
 		text := strings.Join(append([]string{cmp.Or(w.Text(), "nothing is agreed or noted yet"), env.workPlace(ch.ID)}, w.News...), "\n\n")
 		env.Out.Printf("%s\n", strings.TrimSpace(text))
@@ -914,6 +939,9 @@ func (env *Env) workHook(dir string, in []byte) error {
 	}
 	if tell == "" {
 		return nil
+	}
+	if tell, err = env.chats().Fit(id, tell); err != nil {
+		return err
 	}
 	var out any = map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": h.Event, "additionalContext": tell}}
 	if h.Event == "Stop" {
