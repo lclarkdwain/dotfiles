@@ -407,8 +407,24 @@ func TestWorkCleanedUpAtOnce(t *testing.T) {
 	w := newWorkBox(t)
 	w.do(ExitOK, "project", "merge", w.api, "on")
 	w.mergedTask("One", "one", "Restart the shop")
+	size := func() string {
+		_, out, _ := runCLI(t, "--root", w.sb, "agent", "task", "sizes", "one", "gone")
+		return out
+	}
+	was := size()
+	if !strings.Contains(was, "one  1 file, +1 -0") {
+		t.Error(was)
+	}
 	w.do(ExitOK, "task", "finish", "one", "--clean", "--yes")
 	w.is("your turn", false)
+	// its branch is gone, and what it changed can still be told
+	if now := size(); now != was {
+		t.Error(now)
+	}
+	_, out, _ := runCLI(t, "--root", w.sb, "--json", "agent", "task", "show", "one")
+	if !strings.Contains(strings.ReplaceAll(out, " ", ""), `"path":"one"`) {
+		t.Error(out)
+	}
 }
 
 // A task that is over keeps its own time, and does not speak with the words of the next one.

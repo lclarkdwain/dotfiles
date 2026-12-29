@@ -174,6 +174,35 @@ Singleton {
         }
     }
 
+    // ---- how much tasks changed, by id: { files, added, removed }
+    property var sizes: ({})
+    function measure(ids: var): void {
+        if (sizeP.running) {
+            sizeP.next = ids;
+            return;
+        }
+        if (ids.length === 0)
+            return;
+        sizeP.command = ["overdrive", "--json", "agent", "task", "sizes", ...ids];
+        sizeP.running = true;
+    }
+    Process {
+        id: sizeP
+        property var next: []
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const env = Agents.parse(text);
+                if (env?.exit === 0)
+                    root.sizes = Object.assign({}, root.sizes, env.data);
+            }
+        }
+        onRunningChanged: if (!running && next.length) {
+            const ids = next;
+            next = [];
+            Qt.callLater(() => root.measure(ids));
+        }
+    }
+
     // ---- changes. What runs per task
     property var busy: ({})
     // how the last one ended: { text, bad }

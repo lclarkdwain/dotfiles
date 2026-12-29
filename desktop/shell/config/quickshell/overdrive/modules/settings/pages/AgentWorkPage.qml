@@ -1,4 +1,4 @@
-// One piece of work: what is next, the goal, what its agent does and decided, and the code (ADR 0027)
+// One piece of work: what is next, the goal, what its agent does and decided, and its tasks (ADR 0027)
 import QtQuick
 import qs.components
 import qs.services
@@ -107,8 +107,17 @@ Page {
     function many(n, what) {
         return n + " " + what + (n === 1 ? "" : "S");
     }
-    function sum(key) {
-        return files.reduce((n, f) => n + Math.max(0, f[key]), 0);
+    // the task at hand is read again and again, the others when something about them changes
+    readonly property string others: tasks.filter(t => t.id !== task?.id).map(t => t.id + " " + t.state).join("\n")
+    onOthersChanged: Tasks.measure(others.split("\n").map(l => l.split(" ")[0]).filter(id => id))
+    // what a task changed
+    function changed(t) {
+        const now = t.id === task?.id && detail !== null, sum = key => files.reduce((n, f) => n + Math.max(0, f[key]), 0);
+        const size = now ? { files: files.length, added: sum("added"), removed: sum("removed") } : Tasks.sizes[t.id];
+        return [
+            size?.files ? many(size.files, "FILE") + "   +" + size.added + "  −" + size.removed : now && !loose.length && !Tasks.merged(t) ? "NOTHING CHANGED YET" : "",
+            now && loose.length ? many(loose.length, "FILE") + " NOT COMMITTED YET" : ""
+        ].filter(s => s).join("   ·   ");
     }
     // the first paragraph, for the band
     function start(text) {
@@ -479,7 +488,7 @@ Page {
                     Go { visible: root.cleanUp !== "" && root.busy === ""; text: root.cleanUp; onClicked: root.askClean() }
                     Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: String(root.tasks.length) }
                 }
-                Repeater { model: jobs.all ? root.tasks : root.tasks.slice(0, 5); TaskRow {} }
+                Repeater { model: jobs.all ? root.tasks : root.tasks.slice(0, 5); TaskRow { note: root.changed(modelData) } }
                 Go { visible: root.tasks.length > 5; text: jobs.all ? "SHOW FEWER" : "AND " + (root.tasks.length - 5) + " MORE"; onClicked: jobs.all = !jobs.all }
             }
             SettingsSection {
@@ -646,19 +655,6 @@ Page {
                 Fact { visible: root.unsent.length > 0; name: "ONLY HERE"; text: root.unsent.join(", "); warns: true }
                 Txt { visible: (root.report.skipped ?? 0) > 0; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.report.skipped === 1 ? "One earlier comment counts as answered, as you wrote after it" : root.report.skipped + " earlier comments count as answered, as you wrote after them" }
                 Txt { role: "caption"; text: root.hub ? "LAST LOOK: " + Agents.ago(root.hub.read) : "" }
-            }
-            SettingsSection {
-                visible: root.task !== null
-                title: "CODE"
-                spacing: Tokens.s2
-                headerRight: Go {
-                    visible: root.files.length > 0
-                    text: "VIEW"
-                    onClicked: Jobs.openApart("the changes", [...Config.agentTerminal, "git", "-C", root.task.repo, "-c", "core.pager=less -R", "diff", root.detail.since_commit || root.task.from, "refs/heads/" + root.task.branch])
-                }
-                Txt { width: parent.width; text: root.files.length ? root.many(root.files.length, "file").toLowerCase() + "   +" + root.sum("added") + "  −" + root.sum("removed") : "Nothing is committed yet" }
-                Txt { visible: root.loose.length > 0; width: parent.width; wrapMode: Text.Wrap; color: root.working ? Theme.muted : Theme.warn; text: root.many(root.loose.length, "file").toLowerCase() + " not committed yet" }
-                Go { visible: root.state_ !== "starting"; text: "MORE ABOUT ITS TASK"; onClicked: root.openTask("") }
             }
         }
     }

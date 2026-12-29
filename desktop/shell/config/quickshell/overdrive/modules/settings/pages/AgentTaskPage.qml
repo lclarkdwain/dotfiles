@@ -96,7 +96,7 @@ Page {
     readonly property string merging: (task?.after_merging ?? "").trim()
     readonly property bool untold: !closed && task?.untold === true
     // from the chat about it; no longer once a follow-up has taken it
-    readonly property var idea: started && !talking && task.suggest && !Tasks.list.some(t => t.after === ident) ? task.suggest : null
+    readonly property var idea: !work && started && !talking && task.suggest && !Tasks.list.some(t => t.after === ident) ? task.suggest : null
     function take() {
         if (idea.who === "reviewer") {
             form = "bot";
@@ -159,7 +159,14 @@ Page {
         return n + " " + what + (n === 1 ? "" : "S");
     }
 
-    readonly property string meaning: ({
+    // the chat of a work is on the page of the work
+    readonly property string meaning: (work ? ({
+        "working": "Its agent works on it. The page of the work shows what it does.",
+        "needs permission": "Its agent wants to do something and asks you first. Answer in the chat of the work.",
+        "question": "Its agent cannot go on without an answer. Give it in the chat of the work.",
+        "stopped": "Its agent stopped without saying why. The chat of the work shows how far it got.",
+        "interrupted": "Its agent was in the middle of something: the computer restarted, or it was stopped. Tell it to go on in the chat of the work."
+    })[state_] : undefined) ?? ({
         "starting": "Its worktree is being made and set up. A big project takes a minute or more.",
         "working": "You can watch it, or tell it something, in its chat.",
         "needs permission": "It wants to do something and asks you first. Answer in its chat.",
@@ -186,7 +193,7 @@ Page {
         title: root.task ? Tasks.say(root.task) : ""
         headerRight: Txt { role: "caption"; text: (root.task?.account ?? "").toUpperCase() + (root.task?.since ? "   " + Agents.ago(root.task.since) : "") }
 
-        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; text: root.busy ? root.busy + "…" : root.untold && root.canChange && !root.talking ? "It has not got your last change yet. Send it again: that also makes it go on." : root.task?.quiet ? Tasks.silence(root.task.quiet) + ". Look in its chat." : root.meaning }
+        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; text: root.busy ? root.busy + "…" : root.untold && root.canChange && !root.talking ? "It has not got your last change yet. Send it again: that also makes it go on." : root.task?.quiet ? Tasks.silence(root.task.quiet) + (root.work && root.state_ === "working" ? ". Look in the chat of the work." : ". Look in its chat.") : root.meaning }
         Txt {
             visible: text !== ""
             width: parent.width
@@ -240,18 +247,18 @@ Page {
                 onClicked: root.act("Starting", ["retry", root.ident])
             }
             Button {
-                visible: !root.closed && root.started && !root.noBot
-                text: root.review ? root.who.toUpperCase() + "'S CHAT" : "OPEN CHAT"
+                visible: !root.work && !root.closed && root.started && !root.noBot
+                text: root.review ? "BUILDER'S CHAT" : "OPEN CHAT"
                 primary: root.task?.needs_you === true && !root.untold && !root.canPropose && root.state_ !== "merged"
                 onClicked: Tasks.chat(root.ident)
             }
             Button { visible: root.canChange && root.task.untold === true; text: "SEND THE CHANGE AGAIN"; primary: true; onClicked: root.act("Sending it to the builder", ["change", root.ident, "--again"]) }
-            Button { visible: !root.closed && root.started; text: "ASK ABOUT THIS"; onClicked: Tasks.ask(root.ident) }
+            Button { visible: !root.work && !root.closed && root.started; text: "ASK ABOUT THIS"; onClicked: Tasks.ask(root.ident) }
             Button { visible: root.chat !== null && !root.work; text: "THE CHAT IT CAME FROM"; onClicked: Agents.page = "chat:" + root.chat.id }
             Button { visible: root.canMerge; text: "MERGE INTO " + root.base + "…"; primary: !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "merge" }
             Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge && !root.wantsFix && root.state_ !== "wants a reviewer"; onClicked: root.form = "pr" }
             Button { visible: root.mergeOff; text: "PROJECT SETTINGS"; onClicked: Agents.page = "project:" + root.task.project }
-            Button { visible: root.canReview; text: root.review ? "REVIEW AGAIN…" : "+ ADD BOT…"; primary: root.state_ === "wants a reviewer"; onClicked: root.form = "bot" }
+            Button { visible: root.canReview; text: root.review ? "REVIEW AGAIN…" : "HAVE IT REVIEWED…"; primary: root.state_ === "wants a reviewer"; onClicked: root.form = "bot" }
             Button { visible: root.unsent > 0; text: "PUSH " + root.many(root.unsent, "NEW COMMIT"); primary: true; onClicked: root.act("Pushing", ["pr", root.ident]) }
             Button { visible: root.unsent > 0 && root.unproven; text: "PUSH ANYWAY"; confirm: true; onClicked: root.act("Pushing", ["pr", root.ident, "--anyway"]) }
             Button { visible: root.canChange; text: "CHANGE THE " + root.what + "…"; onClicked: root.form = "change" }
@@ -369,7 +376,7 @@ Page {
             Button {
                 visible: root.files.length > 0
                 text: "VIEW CHANGES"
-                onClicked: Jobs.openApart("the changes", [...Config.agentTerminal, "git", "-C", root.task.repo, "-c", "core.pager=less -R", "diff", root.detail.since_commit || root.task.from, "refs/heads/" + root.task.branch])
+                onClicked: Jobs.openApart("the changes", [...Config.agentTerminal, "git", "-C", root.task.repo, "-c", "core.pager=less -R", "diff", root.detail.since_commit || root.task.from, root.detail.until || "refs/heads/" + root.task.branch])
             }
         }
         Txt { visible: root.files.length === 0 && root.commits.length === 0 && root.loose.length === 0; text: "Nothing yet." }
@@ -461,14 +468,14 @@ Page {
     // ---- another bot, which always waits for the user's yes
     SettingsSection {
         visible: root.form === "bot"
-        title: root.review ? "REVIEW AGAIN" : "ADD A BOT"
+        title: root.review ? "REVIEW AGAIN" : "HAVE IT REVIEWED"
         SettingRow {
             label: "REVIEWER"
             description: "Looks at the finished work with fresh eyes, runs the tests, and lists what is wrong."
             Button { text: "START"; primary: true; enabled: root.canReview; onClicked: root.act("Starting the reviewer", ["review", root.ident]) }
         }
         Repeater {
-            model: [...(root.review ? ["A new reviewer looks at everything again, and checks what you sent back"] : []), "It gets your task, what the builder says of its work, and the changes. Not the builder's chat", "It runs in a sandbox: it can write only in this task's folder, and has no internet",
+            model: [...(root.review ? ["A new reviewer looks at everything again, and checks what you sent back"] : []), "It gets your task, what the " + root.who + " says of its work, and the changes. Not the " + root.who + "'s chat", "It runs in a sandbox: it can write only in this task's folder, and has no internet",
                 "It uses the " + (root.task?.account ?? "") + " plan"]
             Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
         }
@@ -486,7 +493,7 @@ Page {
             prTitle.text = root.task.pull_request_title || root.task.title;
             prText.text = root.task.pull_request_text || root.task.goal + (root.task.message ? "\n\n" + root.task.message : "");
         }
-        Txt { width: parent.width; wrapMode: Text.Wrap; text: "Everybody who can see the project can read this. " + (root.task?.pull_request_text ? "The builder wrote it. Change what you like." : "It starts as your words and the builder's last message.") }
+        Txt { width: parent.width; wrapMode: Text.Wrap; text: "Everybody who can see the project can read this. " + (root.task?.pull_request_text ? "The " + root.who + " wrote it. Change what you like." : "It starts as your words and the " + root.who + "'s last message.") }
         Txt { role: "label"; text: "TITLE" }
         Field { id: prTitle; width: parent.width; secret: true }
         Txt { role: "label"; text: "TEXT" }

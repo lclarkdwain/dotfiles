@@ -30,14 +30,14 @@ import (
 
 func agentTask(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
-		"change": taskChange, "ask": held(taskAsk), "list": taskList, "show": taskShow, "chat": held(taskChat), "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
+		"change": taskChange, "ask": held(taskAsk), "list": taskList, "show": taskShow, "sizes": taskSizes, "chat": held(taskChat), "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "send": taskSend, "finish": taskFinish, "discard": taskDiscard,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent task", args, "change", "ask", "list", "show", "chat", "retry", "pr", "review", "send", "merge", "undo", "finish", "discard")
+	return UnknownSub(env, "agent task", args, "change", "ask", "list", "show", "sizes", "chat", "retry", "pr", "review", "send", "merge", "undo", "finish", "discard")
 }
 
 func (env *Env) tasks() task.Store {
@@ -780,6 +780,7 @@ type taskDetail struct {
 	Commits     []string   `json:"commits"`      // its own, newest first
 	Files       []taskFile `json:"files"`        // what they change
 	Since       string     `json:"since_commit"` // the commit they are compared with
+	Until       string     `json:"until"`        // and what is compared with it
 	Pending     bool       `json:"pending"`      // some of them are not in Base
 	Unsent      int        `json:"unsent"`       // how many the open pull request does not have
 	Live        bool       `json:"live"`         // merging changes the desktop that is running
@@ -792,6 +793,78 @@ type taskFile struct {
 	Removed int    `json:"removed"`
 }
 
+// span is what a task's changes are: from one commit to another, and whether some of them are not in Base yet.
+func (env *Env) span(t task.Task) (since, until string, pending bool) {
+	since, until = t.From, "refs/heads/"+t.Branch
+	// where main was last merged in, so its own changes are not counted
+	for _, base := range []string{"refs/remotes/origin/" + t.Base, "refs/heads/" + t.Base} {
+		if at, err := env.cleanGit("-C", t.Repo, "merge-base", base, until); err == nil {
+			since = strings.TrimSpace(at)
+			break
+		}
+	}
+	if n, err := env.cleanGit("-C", t.Repo, "rev-list", "--count", since+".."+until, "--"); err == nil {
+		pending = strings.TrimSpace(n) != "0"
+	}
+	// still show what went in, also when the branch is gone or belongs to a newer task
+	if t.Landed != "" && (!pending || t.Closed != "") {
+		return t.Onto(), t.Landed, false
+	}
+	return since, until, pending
+}
+
+func (env *Env) changed(t task.Task, since, until string) (files []taskFile) {
+	out, err := env.cleanGit("-C", t.Repo, "diff", "--numstat", "--no-renames", "-z", since, until, "--")
+	if err != nil {
+		return nil
+	}
+	for _, l := range strings.Split(out, "\x00") {
+		if f := strings.SplitN(l, "\t", 3); len(f) == 3 {
+			one := taskFile{f[2], -1, -1}
+			if n, err := strconv.Atoi(f[0]); err == nil {
+				one.Added = n
+				one.Removed, _ = strconv.Atoi(f[1])
+			}
+			files = append(files, one)
+		}
+	}
+	return files
+}
+
+type taskSize struct {
+	Files   int `json:"files"`
+	Added   int `json:"added"`
+	Removed int `json:"removed"`
+}
+
+// taskSizes says how much tasks changed, by id. A task that cannot be told is left out.
+func taskSizes(env *Env, args []string) int {
+	if len(args) == 0 {
+		return env.agentUsage("task sizes TASK…")
+	}
+	all := map[string]taskSize{}
+	for _, id := range args {
+		t, err := env.tasks().Load(id)
+		if err != nil {
+			env.Out.Note("warning", "%v", err)
+			continue
+		}
+		since, until, _ := env.span(t)
+		files := env.changed(t, since, until)
+		if len(files) == 0 {
+			continue
+		}
+		size := taskSize{Files: len(files)}
+		for _, f := range files {
+			size.Added += max(0, f.Added)
+			size.Removed += max(0, f.Removed)
+		}
+		all[id] = size
+		env.Out.Printf("%s  %s, +%d -%d\n", id, count(size.Files, "file"), size.Added, size.Removed)
+	}
+	return env.Out.Finish(ExitOK, all)
+}
+
 func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
 	d := taskDetail{taskView: env.view(c, t, env.sessionsOf(c, []task.Task{t})), Uncommitted: []string{}, Commits: []string{}, Files: []taskFile{}}
 	lines := func(out string) []string {
@@ -800,43 +873,19 @@ func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
 	if out, err := env.cleanGit("-C", t.Worktree, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all"); err == nil {
 		d.Uncommitted = append(d.Uncommitted, lines(out)...)
 	}
-	// where main was last merged in, so its own changes are not counted
-	d.Since = t.From
-	for _, base := range []string{"refs/remotes/origin/" + t.Base, "refs/heads/" + t.Base} {
-		if at, err := env.cleanGit("-C", t.Repo, "merge-base", base, "refs/heads/"+t.Branch); err == nil {
-			d.Since = strings.TrimSpace(at)
-			break
-		}
-	}
-	if n, err := env.cleanGit("-C", t.Repo, "rev-list", "--count", d.Since+"..refs/heads/"+t.Branch, "--"); err == nil {
-		d.Pending = strings.TrimSpace(n) != "0"
-	}
+	d.Since, d.Until, d.Pending = env.span(t)
 	if t.PR > 0 && t.PRState == "open" {
 		if n, err := env.cleanGit("-C", t.Repo, "rev-list", "--count", "refs/remotes/origin/"+t.Branch+"..refs/heads/"+t.Branch, "--"); err == nil {
 			d.Unsent, _ = strconv.Atoi(strings.TrimSpace(n))
 		}
 	}
-	if t.Landed != "" && !d.Pending {
-		d.Since = t.Onto() // still show what went in
-	}
 	if h, err := manifest.LoadHost(env.hostPath()); err == nil && h.Checkout != "" {
 		d.Live = agent.Real(agent.Expand(h.Checkout, env.Roots.Home)) == t.Repo
 	}
-	if out, err := env.cleanGit("-C", t.Repo, "log", "--no-merges", "--format=%h %s", d.Since+"..refs/heads/"+t.Branch, "--"); err == nil {
+	if out, err := env.cleanGit("-C", t.Repo, "log", "--no-merges", "--format=%h %s", d.Since+".."+d.Until, "--"); err == nil {
 		d.Commits = append(d.Commits, lines(out)...)
 	}
-	if out, err := env.cleanGit("-C", t.Repo, "diff", "--numstat", "--no-renames", "-z", d.Since, "refs/heads/"+t.Branch, "--"); err == nil {
-		for _, l := range strings.Split(out, "\x00") {
-			if f := strings.SplitN(l, "\t", 3); len(f) == 3 {
-				one := taskFile{f[2], -1, -1}
-				if n, err := strconv.Atoi(f[0]); err == nil {
-					one.Added = n
-					one.Removed, _ = strconv.Atoi(f[1])
-				}
-				d.Files = append(d.Files, one)
-			}
-		}
-	}
+	d.Files = append(d.Files, env.changed(t, d.Since, d.Until)...)
 	// a pull moves main too, but only to commits the remote has
 	if now, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Base); err == nil && t.Main != "" && strings.TrimSpace(now) != t.Main {
 		_, err := env.cleanGit("-C", t.Repo, "merge-base", "--is-ancestor", strings.TrimSpace(now), "refs/remotes/origin/"+t.Base)
