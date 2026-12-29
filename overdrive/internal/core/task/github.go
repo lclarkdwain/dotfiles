@@ -197,7 +197,7 @@ func PRQuery(owner, repo string, number int) string {
 	return fmt.Sprintf(`query{viewer{login} repository(owner:%q,name:%q){isPrivate pullRequest(number:%d){`+
 		`state isDraft title body headRefOid baseRefName mergeable reviewDecision `+
 		`latestOpinionatedReviews(first:50){nodes{state authorAssociation author{login __typename}}} `+
-		`timelineItems(last:50,itemTypes:[REVIEW_DISMISSED_EVENT]){nodes{... on ReviewDismissedEvent{createdAt previousReviewState review{authorAssociation author{login __typename}}}}} `+
+		`timelineItems(last:50,itemTypes:[REVIEW_DISMISSED_EVENT]){nodes{... on ReviewDismissedEvent{previousReviewState review{authorAssociation author{login __typename}}}}} `+
 		`reviewRequests(first:50){nodes{requestedReviewer{... on User{login} ... on Bot{login} ... on Mannequin{login} ... on Team{name}}}} `+
 		`reviewThreads(last:100){nodes{id isResolved path line originalLine comments(last:50){nodes{`+comment+`}}}} `+
 		`reviews(last:50){nodes{state submittedAt `+comment+`}} comments(last:50){nodes{isMinimized createdAt `+comment+`}} `+
@@ -248,7 +248,6 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 					LatestOpinionatedReviews                                               struct{ Nodes []said }
 					TimelineItems                                                          struct {
 						Nodes []struct {
-							CreatedAt           time.Time
 							PreviousReviewState string
 							Review              *said
 						}
@@ -313,7 +312,7 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 			g.By = append(g.By, Opinion{c.Who, word(r.State), c.Bot, c.Other})
 		}
 	}
-	// what was dismissed last of each person, unless they said something newer
+	// what was dismissed last of each person; a comment since then does not approve it again
 	seen := map[string]bool{}
 	for _, d := range slices.Backward(pr.TimelineItems.Nodes) {
 		if d.Review == nil || d.Review.Author == nil {
@@ -324,10 +323,7 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 			continue
 		}
 		seen[c.Who] = true
-		newer := slices.ContainsFunc(pr.Reviews.Nodes, func(r said) bool {
-			return r.State == "COMMENTED" && r.Author != nil && r.Author.Login == c.Who && r.SubmittedAt.After(d.CreatedAt)
-		})
-		if d.PreviousReviewState == "APPROVED" && !newer && !slices.ContainsFunc(g.By, func(o Opinion) bool { return o.Who == c.Who }) {
+		if d.PreviousReviewState == "APPROVED" && !slices.ContainsFunc(g.By, func(o Opinion) bool { return o.Who == c.Who }) {
 			g.By = append(g.By, Opinion{c.Who, "cleared", c.Bot, c.Other})
 		}
 	}

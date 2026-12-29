@@ -31,9 +31,9 @@ Column {
     }
     onVisibleChanged: if (visible) read()
 
-    // whom to ask if the push clears their approval
+    // whom to ask if their approval does not count after the push
     readonly property var again: off.push ? [] : u.again ?? []
-    readonly property string onlyIf: again.join(" and ") + " to review again, if your new " + ((u.commits ?? []).length === 1 ? "commit clears" : "commits clear") + " the approval"
+    readonly property string onlyIf: again.join(" and ") + " to review again, if the approval does not count after your push"
     // the question for a review is all there is, so a no has to be said
     readonly property bool onlyAsk: parts.length === 1 && parts[0] === "ask" && !(u.commits ?? []).length
     readonly property var parts: [["push", (u.commits ?? []).length > 0], ["description", !!u.title && !u.changed], ["replies", (u.replies ?? []).length > 0], ["ask", (u.ask ?? []).length > 0 || again.length > 0]].filter(p => p[1]).map(p => p[0])

@@ -517,8 +517,8 @@ func opinion(who, state string) string {
 	return fmt.Sprintf(`{"state":%q,"authorAssociation":"MEMBER","author":{"login":%q,"__typename":%q}}`, state, who, kind)
 }
 
-func dismissed(who, was string, at time.Time) string {
-	return fmt.Sprintf(`{"createdAt":%q,"previousReviewState":%q,"review":%s}`, at.Format(time.RFC3339), was, opinion(who, "DISMISSED"))
+func dismissed(who, was string) string {
+	return fmt.Sprintf(`{"previousReviewState":%q,"review":%s}`, was, opinion(who, "DISMISSED"))
 }
 
 // approvedHub is a pull request that people and a bot approved, and a commit that is only here.
@@ -540,9 +540,9 @@ func approvedHub(t *testing.T, who ...string) *hub {
 
 // clears is how it stands once GitHub dismissed the approvals.
 func (h *hub) clears(who ...string) {
-	h.review, h.opinions, h.cleared = "REVIEW_REQUIRED", nil, []string{dismissed("a-bot", "APPROVED", time.Now())}
+	h.review, h.opinions, h.cleared = "REVIEW_REQUIRED", nil, []string{dismissed("a-bot", "APPROVED")}
 	for _, w := range who {
-		h.cleared = append(h.cleared, dismissed(w, "APPROVED", time.Now()))
+		h.cleared = append(h.cleared, dismissed(w, "APPROVED"))
 	}
 }
 
@@ -591,7 +591,7 @@ func TestPushClearsApproval(t *testing.T) {
 	wants(t, "asked if cleared", u.Again, "sam")
 	h.w.calls()
 	h.onPush(func() { h.clears("sam") })
-	if out := h.w.do(ExitOK, "task", "pr", "coupons", "--yes", "--shown", u.ID); !strings.Contains(out, "if the push clears the approval: sam") {
+	if out := h.w.do(ExitOK, "task", "pr", "coupons", "--yes", "--shown", u.ID); !strings.Contains(out, "if the approval does not count after the push: sam") {
 		t.Error(out)
 	}
 	wants(t, "asked", h.asks(), "sam")
@@ -665,9 +665,10 @@ func TestClearedApprovalIsOffered(t *testing.T) {
 	h := newHub(t)
 	h.clears("sam")
 	h.opinions = []string{opinion("kim", "APPROVED")}
-	h.cleared = append(h.cleared, dismissed("pat", "CHANGES_REQUESTED", time.Now()), dismissed("kim", "APPROVED", time.Now()), dismissed("lee", "APPROVED", time.Now().Add(-time.Hour)),
-		`{"createdAt":"2026-01-02T03:04:05Z","previousReviewState":"APPROVED","review":null}`)
-	h.reviews = []string{`{"state":"COMMENTED","submittedAt":"` + time.Now().Format(time.RFC3339) + `",` + said(70, "lee", "") + `}`}
+	h.cleared = append(h.cleared, dismissed("pat", "CHANGES_REQUESTED"), dismissed("kim", "APPROVED"),
+		strings.Replace(dismissed("stranger", "APPROVED"), "MEMBER", "NONE", 1),
+		`{"previousReviewState":"APPROVED","review":null}`)
+	h.reviews = []string{`{"state":"COMMENTED","submittedAt":"` + time.Now().Format(time.RFC3339) + `",` + said(70, "sam", "") + `}`}
 	h.look()
 	h.w.is("ready to send", true)
 	u := h.task().Update
@@ -695,7 +696,19 @@ func TestClearedApprovalIsOffered(t *testing.T) {
 	h.look()
 	h.w.is("pull request", false)
 	h.w.commit(h.at, "coupons", "better")
-	wants(t, "offered with a commit", h.task().Update.Ask, "sam")
+	h.w.says(ExitOK, "They work well.", "send", "--title", "Add coupons")
+	h.w.says(ExitOK, "", "finished", "Better")
+	h.rest()
+	u = h.task().Update
+	wants(t, "the no still counts without the push", u.Ask)
+	wants(t, "offered with the push", u.Again, "kim", "sam")
+	h.w.calls()
+	h.w.do(ExitOK, "task", "pr", "coupons", "--yes", "--skip", "push")
+	wants(t, "asked without the push", h.asks())
+	h.body = "They work well."
+	h.onPush(func() {})
+	h.w.do(ExitOK, "task", "pr", "coupons", "--yes")
+	wants(t, "asked with the push", h.asks(), "sam")
 }
 
 func TestOwnerDoesNotAskAgain(t *testing.T) {

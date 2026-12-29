@@ -171,7 +171,7 @@ type prUpdate struct {
 	Replies  []prReply `json:"replies,omitempty"`
 	Ask      []string  `json:"ask,omitempty"`      // whose review to ask for again
 	Cleared  []string  `json:"cleared,omitempty"`  // those of Ask whose approval does not count any more
-	Again    []string  `json:"again,omitempty"`    // whom to ask if the push clears their approval
+	Again    []string  `json:"again,omitempty"`    // whom to ask if their approval does not count after the push
 	Mentions []string  `json:"mentions,omitempty"` // where it says that an AI made it
 	head     string
 }
@@ -255,22 +255,25 @@ func (env *Env) updateOf(t *task.Task) *prUpdate {
 			}
 		}
 	}
+	if len(u.Commits) > 0 {
+		u.Again = approved
+	}
 	cleared := g.CanAsk("cleared")
-	if g.Review != "approved" && (len(u.Commits) > 0 || g.Unasked != g.Head) {
-		for _, w := range cleared {
-			// somebody else who is asked is enough, unless the owner wanted this one too
-			if len(g.Asked) == 0 || slices.Contains(g.Again, w) {
-				add(w)
-			}
+	for _, w := range cleared {
+		// somebody else who is asked is enough, unless the owner wanted this one too
+		if g.Review == "approved" || len(g.Asked) > 0 && !slices.Contains(g.Again, w) || slices.Contains(u.Ask, w) {
+			continue
+		}
+		if g.Unasked != g.Head {
+			add(w)
+		} else if len(u.Commits) > 0 {
+			u.Again = append(u.Again, w) // the no was for the commit that is there
 		}
 	}
 	for _, w := range u.Ask {
 		if slices.Contains(cleared, w) {
 			u.Cleared = append(u.Cleared, w)
 		}
-	}
-	if len(u.Commits) > 0 {
-		u.Again = approved
 	}
 	b, _ := json.Marshal([]any{u, u.head, g.Head})
 	u.ID = fmt.Sprintf("%x", sha256.Sum256(b))[:12]
@@ -367,7 +370,7 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 		o.Printf("%s\n", o.paint(cyan, "Ask for a review again: "+strings.Join(u.Ask, ", ")))
 	}
 	if len(u.Again) > 0 {
-		o.Printf("%s\n", o.paint(cyan, "Ask for a review again if the push clears the approval: "+strings.Join(u.Again, ", ")))
+		o.Printf("%s\n", o.paint(cyan, "Ask for a review again if the approval does not count after the push: "+strings.Join(u.Again, ", ")))
 	}
 	for _, m := range u.Mentions {
 		o.Note("warning", "%s says that an AI made it", m)
