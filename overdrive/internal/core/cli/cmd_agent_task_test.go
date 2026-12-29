@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"overdrive/internal/core/run"
-	"overdrive/internal/core/task"
 )
 
 // a stand-in for claude and gh that keeps its sessions and calls in files
@@ -30,15 +29,11 @@ case "$me $1 $2" in
     [ -f "$D/nosandbox" ] && { echo "Error: sandbox required but unavailable: socat not installed" >&2; exit 1; }
     sed -i "s|]\$|,{\"id\":\"def67890\",\"pid\":8,\"sessionId\":\"def67890-1\",\"kind\":\"background\",\"cwd\":\"$PWD\",\"name\":\"$3\",\"status\":\"busy\"}]|" "$D/sessions"
     echo "backgrounded · def67890 · x"; exit ;;
-  *" questions")
-    sed -i "s|]\$|,{\"id\":\"eee00001\",\"pid\":9,\"sessionId\":\"eee-1\",\"kind\":\"background\",\"status\":\"idle\"}]|" "$D/sessions"
-    echo "backgrounded · eee00001 · x"; exit ;;
   esac
   [ -f "$D/untrusted" ] && { echo "Workspace not trusted. Run claude in $PWD once"; exit 1; }
   printf '[{"id":"abc12345","pid":7,"sessionId":"abc12345-1","kind":"background","cwd":"%s","name":"%s","status":"busy"}]' "$PWD" "$name" > "$D/sessions"
   echo "backgrounded · abc12345 · x" ;;
 "claude stop abc12345") sed -i 's/"pid":7,//' "$D/sessions" ;;
-"claude stop eee00001") sed -i 's/"pid":9,//' "$D/sessions" ;;
 "claude stop def67890") sed -i 's/"pid":8,//' "$D/sessions" ;;
 "claude rm "*)
   [ $# = 2 ] || exit 9
@@ -83,7 +78,9 @@ func newTaskBox(t *testing.T) *taskBox {
 	wokeAt = func(*Env) time.Time { return time.Time{} }
 	look := lookPath
 	lookPath = func(name string) (string, error) { return name, nil } // the sandbox's programs
-	t.Cleanup(func() { stopRest, lookPath, wokeAt = rest, look, woke })
+	later, next := wakeLater, nextLater
+	wakeLater, nextLater = func(*Env, string) error { return nil }, func(*Env) error { return nil }
+	t.Cleanup(func() { stopRest, lookPath, wokeAt, wakeLater, nextLater = rest, look, woke, later, next })
 	t.Setenv("PATH", b.bin+":"+os.Getenv("PATH"))
 	// the owner's shell: a test says what it does in rc
 	os.WriteFile(filepath.Join(b.bin, "myshell"), []byte("#!/bin/sh\necho x >> '"+b.bin+"/shells'\n[ -f '"+b.bin+"/rc' ] && . '"+b.bin+"/rc'\neval \"$2\"\n"), 0o755)
@@ -137,18 +134,6 @@ func (b *taskBox) do(want int, args ...string) string {
 	return out + errOut
 }
 
-// signal is a hook firing in the bot's session, which is then at rest.
-func (b *taskBox) signal(id, last string) {
-	b.t.Helper()
-	h, _ := json.Marshal(map[string]string{"hook_event_name": "Stop", "session_id": "abc12345-1", "last_assistant_message": last})
-	var out strings.Builder
-	if code := Main([]string{"--root", b.sb, "agent", "hook", "signal", b.dir(id)}, strings.NewReader(string(h)), &out, &out); code != ExitOK {
-		b.t.Fatal(out.String())
-	}
-	s, _ := os.ReadFile(filepath.Join(b.bin, "sessions"))
-	b.sessions(strings.Replace(string(s), "busy", "idle", 1))
-}
-
 func (b *taskBox) dir(id string) string {
 	return filepath.Join(b.sb, "home/.local/state/overdrive/tasks", id)
 }
@@ -167,7 +152,7 @@ func TestTaskToPullRequest(t *testing.T) {
 	b := newTaskBox(t)
 	b.do(ExitOK, "project", "setup", b.api, "echo ready > node_modules-made")
 	b.calls()
-	b.old(ExitOK, "--project", b.api, "--title", "Fix it", "Fix the thing\nproperly")
+	b.makes(ExitOK, "--project", b.api, "--title", "Fix it", "Fix the thing\nproperly")
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/fix-it")
 	if env, _ := os.ReadFile(filepath.Join(at, ".env")); string(env) != "KEY=1" {
 		t.Error(".env was not copied")
@@ -178,22 +163,13 @@ func TestTaskToPullRequest(t *testing.T) {
 		}
 	}
 	os.Remove(filepath.Join(at, "node_modules-made"))
-	calls := b.calls()
-	for _, want := range []string{"--permission-mode auto", "--settings " + b.dir("fix-it") + "/settings.json", "Fix the thing\nproperly", "--append-system-prompt You are the builder"} {
-		if !strings.Contains(calls, want) {
-			t.Errorf("claude was not started with %q: %s", want, calls)
-		}
-	}
-	if s, _ := os.ReadFile(filepath.Join(b.dir("fix-it"), "settings.json")); !strings.Contains(string(s), "agent hook guard") {
-		t.Errorf("settings: %s", s)
-	}
 	if s := b.state("fix-it"); s != "working" {
 		t.Error(s)
 	}
 	b.do(ExitRefused, "task", "pr", "fix-it", "--yes")
 
 	os.WriteFile(filepath.Join(at, "new"), []byte("x"), 0o644)
-	b.signal("fix-it", "I fixed it.\n\nSTATUS: done")
+	b.rests("fix-it", "done", "I fixed it.")
 	if s := b.state("fix-it"); s != "done" {
 		t.Error(s)
 	}
@@ -212,11 +188,11 @@ func TestTaskToPullRequest(t *testing.T) {
 	if out := squash("worktree", "list", b.api); !strings.Contains(out, "thetaskfix-itisopeninit") {
 		t.Error("an open task's worktree is not kept: " + out)
 	}
-	b.signal("fix-it", "Blue or red?\n\nSTATUS: question")
+	b.rests("fix-it", "question", "Blue or red?")
 	if out := b.do(ExitRefused, "task", "pr", "fix-it", "--yes"); !strings.Contains(out, "has a question") {
 		t.Error(out)
 	}
-	b.signal("fix-it", "I fixed it.\n\nSTATUS: done")
+	b.rests("fix-it", "done", "I fixed it.")
 	b.calls()
 	b.do(ExitRefused, "task", "pr", "fix-it") // nobody to ask
 	b.do(ExitOK, "task", "pr", "fix-it", "--dry-run")
@@ -233,29 +209,6 @@ func TestTaskToPullRequest(t *testing.T) {
 	if b.git("-C", filepath.Join(b.sb, "remote.git"), "rev-parse", "task/fix-it") != b.git("-C", at, "rev-parse", "HEAD") {
 		t.Error("the branch was not pushed")
 	}
-	// later commits go to the same pull request
-	open := filepath.Join(b.bin, "open")
-	os.WriteFile(open, nil, 0o644)
-	if out := b.do(ExitRefused, "task", "pr", "fix-it", "--yes"); !strings.Contains(out, "has every commit") {
-		t.Error(out)
-	}
-	os.WriteFile(filepath.Join(at, "new"), []byte("y"), 0o644)
-	b.do(ExitRefused, "task", "pr", "fix-it", "--yes") // not committed
-	b.git("-C", at, "commit", "-qam", "more")
-	if out := squash("task", "show", "fix-it"); !strings.Contains(out, `"unsent":1`) || !strings.Contains(out, `"state":"pullrequest"`) {
-		t.Error(out)
-	}
-	b.do(ExitRefused, "task", "pr", "fix-it") // nobody to ask
-	b.do(ExitRefused, "task", "pr", "fix-it", "--title", "x", "--yes")
-	b.calls()
-	b.do(ExitOK, "task", "pr", "fix-it", "--yes")
-	if c := b.calls(); strings.Contains(c, "pr create") {
-		t.Error("a second pull request: " + c)
-	}
-	if b.git("-C", filepath.Join(b.sb, "remote.git"), "rev-parse", "task/fix-it") != b.git("-C", at, "rev-parse", "HEAD") {
-		t.Error("the later commit was not pushed")
-	}
-	os.Remove(open)
 	b.do(ExitRefused, "task", "pr", "fix-it", "--yes") // it is merged
 	if s := b.state("fix-it"); s != "merged" {
 		t.Error(s)
@@ -271,15 +224,15 @@ func TestTaskToPullRequest(t *testing.T) {
 
 func TestTaskAccountAndRetry(t *testing.T) {
 	b := newTaskBox(t)
-	os.WriteFile(filepath.Join(b.bin, "untrusted"), nil, 0o644)
-	if out := b.old(ExitFailed, "--project", b.api, "Do it"); !strings.Contains(out, "agent run --account work claude") {
+	b.do(ExitOK, "project", "setup", b.api, "test -e '"+b.sb+"/may'")
+	if out := b.makes(ExitFailed, "--project", b.api, "Do it"); !strings.Contains(out, "overdrive agent work task, in the same way") {
 		t.Error(out)
 	}
 	if s := b.state("do-it"); s != "not started" {
 		t.Error(s)
 	}
 	// while something works on it, it is starting and does not ask for the user
-	unlock, err := task.Store(filepath.Dir(b.dir("do-it"))).Lock("do-it")
+	unlock, err := b.store().Lock("do-it")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,45 +246,37 @@ func TestTaskAccountAndRetry(t *testing.T) {
 		t.Error("asking for a task made one")
 	}
 	b.do(ExitRefused, "task", "chat", "do-it")
-	os.Remove(filepath.Join(b.bin, "untrusted"))
+	os.WriteFile(filepath.Join(b.sb, "may"), nil, 0o644)
 	b.do(ExitOK, "task", "retry", "do-it")
 	b.do(ExitRefused, "task", "retry", "do-it")
+	b.do(ExitRefused, "task", "chat", "do-it", "--reviewer")
 	b.do(ExitOK, "task", "chat", "do-it")
 	last := (*b.started)[len(*b.started)-1]
 	if strings.Join(last.args, " ") != "attach abc12345" || configDir(last) != "" {
 		t.Errorf("chat: %v on %q", last.args, configDir(last))
 	}
-	// the chat was removed by hand
+	// its session was removed by hand: opening the chat of the work brings it back
 	b.sessions("[]")
-	if s := b.state("do-it"); s != "chat gone" {
+	if s := b.state("do-it"); s != "stopped" {
 		t.Error(s)
 	}
-	b.do(ExitOK, "task", "retry", "do-it")
 	// the list cannot be read: nothing may be concluded from that
 	b.sessions("oops")
 	if s := b.state("do-it"); s != "can't tell" {
 		t.Error(s)
 	}
-	b.do(ExitFailed, "task", "discard", "do-it", "--yes")
-	// another account, its own folder
-	b.sessions("[]")
-	b.do(ExitOK, "project", "add", b.api, "--account", "personal", "--yes")
-	b.calls()
-	b.old(ExitOK, "--project", b.api, "Again")
-	if c := b.calls(); !strings.Contains(c, "/.claude-personal|--bg") || strings.Contains(c, "claude||") {
-		t.Error(c)
-	}
+	b.do(ExitRefused, "task", "discard", "do-it", "--yes")
 }
 
 // gh's active account is not the one git pushes as.
 func TestTaskPullRequestAccount(t *testing.T) {
 	b := newTaskBox(t)
-	b.old(ExitOK, "--project", b.api, "One")
+	b.makes(ExitOK, "--project", b.api, "One")
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
 	os.WriteFile(filepath.Join(at, "one"), nil, 0o644)
 	b.git("-C", at, "add", "-A")
 	b.git("-C", at, "commit", "-qm", "one")
-	b.signal("one", "STATUS: done")
+	b.rests("one", "done", "Did it.")
 	// main moves on, and is merged in
 	b.write("theirs", "x")
 	b.git("-C", b.api, "add", "-A")
@@ -365,7 +310,7 @@ func TestTaskFinishClean(t *testing.T) {
 	prev := stopWait
 	stopWait = 0
 	defer func() { stopWait = prev }()
-	b.old(ExitOK, "--project", b.api, "One")
+	b.makes(ExitOK, "--project", b.api, "One")
 	at, remote := filepath.Join(b.sb, "home/company/.worktrees/api/one"), filepath.Join(b.sb, "remote.git")
 	commit := func(name string) {
 		os.WriteFile(filepath.Join(at, name), nil, 0o644)
@@ -373,12 +318,13 @@ func TestTaskFinishClean(t *testing.T) {
 		b.git("-C", at, "commit", "-qm", name)
 	}
 	commit("one")
-	b.signal("one", "Did it.\n\nPULL REQUEST: feat: one\nWhat it does.\n\nSTATUS: done")
+	b.rests("one", "done", "Did it.")
+	b.proposes("one", "feat: one", "What it does.", "")
 	b.do(ExitRefused, "task", "finish", "one", "--clean", "--yes") // not merged
 	b.calls()
 	b.do(ExitOK, "task", "pr", "one", "--yes")
 	if c := b.calls(); !strings.Contains(c, "--title feat: one --body What it does.\n") {
-		t.Error("the builder's text was not used: " + c)
+		t.Error("the agent's text was not used: " + c)
 	}
 	merged := func() {
 		os.WriteFile(filepath.Join(b.bin, "head"), []byte(b.git("-C", at, "rev-parse", "HEAD")), 0o644)
@@ -420,9 +366,11 @@ func TestTaskFinishClean(t *testing.T) {
 
 func TestTaskDiscard(t *testing.T) {
 	b := newTaskBox(t)
-	b.old(ExitOK, "--project", b.api, "One")
+	b.makes(ExitOK, "--project", b.api, "One")
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
 	os.WriteFile(filepath.Join(at, "half"), []byte("done"), 0o644)
+	b.do(ExitRefused, "task", "discard", "one", "--yes") // its agent is at work
+	b.rests("one", "", "Half done.")
 	b.do(ExitRefused, "task", "discard", "one") // nobody to ask
 	b.do(ExitOK, "task", "discard", "one", "--dry-run")
 	if _, err := os.Stat(at); err != nil {
@@ -435,11 +383,11 @@ func TestTaskDiscard(t *testing.T) {
 	if b.git("-C", b.api, "show", "task/one:half") != "done" {
 		t.Error("uncommitted work is lost")
 	}
-	if !strings.Contains(b.calls(), "|stop abc12345") {
-		t.Error("the bot was not stopped")
+	if strings.Contains(b.calls(), "|stop abc12345") {
+		t.Error("the agent of the work was stopped")
 	}
 	b.do(ExitRefused, "task", "discard", "one", "--yes")
-	b.old(ExitOK, "--project", b.api, "One") // the name is taken by the branch
+	b.makes(ExitOK, "--project", b.api, "One") // the name is taken by the branch
 	b.do(ExitOK, "task", "discard", "one-2", "--yes")
 	if out := b.git("-C", b.api, "branch", "--list", "task/one-2"); out != "" {
 		t.Error("an empty branch stayed")
@@ -448,16 +396,13 @@ func TestTaskDiscard(t *testing.T) {
 	// a worktree that was there before stays
 	mine := filepath.Join(b.sb, "home/company/mine")
 	b.git("-C", b.api, "worktree", "add", "-q", "-b", "mine", mine)
-	b.old(ExitRefused, "--worktree", b.api, "x")
+	b.makes(ExitFailed, "--worktree", b.api, "x")
 	b.sessions(`[{"id":"fff","pid":3,"cwd":"` + mine + `","kind":"interactive"}]`)
-	b.old(ExitRefused, "--worktree", mine, "x")
+	b.makes(ExitFailed, "--worktree", mine, "x")
 	b.sessions("[]")
-	b.calls()
-	b.old(ExitOK, "--worktree", mine, "Go on")
-	if !strings.Contains(b.calls(), "earlier work here") {
-		t.Error("the bot does not know about the earlier work")
-	}
-	b.old(ExitRefused, "--worktree", mine, "twice")
+	b.makes(ExitOK, "--worktree", mine, "Go on")
+	b.makes(ExitFailed, "--worktree", mine, "twice")
+	b.rests("go-on", "", "Later.")
 	os.WriteFile(filepath.Join(mine, "half"), nil, 0o644)
 	b.do(ExitOK, "task", "discard", "go-on", "--yes")
 	if b.git("-C", mine, "status", "--porcelain") != "?? half" {

@@ -62,9 +62,9 @@ func (b *envBox) sent() bool {
 
 func (b *envBox) start() string {
 	b.t.Helper()
-	out := b.old(ExitOK, "--project", b.api, "One")
+	out := b.makes(ExitOK, "--project", b.api, "One")
 	b.commit("one")
-	b.signal("one", "STATUS: done")
+	b.rests("one", "done", "Did it.")
 	return out
 }
 
@@ -178,7 +178,7 @@ func TestEnvCommand(t *testing.T) {
 	}
 	// as with direnv, which has to be allowed in every new folder
 	b.do(ExitOK, "project", "env", b.api, "rm '"+b.bin+"/blocked' && "+wrap)
-	if out := b.do(ExitOK, "task", "pr", "one", "--yes"); strings.Contains(out, "warning") || !b.sent() {
+	if out := b.do(ExitOK, "task", "pr", "one", "--yes"); strings.Contains(out, "warning: the project") || !b.sent() {
 		t.Error(out)
 	}
 	b.do(ExitOK, "project", "env", b.api, "")

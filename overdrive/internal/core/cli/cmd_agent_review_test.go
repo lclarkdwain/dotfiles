@@ -28,7 +28,7 @@ func TestTaskReview(t *testing.T) {
 	stopWait = 0
 	defer func() { stopWait = prev }()
 	b.do(ExitOK, "project", "merge", b.api, "on")
-	b.old(ExitOK, "--project", b.api, "One")
+	b.makes(ExitOK, "--project", b.api, "One")
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
 	put := func(name, text string) { os.WriteFile(filepath.Join(at, name), []byte(text), 0o644) }
 	commit := func(name string) {
@@ -36,8 +36,9 @@ func TestTaskReview(t *testing.T) {
 		b.git("-C", at, "add", "-A")
 		b.git("-C", at, "commit", "-qm", name)
 	}
-	b.do(ExitRefused, "task", "review", "one", "--yes") // the builder works
-	b.signal("one", "Did it.\n\nPULL REQUEST: feat: one\nWhat it does.\n\nSTATUS: done")
+	b.do(ExitRefused, "task", "review", "one", "--yes") // its agent works
+	b.rests("one", "done", "Did it.")
+	b.proposes("one", "feat: one", "What it does.", "")
 	b.do(ExitRefused, "task", "review", "one", "--yes") // nothing there
 	put("one", "x")
 	if out := b.do(ExitRefused, "task", "review", "one", "--yes"); !strings.Contains(out, "only committed work") {
@@ -71,7 +72,7 @@ func TestTaskReview(t *testing.T) {
 	b.calls()
 	b.do(ExitOK, "task", "review", "one", "--yes")
 	calls := b.calls()
-	for _, want := range []string{"--name overdrive one reviewer", "--settings " + b.dir("one") + "/reviewer.json", "--permission-mode dontAsk", "--setting-sources project,local", "You are the reviewer", "What it does.", "The builder's last message:\nDid it."} {
+	for _, want := range []string{"--name overdrive one reviewer", "--settings " + b.dir("one") + "/reviewer.json", "--permission-mode dontAsk", "--setting-sources project,local", "You are the reviewer", "What it does.", "The agent's last message:\nDid it."} {
 		if !strings.Contains(calls, want) {
 			t.Errorf("the reviewer was not started with %q: %s", want, calls)
 		}
@@ -87,10 +88,9 @@ func TestTaskReview(t *testing.T) {
 		t.Error(out)
 	}
 	b.do(ExitRefused, "task", "pr", "one", "--yes")
-	b.do(ExitRefused, "task", "send", "one", "--note", "x", "--yes")
 
 	b.reviewerSays("one", "Close.\n\nFINDING: must fix | a:1 | it fails\nFINDING: minor | b:2 | unused\nUNCHECKED: the net\nSTATUS: done")
-	if s := b.state("one"); s != "reviewed" {
+	if s := b.state("one"); s != "in review" { // until its agent has heard of it
 		t.Error(s)
 	}
 	if out := b.do(ExitOK, "task", "show", "one"); !strings.Contains(out, "1  must fix | a:1 | it fails") || !strings.Contains(out, "could not check: the net") || !strings.Contains(out, "Did it.") {
@@ -101,33 +101,8 @@ func TestTaskReview(t *testing.T) {
 		t.Errorf("chat: %v", last.args)
 	}
 
-	// what the reviewer left behind is put aside, not deleted
-	b.do(ExitRefused, "task", "review", "one", "--stash", "--yes")
-	put("one", "changed")
-	put("extra", "x")
-	b.do(ExitRefused, "task", "merge", "one", "--yes")
-	b.do(ExitRefused, "task", "review", "one", "--stash")
-	b.do(ExitOK, "task", "review", "one", "--stash", "--yes")
-	if out := b.git("-C", at, "status", "--porcelain"); out != "" {
-		t.Error("still there: " + out)
-	}
-	if out := b.git("-C", at, "stash", "show", "--include-untracked", "--name-only"); !strings.Contains(out, "one") || !strings.Contains(out, "extra") {
-		t.Error("lost: " + out)
-	}
-
-	b.do(ExitUsage, "task", "send", "one", "--yes")
-	b.do(ExitUsage, "task", "send", "one", "--findings", "3", "--yes")
-	b.do(ExitRefused, "task", "send", "one", "--findings", "1")
-	b.calls()
-	b.do(ExitOK, "task", "send", "one", "--findings", "1", "--note", "Keep it small", "--yes")
-	if c := b.calls(); !strings.Contains(c, "stop abc12345") || !strings.Contains(c, "--bg --resume abc12345-1 -- A reviewer") || !strings.Contains(c, "it fails") || strings.Contains(c, "unused") || !strings.Contains(c, "The owner says: Keep it small") {
-		t.Error(c)
-	}
-	if s := b.state("one"); s != "working" {
-		t.Error(s)
-	}
 	commit("two")
-	b.signal("one", "Fixed.\n\nSTATUS: done")
+	b.rests("one", "done", "Fixed.")
 	if s := b.state("one"); s != "done" {
 		t.Error("the old review still counts: " + s)
 	}
@@ -137,11 +112,11 @@ func TestTaskReview(t *testing.T) {
 	if out := b.do(ExitOK, "task", "pr", "one", "--dry-run"); !strings.Contains(out, "saw an earlier version") {
 		t.Error(out)
 	}
-	b.do(ExitRefused, "task", "review", "one", "--stash", "--yes")
 
-	// a second round is told what was asked for, and only one reviewer runs
+	// only one reviewer runs
+	b.calls()
 	b.do(ExitOK, "task", "review", "one", "--yes")
-	if c := b.calls(); !strings.Contains(c, "Check that it is done:") || !strings.Contains(c, "stop def67890") || strings.Contains(c, "|rm ") {
+	if c := b.calls(); !strings.Contains(c, "stop def67890") || strings.Contains(c, "|rm ") {
 		t.Error(c)
 	}
 }
@@ -159,7 +134,6 @@ func TestTaskForgetsReviewers(t *testing.T) {
 		adopted bool
 		gone    bool   // the folder was removed by hand before
 		stuck   string // the session that cannot be removed
-		oops    bool   // the list cannot be read
 		left    string
 	}{
 		"clean":           {args: "finish one --clean", left: others},
@@ -168,7 +142,6 @@ func TestTaskForgetsReviewers(t *testing.T) {
 		"discard":         {args: "discard one", left: others},
 		"discard, gone":   {args: "discard one", gone: true, left: others},
 		"discard, stuck":  {args: "discard one", stuck: "aaa1", left: "abc12345 aaa1 bbb1 bbb2 bbb3 bbb4"},
-		"discard, oops":   {args: "discard one", oops: true},
 		"plain finish":    {args: "finish one", left: all},
 		"adopted finish":  {args: "finish one", adopted: true, left: all},
 		"adopted discard": {args: "discard one", adopted: true, left: all},
@@ -180,14 +153,14 @@ func TestTaskForgetsReviewers(t *testing.T) {
 			if c.adopted {
 				at, branch = filepath.Join(b.sb, "home/company/mine"), "mine"
 				b.git("-C", b.api, "worktree", "add", "-q", "-b", branch, at)
-				b.old(ExitOK, "--worktree", at, "One")
+				b.makes(ExitOK, "--worktree", at, "One")
 			} else {
-				b.old(ExitOK, "--project", b.api, "One")
+				b.makes(ExitOK, "--project", b.api, "One")
 			}
 			os.WriteFile(filepath.Join(at, "one"), nil, 0o644)
 			b.git("-C", at, "add", "-A")
 			b.git("-C", at, "commit", "-qm", "one")
-			b.signal("one", "STATUS: done")
+			b.rests("one", "done", "Did it.")
 			if finish {
 				b.do(ExitOK, "task", "pr", "one", "--yes")
 				os.WriteFile(filepath.Join(b.bin, "head"), []byte(b.git("-C", at, "rev-parse", "HEAD")), 0o644)
@@ -216,41 +189,26 @@ func TestTaskForgetsReviewers(t *testing.T) {
 			if c.gone {
 				b.git("-C", b.api, "worktree", "remove", at)
 			}
-			if c.oops {
-				// a task without a session needs no list to stop it
-				store := task.Store(filepath.Dir(b.dir("one")))
-				one, err := store.Load("one")
-				if err != nil {
-					t.Fatal(err)
-				}
-				one.Session = ""
-				if err := store.Save(one); err != nil {
-					t.Fatal(err)
-				}
-				b.sessions("oops")
-			}
 			b.calls()
 
 			out := b.do(ExitOK, append(append([]string{"task"}, strings.Fields(c.args)...), "--yes")...)
-			if warned := strings.Contains(out, "in Claude Code's list"); warned != (c.stuck != "" || c.oops) {
+			if warned := strings.Contains(out, "in Claude Code's list"); warned != (c.stuck != "") {
 				t.Errorf("warned: %v: %s", warned, out)
 			}
 			if calls := b.calls(); strings.Contains(calls, "before the folder was gone") {
 				t.Error("a session was removed while its folder was there: " + calls)
 			}
-			if !c.oops {
-				var sessions []struct{ ID string }
-				s, _ := os.ReadFile(filepath.Join(b.bin, "sessions"))
-				if err := json.Unmarshal(s, &sessions); err != nil {
-					t.Fatalf("%v: %s", err, s)
-				}
-				var left []string
-				for _, s := range sessions {
-					left = append(left, s.ID)
-				}
-				if got := strings.Join(left, " "); got != c.left {
-					t.Errorf("sessions left: %s, want %s", got, c.left)
-				}
+			var sessions []struct{ ID string }
+			s, _ := os.ReadFile(filepath.Join(b.bin, "sessions"))
+			if err := json.Unmarshal(s, &sessions); err != nil {
+				t.Fatalf("%v: %s", err, s)
+			}
+			var left []string
+			for _, s := range sessions {
+				left = append(left, s.ID)
+			}
+			if got := strings.Join(left, " "); got != c.left {
+				t.Errorf("sessions left: %s, want %s", got, c.left)
 			}
 			stays := c.left == all
 			if _, err := os.Stat(at); (err == nil) != stays {

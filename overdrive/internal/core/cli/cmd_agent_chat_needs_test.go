@@ -160,9 +160,9 @@ func TestQuiet(t *testing.T) {
 
 func TestQuietReviewer(t *testing.T) {
 	b := newTaskBox(t)
-	b.old(ExitOK, "--project", b.api, "One")
+	b.makes(ExitOK, "--project", b.api, "One")
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
-	b.signal("one", "Did it.\n\nSTATUS: done")
+	b.rests("one", "done", "Did it.")
 	os.WriteFile(filepath.Join(at, "one"), nil, 0o644)
 	b.git("-C", at, "add", "-A")
 	b.git("-C", at, "commit", "-qm", "one")

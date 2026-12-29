@@ -49,48 +49,26 @@ func TestStates(t *testing.T) {
 
 func TestRecord(t *testing.T) {
 	s := Store(t.TempDir())
-	if err := s.Save(Task{ID: "a-task", Session: "ab12"}); err != nil {
+	if err := s.Save(Task{ID: "a-task", Session: "ab12", Review: &Review{Session: "cd34"}}); err != nil {
 		t.Fatal(err)
 	}
 	put := func(session, last string) {
 		t.Helper()
-		if err := Record(s.Dir("a-task"), "", []byte(`{"hook_event_name":"Stop","session_id":"`+session+`","last_assistant_message":"`+last+`"}`), time.Now()); err != nil {
+		if err := Record(s.Dir("a-task"), []byte(`{"hook_event_name":"Stop","session_id":"`+session+`","last_assistant_message":"`+last+`"}`), time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	put("ab12-9", `All good.\n\n**STATUS: Reviewer wanted**`)
-	put("ffff", `Something else\nSTATUS: done`)
-	if sig, ok := s.Signal("a-task"); !ok || sig.Status != "reviewer wanted" || sig.Message != "All good." {
+	put("cd34-9", `All good.\n\nFINDING: none\n**STATUS: Done**`)
+	put("ab12-9", `Something else\nSTATUS: done`)
+	if sig, ok := s.ReviewSignal("a-task"); !ok || sig.Status != "done" || sig.Message != "All good." || !sig.Clean {
 		t.Errorf("%+v", sig)
 	}
-	put("ab12-9", `The status: done is not a line of its own`)
-	if sig, _ := s.Signal("a-task"); sig.Status != "" {
-		t.Errorf("%+v", sig)
-	}
-	put("ab12-9", `Did it.\n\n**PULL REQUEST: feat: it**\n\nWhat.\n\n- why\n\nSTATUS: done`)
-	want := Proposal{"feat: it", "What.\n\n- why"}
-	if sig, _ := s.Signal("a-task"); sig.Message != "Did it." || sig.Status != "done" || sig.Proposal != want {
-		t.Errorf("%+v", sig)
-	}
-	put("ab12-9", `No pull request: that is up to you.\nSTATUS: done`)
-	if sig, _ := s.Signal("a-task"); sig.Message != "No pull request: that is up to you." || sig.Proposal != want {
-		t.Errorf("a later message lost or changed it: %+v", sig)
+	put("cd34-9", `The status: done is not a line of its own`)
+	if sig, _ := s.ReviewSignal("a-task"); sig.Status != "" || !sig.Clean {
+		t.Errorf("a later message lost its list, or was taken for the end: %+v", sig)
 	}
 	if fi, _ := os.Stat(s.Dir("a-task")); fi.Mode().Perm() != 0o700 {
 		t.Error(fi.Mode())
-	}
-}
-
-func TestAfterMerging(t *testing.T) {
-	rest, then := afterMerging("Did it.\n\nPULL REQUEST: feat: it\nWhat.\n\n**AFTER MERGING:** run `x update`")
-	if _, p := proposed(rest); then != "run `x update`" || p.Text != "What." {
-		t.Errorf("%q %q", rest, then)
-	}
-	if rest, then := afterMerging("AFTER MERGING: nothing\nPULL REQUEST: a"); rest != "PULL REQUEST: a" || then != "nothing" {
-		t.Errorf("%q %q", rest, then)
-	}
-	if rest, then := afterMerging("I say after merging: x"); rest != "I say after merging: x" || then != "" {
-		t.Errorf("%q %q", rest, then)
 	}
 }
 
@@ -123,11 +101,11 @@ func TestNewID(t *testing.T) {
 
 func TestLoadBot(t *testing.T) {
 	dir := t.TempDir()
-	if b, err := LoadBot(dir, "builder"); err != nil || b.Mode != "auto" || b.Role == "" || b.Role[0] == '-' {
+	if b, err := LoadBot(dir, "work"); err != nil || b.Mode != "auto" || b.Role == "" || b.Role[0] == '-' {
 		t.Errorf("%+v %v", b, err)
 	}
-	os.WriteFile(filepath.Join(dir, "builder.md"), []byte("---\nmodel: opus\npermission_mode: bypassPermissions\n---\nx"), 0o600)
-	if _, err := LoadBot(dir, "builder"); err == nil {
+	os.WriteFile(filepath.Join(dir, "work.md"), []byte("---\nmodel: opus\npermission_mode: bypassPermissions\n---\nx"), 0o600)
+	if _, err := LoadBot(dir, "work"); err == nil {
 		t.Error("bypassPermissions was taken")
 	}
 }

@@ -100,14 +100,10 @@ func (env *Env) atWork(c *agent.Config, but string) int {
 		if t.Closed != "" {
 			continue
 		}
-		of := cmp.Or(t.Chat, t.ID)
-		if !t.Work {
-			of = t.ID
-		}
 		reviewers := reviewersOf(&t, sessions(t.Account))
 		for _, s := range sessions(t.Account) {
-			if works(s) && (slices.Contains(reviewers, s.ID) || !t.Work && s.ID == t.Session) {
-				busy[of] = true
+			if works(s) && slices.Contains(reviewers, s.ID) {
+				busy[t.Chat] = true
 			}
 		}
 	}

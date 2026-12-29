@@ -109,7 +109,7 @@ type Rules struct {
 	Remotes  []string // the project's git remotes, which a bot cannot push to
 	Outside  []string
 	DenyMore []string
-	// ReadOnly are the folders a bot that changes no files cannot write to, none for a builder. Its
+	// ReadOnly are the folders a bot that changes no files cannot write to, none for the agent of a work. Its
 	// commands run in Claude Code's sandbox, which can write to the worktree, unless named, and Caches.
 	ReadOnly []string
 	Caches   []string

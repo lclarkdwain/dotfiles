@@ -468,7 +468,7 @@ func taskMerge(env *Env, args []string) int {
 			if files == "" {
 				return ExitFailed, err
 			}
-			return ExitFailed, fmt.Errorf("%s changed the same lines in %s, so nothing was merged; ask the builder to merge %s into its branch and sort it out", t.Base, strings.Join(strings.Fields(files), ", "), t.Base)
+			return ExitFailed, fmt.Errorf("%s changed the same lines in %s, so nothing was merged; ask its agent to merge %s into its branch and sort it out", t.Base, strings.Join(strings.Fields(files), ", "), t.Base)
 		}
 		// what is merged is this commit, whatever a check does to the worktree
 		head, err := in("rev-parse", "HEAD")
@@ -502,7 +502,7 @@ func taskMerge(env *Env, args []string) int {
 				return ExitFailed, err
 			}
 		}
-		if submodules && t.Work && !*anyway {
+		if submodules && !*anyway {
 			o.Note("warning", "the commands that prove the goal did not run again, as the project has submodules")
 		} else if code, err := env.prove(c, t, head, *anyway); err != nil {
 			return code, err
@@ -578,7 +578,7 @@ func taskUndo(env *Env, args []string) int {
 		}
 		d := env.detail(c, *t)
 		if d.State == task.Working || d.State == task.Permission {
-			return ExitRefused, errors.New("the builder is still working")
+			return ExitRefused, errors.New("its agent is still working")
 		}
 		if env.Global.DryRun {
 			env.Out.Printf("would take %s out of %s again\n", t.ID, t.Base)
@@ -633,7 +633,7 @@ func taskUndo(env *Env, args []string) int {
 				_, err = env.slowGit("-C", t.Worktree, "merge", "--quiet", "--ff-only", again)
 			}
 			if err != nil {
-				env.Out.Note("warning", "the work was not put back on %s; to go on with it, ask the builder to merge %s and revert %.10s: %v", t.Branch, t.Base, commit, err)
+				env.Out.Note("warning", "the work was not put back on %s; to go on with it, ask its agent to merge %s and revert %.10s: %v", t.Branch, t.Base, commit, err)
 			}
 		}
 		if t.Closed == "" {

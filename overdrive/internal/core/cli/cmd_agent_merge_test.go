@@ -18,7 +18,7 @@ func TestTaskMergeAndUndo(t *testing.T) {
 	prev := stopWait
 	stopWait = 0
 	defer func() { stopWait = prev }()
-	b.old(ExitOK, "--project", b.api, "One")
+	b.makes(ExitOK, "--project", b.api, "One")
 	at, remote := filepath.Join(b.sb, "home/company/.worktrees/api/one"), filepath.Join(b.sb, "remote.git")
 	put := func(dir, name, text string) {
 		t.Helper()
@@ -41,7 +41,8 @@ func TestTaskMergeAndUndo(t *testing.T) {
 		return err == nil
 	}
 	put(at, "one", "1\n")
-	b.signal("one", "Did it.\n\nPULL REQUEST: feat: one\nText.\n\nAFTER MERGING: run x\n\nSTATUS: done")
+	b.rests("one", "done", "Did it.")
+	b.proposes("one", "feat: one", "Text.", "run x")
 	start := tip()
 
 	b.do(ExitRefused, "task", "merge", "one", "--yes") // the project takes pull requests
@@ -180,7 +181,7 @@ func TestTaskMergeWays(t *testing.T) {
 			if c.set != "" {
 				b.do(ExitOK, "project", "merge", b.api, c.set)
 			}
-			b.old(ExitOK, "--project", b.api, "One")
+			b.makes(ExitOK, "--project", b.api, "One")
 			at, remote := filepath.Join(b.sb, "home/company/.worktrees/api/one"), filepath.Join(b.sb, "remote.git")
 			commit := func(dir, file, text, message string) {
 				t.Helper()
@@ -204,7 +205,8 @@ func TestTaskMergeWays(t *testing.T) {
 			if c.clash {
 				b.git("-C", at, "merge", "-q", "-X", "ours", "--no-edit", "main")
 			}
-			b.signal("one", "PULL REQUEST: feat: one\nText.\n\nSTATUS: done")
+			b.rests("one", "done", "Did it.")
+			b.proposes("one", "feat: one", "Text.", "")
 			before, tip := b.git("-C", b.api, "rev-parse", "main"), b.git("-C", at, "rev-parse", "HEAD")
 			merge := []string{"task", "merge", "one", "--yes"}
 			if c.as != "" {
@@ -281,12 +283,12 @@ func TestTaskMergeWays(t *testing.T) {
 func TestTaskMergeLocal(t *testing.T) {
 	b := newTaskBox(t)
 	b.do(ExitOK, "project", "merge", b.api, "on")
-	b.old(ExitOK, "--project", b.api, "One")
+	b.makes(ExitOK, "--project", b.api, "One")
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
 	os.WriteFile(filepath.Join(at, "one"), nil, 0o644)
 	b.git("-C", at, "add", "-A")
 	b.git("-C", at, "commit", "-qm", "one")
-	b.signal("one", "STATUS: done")
+	b.rests("one", "done", "Did it.")
 	b.git("-C", b.api, "remote", "remove", "origin")
 	b.git("-C", b.api, "checkout", "-q", "-b", "other")
 	b.do(ExitOK, "task", "merge", "one", "--yes")
@@ -345,9 +347,9 @@ func TestTaskMergeCheck(t *testing.T) {
 				b.git("-C", b.api, "remote", "remove", "origin")
 			}
 			b.do(ExitOK, "project", "merge", b.api, "on")
-			b.old(ExitOK, "--project", b.api, "One")
+			b.makes(ExitOK, "--project", b.api, "One")
 			put(at, "one", "1\n")
-			b.signal("one", "STATUS: done")
+			b.rests("one", "done", "Did it.")
 
 			// main has nothing new
 			check("exit 1")
@@ -532,8 +534,8 @@ func TestTaskMergeCheckMeanwhile(t *testing.T) {
 				b.git("-C", b.api, "remote", "remove", "origin")
 			}
 			b.do(ExitOK, "project", "merge", b.api, "on")
-			b.old(ExitOK, "--project", b.api, "One")
-			b.signal("one", "STATUS: done")
+			b.makes(ExitOK, "--project", b.api, "One")
+			b.rests("one", "done", "Did it.")
 
 			// away from main
 			merge(ExitOK, "one", "git -C '"+b.api+"' switch -q -c aside")
@@ -582,9 +584,9 @@ func TestTaskMergeSubmodules(t *testing.T) {
 	b.git("-C", b.api, "commit", "-qm", "sub")
 	b.do(ExitOK, "project", "merge", b.api, "on")
 	b.do(ExitOK, "project", "check", b.api, "exit 1")
-	b.old(ExitOK, "--project", b.api, "One")
+	b.makes(ExitOK, "--project", b.api, "One")
 	b.git("-C", filepath.Join(b.sb, "home/company/.worktrees/api/one"), "commit", "-q", "--allow-empty", "-m", "one")
-	b.signal("one", "STATUS: done")
+	b.rests("one", "done", "Did it.")
 	b.write("later", "x")
 	b.git("-C", b.api, "add", "later")
 	b.git("-C", b.api, "commit", "-qm", "later")
@@ -595,12 +597,13 @@ func TestTaskMergeSubmodules(t *testing.T) {
 
 func TestMergeNamesFiles(t *testing.T) {
 	b := newTaskBox(t)
-	b.old(ExitOK, "--project", b.api, "One")
+	b.makes(ExitOK, "--project", b.api, "One")
 	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
 	os.WriteFile(filepath.Join(at, "one"), []byte("1\n"), 0o644)
 	b.git("-C", at, "add", "-A")
 	b.git("-C", at, "commit", "-qm", "one")
-	b.signal("one", "Did it.\n\nPULL REQUEST: feat: one\nText.\n\nSTATUS: done")
+	b.rests("one", "done", "Did it.")
+	b.proposes("one", "feat: one", "Text.", "")
 	b.do(ExitOK, "project", "merge", b.api, "on")
 	refused := func(want string) {
 		t.Helper()

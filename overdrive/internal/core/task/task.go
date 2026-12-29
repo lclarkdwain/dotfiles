@@ -22,7 +22,7 @@ import (
 	"overdrive/internal/core/fsops"
 )
 
-// Step is what still has to happen before the bot works. It is written before it is done, so a
+// Step is what still has to happen before the agent can work there. It is written before it is done, so a
 // crash half-way is finished by trying again.
 type Step string
 
@@ -30,18 +30,16 @@ const (
 	MakeWorktree Step = "worktree"
 	CopyFiles    Step = "files"
 	Setup        Step = "setup"
-	StartBot     Step = "session"
 	Ready        Step = ""
 )
 
 type Task struct {
-	ID        string    `toml:"id" json:"id"`
-	Title     string    `toml:"title" json:"title"`
-	Goal      string    `toml:"goal" json:"goal"`
-	Created   time.Time `toml:"created" json:"created"`
-	Step      Step      `toml:"step,omitempty" json:"step,omitempty"`
-	Problem   string    `toml:"problem,omitempty" json:"problem,omitempty"`     // why the step failed
-	Untrusted bool      `toml:"untrusted,omitempty" json:"untrusted,omitempty"` // it failed as Claude Code has to be let into Repo first
+	ID      string    `toml:"id" json:"id"`
+	Title   string    `toml:"title" json:"title"`
+	Goal    string    `toml:"goal" json:"goal"`
+	Created time.Time `toml:"created" json:"created"`
+	Step    Step      `toml:"step,omitempty" json:"step,omitempty"`
+	Problem string    `toml:"problem,omitempty" json:"problem,omitempty"` // why the step failed
 
 	Repo     string `toml:"repo" json:"repo"` // the project's main folder
 	Account  string `toml:"account" json:"account"`
@@ -55,15 +53,10 @@ type Task struct {
 	Chat string `toml:"chat,omitempty" json:"chat,omitempty"` // the chat it came from
 	Work bool   `toml:"work,omitempty" json:"work,omitempty"` // the agent of Chat does it itself, in its own session
 
-	// from when a task could follow another and could have a planner
-	After string `toml:"after,omitempty" json:"after,omitempty"`
-	Told  string `toml:"told,omitempty" json:"told,omitempty"` // what its bots know of the one it follows
-	Plan  string `toml:"plan,omitempty" json:"plan,omitempty"` // as the owner approved it
-
-	Replaced string `toml:"replaced,omitempty" json:"-"` // the session before Session, whose last hooks may still come
-
+	// of older tasks, which had an agent of their own
+	After   string   `toml:"after,omitempty" json:"after,omitempty"`
+	Plan    string   `toml:"plan,omitempty" json:"plan,omitempty"`                 // as the owner approved it
 	Changes []string `toml:"changes,omitempty,multiline" json:"changes,omitempty"` // the owner's, to the plan or the goal, oldest first
-	Heard   int      `toml:"heard,omitempty" json:"-"`                             // how many of them the builder has
 
 	Session string  `toml:"session,omitempty" json:"session,omitempty"`
 	Review  *Review `toml:"review,omitempty" json:"-"`
@@ -87,8 +80,6 @@ type Review struct {
 	Session string    `toml:"session,omitempty"`
 	Commit  string    `toml:"commit"` // what it looks at
 	Started time.Time `toml:"started"`
-	Sent    string    `toml:"sent,omitempty"`           // what went back to the builder
-	Changes int       `toml:"changes,omitempty"`        // how many of the owner's it knows
 	Goal    string    `toml:"goal,omitempty,multiline"` // a work's, as the reviewer got it
 	Past    bool      `toml:"past,omitempty"`           // from before the task was a work's, whose agent does not hear of it
 }
@@ -121,16 +112,6 @@ type Signal struct {
 	Clean     bool      `json:"clean,omitempty"` // it said there are none
 	Unchecked []string  `json:"unchecked,omitempty"`
 	Points    []Judged  `json:"points,omitempty"`
-	// the helper's, which answers questions in a chat that is not a background session
-	Session string      `json:"session,omitempty"`
-	Told    string      `json:"told,omitempty"` // a hash of what it was last told of the task
-	Suggest *Suggestion `json:"suggest,omitempty"`
-}
-
-// Suggestion is what the bot that answers questions about a task would do next. The owner decides.
-type Suggestion struct {
-	Who  string `json:"who"` // builder, reviewer, follow-up
-	Text string `json:"text"`
 }
 
 // Judged is what a reviewer says of an item of the goal.
@@ -163,29 +144,8 @@ type Proposal struct {
 // Store is the folder of all tasks.
 type Store string
 
-func (s Store) Dir(id string) string      { return filepath.Join(string(s), id) }
-func (s Store) Settings(id string) string { return filepath.Join(s.Dir(id), "settings.json") }
+func (s Store) Dir(id string) string { return filepath.Join(string(s), id) }
 
-func (s Store) HelperSettings(id string) string { return filepath.Join(s.Dir(id), "helper.json") }
-
-// HelperSignal is there once a question was asked.
-func (s Store) HelperSignal(id string) (Signal, bool) { return readSignal(s.helperSignal(id)) }
-func (s Store) helperSignal(id string) string         { return filepath.Join(s.Dir(id), "ask.json") }
-
-// Known is a folder of its own, as the helper may read all of it.
-func (s Store) Known(id string) string { return filepath.Join(s.Dir(id), "known") }
-
-// HelperTold notes what the helper has just been told, and is false when that is nothing new.
-func (s Store) HelperTold(id, hash string) (bool, error) {
-	sig, ok := s.HelperSignal(id)
-	if !ok || sig.Told == hash {
-		return false, nil
-	}
-	sig.Told = hash
-	return true, s.write(s.helperSignal(id), sig)
-}
-
-// ReviewerSettings and reviewSignal are apart from the builder's, which rests but stays.
 func (s Store) ReviewerSettings(id string) string { return filepath.Join(s.Dir(id), "reviewer.json") }
 func (s Store) reviewSignal(id string) string     { return filepath.Join(s.Dir(id), "review.json") }
 
@@ -297,8 +257,8 @@ func (s Store) Propose(id string, p Proposal, merging string) error {
 	return s.write(filepath.Join(s.Dir(id), "signal.json"), sig)
 }
 
-// Steps keeps what the agent of a work says that the owner has to do after merging. What a builder said before goes with it:
-// only a builder's signal has a time.
+// Steps keeps what the agent of a work says that the owner has to do after merging. What another agent said of it before
+// it became the work's goes with it: only such a signal has a time.
 func (s Store) Steps(id, merging string) error {
 	sig, _ := s.Signal(id)
 	return s.write(filepath.Join(s.Dir(id), "signal.json"), Signal{Proposal: sig.Proposal, Merging: merging})
@@ -319,12 +279,11 @@ func readSignal(file string) (sig Signal, ok bool) {
 	return sig, err == nil && json.Unmarshal(b, &sig) == nil
 }
 
-var statusRE = regexp.MustCompile(`(?i)^\W*status:\W*(done|question|reviewer wanted)\W*$`)
+var statusRE = regexp.MustCompile(`(?i)^\W*status:\W*(done)\W*$`)
 
-// Record writes a hook's event, as Claude Code gives it on stdin, into the task's folder. Events of
-// another session, one the user started in the same worktree, are not the bot's. bot is "" for the one in
-// the task's Session.
-func Record(dir, bot string, hook []byte, now time.Time) error {
+// Record writes a hook's event of a task's reviewer, as Claude Code gives it on stdin, into the task's folder. Events of
+// another session, such as an earlier reviewer, are not its.
+func Record(dir string, hook []byte, now time.Time) error {
 	var h struct {
 		Event   string `json:"hook_event_name"`
 		Session string `json:"session_id"`
@@ -333,60 +292,27 @@ func Record(dir, bot string, hook []byte, now time.Time) error {
 	if err := json.Unmarshal(hook, &h); err != nil {
 		return err
 	}
-	t, err := Store(filepath.Dir(dir)).Load(filepath.Base(dir))
+	s := Store(filepath.Dir(dir))
+	t, err := s.Load(filepath.Base(dir))
 	if err != nil {
 		return err
 	}
 	// the first signals may come before the id is known here
-	s := Store(filepath.Dir(dir))
-	if bot == "helper" {
-		// whichever session it is: only that chat has these hooks
-		sig := Signal{Time: now, Event: h.Event, Session: h.Session}
-		if before, _ := s.HelperSignal(t.ID); before.Session == h.Session {
-			sig.Told = before.Told
-		}
-		if h.Event == "Stop" {
-			sig.Suggest = suggested(h.Last)
-		}
-		return s.write(s.helperSignal(t.ID), sig)
-	}
-	reviewer := bot == "reviewer"
-	session, file := t.Session, filepath.Join(dir, "signal.json")
-	if !reviewer && session == "" && t.Replaced != "" && strings.HasPrefix(h.Session, t.Replaced) {
+	if t.Review == nil || !strings.HasPrefix(h.Session, t.Review.Session) {
 		return nil
 	}
-	if reviewer {
-		if t.Review == nil {
-			return nil
-		}
-		session, file = t.Review.Session, s.reviewSignal(t.ID)
-	}
-	if session != "" && !strings.HasPrefix(h.Session, session) {
-		return nil
-	}
-	before, _ := readSignal(file)
-	sig := Signal{Time: now, Event: h.Event, Proposal: before.Proposal, Merging: before.Merging, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked, Points: before.Points}
+	before, _ := s.ReviewSignal(t.ID)
+	sig := Signal{Time: now, Event: h.Event, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked, Points: before.Points}
 	if h.Event == "Stop" {
 		sig.Status, sig.Message = closing(h.Last)
-		// only what this bot is asked for: the others' headings may stand in its text
-		switch {
-		case reviewer:
-			if message, points := judged(sig.Message); len(points) > 0 {
-				sig.Message, sig.Points = message, points
-			}
-			if message, found, clean, unchecked := findings(sig.Message); clean || len(found) > 0 {
-				sig.Message, sig.Findings, sig.Clean, sig.Unchecked = message, found, clean && len(found) == 0, unchecked
-			}
-		default:
-			if message, then := afterMerging(sig.Message); then != "" {
-				sig.Message, sig.Merging = message, then
-			}
-			if message, p := proposed(sig.Message); p.Title != "" {
-				sig.Message, sig.Proposal = message, p
-			}
+		if message, points := judged(sig.Message); len(points) > 0 {
+			sig.Message, sig.Points = message, points
+		}
+		if message, found, clean, unchecked := findings(sig.Message); clean || len(found) > 0 {
+			sig.Message, sig.Findings, sig.Clean, sig.Unchecked = message, found, clean && len(found) == 0, unchecked
 		}
 	}
-	return s.write(file, sig)
+	return s.write(s.reviewSignal(t.ID), sig)
 }
 
 func (s Store) write(file string, sig Signal) error {
@@ -400,17 +326,6 @@ func (s Store) write(file string, sig Signal) error {
 	return s.changed()
 }
 
-var suggestRE = regexp.MustCompile(`(?im)^[#*> ]*SUGGESTS:[* ]*(builder|reviewer|follow-up)[* ]*\|[* ]*(\S.*?)[* ]*$`)
-
-func suggested(message string) *Suggestion {
-	all := suggestRE.FindAllStringSubmatch(message, -1)
-	if all == nil {
-		return nil
-	}
-	m := all[len(all)-1]
-	return &Suggestion{strings.ToLower(m[1]), m[2]}
-}
-
 func closing(message string) (status, rest string) {
 	lines := strings.Split(strings.TrimSpace(message), "\n")
 	last := len(lines) - 1
@@ -418,29 +333,6 @@ func closing(message string) (status, rest string) {
 		return strings.ToLower(m[1]), strings.TrimSpace(strings.Join(lines[:last], "\n"))
 	}
 	return "", strings.TrimSpace(message)
-}
-
-var mergingRE = regexp.MustCompile(`(?m)^[#* ]*AFTER MERGING:[* ]*(\S.*?)[* ]*$\n?`)
-
-// afterMerging takes that line out of a message, also from behind its pull request. The last one counts.
-func afterMerging(message string) (rest, then string) {
-	all := mergingRE.FindAllStringSubmatchIndex(message, -1)
-	if all == nil {
-		return message, ""
-	}
-	at := all[len(all)-1]
-	return strings.TrimSpace(message[:at[0]] + message[at[1]:]), message[at[2]:at[3]]
-}
-
-var proposalRE = regexp.MustCompile(`(?m)^[#* ]*PULL REQUEST:[* ]*(\S.*?)[* ]*$`)
-
-// proposed takes the pull request off the end of a message.
-func proposed(message string) (rest string, p Proposal) {
-	at := proposalRE.FindStringSubmatchIndex(message)
-	if at == nil {
-		return message, p
-	}
-	return strings.TrimSpace(message[:at[0]]), Proposal{Title: message[at[2]:at[3]], Text: strings.TrimSpace(message[at[1]:])}
 }
 
 var (
@@ -488,7 +380,6 @@ const (
 	Permission  State = "needs permission"
 	Question    State = "question"
 	Done        State = "done"
-	WantsReview State = "wants a reviewer"
 	Reviewing   State = "in review"
 	Reviewed    State = "reviewed"
 	Stopped     State = "stopped" // without saying why
@@ -550,23 +441,13 @@ func (t Task) ReviewNow(sig Signal, signalled bool, sessions []claude.Session) S
 	return sessionState(t.Review.Session, sig, signalled, sessions)
 }
 
-// WithReview is the task's state when there is a review: it counts while the builder rests and until
-// the builder goes on, or gets the findings.
-func (t Task) WithReview(s, review State, builder, reviewer Signal) State {
-	if !slices.Contains([]State{Done, WantsReview, Stopped, Interrupted, Gone}, s) && !(t.Work && s == PullRequest) {
-		return s
-	}
-	switch {
-	case review == Working || review == Permission:
+// WithReview is the task's state when there is a review: it counts while the reviewer works and the agent rests. What it
+// found goes to the agent by itself; see Handing.
+func WithReview(s, review State) State {
+	if (review == Working || review == Permission) && slices.Contains([]State{Done, Stopped, Interrupted, Gone, PullRequest}, s) {
 		return Reviewing
-	case t.Work: // its agent hears of it by itself; see Handing
-		return s
-	case t.Review.Sent != "" || builder.Time.After(t.Review.Started):
-		return s
-	case review == Unknown:
-		return Unknown
 	}
-	return Reviewed
+	return s
 }
 
 // Handing is the state of a work's task after a review, while its agent has not heard of it. Waking it takes a moment; when
@@ -596,7 +477,7 @@ func sessionState(id string, sig Signal, signalled bool, sessions []claude.Sessi
 	case !signalled:
 		return Stopped
 	case sig.Event == "Stop":
-		return map[string]State{"done": Done, "question": Question, "reviewer wanted": WantsReview}[sig.Status].or(Stopped)
+		return map[string]State{"done": Done, "question": Question}[sig.Status].or(Stopped)
 	case sig.Event != "StopFailure": // the turn has no end: a restart, or the user pressed escape
 		return Interrupted
 	}
