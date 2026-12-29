@@ -122,7 +122,7 @@ Page {
         readonly property var goal: modelData.report?.goal ?? []
         readonly property bool tight: width < Tokens.px(640)
         width: parent ? parent.width : 0
-        height: Math.max(Tokens.px(46), line.height + 2 * Tokens.s4)
+        height: Math.max(Tokens.px(46), line.height + 2 * Tokens.s4, names.height + 2 * Tokens.s3)
         navigable: true
         onClicked: Agents.page = "chat:" + modelData.id
         Rectangle { anchors.fill: parent; color: Qt.alpha(Theme.accent, row.hovered ? 0.05 : 0) }
@@ -132,6 +132,7 @@ Page {
             width: parent.width * (row.tight ? 0.25 : 0.27)
             anchors.verticalCenter: parent.verticalCenter
             Txt { width: parent.width; elide: Text.ElideRight; font.pixelSize: Tokens.row; font.bold: true; color: row.modelData.needs_you ? Theme.bright : Theme.fg; text: Redact.mask(row.modelData.title) }
+            Txt { visible: text !== ""; width: parent.width; elide: Text.ElideRight; text: Redact.mask(row.modelData.report ? Chats.at(row.modelData) : "") }
             Txt { width: parent.width; elide: Text.ElideRight; role: "caption"; text: Redact.mask((row.modelData.report ? "" : "CHAT · ") + (row.modelData.repo.split("/").pop() || row.modelData.account).toUpperCase()) }
         }
         Txt {

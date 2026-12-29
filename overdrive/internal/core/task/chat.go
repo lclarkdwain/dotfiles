@@ -138,7 +138,11 @@ func (s Chats) All() ([]Chat, []error) {
 // Signal is there once a question was asked.
 func (s Chats) Signal(id string) (sig ChatSignal, ok bool) {
 	b, err := os.ReadFile(s.signal(id))
-	return sig, err == nil && json.Unmarshal(b, &sig) == nil
+	ok = err == nil && json.Unmarshal(b, &sig) == nil
+	if pasteRE.MatchString(sig.Question) { // older ones kept only the mark
+		sig.Question = ownWords(sig.Question)
+	}
+	return sig, ok
 }
 
 // Started are the tasks that came from a chat, oldest first.
@@ -214,14 +218,18 @@ var (
 	marks   = regexp.MustCompile(`</?pasted_content\b[^>]*>`)
 )
 
+func FirstLine(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	return strings.TrimSpace(line)
+}
+
 // ownWords is the first line that the owner typed, or else pasted.
 func ownWords(prompt string) string {
 	text := strings.TrimSpace(marks.ReplaceAllString(pastes.ReplaceAllString(prompt, ""), ""))
 	if text == "" {
 		text = strings.TrimSpace(marks.ReplaceAllString(prompt, ""))
 	}
-	line, _, _ := strings.Cut(text, "\n")
-	return strings.TrimSpace(line)
+	return FirstLine(text)
 }
 
 // See notes that the owner looked at a chat. It is apart from chat.toml, as started is.
@@ -323,7 +331,7 @@ func (s Chats) record(id, event, session, prompt, last, asking, failed, name str
 	}
 	sig, _ := s.Signal(c.ID)
 	sig.Time, sig.Session, sig.Event, sig.Failed, sig.Asking = now, session, event, failed, asking
-	if own := ownWords(prompt); sig.Question == "" || pasteRE.MatchString(sig.Question) && own != "" {
+	if own := ownWords(prompt); sig.Question == "" {
 		sig.Question = own
 	}
 	sig.Name = cmp.Or(name, sig.Name)

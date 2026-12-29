@@ -368,6 +368,24 @@ func (w *workBox) mergedTask(title, id, after string) string {
 	return at
 }
 
+func TestWorkTitle(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	w.mergedTask("Coupons", "coupons", "nothing")
+	w.hook("UserPromptSubmit", "prompt", "More")
+	if out := w.says(ExitOK, "Do it", "task", "--title", "Gift cards"); !strings.Contains(out, `the whole work as "Coupons"`) {
+		t.Error(out)
+	}
+	if v := w.view(); v.Title != "Coupons" {
+		t.Error("it follows its tasks: ", v.Title)
+	}
+	w.says(ExitUsage, "", "title")
+	w.says(ExitOK, "", "title", "Everything to pay with")
+	if v := w.view(); v.Title != "Everything to pay with" {
+		t.Error(v.Title)
+	}
+}
+
 func TestWorkCleansUpItsTasks(t *testing.T) {
 	w := newWorkBox(t)
 	w.do(ExitOK, "project", "merge", w.api, "on")

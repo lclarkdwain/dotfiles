@@ -35,6 +35,27 @@ func TestOwnWords(t *testing.T) {
 	}
 }
 
+// Older chats kept only the mark of what was pasted.
+func TestOldPastedQuestion(t *testing.T) {
+	s := Chats(t.TempDir() + "/chats")
+	c := Chat{Repo: "/x/api", Account: "a", Created: time.Now()}
+	if err := s.New(&c); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.signal(c.ID), []byte(`{"question":"<pasted_content id=\"71fd\">"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if sig, ok := s.Signal(c.ID); !ok || sig.Question != "" {
+		t.Error(ok, sig.Question)
+	}
+	if err := RecordChat(s.Dir(c.ID), []byte(`{"hook_event_name":"UserPromptSubmit","prompt":"What is this?"}`), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if sig, _ := s.Signal(c.ID); sig.Question != "What is this?" {
+		t.Error(sig.Question)
+	}
+}
+
 func TestChatStands(t *testing.T) {
 	now := time.Now()
 	for _, c := range []struct {

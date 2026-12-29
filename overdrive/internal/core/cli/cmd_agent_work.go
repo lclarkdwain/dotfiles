@@ -23,7 +23,7 @@ import (
 // agentWork is a piece of work (ADR 0027). Its agent reports and suggests with some of these, in its own session; the
 // owner decides with the others, which refuse there.
 func agentWork(env *Env, args []string) int {
-	agents := []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "after", "separate", "later", "role", "show"}
+	agents := []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "after", "separate", "later", "title", "role", "show"}
 	if len(args) > 0 && slices.Contains(agents, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
@@ -54,7 +54,7 @@ func workReport(env *Env, sub string, args []string) int {
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] <<'EOF' (what should be different, and why)",
 		"now": "TEXT", "decided": "TEXT [--why WHY]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
-		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "", "role": "",
+		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "", "role": "", "title": "NAME",
 		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] | --drop NUMBER",
 		"separate": "--title NAME <<'EOF' (what should be different, what was decided and why)",
 	}[sub]
@@ -147,6 +147,9 @@ func workReport(env *Env, sub string, args []string) int {
 		return env.workTask(ch, name, text, *line)
 	case "later":
 		return env.workLater(ch, text, *why, *points, *drop)
+	case "title":
+		say = "the work is called that now"
+		change = func(w *task.Work) error { w.Title = task.FirstLine(text); return nil }
 	case "now":
 		change = func(w *task.Work) error { w.Now, w.NowAt = text, now; return nil }
 	case "decided":
@@ -409,6 +412,7 @@ func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
 	if a := c.Resolve(place, env.Roots.Home); a.Account != ch.Account {
 		return env.taskFail(ExitRefused, fmt.Errorf("this project belongs to another account than this chat now: %s", a.Why))
 	}
+	called := ""
 	t := env.workTaskOf(ch.ID)
 	if t != nil && !t.Merged() && t.Step == task.Ready {
 		return env.taskFail(ExitRefused, fmt.Errorf("you have a task already, one at a time: %s", t.Worktree))
@@ -438,6 +442,7 @@ func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
 		}
 		if err == nil {
 			err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+				called = w.Title
 				w.Title, w.Reported, w.Adopt = cmp.Or(w.Title, title), t.From, ""
 				for i := range w.Later {
 					if w.Later[i].ID == n {
@@ -458,7 +463,11 @@ func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
 	defer done()
 	locked = false
 	unlock()
-	return env.finishStart(c, t)
+	code := env.finishStart(c, t)
+	if code == ExitOK && called != "" {
+		env.Out.Printf("The owner sees the whole work as %q. If it is about something else by now, not only this task: overdrive agent work title \"A short name\"\n", called)
+	}
+	return code
 }
 
 // ---- for the owner

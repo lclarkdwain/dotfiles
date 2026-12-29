@@ -44,7 +44,7 @@ Singleton {
 
     function workPage(c: var): var {
         return { id: "chat:" + c.id, file: "AgentWorkPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: c.away ? "PUT AWAY" : Chats.say(c), tone: c.needs_you ? Theme.head : Chats.moves(c) ? Theme.accent : Theme.muted,
-            sub: Redact.mask(c.repo.split("/").pop()), words: Redact.active ? "" : c.asked ?? "" };
+            sub: Redact.mask([c.repo.split("/").pop(), Chats.at(c)].filter(s => s).join(" / ")), words: Redact.active ? "" : c.asked ?? "" };
     }
     // a work, and under it the task that is not finished and the one that is open here: its page lists the others
     function workPages(all: var, c: var): var {

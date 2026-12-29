@@ -60,6 +60,11 @@ Singleton {
         const merged = n + (n === 1 ? " task merged" : " tasks merged"), todo = many ? ", " + many + " to do" : "";
         return merged + todo + (all ? ". " + (all - open) + " of " + all + " points of the goal are reached" : "");
     }
+    // the task a work is at, "" when that says no more than its title
+    function at(c: var): string {
+        const t = (c.tasks ?? []).map(id => Tasks.find(id)).find(t => t?.work && !t.closed && !Tasks.merged(t));
+        return t && t.title !== c.title ? t.title : "";
+    }
     // when one that waits for the plan is tried again
     function until(c: var): string {
         const at = new Date(c.report?.waits_until ?? 0), today = at.toDateString() === new Date().toDateString();
