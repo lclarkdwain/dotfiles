@@ -33,6 +33,27 @@ func TestRefuse(t *testing.T) {
 }
 
 // Every substitution in quotes once doubled the work: 16 of these took over a gigabyte.
+// Overdrive refuses these itself, but does not see who asks when they come from another program.
+func TestRefuseOwnersWord(t *testing.T) {
+	for _, c := range []string{
+		"env -u CLAUDECODE overdrive agent work accept x", "setsid -f /usr/bin/overdrive agent task merge x --yes", "systemd-run --user overdrive --yes agent work allow x",
+		"hyprctl dispatch exec 'overdrive agent work accept x'", "script -qc 'cd a; overdrive agent chat open x' /dev/null", "ssh localhost \"sh -c 'overdrive agent work hear x 1'\"",
+		"nohup sh -c 'overdrive agent task pr x' &",
+	} {
+		if Refuse(c) == "" {
+			t.Errorf("allowed: %s", c)
+		}
+	}
+	for _, c := range []string{
+		"env A=b overdrive agent work show", "nohup overdrive agent task list", "env A=b overdrive --root x status", "overdrive agent work accept x", // that one it refuses itself
+		"git commit -m 'overdrive agent work accept is the env of the owner'", "env go test ./...",
+	} {
+		if why := Refuse(c); why != "" {
+			t.Errorf("refused: %s: %s", c, why)
+		}
+	}
+}
+
 func TestRefuseManySubstitutions(t *testing.T) {
 	many := strings.Repeat("\"$(a)\" $(a) it's `b` \"`c` d\" ", 500)
 	start := time.Now()

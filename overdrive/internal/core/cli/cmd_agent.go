@@ -765,6 +765,12 @@ func agentProject(env *Env, args []string) int {
 	if !ok {
 		return code
 	}
+	if len(words) > 0 && (words[0] == "merge" || words[0] == "reviews") { // how far an agent gets without the owner
+		if err := notAgent(); err != nil {
+			env.Out.Note("error", "%v", err)
+			return env.Out.Finish(ExitRefused, nil)
+		}
+	}
 	home := env.Roots.Home
 	switch {
 	case len(words) == 2 && words[0] == "add":

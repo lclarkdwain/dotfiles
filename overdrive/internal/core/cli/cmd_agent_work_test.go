@@ -728,3 +728,46 @@ func TestMainFolderIsTheOwners(t *testing.T) {
 		t.Error("it was taken back")
 	}
 }
+
+// An agent is known by what started it, whatever it does with its environment.
+func TestAgentIsKnownByItsProcesses(t *testing.T) {
+	w := newWorkBox(t)
+	proc := t.TempDir()
+	put := func(pid int, stat, line string) {
+		dir := filepath.Join(proc, strconv.Itoa(pid))
+		os.MkdirAll(dir, 0o755)
+		os.WriteFile(filepath.Join(dir, "stat"), []byte(stat), 0o644)
+		os.WriteFile(filepath.Join(dir, "cmdline"), []byte(line), 0o644)
+	}
+	put(os.Getpid(), "1 (overdrive) S 77 1 1 0", "overdrive")
+	put(77, "77 (2.1.358) S 1 1 1 0", "claude bg-spare\x00x")
+	prev := callers
+	callers = proc
+	t.Cleanup(func() { callers = prev })
+	for _, a := range [][]string{{"work", "accept", w.id, "--shown=x"}, {"work", "allow", w.id}, {"chat", "seen", w.id}, {"task", "merge", "x"}, {"project", "merge", w.api, "on"}, {"project", "reviews", w.api, "off"}, {"worktree", "remove", "--safe"}} {
+		if out := w.do(ExitRefused, a...); !strings.Contains(out, "not from inside a Claude session") {
+			t.Error(a, out)
+		}
+	}
+	w.says(ExitOK, "", "show")
+	put(77, "77 (zsh) S 1 1 1 0", "zsh")
+	w.do(ExitOK, "work", "allow", w.id)
+}
+
+// What was agreed is only changed by Overdrive's commands, also when the main folder is open.
+func TestAgentKeepsOffTheNotes(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "work", "allow", w.id)
+	notes := filepath.Join(w.chats.Dir(w.id), "work.json")
+	guard := func(tool string, in map[string]string) int {
+		code, _ := w.call(map[string]any{"tool_name": tool, "cwd": w.api, "tool_input": in}, "guard", w.chats.Dir(w.id))
+		return code
+	}
+	config := filepath.Join(w.sb, "home/.config/overdrive/agents.toml")
+	if guard("Edit", map[string]string{"file_path": notes}) != 2 || guard("Bash", map[string]string{"command": "echo x > " + notes}) != 2 || guard("Write", map[string]string{"file_path": config}) != 2 {
+		t.Error("it can write its own agreements")
+	}
+	if guard("Bash", map[string]string{"command": "cat " + notes}) != 0 || guard("Edit", map[string]string{"file_path": filepath.Join(w.api, "a")}) != 0 {
+		t.Error("too much is closed")
+	}
+}

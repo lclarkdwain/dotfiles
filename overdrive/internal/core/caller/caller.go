@@ -1,0 +1,92 @@
+// Package caller finds out whether a coding agent runs a command, or its owner.
+package caller
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type process struct {
+	parent, tty int
+	name        string
+	args        []string
+}
+
+func read(proc string, pid int) (p process, ok bool) {
+	dir := filepath.Join(proc, strconv.Itoa(pid))
+	b, err := os.ReadFile(filepath.Join(dir, "stat"))
+	if err != nil {
+		return p, false
+	}
+	// pid (name) state parent group session tty: the name can hold spaces and brackets
+	from, to := strings.IndexByte(string(b), '('), strings.LastIndexByte(string(b), ')')
+	if from < 0 || to < from {
+		return p, false
+	}
+	rest := strings.Fields(string(b[to+1:]))
+	if len(rest) < 5 {
+		return p, false
+	}
+	p.name = string(b[from+1 : to])
+	p.parent, _ = strconv.Atoi(rest[1])
+	p.tty, _ = strconv.Atoi(rest[4])
+	line, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
+	p.args = strings.Split(string(line), "\x00")
+	return p, true
+}
+
+// isClaude reports whether it is Claude Code. It gives itself names such as "claude bg-spare", in one word.
+func (p process) isClaude() bool {
+	first, _, _ := strings.Cut(p.args[0], " ")
+	return filepath.Base(first) == "claude" || slices.ContainsFunc(p.args[:min(2, len(p.args))], func(a string) bool {
+		return strings.Contains(a, "/claude/versions/") || strings.Contains(a, "/claude-code/")
+	})
+}
+
+// desktop are the programs through which the owner starts something without a terminal.
+var desktop = []string{"qs", "quickshell", "Hyprland"}
+
+func group(proc string, pid int) string {
+	b, _ := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "cgroup"))
+	return strings.TrimSpace(string(b))
+}
+
+// Agent reports whether Claude Code started a process, directly or through others. One that was cut loose has no parent to
+// tell by, but stays in Claude Code's control group; there it counts unless it has a terminal or comes from the desktop.
+func Agent(proc string, pid int) bool {
+	self, ok := read(proc, pid)
+	if !ok {
+		return false
+	}
+	seen, owner := map[int]bool{pid: true}, self.tty != 0
+	for at := self.parent; at > 1 && !seen[at]; {
+		seen[at] = true
+		p, ok := read(proc, at)
+		if !ok {
+			break
+		}
+		if p.isClaude() {
+			return true
+		}
+		owner = owner || slices.Contains(desktop, p.name)
+		at = p.parent
+	}
+	mine := group(proc, pid)
+	if owner || mine == "" {
+		return false
+	}
+	entries, _ := os.ReadDir(proc)
+	for _, e := range entries {
+		other, err := strconv.Atoi(e.Name())
+		if err != nil || group(proc, other) != mine {
+			continue
+		}
+		if p, ok := read(proc, other); ok && p.isClaude() {
+			return true
+		}
+	}
+	return false
+}

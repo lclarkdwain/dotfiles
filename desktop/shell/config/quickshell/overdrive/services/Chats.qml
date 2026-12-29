@@ -171,7 +171,8 @@ Singleton {
     onInSightChanged: if (inSight.length) sight.restart()
     Timer { id: sight; interval: 1000; onTriggered: root.inSight.forEach(c => root.see(c.id)) }
     function see(id: string): void {
-        Quickshell.execDetached(["overdrive", "agent", "chat", "seen", id]);
+        // not detached: Overdrive tells the owner from an agent by what started it
+        Jobs.act("Noting that you saw a chat", ["overdrive", "agent", "chat", "seen", id]);
     }
     function show(c: var, what: string): void {
         if (Agents.open && Agents.showing && Agents.page === "chat:" + c.id)

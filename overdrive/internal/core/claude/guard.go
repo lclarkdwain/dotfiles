@@ -9,19 +9,56 @@ import (
 
 // Refuse says why a bot may not run a shell command, "" when it may. It reads the command as the bot
 // wrote it. A guard rail against mistakes, not a wall: a shell has other ways to say the same.
-func Refuse(command string) string { return refuse(reportRE.ReplaceAllString(command, ""), 0) }
+func Refuse(command string) string { return refuse(reportRE.ReplaceAllString(command, ""), 0, false) }
 
 // reportRE is a report to Overdrive with its text in a quoted heredoc: words for the owner, which no shell runs.
 var reportRE = regexp.MustCompile("(?ms)^overdrive agent work [^|;&`$()\n]*<<'EOF'\n.*?^EOF$")
 
-func refuse(command string, depth int) string {
+// apart are the programs that hide who runs a command, or have another one run it. Overdrive refuses an agent that asks
+// for what is the owner's, but behind these it may not know one.
+var apart = []string{"env", "setsid", "nohup", "systemd-run", "hyprctl", "uwsm", "script", "ssh", "at", "batch", "unshare", "bwrap", "tmux", "screen", "wezterm", "kitty", "foot"}
+
+// ownersWord reports whether these words after "overdrive" ask for something only the owner decides.
+func ownersWord(words []string) bool {
+	words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return strings.HasPrefix(w, "-") })
+	i := slices.Index(words, "agent")
+	if i < 0 || len(words) < i+3 {
+		return false
+	}
+	agents := map[string][]string{
+		"work": {"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "after", "separate", "later", "role", "show"},
+		"task": {"list", "show"},
+		"chat": {"list"},
+		"hook": nil,
+	}
+	allowed, known := agents[words[i+1]]
+	return known && !slices.Contains(allowed, words[i+2])
+}
+
+func refuse(command string, depth int, hidden bool) string {
 	if depth > 4 {
 		return "too many shells inside each other"
 	}
 	for _, words := range split(command) {
+		hidden := hidden
 		for i, w := range words {
 			rest := words[i+1:]
+			if slices.Contains(apart, path.Base(w)) {
+				hidden = true
+				for _, r := range rest {
+					if !strings.Contains(r, " ") {
+						continue
+					}
+					if why := refuse(r, depth+1, true); r != command && why != "" {
+						return why
+					}
+				}
+			}
 			switch path.Base(w) {
+			case "overdrive":
+				if hidden && ownersWord(rest) {
+					return "that is the owner's to decide; ask them with overdrive agent work ask"
+				}
 			case "git":
 				if s := gitCommand(rest); slices.Contains([]string{"push", "send-pack", "update-ref"}, s) {
 					return "bots do not push or move branches (git " + s + "); Overdrive does that when the owner says so"
@@ -32,7 +69,7 @@ func refuse(command string, depth int) string {
 				}
 			case "sh", "bash", "zsh", "dash", "eval":
 				for _, r := range rest {
-					if why := refuse(r, depth+1); r != command && why != "" {
+					if why := refuse(r, depth+1, hidden); r != command && why != "" {
 						return why
 					}
 				}

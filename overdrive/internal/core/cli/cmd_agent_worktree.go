@@ -183,8 +183,8 @@ func agentWorktreeRemove(env *Env, args []string) int {
 		return o.Finish(code, nil)
 	}
 	// a guard rail: a bot must not clean up after others
-	if os.Getenv("CLAUDECODE") != "" {
-		return fail(ExitRefused, errors.New("not from inside a Claude session: run it in a terminal of your own"))
+	if err := notAgent(); err != nil {
+		return fail(ExitRefused, err)
 	}
 	if err := env.sshWritable(); err != nil {
 		return env.RefuseOrFail(err)

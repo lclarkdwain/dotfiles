@@ -8,10 +8,11 @@ import (
 	"strings"
 )
 
-// Main keeps the agent of a work out of the project's main folder. Like Refuse it
+// Main keeps the agent of a work out of a folder, such as the project's main one, or away from a file. Like Refuse it
 // is a guard rail: it knows the usual ways to write a file, not all.
 type Main struct {
 	Folder, Home string
+	Why          string // what follows the name of a file that may not be changed
 }
 
 // real follows links as far as the path exists: a desktop's config files may link into the folder.
@@ -51,16 +52,17 @@ func (m Main) has(p string) bool {
 	if p == "" {
 		return false
 	}
-	p = real(p)
-	return p == m.Folder || strings.HasPrefix(p, m.Folder+string(filepath.Separator))
+	p, folder := real(p), real(m.Folder)
+	return p == folder || strings.HasPrefix(p, folder+string(filepath.Separator))
 }
 
-const elsewhere = "is in the project's main folder, which the owner uses. Work in your task's folder (overdrive agent work show), or make a task first (overdrive agent work task). Only the owner can allow changes there: in Overdrive, on this work's page, under ···"
+// Elsewhere is why the main folder is closed.
+const Elsewhere = "is in the project's main folder, which the owner uses. Work in your task's folder (overdrive agent work show), or make a task first (overdrive agent work task). Only the owner can allow changes there: in Overdrive, on this work's page, under ···"
 
 // RefuseEdit says why a file may not be changed, "" when it may.
 func (m Main) RefuseEdit(dir, file string) string {
 	if m.has(m.path(dir, file)) {
-		return file + " " + elsewhere
+		return file + " " + m.Why
 	}
 	return ""
 }
@@ -90,7 +92,7 @@ func (m Main) refuse(dir, line string, depth int) string {
 				to = words[i]
 			}
 			if m.has(m.path(dir, to)) {
-				return to + " " + elsewhere
+				return to + " " + m.Why
 			}
 		}
 		name, args := command(plain)
@@ -123,7 +125,7 @@ func (m Main) refuse(dir, line string, depth int) string {
 			writes := []string{"add", "commit", "merge", "rebase", "reset", "checkout", "switch", "restore", "stash", "cherry-pick", "revert", "am", "apply", "clean", "rm", "mv", "pull"}
 			reads := sub == "stash" && (slices.Contains(args, "list") || slices.Contains(args, "show"))
 			if slices.Contains(writes, sub) && !reads && m.has(at) {
-				return "git " + sub + " there " + elsewhere
+				return "git " + sub + " there " + m.Why
 			}
 			continue
 		}
@@ -148,7 +150,7 @@ func (m Main) refuse(dir, line string, depth int) string {
 		}
 		for _, f := range files {
 			if m.has(m.path(dir, f)) {
-				return f + " " + elsewhere
+				return f + " " + m.Why
 			}
 		}
 	}

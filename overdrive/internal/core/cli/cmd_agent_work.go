@@ -797,16 +797,27 @@ func (env *Env) workGuard(dir string, in []byte) string {
 	if err != nil {
 		return "this could not be checked: " + err.Error()
 	}
-	if w, err := env.chats().Work(ch.ID); err != nil {
+	w, err := env.chats().Work(ch.ID)
+	if err != nil {
 		return "this could not be checked: " + err.Error()
-	} else if w.Main {
-		return ""
 	}
-	m := claude.Main{Folder: ch.Repo, Home: env.Roots.Home}
-	if file := cmp.Or(h.Input.File, h.Input.Notebook); file != "" {
-		return m.RefuseEdit(h.CWD, file)
+	const ours = "is where Overdrive notes what was agreed. Use its commands (overdrive agent work); the owner's decisions are theirs"
+	closed := []claude.Main{{Folder: filepath.Join(env.Roots.State, "overdrive"), Home: env.Roots.Home, Why: ours}, {Folder: env.agentPath(), Home: env.Roots.Home, Why: ours}}
+	if !w.Main {
+		closed = append(closed, claude.Main{Folder: ch.Repo, Home: env.Roots.Home, Why: claude.Elsewhere})
 	}
-	return m.Refuse(h.CWD, h.Input.Command)
+	for _, m := range closed {
+		why := ""
+		if file := cmp.Or(h.Input.File, h.Input.Notebook); file != "" {
+			why = m.RefuseEdit(h.CWD, file)
+		} else {
+			why = m.Refuse(h.CWD, h.Input.Command)
+		}
+		if why != "" {
+			return why
+		}
+	}
+	return ""
 }
 
 // workHook records an event, and answers with what the agent has to know.

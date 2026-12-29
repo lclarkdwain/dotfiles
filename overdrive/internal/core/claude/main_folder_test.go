@@ -18,7 +18,7 @@ func TestMainFolder(t *testing.T) {
 	os.WriteFile(filepath.Join(repo, "a.go"), nil, 0o644)
 	os.WriteFile(filepath.Join(tree, "a.go"), nil, 0o644)
 	os.Symlink(repo, filepath.Join(home, ".config/api"))
-	m := Main{Folder: repo, Home: home}
+	m := Main{Folder: repo, Home: home, Why: Elsewhere}
 	for _, c := range []string{
 		"git commit -m x", "git add -A", "git stash", "echo x > a.go", "echo x >> new/b", "echo x >b", "echo x 2>err", "sed -i s/a/b/ a.go", "perl -pi -e s/a/b/ a.go",
 		"rm -rf dir", "cd " + tree + " && make; cd " + repo + " && git commit -m x", "git -C " + repo + " commit -m x", "cp /tmp/x .", "mkdir d", "cat x | tee a.go",

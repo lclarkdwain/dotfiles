@@ -17,9 +17,11 @@ import (
 	"time"
 
 	"overdrive/internal/core/agent"
+	"overdrive/internal/core/caller"
 	"overdrive/internal/core/claude"
 	"overdrive/internal/core/fsops"
 	"overdrive/internal/core/manifest"
+	"overdrive/internal/core/root"
 	"overdrive/internal/core/run"
 	"overdrive/internal/core/ssh"
 	"overdrive/internal/core/task"
@@ -42,10 +44,21 @@ func (env *Env) tasks() task.Store {
 	return task.Store(filepath.Join(env.Roots.State, "overdrive", "tasks"))
 }
 
-// ownerOnly keeps bots from managing tasks. A guard rail, as they could still write the files.
-func (env *Env) ownerOnly() error {
-	if os.Getenv("CLAUDECODE") != "" {
+// callers is where the running processes are listed. Swapped in tests, which an agent may run.
+var callers = root.Proc
+
+// notAgent refuses what only the owner decides. A guard rail, as an agent runs as the same user.
+func notAgent() error {
+	if os.Getenv("CLAUDECODE") != "" || caller.Agent(callers, os.Getpid()) {
 		return errors.New("not from inside a Claude session: run it in a terminal of your own")
+	}
+	return nil
+}
+
+// ownerOnly keeps bots from managing tasks.
+func (env *Env) ownerOnly() error {
+	if err := notAgent(); err != nil {
+		return err
 	}
 	return env.sshWritable()
 }
