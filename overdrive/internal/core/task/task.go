@@ -66,6 +66,8 @@ type Task struct {
 	Landed  string  `toml:"merge_commit,omitempty" json:"merge_commit,omitempty"`             // it went into Base without a pull request
 	Before  string  `toml:"merged_onto,omitempty" json:"-"`                                   // Base before Landed; "" of older ones, whose Landed is a merge commit
 	Tip     string  `toml:"merged_tip,omitempty" json:"-"`                                    // what Branch was before it moved to Landed, which has the same files
+	Sent    string  `toml:"pull_request_head,omitempty" json:"-"`                             // the commit GitHub merged, once PRState is merged
+	Onto    string  `toml:"pull_request_onto,omitempty" json:"-"`                             // what Sent's own changes start from
 	Undone  string  `toml:"undo_commit,omitempty" json:"undo_commit,omitempty"`               // took Landed's work out again
 	Closed  string  `toml:"closed,omitempty" json:"closed,omitempty"`                         // finished, discarded
 	// Ended is when it was merged, else closed. Not known of older tasks
@@ -95,8 +97,8 @@ func (t *Task) End() {
 // Merged reports whether the work reached the branch it is for.
 func (t Task) Merged() bool { return t.PRState == "merged" || t.Landed != "" }
 
-// Onto is what Base was before the task landed on it.
-func (t Task) Onto() string { return cmp.Or(t.Before, t.Landed+"^1") }
+// LandedOnto is what Base was before the task landed on it.
+func (t Task) LandedOnto() string { return cmp.Or(t.Before, t.Landed+"^1") }
 
 // Signal is the last thing the bot's hooks said.
 type Signal struct {

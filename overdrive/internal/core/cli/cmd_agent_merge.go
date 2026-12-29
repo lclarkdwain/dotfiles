@@ -555,7 +555,7 @@ func (env *Env) wentIn(t *task.Task) string {
 	if t.Tip == "" {
 		return "the merge " + t.Landed
 	}
-	if n, err := env.cleanGit("-C", t.Repo, "rev-list", "--count", t.Onto()+".."+t.Landed, "--"); err == nil && strings.TrimSpace(n) == "1" {
+	if n, err := env.cleanGit("-C", t.Repo, "rev-list", "--count", t.LandedOnto()+".."+t.Landed, "--"); err == nil && strings.TrimSpace(n) == "1" {
 		return "commit " + t.Landed
 	}
 	return "the commits " + t.Before + ".." + t.Landed
@@ -597,7 +597,7 @@ func taskUndo(env *Env, args []string) int {
 		if _, err := env.cleanGit("-C", t.Repo, "merge-base", "--is-ancestor", t.Landed, m.at); err != nil {
 			return ExitRefused, fmt.Errorf("its merge is not in %s any more", t.Base)
 		}
-		tree, err := env.cleanGit("-C", t.Repo, "merge-tree", "--write-tree", "--name-only", "--no-messages", "--merge-base="+t.Landed, m.at, t.Onto())
+		tree, err := env.cleanGit("-C", t.Repo, "merge-tree", "--write-tree", "--name-only", "--no-messages", "--merge-base="+t.Landed, m.at, t.LandedOnto())
 		if err != nil {
 			files := strings.Fields(tree)
 			if len(files) < 2 {

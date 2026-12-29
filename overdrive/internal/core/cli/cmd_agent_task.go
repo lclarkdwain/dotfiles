@@ -698,7 +698,12 @@ func (env *Env) span(t task.Task) (since, until string, pending bool) {
 	}
 	// still show what went in, also when the branch is gone or belongs to a newer task
 	if t.Landed != "" && (!pending || t.Closed != "") {
-		return t.Onto(), t.Landed, false
+		return t.LandedOnto(), t.Landed, false
+	}
+	if sent, onto := env.sentOf(t); onto != "" {
+		if at, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err != nil || strings.TrimSpace(at) == sent || !pending || t.Closed != "" {
+			return onto, sent, false
+		}
 	}
 	return since, until, pending
 }
@@ -802,6 +807,7 @@ func taskShow(env *Env, args []string) int {
 		enough = 0
 	}
 	env.followPR(c, t.ID, enough)
+	env.keepOlder(t.ID)
 	if now, err := env.tasks().Load(t.ID); err == nil {
 		t = now
 	}
@@ -965,6 +971,7 @@ type pullRequest struct {
 	Number int    `json:"number"`
 	URL    string `json:"url"`
 	State  string `json:"state"`
+	Head   string `json:"headRefOid"`
 }
 
 // refreshPR asks GitHub how the task's pull request stands; without an answer the last one stays.
@@ -972,7 +979,7 @@ func (env *Env) refreshPR(t *task.Task) {
 	if t.PR == 0 || t.PRState == "merged" || t.Closed != "" {
 		return
 	}
-	out, err := env.ghIn(t.Repo, "pr", "view", strconv.Itoa(t.PR), "--json", "number,url,state")
+	out, err := env.ghIn(t.Repo, "pr", "view", strconv.Itoa(t.PR), "--json", "number,url,state,headRefOid")
 	var pr pullRequest
 	if err == nil {
 		err = json.Unmarshal([]byte(out), &pr)
@@ -982,7 +989,7 @@ func (env *Env) refreshPR(t *task.Task) {
 		return
 	}
 	if s := strings.ToLower(pr.State); s != t.PRState {
-		if err := env.prState(t, s); err != nil {
+		if err := env.prState(t, s, pr.Head); err != nil {
 			env.Out.Note("warning", "%v", err)
 		}
 	}
@@ -1277,6 +1284,7 @@ func (env *Env) cleanTask(c *agent.Config, t *task.Task) error {
 	if err := env.moveBranch(t); err != nil {
 		return err
 	}
+	env.keepSent(t, "", false) // while its branch still has the commit
 	head, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch)
 	if head = strings.TrimSpace(head); err != nil {
 		return fmt.Errorf("the branch %s is gone; leave out --clean", t.Branch)

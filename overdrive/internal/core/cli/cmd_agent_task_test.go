@@ -48,7 +48,7 @@ case "$me $1 $2" in
 "gh api repos/"*) for p in jobs notes main; do case "$p $2" in "jobs "*/actions/jobs/*|"notes "*/annotations*|"main "*/commits/main/check-runs*) [ -f "$D/$p.json" ] && { cat "$D/$p.json"; exit; } ;; esac; done
   case "$*" in *"$(cat "$D/refuse" 2>/dev/null || echo NOTHING)"*) echo "gh: no" >&2; exit 1 ;; esac ;;
 "gh api graphql") [ -f "$D/pr.json" ] && { cat "$D/pr.json"; exit; }; [ -f "$D/head" ] && echo "{\"data\":{\"repository\":{\"c0\":{\"associatedPullRequests\":{\"nodes\":[{\"number\":12,\"merged\":true,\"baseRefName\":\"main\",\"headRefOid\":\"$(cat "$D/head")\"}]}}}}}" ;;
-"gh pr view") [ -f "$D/open" ] && echo '{"number":12,"url":"u","state":"OPEN"}' || echo '{"number":12,"url":"u","state":"MERGED"}' ;;
+"gh pr view") [ -f "$D/open" ] && echo '{"number":12,"url":"u","state":"OPEN"}' || echo '{"number":12,"url":"u","state":"MERGED","headRefOid":"'"$(cat "$D/last" 2>/dev/null)"'"}' ;;
 *) exit 9 ;;
 esac
 `

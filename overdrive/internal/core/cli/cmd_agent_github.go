@@ -83,7 +83,7 @@ func (env *Env) lookPR(t *task.Task) (g task.GitHub, news bool, err error) {
 		}
 	}
 	if g.State != t.PRState {
-		if err := env.prState(t, g.State); err != nil {
+		if err := env.prState(t, g.State, g.Head); err != nil {
 			return g, false, err
 		}
 	}
@@ -109,11 +109,12 @@ func (env *Env) hasCommit(t *task.Task, commit string) bool {
 	return err == nil
 }
 
-// prState notes that a pull request was merged, closed or opened again.
-func (env *Env) prState(t *task.Task, state string) error {
+// prState notes that a pull request was merged, closed or opened again. head is its last commit.
+func (env *Env) prState(t *task.Task, state, head string) error {
 	t.PRState = state
 	if state == "merged" {
 		t.End()
+		env.keepSent(t, head, true)
 	}
 	if t.Work && state != "open" {
 		then := ""
@@ -123,6 +124,112 @@ func (env *Env) prState(t *task.Task, state string) error {
 		env.workNews(t, "Your pull request was "+state+": "+t.URL+then+env.checkSteps(*t))
 	}
 	return env.tasks().Save(*t)
+}
+
+// keepSent notes what GitHub merged, as its branch can go and its commits can be others on the main branch. head is ""
+// when it has to be found out. fresh reads the newest main branch, which the pull request may have taken in on GitHub.
+func (env *Env) keepSent(t *task.Task, head string, fresh bool) {
+	if t.PRState != "merged" || t.Sent != "" {
+		return
+	}
+	if head == "" {
+		head = env.lastHead(*t)
+	}
+	if head == "" {
+		var pr pullRequest
+		if out, err := env.ghIn(t.Repo, "pr", "view", strconv.Itoa(t.PR), "--json", "headRefOid"); err != nil || json.Unmarshal([]byte(out), &pr) != nil {
+			return
+		}
+		head = pr.Head
+	}
+	if !commitID.MatchString(head) {
+		return
+	}
+	if _, err := env.cleanGit("-C", t.Repo, "cat-file", "-e", head+"^{commit}"); fresh || err != nil {
+		// without an answer, what is here may do
+		_, _ = env.slowGit("-C", t.Repo, "fetch", "--quiet", "--no-write-fetch-head", "origin",
+			fmt.Sprintf("refs/pull/%d/head", t.PR), "+refs/heads/"+t.Base+":refs/remotes/origin/"+t.Base)
+	}
+	onto := env.sentOnto(*t, head)
+	if onto == "" {
+		return
+	}
+	// git would throw it away some time after its branch is gone
+	if _, err := env.cleanGit("-C", t.Repo, "update-ref", "refs/overdrive/tasks/"+t.ID, head); err != nil {
+		env.Out.Note("warning", "the numbers of %s may go one day: %v", t.ID, err)
+	}
+	t.Sent, t.Onto = head, onto
+}
+
+var commitID = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
+
+// keepOlder does it for a task that was merged before Overdrive noted that.
+func (env *Env) keepOlder(id string) {
+	if t, err := env.tasks().Load(id); err != nil || t.PRState != "merged" || t.Sent != "" {
+		return
+	}
+	unlock, err := env.tasks().Lock(id)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	t, err := env.tasks().Load(id)
+	if err != nil {
+		return
+	}
+	if env.keepSent(&t, "", false); t.Sent != "" {
+		if err := env.tasks().Save(t); err != nil {
+			env.Out.Note("warning", "%v", err)
+		}
+	}
+}
+
+// lastHead is the commit GitHub showed when the pull request was merged; "" when nobody looked.
+func (env *Env) lastHead(t task.Task) string {
+	if g := env.tasks().GitHub(t.ID); g != nil && g.State == "merged" && commitID.MatchString(g.Head) {
+		return g.Head
+	}
+	return ""
+}
+
+// sentOf is what GitHub merged and what it starts from; "" when that is not known, or not here.
+func (env *Env) sentOf(t task.Task) (sent, onto string) {
+	if t.PRState != "merged" || t.Sent != "" {
+		return t.Sent, t.Onto
+	}
+	if sent = env.lastHead(t); sent != "" {
+		onto = env.sentOnto(t, sent)
+	}
+	return sent, onto
+}
+
+// sentOnto is where head left the main branch, or last took it in. Squashed or rebased, head itself never gets into the
+// main branch; after a merge commit it is in there, and what counts is the main branch before that.
+func (env *Env) sentOnto(t task.Task, head string) string {
+	git := func(args ...string) string {
+		out, err := env.cleanGit(append([]string{"-C", t.Repo}, args...)...)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(out)
+	}
+	for _, base := range []string{"refs/remotes/origin/" + t.Base, "refs/heads/" + t.Base} {
+		at := git("merge-base", base, head)
+		if at == "" {
+			continue
+		}
+		if at != head {
+			return at
+		}
+		// the first commit that head does not have came after what it has of the main branch
+		first, _, _ := strings.Cut(git("rev-list", "--first-parent", "--reverse", head+".."+base), "\n")
+		if at = git("rev-parse", "-q", "--verify", first+"^1"); first != "" && at != "" && at != head {
+			return at
+		}
+		// pushed to the main branch as it is
+		return git("merge-base", t.From, head)
+	}
+	return ""
 }
 
 // followPR looks at the pull request of a work and wakes its agent for what is new, unless the project says not to. A
