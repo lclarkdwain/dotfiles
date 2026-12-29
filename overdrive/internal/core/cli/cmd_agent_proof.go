@@ -351,8 +351,8 @@ func workSeen(env *Env, args []string) int {
 	}
 	head := env.headOf(env.workTaskOf(ch.ID))
 	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
-		built := apart(env.later(*w), task.PlanDone)
-		i := slices.IndexFunc(w.Goal, func(i task.Item) bool { return i.ID == n && (i.You || built[n]) })
+		look := built(env.later(*w))
+		i := slices.IndexFunc(w.Goal, func(i task.Item) bool { return i.ID == n && (i.You || look[n]) })
 		if i < 0 {
 			return fmt.Errorf("the goal has no point %d that is for you to judge", n)
 		}

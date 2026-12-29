@@ -78,15 +78,30 @@ func (env *Env) apartState(id string) string {
 	return task.PlanStarted
 }
 
-// apart are the points of the goal that separate agents work on, or with PlanDone have built.
-func apart(lines []task.Planned, state string) map[int]bool {
+// pointsOf are the points of the goal that some of the lines cover.
+func pointsOf(lines []task.Planned, which func(p task.Planned) bool) map[int]bool {
 	points := map[int]bool{}
 	for _, p := range lines {
-		if p.Work != "" && p.State == state {
+		if which(p) {
 			for _, n := range p.Goal {
 				points[n] = true
 			}
 		}
+	}
+	return points
+}
+
+// apart are the points that separate agents work on.
+func apart(lines []task.Planned) map[int]bool {
+	return pointsOf(lines, func(p task.Planned) bool { return p.Work != "" && p.State == task.PlanStarted })
+}
+
+// built are the points that wait for the owner's look once they are not reached: separate agents merged what they are
+// about, and no other line covers them.
+func built(lines []task.Planned) map[int]bool {
+	points := pointsOf(lines, func(p task.Planned) bool { return p.Work != "" && p.State == task.PlanDone })
+	for n := range pointsOf(lines, func(p task.Planned) bool { return p.State != task.PlanDone }) {
+		delete(points, n)
 	}
 	return points
 }
@@ -99,20 +114,15 @@ func openLines(lines []task.Planned) []task.Planned {
 	return slices.DeleteFunc(slices.Clone(lines), func(p task.Planned) bool { return p.State != task.PlanOpen })
 }
 
-// planned are the points of the goal that a task covers which has not started, or that are a separate agent's: also what
-// it merged already, which this work's task may not have.
+// planned are the points of the goal that hold up nothing now: a task covers them that has not started, or a separate
+// agent works on them. What one has merged counts too, unless this work's own task is about the same point.
 func (env *Env) planned(w task.Work) map[int]bool {
 	lines := env.later(w)
-	points := apart(lines, task.PlanStarted)
-	maps.Copy(points, apart(lines, task.PlanDone))
-	for _, p := range openLines(lines) {
-		if w.Begun != nil && w.Begun.Line == p.ID {
-			continue
-		}
-		for _, n := range p.Goal {
-			points[n] = true
-		}
-	}
+	begun := func(p task.Planned) bool { return w.Begun != nil && w.Begun.Line == p.ID }
+	points := built(lines)
+	maps.Copy(points, pointsOf(lines, func(p task.Planned) bool {
+		return p.State == task.PlanOpen && !begun(p) || p.Work != "" && p.State == task.PlanStarted
+	}))
 	return points
 }
 
@@ -128,11 +138,11 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 			l.Merged++
 		}
 	}
-	others, built := apart(l.Lines, task.PlanStarted), apart(env.later(w), task.PlanDone)
+	others, look := apart(l.Lines), built(env.later(w))
 	for _, i := range w.Goal {
 		if !i.Reached() {
 			who, _ := i.Vouched("")
-			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you" || built[i.ID], others[i.ID]})
+			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you" || look[i.ID], others[i.ID]})
 		}
 	}
 	return l

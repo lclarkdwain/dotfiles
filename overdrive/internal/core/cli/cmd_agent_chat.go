@@ -136,11 +136,11 @@ func chatList(env *Env, args []string) int {
 				tv := env.view(c, *t, sessions)
 				latest = &tv
 			}
-			head, later, built := env.workHead(latest), env.planned(w), apart(env.later(w), task.PlanDone)
+			head, later, look := env.workHead(latest), env.planned(w), built(env.later(w))
 			for i := range w.Goal {
 				w.Goal[i].Vouch, w.Goal[i].Stale = w.Goal[i].Vouched(head)
 				w.Goal[i].Later = later[w.Goal[i].ID]
-				if built[w.Goal[i].ID] && !w.Goal[i].Reached() {
+				if look[w.Goal[i].ID] && !w.Goal[i].Reached() {
 					w.Goal[i].Vouch = "you"
 				}
 			}

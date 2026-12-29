@@ -330,6 +330,18 @@ func TestEachWorkCommandExplainsItself(t *testing.T) {
 	}
 }
 
+// mergedApart is a task of a separate agent that was merged.
+func (w *workBox) mergedApart(work, id string) {
+	w.t.Helper()
+	k := task.Task{ID: id, Title: id, Chat: work, Work: true, Repo: w.api, Created: time.Now(), Step: task.Ready, PRState: "merged"}
+	if err := task.Store(filepath.Join(w.sb, "home/.local/state/overdrive/tasks")).Save(k); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := w.chats.Start(work, task.Started{Task: id}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
 func TestLineInASeparateAgent(t *testing.T) {
 	w := laterBox(t)
 	w.says(ExitOK, "- Fast | a test | run: test -f fast\n- Small | a look", "goal", "--title", "Both")
@@ -404,13 +416,7 @@ func TestLineInASeparateAgent(t *testing.T) {
 	}
 
 	// merged there, it is done here
-	k := task.Task{ID: "two", Title: "Two", Chat: second, Work: true, Repo: w.api, Created: time.Now(), Step: task.Ready, PRState: "merged"}
-	if err := task.Store(filepath.Join(w.sb, "home/.local/state/overdrive/tasks")).Save(k); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.chats.Start(second, task.Started{Task: "two"}); err != nil {
-		t.Fatal(err)
-	}
+	w.mergedApart(second, "two")
 	if s := w.line(1); s != "" {
 		t.Error(s)
 	}
@@ -439,4 +445,40 @@ func TestLineInASeparateAgent(t *testing.T) {
 	if v := w.view().Report.Goal[0].Vouch; v != "seen" {
 		t.Error(v)
 	}
+}
+
+// A point that two lines cover is checked by whoever builds the last of them.
+func TestTwoLinesForOnePoint(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitOK, "- Fast | a test | run: test -f fast", "goal", "--title", "Fast")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+	w.hook("UserPromptSubmit", "prompt", "/goal x")
+	w.says(ExitOK, "", "later", "Half", "--goal", "1")
+	w.says(ExitOK, "", "later", "Other half", "--goal", "1")
+	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+	w.sessions(string(first))
+	w.mergedApart(w.view().Left.Lines[0].Work, "half")
+
+	look := func(want bool) {
+		t.Helper()
+		v := w.view()
+		if v.Left.Goal[0].You != want || (v.Report.Goal[0].Vouch == "you") != want {
+			t.Errorf("the owner's look: want %v: %+v %+v", want, v.Left, v.Report.Goal[0])
+		}
+	}
+	look(false) // the other half is still to do
+	w.do(ExitFailed, "work", "seen", w.id, "1")
+	w.says(ExitOK, "x", "task", "--title", "Other half", "--line", "2")
+	at := filepath.Join(w.sb, "home/company/.worktrees/api/other-half")
+	w.commit(at, "other", "x")
+	look(false)
+	if out := w.says(ExitFailed, "", "finished", "x"); !strings.Contains(out, "point 1") {
+		t.Error(out)
+	}
+	w.says(ExitFailed, "", "check")
+	w.commit(at, "fast", "x")
+	w.says(ExitOK, "", "check")
+	w.says(ExitOK, "", "finished", "x")
 }
