@@ -607,6 +607,20 @@ func TestCalledAgentIsKeptAtItsGoal(t *testing.T) {
 	kept(false) // its end starts a turn
 	w.hook("SubagentStop", "agent_id", "h1")
 	kept(true)
+	ends := func(command string) string {
+		t.Helper()
+		_, out := w.call(map[string]any{"hook_event_name": "Stop", "session_id": "abc12345-1", "background_tasks": []any{map[string]any{"type": "shell", "command": command}}}, "work", w.chats.Dir(w.id))
+		return out
+	}
+	if out := ends("npm run build"); out != "" {
+		t.Error("pushed on while it waits for its command: ", out)
+	}
+	if s, _ := w.chats.Signal(w.id); s.Event != "Stop" {
+		t.Error("the end of the turn is not noted: ", s.Event)
+	}
+	if out := ends("/usr/bin/overdrive agent hook wait /x"); !strings.Contains(out, "not reached yet") {
+		t.Error("what waits for a call is no work of the agent: ", out)
+	}
 	w.hook("UserPromptSubmit", "prompt", "Just tell me how it stands")
 	kept(false)
 
@@ -634,6 +648,10 @@ func TestClosedChatStartsAgain(t *testing.T) {
 		go func() { w.call(map[string]any{}, "wait", w.chats.Dir(w.id)); ended <- true }()
 		w.untilWaits()
 		w.calls()
+		if !rules { // a command it left running
+			s, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+			w.sessions(strings.ReplaceAll(string(s), `"status":"idle"`, `"status":"busy"`))
+		}
 		if err := w.chats.ChangeWork(w.id, func(k *task.Work) error { k.News = []string{"x"}; return nil }); err != nil {
 			t.Fatal(err)
 		}

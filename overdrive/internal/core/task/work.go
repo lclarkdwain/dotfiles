@@ -631,17 +631,28 @@ const Until = "/goal The newest output of an overdrive agent work command"
 
 const goOnText = "The goal is not reached yet, so go on. You may end your turn when the newest answer of an overdrive agent work command says so. If you cannot go on without the owner, use overdrive agent work ask."
 
+// Running is something that Claude Code has in the background.
+type Running struct {
+	Command string `json:"command"`
+}
+
 // WorkHook is one event of the agent's session.
 type WorkHook struct {
-	Event   string `json:"hook_event_name"`
-	Session string `json:"session_id"`
-	Prompt  string `json:"prompt"`
-	Last    string `json:"last_assistant_message"`
-	Agent   string `json:"agent_id"`
-	Kind    string `json:"agent_type"`
-	Source  string `json:"source"` // of a SessionStart
-	Error   string `json:"error"`  // of a StopFailure
+	Event   string    `json:"hook_event_name"`
+	Session string    `json:"session_id"`
+	Prompt  string    `json:"prompt"`
+	Last    string    `json:"last_assistant_message"`
+	Agent   string    `json:"agent_id"`
+	Kind    string    `json:"agent_type"`
+	Source  string    `json:"source"`           // of a SessionStart
+	Error   string    `json:"error"`            // of a StopFailure
+	Running []Running `json:"background_tasks"` // of a Stop
 	Dialog
+}
+
+// waits reports that the agent left something running, whose end starts a turn. What waits for Overdrive's call is not that.
+func (h WorkHook) waits() bool {
+	return slices.ContainsFunc(h.Running, func(r Running) bool { return !strings.Contains(r.Command, " agent hook wait ") })
 }
 
 // RecordWork writes a hook's event into the work's folder, and gives what the agent has to be told now. commit is the
@@ -695,7 +706,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 					return nil
 				}
 			}
-			if w.Keep > 0 && !w.Helped(now) {
+			if w.Keep > 0 && !w.Helped(now) && !h.waits() {
 				w.Keep--
 				tell = goOnText
 				return nil

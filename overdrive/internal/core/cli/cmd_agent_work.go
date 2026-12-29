@@ -664,9 +664,7 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 			return "The agent goes on.", err
 		}
 		// it may just have heard it
-		if sessions, err := env.claudeSessions(c, ch.Account); err != nil {
-			return "", err
-		} else if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 && s.Status == "busy" {
+		if late, _ := env.chats().Signal(ch.ID); late.Event == "UserPromptSubmit" && late.Time.After(sig.Time) {
 			return "The agent goes on.", nil
 		}
 	}
@@ -676,8 +674,9 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 // callWait is how long an agent may take to hear a call. A variable for the tests.
 var callWait = 10 * time.Second
 
-// keepTurns is how often an agent with an open goal is kept from ending its turn, as /goal does after a new start.
-const keepTurns = 30
+// keepTurns is how often an agent with an open goal is kept from ending its turn, as /goal does after a new start. Claude Code
+// ends the turn itself after 8 times in a row, and no hook says so.
+const keepTurns = 5
 
 // sameRules reports whether the work's session would get the same settings if it started now.
 func (env *Env) sameRules(c *agent.Config, ch task.Chat) bool {
