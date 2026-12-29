@@ -18,6 +18,7 @@ type hub struct {
 	at                                          string // the worktree
 	state, title, body, head, mergeable, review string
 	threads, reviews, comments, opinions, asked []string
+	cleared                                     []string // reviews that were dismissed
 	checks                                      []string
 	private                                     bool
 }
@@ -45,8 +46,8 @@ func check(name, status, conclusion string, ended time.Time) string {
 func (h *hub) save() {
 	h.w.t.Helper()
 	list := func(s []string) string { return `{"nodes":[` + strings.Join(s, ",") + `]}` }
-	s := fmt.Sprintf(`{"data":{"viewer":{"login":"me"},"repository":{"isPrivate":%v,"pullRequest":{"state":%q,"isDraft":false,"title":%q,"body":%q,"headRefOid":%q,"baseRefName":"main","mergeable":%q,"reviewDecision":%q,"latestOpinionatedReviews":%s,"reviewRequests":%s,"reviewThreads":%s,"reviews":%s,"comments":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":%s}}}]}}}}}`,
-		h.private, h.state, h.title, h.body, h.head, h.mergeable, h.review, list(h.opinions), list(h.asked), list(h.threads), list(h.reviews), list(h.comments), list(h.checks))
+	s := fmt.Sprintf(`{"data":{"viewer":{"login":"me"},"repository":{"isPrivate":%v,"pullRequest":{"state":%q,"isDraft":false,"title":%q,"body":%q,"headRefOid":%q,"baseRefName":"main","mergeable":%q,"reviewDecision":%q,"latestOpinionatedReviews":%s,"timelineItems":%s,"reviewRequests":%s,"reviewThreads":%s,"reviews":%s,"comments":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":%s}}}]}}}}}`,
+		h.private, h.state, h.title, h.body, h.head, h.mergeable, h.review, list(h.opinions), list(h.cleared), list(h.asked), list(h.threads), list(h.reviews), list(h.comments), list(h.checks))
 	if !json.Valid([]byte(s)) {
 		h.w.t.Fatal(s)
 	}
@@ -505,5 +506,228 @@ func TestStrangersDoNotWake(t *testing.T) {
 	h.look()
 	if c := w.calls(); !strings.Contains(c, "--resume") {
 		t.Error("not woken: ", c)
+	}
+}
+
+func opinion(who, state string) string {
+	kind := "User"
+	if strings.HasSuffix(who, "bot") {
+		kind = "Bot"
+	}
+	return fmt.Sprintf(`{"state":%q,"authorAssociation":"MEMBER","author":{"login":%q,"__typename":%q}}`, state, who, kind)
+}
+
+func dismissed(who, was string, at time.Time) string {
+	return fmt.Sprintf(`{"createdAt":%q,"previousReviewState":%q,"review":%s}`, at.Format(time.RFC3339), was, opinion(who, "DISMISSED"))
+}
+
+// approvedHub is a pull request that people and a bot approved, and a commit that is only here.
+func approvedHub(t *testing.T, who ...string) *hub {
+	t.Helper()
+	h := newHub(t)
+	h.review, h.opinions = "APPROVED", []string{opinion("a-bot", "APPROVED")}
+	for _, w := range who {
+		h.opinions = append(h.opinions, opinion(w, "APPROVED"))
+	}
+	h.look()
+	h.w.is("approved", true)
+	h.w.commit(h.at, "coupons", "better")
+	h.w.says(ExitOK, "", "finished", "Better")
+	h.rest()
+	h.w.is("ready to send", true)
+	return h
+}
+
+// clears is how it stands once GitHub dismissed the approvals.
+func (h *hub) clears(who ...string) {
+	h.review, h.opinions, h.cleared = "REVIEW_REQUIRED", nil, []string{dismissed("a-bot", "APPROVED", time.Now())}
+	for _, w := range who {
+		h.cleared = append(h.cleared, dismissed(w, "APPROVED", time.Now()))
+	}
+}
+
+// onPush makes GitHub show what change does as soon as something is pushed.
+func (h *hub) onPush(change func()) {
+	h.w.t.Helper()
+	h.save()
+	before, err := os.ReadFile(filepath.Join(h.w.bin, "pr.json"))
+	if err != nil {
+		h.w.t.Fatal(err)
+	}
+	h.head = h.w.git("-C", h.at, "rev-parse", "HEAD")
+	change()
+	h.save()
+	at := filepath.Join(h.w.bin, "pr.json")
+	os.Rename(at, at+".next")
+	os.WriteFile(at, before, 0o644)
+	hook := filepath.Join(h.w.sb, "remote.git/hooks/post-receive")
+	os.MkdirAll(filepath.Dir(hook), 0o755)
+	os.WriteFile(hook, []byte("#!/bin/sh\nmv '"+at+".next' '"+at+"'\n"), 0o755)
+}
+
+// asks are the people GitHub was told to ask since the last call.
+func (h *hub) asks() (who []string) {
+	for _, c := range strings.Split(h.w.calls(), "\n") {
+		if strings.Contains(c, "requested_reviewers") {
+			for _, p := range strings.Split(c, "reviewers[]=")[1:] {
+				who = append(who, strings.TrimSuffix(strings.TrimSpace(p), " -f"))
+			}
+		}
+	}
+	return who
+}
+
+func wants(t *testing.T, what string, got []string, want ...string) {
+	t.Helper()
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("%s: %v, not %v", what, got, want)
+	}
+}
+
+func TestPushClearsApproval(t *testing.T) {
+	h := approvedHub(t, "sam")
+	u := h.task().Update
+	wants(t, "asked for sure", u.Ask)
+	wants(t, "asked if cleared", u.Again, "sam")
+	h.w.calls()
+	h.onPush(func() { h.clears("sam") })
+	if out := h.w.do(ExitOK, "task", "pr", "coupons", "--yes", "--shown", u.ID); !strings.Contains(out, "if the push clears the approval: sam") {
+		t.Error(out)
+	}
+	wants(t, "asked", h.asks(), "sam")
+	h.w.is("pull request", false)
+	h.asked = []string{`{"requestedReviewer":{"login":"sam"}}`}
+	h.look()
+	if u := h.task().Update; u.any() {
+		t.Errorf("asked already: %+v", u)
+	}
+	h.w.is("pull request", false)
+}
+
+func TestPushKeepsApproval(t *testing.T) {
+	h := approvedHub(t, "sam")
+	h.w.calls()
+	h.onPush(func() {})
+	h.w.do(ExitOK, "task", "pr", "coupons", "--yes")
+	wants(t, "asked", h.asks())
+	// nobody can tell yet whether GitHub is only slow
+	h.w.is("pull request", false)
+	if g := h.task().GitHub; g.Review != "" || g.Approved() {
+		t.Errorf("the old approval counts for the new commit: %+v", g)
+	}
+	h.look()
+	h.w.is("approved", true)
+	if u := h.task().Update; u.any() {
+		t.Errorf("%+v", u)
+	}
+}
+
+// GitHub clears it after Overdrive looked, while somebody else is asked: the owner wanted sam too.
+func TestApprovalClearedLate(t *testing.T) {
+	h := approvedHub(t, "sam")
+	h.onPush(func() {})
+	h.w.do(ExitOK, "task", "pr", "coupons", "--yes")
+	h.clears("sam")
+	h.asked = []string{`{"requestedReviewer":{"login":"kim"}}`}
+	h.look()
+	wants(t, "offered", h.task().Update.Ask, "sam")
+	h.w.calls()
+	h.w.do(ExitOK, "task", "pr", "coupons", "--yes")
+	wants(t, "asked", h.asks(), "sam")
+}
+
+func TestDescriptionKeepsApproval(t *testing.T) {
+	h := newHub(t)
+	h.review, h.opinions = "APPROVED", []string{opinion("sam", "APPROVED")}
+	h.look()
+	h.w.says(ExitOK, "They work well.", "send", "--title", "Add coupons")
+	u := h.task().Update
+	if u.Title == "" || len(u.Ask)+len(u.Again) > 0 {
+		t.Errorf("%+v", u)
+	}
+	h.w.calls()
+	h.w.do(ExitOK, "task", "pr", "coupons", "--yes")
+	wants(t, "asked", h.asks())
+	h.body = "They work well."
+	h.look()
+	h.w.is("approved", true)
+
+	// a commit that waits does not clear it either
+	h.w.commit(h.at, "coupons", "better")
+	h.w.says(ExitOK, "They work very well.", "send", "--title", "Add coupons")
+	h.w.calls()
+	h.w.do(ExitOK, "task", "pr", "coupons", "--yes", "--skip", "push")
+	wants(t, "asked", h.asks())
+}
+
+// Somebody pushed without Overdrive, or it was dismissed by hand: nobody is asked, so the page offers it.
+func TestClearedApprovalIsOffered(t *testing.T) {
+	h := newHub(t)
+	h.clears("sam")
+	h.opinions = []string{opinion("kim", "APPROVED")}
+	h.cleared = append(h.cleared, dismissed("pat", "CHANGES_REQUESTED", time.Now()), dismissed("kim", "APPROVED", time.Now()), dismissed("lee", "APPROVED", time.Now().Add(-time.Hour)),
+		`{"createdAt":"2026-01-02T03:04:05Z","previousReviewState":"APPROVED","review":null}`)
+	h.reviews = []string{`{"state":"COMMENTED","submittedAt":"` + time.Now().Format(time.RFC3339) + `",` + said(70, "lee", "") + `}`}
+	h.look()
+	h.w.is("ready to send", true)
+	u := h.task().Update
+	wants(t, "offered", u.Ask, "sam")
+	wants(t, "because", u.Cleared, "sam")
+
+	h.asked = []string{`{"requestedReviewer":{"login":"sam"}}`}
+	h.look()
+	h.w.is("pull request", false)
+	h.asked = []string{`{"requestedReviewer":{"login":"kim"}}`}
+	h.look()
+	h.w.is("pull request", false)
+	h.asked, h.review = nil, "APPROVED" // the others are enough
+	h.look()
+	h.w.is("approved", true)
+	h.review = "REVIEW_REQUIRED"
+	h.look()
+
+	// the owner does not want to, until there is another commit
+	h.w.calls()
+	h.w.do(ExitOK, "task", "pr", "coupons", "--dry-run", "--skip", "ask")
+	h.w.is("ready to send", true)
+	h.w.do(ExitOK, "task", "pr", "coupons", "--yes", "--skip", "ask")
+	wants(t, "asked", h.asks())
+	h.look()
+	h.w.is("pull request", false)
+	h.w.commit(h.at, "coupons", "better")
+	wants(t, "offered with a commit", h.task().Update.Ask, "sam")
+}
+
+func TestOwnerDoesNotAskAgain(t *testing.T) {
+	h := approvedHub(t, "sam")
+	h.w.calls()
+	h.onPush(func() { h.clears("sam") })
+	h.w.do(ExitOK, "task", "pr", "coupons", "--yes", "--skip", "ask")
+	wants(t, "asked", h.asks())
+	h.w.is("pull request", false)
+	h.look()
+	h.w.is("pull request", false)
+}
+
+// The question fails after the push: it is asked once when tried again, and not at all when the owner did it by hand.
+func TestAskAgainAfterFailure(t *testing.T) {
+	for _, byHand := range []bool{false, true} {
+		h := approvedHub(t, "sam", "kim")
+		refuse := filepath.Join(h.w.bin, "refuse")
+		os.WriteFile(refuse, []byte("requested_reviewers"), 0o644)
+		h.onPush(func() { h.clears("sam", "kim") })
+		h.w.do(ExitFailed, "task", "pr", "coupons", "--yes")
+		os.Remove(refuse)
+		if byHand {
+			h.asked = []string{`{"requestedReviewer":{"login":"sam"}}`}
+		}
+		h.look()
+		h.w.calls()
+		h.w.do(ExitOK, "task", "pr", "coupons", "--yes")
+		if byHand {
+			wants(t, "asked", h.asks(), "kim")
+		} else {
+			wants(t, "asked", h.asks(), "sam", "kim")
+		}
 	}
 }

@@ -30,19 +30,23 @@ func (env *Env) prAPI(t *task.Task, method, path string, args ...string) (string
 	return env.ghIn(t.Repo, slices.Concat([]string{"api", path, "--hostname", m[1], "--method", method}, args)...)
 }
 
-// lookPR reads the pull request of a work's task, which the caller has locked, and notes what is new. news is true when
-// its agent has something to do.
-func (env *Env) lookPR(t *task.Task) (g task.GitHub, news bool, err error) {
+func (env *Env) readPR(t *task.Task) (g task.GitHub, talk task.Discussion, err error) {
 	m := prURL.FindStringSubmatch(t.URL)
 	if m == nil {
-		return g, false, fmt.Errorf("not the address of a pull request: %s", t.URL)
+		return g, talk, fmt.Errorf("not the address of a pull request: %s", t.URL)
 	}
 	number, _ := strconv.Atoi(m[4])
 	out, err := env.prAPI(t, "POST", "graphql", "-f", "query="+task.PRQuery(m[2], m[3], number))
 	if err != nil {
-		return g, false, err
+		return g, talk, err
 	}
-	g, talk, err := task.ReadGitHub([]byte(out), time.Now())
+	return task.ReadGitHub([]byte(out), time.Now())
+}
+
+// lookPR reads the pull request of a work's task, which the caller has locked, and notes what is new. news is true when
+// its agent has something to do.
+func (env *Env) lookPR(t *task.Task) (g task.GitHub, news bool, err error) {
+	g, talk, err := env.readPR(t)
 	if err != nil {
 		return g, false, err
 	}
@@ -54,7 +58,7 @@ func (env *Env) lookPR(t *task.Task) (g task.GitHub, news bool, err error) {
 	if old == nil {
 		old = &task.GitHub{Based: there}
 	}
-	g.Based, g.Told, g.Ask = old.Based, old.Told, old.Ask
+	g.Based, g.Told, g.Ask, g.Again, g.Unasked = old.Based, old.Told, old.Ask, old.Again, old.Unasked
 	sig, _ := env.tasks().Signal(t.ID)
 	note, doubt, adopt := "", false, old.Read.IsZero() || sig.Title == ""
 	if !there.Same(g.Based) {
@@ -166,6 +170,8 @@ type prUpdate struct {
 	Changed  bool      `json:"changed,omitempty"` // somebody changed the one there, which this one does not know
 	Replies  []prReply `json:"replies,omitempty"`
 	Ask      []string  `json:"ask,omitempty"`      // whose review to ask for again
+	Cleared  []string  `json:"cleared,omitempty"`  // those of Ask whose approval does not count any more
+	Again    []string  `json:"again,omitempty"`    // whom to ask if the push clears their approval
 	Mentions []string  `json:"mentions,omitempty"` // where it says that an AI made it
 	head     string
 }
@@ -227,13 +233,44 @@ func (env *Env) updateOf(t *task.Task) *prUpdate {
 			answered[p.From] = true
 		}
 	}
-	u.Ask = slices.Clone(g.Ask)
-	if len(u.Commits)+len(u.Replies) > 0 {
-		for _, o := range g.By {
-			if !o.Bot && !o.Other && (o.State == "changes requested" || o.State == "commented" && answered[o.Who]) && !slices.Contains(g.Asked, o.Who) && !slices.Contains(u.Ask, o.Who) {
-				u.Ask = append(u.Ask, o.Who)
+	add := func(who ...string) {
+		for _, w := range who {
+			if !slices.Contains(u.Ask, w) {
+				u.Ask = append(u.Ask, w)
 			}
 		}
+	}
+	approved := g.CanAsk("approved")
+	for _, w := range g.Ask {
+		// since the send that was cut off, they may have been asked by hand, or have approved
+		if !slices.Contains(g.Asked, w) && !slices.Contains(approved, w) {
+			add(w)
+		}
+	}
+	if len(u.Commits)+len(u.Replies) > 0 {
+		add(g.CanAsk("changes requested")...)
+		for _, w := range g.CanAsk("commented", "cleared") {
+			if answered[w] {
+				add(w)
+			}
+		}
+	}
+	cleared := g.CanAsk("cleared")
+	if g.Review != "approved" && (len(u.Commits) > 0 || g.Unasked != g.Head) {
+		for _, w := range cleared {
+			// somebody else who is asked is enough, unless the owner wanted this one too
+			if len(g.Asked) == 0 || slices.Contains(g.Again, w) {
+				add(w)
+			}
+		}
+	}
+	for _, w := range u.Ask {
+		if slices.Contains(cleared, w) {
+			u.Cleared = append(u.Cleared, w)
+		}
+	}
+	if len(u.Commits) > 0 {
+		u.Again = approved
 	}
 	b, _ := json.Marshal([]any{u, u.head, g.Head})
 	u.ID = fmt.Sprintf("%x", sha256.Sum256(b))[:12]
@@ -284,8 +321,17 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 	} else if how.title != "" || how.body != "" {
 		u.Title, u.Text = cmp.Or(how.title, u.Title, g.Title), cmp.Or(how.body, u.Text, g.Text)
 	}
-	if skipped("ask") {
-		u.Ask = nil
+	if !push {
+		u.Again = nil
+	}
+	// a no counts for the commit that is there then
+	unasked, declined := g.Unasked, skipped("ask") && len(u.Ask)+len(u.Again) > 0
+	if declined {
+		unasked = g.Head
+		if push {
+			unasked = u.head
+		}
+		u.Ask, u.Again, g.Again = nil, nil, nil
 	}
 	for n := range how.replies {
 		if !slices.ContainsFunc(u.Replies, func(r prReply) bool { return strconv.Itoa(r.ID) == n }) {
@@ -320,11 +366,22 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 	if len(u.Ask) > 0 {
 		o.Printf("%s\n", o.paint(cyan, "Ask for a review again: "+strings.Join(u.Ask, ", ")))
 	}
+	if len(u.Again) > 0 {
+		o.Printf("%s\n", o.paint(cyan, "Ask for a review again if the push clears the approval: "+strings.Join(u.Again, ", ")))
+	}
 	for _, m := range u.Mentions {
 		o.Note("warning", "%s says that an AI made it", m)
 	}
 	if !push && u.Title == "" && len(u.Replies) == 0 && len(u.Ask) == 0 {
-		return ExitRefused, errors.New("nothing is left to send")
+		if !declined || len(u.Commits) > 0 {
+			return ExitRefused, errors.New("nothing is left to send")
+		}
+		o.Printf("nobody is asked for a review of this commit\n")
+		if env.Global.DryRun {
+			return ExitOK, nil
+		}
+		g.Ask, g.Unasked = nil, unasked
+		return ExitOK, env.tasks().SaveGitHub(t.ID, g)
 	}
 	if env.Global.DryRun {
 		o.Printf("would send this to %s\n", t.URL)
@@ -350,10 +407,12 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 		}
 	}
 	// what is still to do outlives a cut
-	if g.Ask = u.Ask; len(u.Ask) > 0 {
-		if err := env.tasks().SaveGitHub(t.ID, g); err != nil {
-			return ExitFailed, err
-		}
+	g.Ask, g.Unasked = u.Ask, unasked
+	if push {
+		g.Again = u.Again
+	}
+	if err := env.tasks().SaveGitHub(t.ID, g); err != nil {
+		return ExitFailed, err
 	}
 	if push {
 		env.event("push", "Pushing %s", count(len(u.Commits), "commit"))
@@ -364,9 +423,7 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 			}
 			return stop("the commits were not pushed", err)
 		}
-		g.Head = u.head
-		// what was found out about the commit before does not count for this one
-		g.Checks, g.CI, g.Clash = nil, "", false
+		g.Pushed(u.head)
 		if err := env.tasks().SaveGitHub(t.ID, g); err != nil {
 			return ExitFailed, err
 		}
@@ -385,6 +442,26 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 	if code, err := env.sendReplies(t, u.Replies, &sent, stop); err != nil {
 		return code, err
 	}
+	if len(u.Again) > 0 {
+		env.event("cleared", "Looking whether the approval still counts")
+		if now, err := env.afterPush(t, u.head, u.Again); err != nil {
+			o.Note("warning", "could not see whether the approval still counts, so nobody was asked for that; the page offers it when it does not: %v", err)
+		} else {
+			g.By, g.Asked = now.By, now.Asked
+			cleared := now.CanAsk("cleared")
+			g.Outdate() // GitHub may only be slow to clear it
+			u.Ask = slices.DeleteFunc(u.Ask, func(w string) bool { return slices.Contains(g.Asked, w) })
+			for _, w := range u.Again {
+				if slices.Contains(cleared, w) && !slices.Contains(u.Ask, w) {
+					u.Ask = append(u.Ask, w)
+				}
+			}
+			g.Ask = u.Ask
+			if err := env.tasks().SaveGitHub(t.ID, g); err != nil {
+				return ExitFailed, err
+			}
+		}
+	}
 	if len(u.Ask) > 0 {
 		env.event("ask", "Asking for a review")
 		var who []string
@@ -396,6 +473,7 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 		}
 		sent = append(sent, "the question for a review")
 		g.Asked, g.Ask = append(g.Asked, u.Ask...), nil
+		g.Again = slices.DeleteFunc(g.Again, func(w string) bool { return slices.Contains(u.Ask, w) })
 	}
 	if err := env.tasks().SaveGitHub(t.ID, g); err != nil {
 		return ExitFailed, err
@@ -405,6 +483,28 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 		o.Printf("sent to %s: %s\n", t.URL, strings.Join(sent, ", "))
 	}
 	return ExitOK, nil
+}
+
+// clearWait is between looks at whether a push cleared an approval, which GitHub does a moment later.
+var clearWait = 2 * time.Second
+
+// afterPush reads the pull request once it has the commit and says that the approvals are cleared, or after a few looks.
+func (env *Env) afterPush(t *task.Task, head string, approved []string) (g task.GitHub, err error) {
+	for range 3 {
+		select {
+		case <-env.Ctx.Done():
+			return g, env.Ctx.Err()
+		case <-time.After(clearWait):
+		}
+		if g, _, err = env.readPR(t); err != nil {
+			continue
+		}
+		still := g.CanAsk("approved")
+		if g.Head == head && !slices.ContainsFunc(approved, func(w string) bool { return slices.Contains(still, w) }) {
+			break
+		}
+	}
+	return g, err
 }
 
 // described notes the description that GitHub has now, which is also what the agent goes on from.

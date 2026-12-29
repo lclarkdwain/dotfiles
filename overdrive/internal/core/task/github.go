@@ -37,11 +37,15 @@ type GitHub struct {
 	Told Proposal `json:"told"`
 	// Ask are the people a send that was cut off did not get to
 	Ask []string `json:"ask,omitempty"`
+	// Again are the people the owner wants to ask if a push clears their approval, which GitHub can do later
+	Again []string `json:"again,omitempty"`
+	// Unasked is the commit for which the owner does not want to ask those whose approval was cleared
+	Unasked string `json:"unasked,omitempty"`
 }
 
 type Opinion struct {
 	Who   string `json:"who"`
-	State string `json:"state"` // approved, changes requested, commented
+	State string `json:"state"` // approved, changes requested, commented, cleared (an approval that GitHub dismissed), approved before (the last push)
 	Bot   bool   `json:"bot,omitempty"`
 	Other bool   `json:"other,omitempty"` // has no say in the project; see mayWake
 }
@@ -65,6 +69,34 @@ func (c Check) failed() bool { return c.State == "failed" || c.State == "timed o
 // Approved reports that nothing on GitHub is in the way of a merge, as far as Overdrive can see.
 func (g GitHub) Approved() bool {
 	return g.State == "open" && g.Review == "approved" && !g.Draft && !g.Clash && (g.CI == "" || g.CI == "passed")
+}
+
+// Pushed forgets what was found out about the commit before: it does not count for this one.
+func (g *GitHub) Pushed(head string) {
+	g.Head, g.Checks, g.CI, g.Clash = head, nil, "", false
+	g.Outdate()
+}
+
+// Outdate stops counting the approvals until GitHub is read again.
+func (g *GitHub) Outdate() {
+	if g.Review == "approved" {
+		g.Review = ""
+	}
+	for i := range g.By {
+		if g.By[i].State == "approved" {
+			g.By[i].State = "approved before"
+		}
+	}
+}
+
+// CanAsk are the people whose last review is in one of the states, and who can be asked for another.
+func (g GitHub) CanAsk(states ...string) (who []string) {
+	for _, o := range g.By {
+		if !o.Bot && !o.Other && slices.Contains(states, o.State) && !slices.Contains(g.Asked, o.Who) {
+			who = append(who, o.Who)
+		}
+	}
+	return who
 }
 
 // Remote is where a finding stands on GitHub, and what is answered there.
@@ -165,6 +197,7 @@ func PRQuery(owner, repo string, number int) string {
 	return fmt.Sprintf(`query{viewer{login} repository(owner:%q,name:%q){isPrivate pullRequest(number:%d){`+
 		`state isDraft title body headRefOid baseRefName mergeable reviewDecision `+
 		`latestOpinionatedReviews(first:50){nodes{state authorAssociation author{login __typename}}} `+
+		`timelineItems(last:50,itemTypes:[REVIEW_DISMISSED_EVENT]){nodes{... on ReviewDismissedEvent{createdAt previousReviewState review{authorAssociation author{login __typename}}}}} `+
 		`reviewRequests(first:50){nodes{requestedReviewer{... on User{login} ... on Bot{login} ... on Mannequin{login} ... on Team{name}}}} `+
 		`reviewThreads(last:100){nodes{id isResolved path line originalLine comments(last:50){nodes{`+comment+`}}}} `+
 		`reviews(last:50){nodes{state submittedAt `+comment+`}} comments(last:50){nodes{isMinimized createdAt `+comment+`}} `+
@@ -213,7 +246,14 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 					State, Title, Body, HeadRefOid, BaseRefName, Mergeable, ReviewDecision string
 					IsDraft                                                                bool
 					LatestOpinionatedReviews                                               struct{ Nodes []said }
-					ReviewRequests                                                         struct {
+					TimelineItems                                                          struct {
+						Nodes []struct {
+							CreatedAt           time.Time
+							PreviousReviewState string
+							Review              *said
+						}
+					}
+					ReviewRequests struct {
 						Nodes []struct{ RequestedReviewer *struct{ Login, Name string } }
 					}
 					ReviewThreads struct {
@@ -271,6 +311,24 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 	for _, r := range pr.LatestOpinionatedReviews.Nodes {
 		if c := one(r); !c.Me && (r.State == "APPROVED" || r.State == "CHANGES_REQUESTED") {
 			g.By = append(g.By, Opinion{c.Who, word(r.State), c.Bot, c.Other})
+		}
+	}
+	// what was dismissed last of each person, unless they said something newer
+	seen := map[string]bool{}
+	for _, d := range slices.Backward(pr.TimelineItems.Nodes) {
+		if d.Review == nil || d.Review.Author == nil {
+			continue
+		}
+		c := one(*d.Review)
+		if seen[c.Who] || c.Me {
+			continue
+		}
+		seen[c.Who] = true
+		newer := slices.ContainsFunc(pr.Reviews.Nodes, func(r said) bool {
+			return r.State == "COMMENTED" && r.Author != nil && r.Author.Login == c.Who && r.SubmittedAt.After(d.CreatedAt)
+		})
+		if d.PreviousReviewState == "APPROVED" && !newer && !slices.ContainsFunc(g.By, func(o Opinion) bool { return o.Who == c.Who }) {
+			g.By = append(g.By, Opinion{c.Who, "cleared", c.Bot, c.Other})
 		}
 	}
 	for _, r := range pr.Reviews.Nodes {

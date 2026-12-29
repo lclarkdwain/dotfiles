@@ -25,6 +25,9 @@ func newWorkBox(t *testing.T) *workBox {
 	prev := stopWait
 	stopWait = 0
 	t.Cleanup(func() { stopWait = prev })
+	wait := clearWait
+	clearWait = 0
+	t.Cleanup(func() { clearWait = wait })
 	later := wakeLater
 	wakeLater = func(env *Env, dir string) error { return env.wakeWork(filepath.Base(dir)) }
 	next := nextLater
