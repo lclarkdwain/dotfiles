@@ -119,7 +119,14 @@ func TestBlockPush(t *testing.T) {
 		t.Setenv(k, "") // a commit hook sets them
 		os.Unsetenv(k)
 	}
-	dir := t.TempDir()
+	dir, bin := t.TempDir(), t.TempDir()
+	// a stand-in for ssh, which would look the address up: it only says where git wanted to go
+	os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\necho \"ssh $*\" >&2\nexit 255\n"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	for _, k := range []string{"GIT_SSH", "GIT_SSH_COMMAND"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
 	env := append(os.Environ(), "HOME="+dir, "XDG_CONFIG_HOME="+dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT=0",
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.org", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.org")
 	git := func(env []string, args ...string) (string, error) {
@@ -156,7 +163,7 @@ func TestBlockPush(t *testing.T) {
 		bot = append(bot, k+"="+v)
 	}
 	for _, r := range remotes {
-		if out, err := git(bot, "push", r, "main"); err == nil || !strings.Contains(out, "blocked-by-overdrive") {
+		if out, err := git(bot, "push", r, "main"); err == nil || !strings.Contains(out, "ssh blocked-by-overdrive ") {
 			t.Errorf("%s: a bot's push was not stopped by the block: %v %s", r, err, out)
 		}
 		must("push", "-q", r, "main") // it would have worked without the block

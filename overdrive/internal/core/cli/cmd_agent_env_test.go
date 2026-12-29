@@ -1,12 +1,13 @@
 package cli
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -210,12 +211,21 @@ func TestEnvFails(t *testing.T) {
 				t.Error("not pushed, or late")
 			}
 			if pid, err := os.ReadFile(pids); err == nil {
-				if n, _ := strconv.Atoi(strings.TrimSpace(string(pid))); n == 0 || syscall.Kill(n, 0) == nil {
+				if n, _ := strconv.Atoi(strings.TrimSpace(string(pid))); n == 0 || runs(n) {
 					t.Error("what the shell started still runs")
 				}
 			}
 		})
 	}
+}
+
+// runs is false for a process that ended too: in a container its parent may never ask how, and it stays listed.
+func runs(pid int) bool {
+	stat, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	if gone := (*exec.ExitError)(nil); errors.As(err, &gone) {
+		return false
+	}
+	return err != nil || !strings.HasPrefix(strings.TrimSpace(string(stat)), "Z")
 }
 
 func TestPushInterrupted(t *testing.T) {
