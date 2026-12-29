@@ -26,13 +26,13 @@ func agentWork(env *Env, args []string) int {
 	if len(args) > 0 && slices.Contains(agents, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
-	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "begin": workBegin, "next": workNext, "together": workTogether}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "begin", "next", "together")...)
+	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "begin", "next", "together", "allow")...)
 }
 
 // ---- for the agent
@@ -284,7 +284,11 @@ func (env *Env) workTaskOf(chat string) *task.Task {
 
 func (env *Env) workPlace(chat string) string {
 	w, _ := env.chats().Work(chat)
-	return env.placeNow(chat, w) + env.listText(w)
+	place := env.placeNow(chat, w)
+	if w.Main {
+		place += "\nThe owner lets you change the project's main folder too."
+	}
+	return place + env.listText(w)
 }
 
 func (env *Env) placeNow(chat string, w task.Work) string {
@@ -532,6 +536,52 @@ func (env *Env) workAnswer(sub string, args []string, answer func(w *task.Work, 
 	return env.Out.Finish(ExitOK, map[string]string{"said": how})
 }
 
+// workAllow lets a work's agent change the project's main folder, which it else cannot, or takes that back.
+func workAllow(env *Env, args []string) int {
+	fl := env.Flags("agent work allow")
+	off := fl.Bool("off", false, "take it back")
+	words, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	if len(words) != 1 {
+		return env.agentUsage("work allow WORK [--off]")
+	}
+	c, ch, err := env.workOf(words[0])
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	changed := false
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+		if changed = w.Main == *off; !changed {
+			return nil
+		}
+		w.Main = !*off
+		text := "The owner does not let you change the project's main folder any more. Work in your task's folder."
+		if w.Main {
+			text = "The owner lets you change files in the project's main folder now, for this work. What you change there counts at once. If that is what you waited for, go on; else end your turn."
+			if w.Asks != "" {
+				text += "\nYou also asked: " + w.Asks + "\nIf that is not answered by this, ask it again."
+			}
+		}
+		w.News = append(w.News, text)
+		return nil
+	}); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	how := "Noted"
+	if changed && !*off { // it may wait for this
+		if how, err = env.wake(c, ch, false); err != nil {
+			return env.taskFail(ExitFailed, fmt.Errorf("it is allowed, but the agent could not be told now; it hears of it with your next message: %w", err))
+		}
+	}
+	env.Out.Printf("%s\n", how)
+	return env.Out.Finish(ExitOK, map[string]string{"said": how})
+}
+
 // wake makes a work's agent take in its news. While it works, the end of its turn brings them; a chat that is open in a
 // terminal is left alone, as going on with it from here would end it there. When enough others work or the plan is used up,
 // it waits, unless anyway.
@@ -573,6 +623,12 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 		return "Its chat is open in a terminal. Say there that it can go on.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 			w.Leave()
 			w.Unheard = len(w.News) > 0
+			return nil
+		})
+	case s.PID > 0 && w.Helped(time.Now()):
+		// the end of a helper starts a turn that brings the news; if not, the line does
+		return "The agent hears of it when its helpers are done.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+			w.Wait(task.Helped, time.Time{}, time.Now())
 			return nil
 		})
 	}
@@ -711,7 +767,9 @@ func (env *Env) workGuard(dir string, in []byte) string {
 	if err != nil {
 		return "this could not be checked: " + err.Error()
 	}
-	if env.workTaskOf(ch.ID) == nil {
+	if w, err := env.chats().Work(ch.ID); err != nil {
+		return "this could not be checked: " + err.Error()
+	} else if w.Main {
 		return ""
 	}
 	m := claude.Main{Folder: ch.Repo, Home: env.Roots.Home}

@@ -252,7 +252,7 @@ func TestWorkTask(t *testing.T) {
 		return code == 2
 	}
 	edit := map[string]string{"file_path": filepath.Join(w.api, "a")}
-	if guard("Edit", w.api, edit) || !guard("Bash", w.api, map[string]string{"command": "git push"}) {
+	if !guard("Edit", w.api, edit) || !guard("Bash", w.api, map[string]string{"command": "git push"}) {
 		t.Error("without a task, only pushing is refused")
 	}
 	w.says(ExitUsage, "Add them", "task")
@@ -625,5 +625,43 @@ func TestNothingLeft(t *testing.T) {
 		if nothingLeft.MatchString(text) != nothing {
 			t.Errorf("%q", text)
 		}
+	}
+}
+
+func TestMainFolderIsTheOwners(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	refused := func() bool {
+		code, _ := w.call(map[string]any{"tool_name": "Edit", "cwd": w.api, "tool_input": map[string]string{"file_path": filepath.Join(w.api, "a")}}, "guard", w.chats.Dir(w.id))
+		return code == 2
+	}
+	if !refused() {
+		t.Error("open before there is a task")
+	}
+	w.mergedTask("One", "one", "nothing")
+	w.do(ExitOK, "work", "clean", w.id, "--yes")
+	if !refused() {
+		t.Error("open after the task was cleaned up")
+	}
+	w.says(ExitRefused, "", "allow", w.id)
+	w.hook("Stop", "last_assistant_message", "x") // takes in the news of the merge
+	w.hook("Stop", "last_assistant_message", "x")
+	w.calls()
+	w.do(ExitOK, "work", "allow", w.id)
+	if refused() || !w.view().Report.Main {
+		t.Error("the owner allowed it")
+	}
+	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1") {
+		t.Error("its agent was not told: ", c)
+	}
+	if out := w.hook("UserPromptSubmit", "prompt", "Overdrive has news for you"); !strings.Contains(out, "lets you change files") {
+		t.Error(out)
+	}
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "main folder too") {
+		t.Error(out)
+	}
+	w.do(ExitOK, "work", "allow", w.id, "--off")
+	if !refused() {
+		t.Error("it was taken back")
 	}
 }

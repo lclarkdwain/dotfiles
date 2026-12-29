@@ -261,9 +261,9 @@ func reviewPrompt(t *task.Task, d taskDetail) string {
 // workPrompt is what was agreed with the owner of a work, in their words and not in its agent's.
 func workPrompt(w task.Work, later map[int]bool) string {
 	var b strings.Builder
-	if len(w.Said) > 0 {
+	if said := w.OwnWords(); len(said) > 0 {
 		b.WriteString("\n\nWhat the owner wrote to the agent, oldest first. It wins over how the agent tells it:\n")
-		for _, s := range w.Said {
+		for _, s := range said {
 			b.WriteString("> " + strings.ReplaceAll(s, "\n", "\n> ") + "\n\n")
 		}
 	}
@@ -429,6 +429,10 @@ func (env *Env) tell(c *agent.Config, t *task.Task, text string) error {
 		if err != nil {
 			return err
 		}
+		w, err := env.chats().Work(ch.ID)
+		if err != nil {
+			return err
+		}
 		sig, _ := env.chats().Signal(ch.ID)
 		s := sessionOf(sessions, sig.Session)
 		if s == nil {
@@ -436,6 +440,9 @@ func (env *Env) tell(c *agent.Config, t *task.Task, text string) error {
 		}
 		if s.PID > 0 && (s.Kind != "background" || env.attached()[s.ID]) {
 			return errors.New("the agent's chat is open in a terminal; close that first, or say it there")
+		}
+		if s.PID > 0 && w.Helped(time.Now()) {
+			return errors.New("helpers of the agent are still at work, and this would end them; wait until they are done")
 		}
 		return env.tellWork(c, ch, s.ID, text)
 	}

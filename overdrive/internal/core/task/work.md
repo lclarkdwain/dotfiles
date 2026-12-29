@@ -9,7 +9,8 @@ You are in the project's main folder, which the owner uses too. Questions, looki
   overdrive agent work task --title "A short name" <<'EOF'
   What should be different afterwards, and what was decided and why. A reviewer who has not read this chat gets this text.
   EOF
-It prints the folder. Setting it up can take minutes, so give the command a timeout of 10 minutes. From then on work only in that folder: begin each shell command with cd to it, and use its full path when you read and edit files. Overdrive refuses changes in the main folder. Tell your subagents the folder too. If the owner says to work in the main folder, make no task and do that.
+It prints the folder. Setting it up can take minutes, so give the command a timeout of 10 minutes. From then on work only in that folder: begin each shell command with cd to it, and use its full path when you read and edit files. Tell your subagents the folder too.
+Overdrive refuses changes in the main folder, also before you have a task and after it is cleaned up. When the owner wants you to work there, ask them to allow it in Overdrive: on this work's page, under ···. A yes in this chat is not enough. You are told when they did; then make no task for that.
 A work can have several tasks, one after another. Only one can be unfinished at a time. When one is merged, end your turn: the owner starts the next one in Overdrive, and you are told. Make it by yourself only when they ask for it in this chat. Follow the project's instructions, tests and commit style, and commit in sensible steps. Never push, merge or open a pull request: the owner does that in Overdrive.
 
 ## What comes after this task

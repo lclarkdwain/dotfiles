@@ -48,7 +48,9 @@ type Work struct {
 	Skipped int       `json:"skipped,omitempty"`
 	Woken   time.Time `json:"woken,omitzero"`    // when Overdrive last told it to go on
 	Unheard bool      `json:"unheard,omitempty"` // it could not be told, as its chat was open in a terminal
-	// Waits says that Overdrive starts it later: Queued until fewer others work, Limited until the plan has room again
+	Main    bool      `json:"main,omitempty"`    // the owner lets it change the project's main folder
+	// Waits says that Overdrive starts it later: Queued until fewer others work, Limited until the plan has room again,
+	// Helped until its helpers are done
 	Waits State     `json:"waits,omitempty"`
 	Since time.Time `json:"waits_since,omitzero"`
 	Until time.Time `json:"waits_until,omitzero"` // when Limited is tried again
@@ -96,6 +98,36 @@ func (w *Work) Wait(why State, until, now time.Time) {
 
 // Leave takes it out of the line.
 func (w *Work) Leave() { w.Waits, w.Since, w.Until = "", time.Time{}, time.Time{} }
+
+// helperWait is after how long a helper counts as lost: nothing says so when one ends without its hook.
+const helperWait = 2 * time.Hour
+
+// Helped reports whether helpers of the agent still run. Going on with it from here would end them.
+func (w Work) Helped(now time.Time) bool {
+	return slices.ContainsFunc(w.Helpers, func(h Helper) bool { return now.Sub(h.Since) < helperWait })
+}
+
+// fromProgram reports that Claude Code itself wrote a message, as when a helper or a command in the background is done.
+func fromProgram(said string) bool {
+	return strings.HasPrefix(said, "<task-notification") || strings.HasPrefix(said, "<agent-message")
+}
+
+// mostSaid is how many of the owner's messages are kept.
+const mostSaid = 20
+
+// OwnWords are the owner's messages. Older works also kept those of programs.
+func (w Work) OwnWords() []string {
+	return slices.DeleteFunc(slices.Clone(w.Said), fromProgram)
+}
+
+// hear keeps what the owner said: their first message, which has the request, and the newest.
+func (w *Work) hear(said string) {
+	all := append(w.OwnWords(), string([]rune(said)[:min(2000, len([]rune(said)))]))
+	if n := len(all) - mostSaid; n > 0 {
+		all = slices.Delete(all, 1, 1+n)
+	}
+	w.Said = all
+}
 
 // Go notes that the agent is told to go on now.
 func (w *Work) Go(now time.Time) {
@@ -620,12 +652,15 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 			tell = w.Text()
 			return nil
 		case "UserPromptSubmit":
-			w.Asks, w.Finished, w.Start = "", "", ""
+			said := strings.TrimSpace(h.Prompt)
+			w.Start = ""
 			w.Leave()
-			if said := strings.TrimSpace(h.Prompt); said != "" && !strings.HasPrefix(said, "/goal ") && !strings.HasPrefix(said, NewsText) {
-				w.Reviews = 0
-				w.Said = append(w.Said, string([]rune(said)[:min(2000, len([]rune(said)))]))
-				w.Said = w.Said[max(0, len(w.Said)-20):]
+			if !fromProgram(said) { // else its question and what it finished still stand
+				w.Asks, w.Finished = "", ""
+				if said != "" && !strings.HasPrefix(said, "/goal ") && !strings.HasPrefix(said, NewsText) {
+					w.Reviews = 0
+					w.hear(said)
+				}
 			}
 			if news(); tell != "" && strings.HasPrefix(h.Prompt, "/goal ") || strings.HasPrefix(h.Prompt, Until) {
 				// the command itself says nothing of it

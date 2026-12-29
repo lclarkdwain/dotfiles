@@ -278,3 +278,40 @@ func TestChecksExplained(t *testing.T) {
 		t.Error(string(b))
 	}
 }
+
+// Going on with an agent ends its process, and its helpers with it.
+func TestNewsWaitsForHelpers(t *testing.T) {
+	w := newWorkBox(t)
+	id := w.suggest()
+	w.hook("SubagentStart", "agent_id", "h1", "agent_type", "Explore")
+	w.calls()
+	if out := w.do(ExitOK, "work", "accept", w.id, "--shown", id); !strings.Contains(out, "when its helpers are done") {
+		t.Error(out)
+	}
+	w.is("waits for its helpers", false)
+	w.do(ExitOK, "work", "go", w.id, "--anyway")
+	w.do(ExitOK, "work", "next")
+	if c := w.calls(); strings.Contains(c, "stop abc12345") || strings.Contains(c, "--resume") {
+		t.Error("its helper was cut off: ", c)
+	}
+	w.hook("SubagentStop", "agent_id", "h1")
+	w.do(ExitOK, "work", "next")
+	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1") {
+		t.Error("it did not hear of it: ", c)
+	}
+}
+
+// One that never said that it ended does not keep the news for good.
+func TestLostHelper(t *testing.T) {
+	w := newWorkBox(t)
+	id := w.suggest()
+	w.hook("SubagentStart", "agent_id", "h1", "agent_type", "Explore")
+	if err := w.chats.ChangeWork(w.id, func(k *task.Work) error { k.Helpers[0].Since = time.Now().Add(-3 * time.Hour); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	w.calls()
+	w.do(ExitOK, "work", "accept", w.id, "--shown", id)
+	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1") {
+		t.Error(c)
+	}
+}

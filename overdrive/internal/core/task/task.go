@@ -503,6 +503,7 @@ const (
 	// a work that Overdrive starts later by itself
 	Queued  State = "waits its turn"
 	Limited State = "waits for the plan"
+	Helped  State = "waits for its helpers"
 )
 
 // YourTurn is a chat or a work that answered and waits for the owner.
@@ -510,7 +511,7 @@ const YourTurn State = "your turn"
 
 // NeedsYou reports whether the task waits for the user.
 func (s State) NeedsYou() bool {
-	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded, Queued, Limited}, s)
+	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded, Queued, Limited, Helped}, s)
 }
 
 // Now is a task's state. sessions is nil when Claude Code's list could not be read.

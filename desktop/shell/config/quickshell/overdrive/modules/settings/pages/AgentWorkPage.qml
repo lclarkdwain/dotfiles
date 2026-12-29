@@ -77,7 +77,7 @@ Page {
     readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "in review", "merged", "pull request"].includes(state_)
     readonly property string busy: Tasks.busy[Agents.page] ?? ""
     onBusyChanged: if (busy === "" && form === "send" && !Tasks.ended[Agents.page]?.bad) form = ""
-    // "goal": reading what it suggests; "send": what goes to GitHub; "away": what goes with the work; "clean": its merged tasks
+    // "goal": reading what it suggests; "send": what goes to GitHub; "away": what goes with the work; "main": letting it into the main folder; "clean": its merged tasks
     property string form: ""
     property bool menu: false
 
@@ -144,6 +144,8 @@ Page {
             return { head: "IT SUGGESTS ANOTHER AGENT", text: "For something that stands on its own. Read it below." };
         case "waits its turn":
             return { head: "WAITS ITS TURN", text: "Enough others work now. It starts by itself when one is done.", calm: true };
+        case "waits for its helpers":
+            return { head: "ITS HELPERS ARE AT WORK", text: "There is news for it. It hears of it when they are done, as they would be cut off otherwise.", calm: true };
         case "waits for the plan":
             return { head: "WAITS FOR THE PLAN", text: "The plan of this account is used up. It goes on by itself after " + Chats.until(chat) + ".", calm: true };
         case "question":
@@ -321,6 +323,27 @@ Page {
             Button { text: "GO BACK"; primary: true; onClicked: root.form = "" }
             Button { visible: root.cleanable.length > 0; text: "PUT AWAY AND CLEAN UP"; onClicked: root.away(true) }
             Button { text: root.cleanable.length ? "PUT AWAY, KEEP FOLDERS" : "PUT AWAY"; onClicked: root.away(false) }
+        }
+    }
+
+    // ---- past the guard
+    SettingsSection {
+        visible: root.form === "main"
+        sign: Theme.head
+        title: "LET IT CHANGE THE MAIN FOLDER?"
+        Repeater {
+            model: root.form !== "main" ? [] : [
+                "Its agent works in a copy of its own, and is kept out of " + (root.chat?.repo ?? "the main folder") + ", which you use too",
+                "If you allow this, what it changes there counts at once. Nobody reviews it first, and there is no merge to undo",
+                "It counts for this work only, until you take it back under NOW"
+            ]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + Redact.mask(modelData) }
+        }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: "GO BACK"; primary: true; onClicked: root.form = "" }
+            Button { text: "ALLOW IT"; onClicked: root.tellIt("Telling the agent", ["allow", root.ident]) }
         }
     }
 
@@ -514,9 +537,9 @@ Page {
                 title: "NOW"
                 spacing: Tokens.s2
                 headerRight: Txt { role: "caption"; text: root.working && root.report.now_at ? Agents.ago(root.report.now_at) : root.working ? "" : "RESTING" }
-                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
+                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_ === "waits for its helpers" ? "Waits for its helpers" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
                 Repeater {
-                    model: root.working ? root.report.helpers ?? [] : []
+                    model: root.working || root.state_ === "waits for its helpers" ? root.report.helpers ?? [] : []
                     Item {
                         required property var modelData
                         width: parent.width
@@ -525,6 +548,8 @@ Page {
                         Txt { id: since; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(modelData.since) }
                     }
                 }
+                Txt { visible: root.report.main === true; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: "It may change the project's main folder" }
+                Go { visible: root.report.main === true && root.busy === ""; text: "TAKE THAT BACK"; onClicked: root.tellIt("Noting it", ["allow", root.ident, "--off"]) }
             }
             SettingsSection {
                 id: kin
@@ -737,6 +762,7 @@ Page {
             Entry { shown: !!root.task?.url; text: "Open on GitHub"; onPicked: Qt.openUrlExternally(root.task.url) }
             Entry { shown: root.canReview; text: root.review ? "Have it reviewed again" : "Have it reviewed"; onPicked: Tasks.run(Agents.page, "Starting a reviewer", ["review", root.task.id]) }
             Entry { shown: root.task !== null; text: "Show its task"; onPicked: root.openTask("") }
+            Entry { shown: !root.chat?.away && root.report.main !== true; text: "Let it change the main folder…"; onPicked: { root.contentY = -root.topMargin; root.form = "main"; } }
             Rectangle { width: parent.width; height: 1; color: Theme.line }
             Entry { shown: !root.chat?.away && !root.working && root.state_ !== "needs permission"; text: "Put the work away…"; onPicked: { root.contentY = -root.topMargin; root.form = "away"; } }
             Entry { shown: root.unmerged.length > 0 && !root.working; text: "Discard its task…"; tone: Theme.alert; onPicked: root.openTask("discard") }

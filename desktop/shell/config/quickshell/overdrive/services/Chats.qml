@@ -44,7 +44,7 @@ Singleton {
             "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
             "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": allDone(c) ? "ALL DONE" : "MERGED", "next is open": c.left?.merged ? "MERGED, NOT ALL DONE" : "NEXT TASK IS READY", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
             "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT",
-            "agent suggested": "SUGGESTS ANOTHER AGENT", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN"
+            "agent suggested": "SUGGESTS ANOTHER AGENT", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK"
         })[c.state] ?? (c.state ?? "").toUpperCase();
     }
     // nothing of the list and the goal is left. One without either only says that nobody noted more
@@ -78,6 +78,7 @@ Singleton {
         case "question": return r.asks || c.asks || "";
         case "in review": return "A fresh reviewer checks the result";
         case "waits its turn": return "Starts by itself when fewer others work";
+        case "waits for its helpers": return "Goes on when its helpers are done";
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
         case "next is open": return c.left.lines?.length ? "Next: " + c.left.lines[0].text : c.left.goal.every(g => g.you) ? "The goal waits for your look" : count(c);
         case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
@@ -103,12 +104,12 @@ Singleton {
             : ["agent", "you"].includes(i.vouch) ? { tone: Theme.warn, fill: false } : { tone: Theme.dim, fill: false };
     }
     // those that Overdrive starts by itself. A hook says when a place is free; this covers the rest, such as the end of a limit
-    readonly property var inLine: works.filter(c => ["waits its turn", "waits for the plan"].includes(c.state))
+    readonly property var inLine: works.filter(c => ["waits its turn", "waits for the plan", "waits for its helpers"].includes(c.state))
     Timer {
         interval: 60000
         repeat: true
         running: root.inLine.length > 0
-        onTriggered: if (root.inLine.some(c => c.state === "waits its turn" || Date.parse(c.report.waits_until) < Date.now())) Tasks.run("chat:next", "Starting", ["next"], "work")
+        onTriggered: if (root.inLine.some(c => c.state !== "waits for the plan" || Date.parse(c.report.waits_until) < Date.now())) Tasks.run("chat:next", "Starting", ["next"], "work")
     }
     // a chat that was looked at is only there
     function doing(c: var): string {

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Main keeps the agent of a work out of the project's main folder while it has a task in a worktree. Like Refuse it
+// Main keeps the agent of a work out of the project's main folder. Like Refuse it
 // is a guard rail: it knows the usual ways to write a file, not all.
 type Main struct {
 	Folder, Home string
@@ -55,7 +55,7 @@ func (m Main) has(p string) bool {
 	return p == m.Folder || strings.HasPrefix(p, m.Folder+string(filepath.Separator))
 }
 
-const elsewhere = "is in the project's main folder, which the owner uses. Work in your task's folder: overdrive agent work show"
+const elsewhere = "is in the project's main folder, which the owner uses. Work in your task's folder (overdrive agent work show), or make a task first (overdrive agent work task). Only the owner can allow changes there: in Overdrive, on this work's page, under ···"
 
 // RefuseEdit says why a file may not be changed, "" when it may.
 func (m Main) RefuseEdit(dir, file string) string {
