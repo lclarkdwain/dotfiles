@@ -340,7 +340,7 @@ func TestTakenStepsAreDoubted(t *testing.T) {
 	w.rest("idle")
 	w.calls()
 	w.do(ExitOK, "chat", "work", w.id)
-	if c := w.calls(); !strings.Contains(c, "> Seed prod") || !strings.Contains(c, "overdrive agent work after") {
+	if c := w.calls(); !strings.Contains(c, "> Seed prod") || !strings.Contains(c, "overdrive agent work after --task one") {
 		t.Error("the agent is not asked to check it: ", c)
 	}
 	h.told()
@@ -368,6 +368,64 @@ func TestTakenStepsAreDoubted(t *testing.T) {
 	w.says(ExitOK, "", "after", "nothing")
 	h.rest()
 	w.is("merged", false)
+}
+
+func TestStepsOfAnEarlierTask(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	w.mergedTask("One", "one", "Seed prod")
+	doubt := func() {
+		if err := w.store().DoubtSteps("one"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doubt()
+	w.do(ExitOK, "task", "finish", "one", "--clean", "--yes")
+	w.says(ExitOK, "", "after", "Seed prod, Kim said yes") // cleaned up, and still the only one
+	if v := w.taskBox.view("one"); v.Doubt != "" || v.Merging != "Seed prod, Kim said yes" {
+		t.Errorf("%+v", v)
+	}
+	doubt()
+	w.hook("UserPromptSubmit", "prompt", "More")
+	w.says(ExitOK, "Do it", "task", "--title", "Two")
+	if out := w.says(ExitRefused, "", "after", "nothing"); !strings.Contains(out, "--task: two, or one") {
+		t.Error(out)
+	}
+	w.says(ExitRefused, "", "after", "--task", "three", "nothing")
+	if out := w.says(ExitOK, "", "after", "--task", "one", "nothing"); !strings.Contains(out, "noted for: One") {
+		t.Error(out)
+	}
+	if one, two := w.taskBox.view("one"), w.taskBox.view("two"); one.Doubt != "" || one.Merging != "nothing" || two.Merging != "" {
+		t.Errorf("%+v\n%+v", one, two)
+	}
+}
+
+// What the agent just confirmed must not go without a word either.
+func TestSendKeepsTheSteps(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	w.says(ExitOK, "Do it", "task", "--title", "One")
+	w.says(ExitOK, "First words", "send", "--title", "One") // nothing was said of it yet
+	w.says(ExitOK, "", "after", "Wait for Kim, then seed prod")
+	if out := w.says(ExitRefused, "New words", "send", "--title", "One"); !strings.Contains(out, "Wait for Kim") || strings.Contains(out, "wrong by now") {
+		t.Error(out)
+	}
+	if v := w.taskBox.view("one"); v.Merging != "Wait for Kim, then seed prod" || v.PRText != "First words" {
+		t.Errorf("%+v", v)
+	}
+	w.says(ExitOK, "New words", "send", "--title", "One", "--after", "nothing")
+
+	// merged in a terminal, the mark is there too
+	w.commit(filepath.Join(w.sb, "home/company/.worktrees/api/one"), "one", "x")
+	w.says(ExitOK, "", "after", "Seed prod")
+	if err := w.store().DoubtSteps("one"); err != nil {
+		t.Fatal(err)
+	}
+	w.says(ExitOK, "", "finished", "All there")
+	w.hook("Stop", "last_assistant_message", "x")
+	if out := w.do(ExitOK, "task", "merge", "one", "--yes"); !strings.Contains(out, "now: Seed prod") || !strings.Contains(out, "ask its agent before you do that") {
+		t.Error(out)
+	}
 }
 
 func TestStepsBeforeADescriptionChanged(t *testing.T) {

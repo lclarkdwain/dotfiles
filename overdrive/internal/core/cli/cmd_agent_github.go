@@ -61,7 +61,7 @@ func (env *Env) lookPR(t *task.Task) (g task.GitHub, news bool, err error) {
 		if adopt || sig.Proposal.Same(g.Based) || sig.Proposal.Same(there) {
 			g.Based, adopt = there, true
 			if doubt = !sig.Proposal.Same(there) && !nothingLeft.MatchString(sig.Merging); doubt {
-				note = "Somebody changed the description of your pull request on GitHub. Check whether what the owner has to do after merging is still right, and write it again: overdrive agent work after \"...\". It says now:\n> " + strings.ReplaceAll(sig.Merging, "\n", "\n> ")
+				note = "Somebody changed the description of your pull request on GitHub. Check whether what the owner has to do after merging is still right, and write it again: overdrive agent work after --task " + t.ID + " \"...\". It says now:\n> " + strings.ReplaceAll(sig.Merging, "\n", "\n> ")
 			}
 		} else if !there.Same(g.Told) {
 			g.Told, news, doubt = there, true, !nothingLeft.MatchString(sig.Merging)

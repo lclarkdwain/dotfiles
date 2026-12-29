@@ -34,7 +34,7 @@ Report in plain words, one or two sentences, without jargon:
   overdrive agent work check 1                                 has Overdrive run the command of an item; without a number, all of them. What passed needs no "done". Commit first, and give it a timeout of 10 minutes
   overdrive agent work ask "The question"                      right before you end your turn, when you cannot go on without them. Not to have a goal accepted: they see that anyway
   overdrive agent work finished "What is there now, and what was not checked"      when all is done, committed and checked
-  overdrive agent work after "What to do then"                 what the owner has to do after merging, when that changes, also once it is merged. "nothing" when nothing is left
+  overdrive agent work after "What to do then"                 what the owner has to do after merging, when that changes, also once it is merged. "nothing" when nothing is left. With --task TASK for an earlier task
   overdrive agent work show                                    what is agreed and noted
 When a command answers "OVERDRIVE: you may end your turn now", do that when nothing else is left. Until all is done, go on by yourself; to wait for the owner, use "ask".
 Before "finished", write what would be sent. Follow the project's template if it has one and leave out anything private; the owner reads it first:

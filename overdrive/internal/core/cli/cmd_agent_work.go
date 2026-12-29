@@ -47,10 +47,10 @@ func (env *Env) stdinText() (string, error) {
 
 func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
-	title, why, shown, after, reply := new(string), new(string), new(string), new(string), new(string)
+	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME <<'EOF' (what should be different, and why)",
-		"now": "TEXT", "decided": "TEXT [--why WHY]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "after": "WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
+		"now": "TEXT", "decided": "TEXT [--why WHY]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "", "role": "",
 		"separate": "--title NAME <<'EOF' (what should be different, what was decided and why)",
@@ -64,6 +64,8 @@ func workReport(env *Env, sub string, args []string) int {
 		why = fl.String("why", "", "the reason")
 	case "done":
 		shown = fl.String("shown", "", "what showed it")
+	case "after":
+		of = fl.String("task", "", "which of the work's tasks, also one that is merged or cleaned up; else the newest")
 	case "send":
 		after = fl.String("after", "", "what the owner has to do after the merge")
 	}
@@ -182,8 +184,12 @@ func workReport(env *Env, sub string, args []string) int {
 			return env.taskFail(ExitRefused, errors.New("there is no task, so nothing to send"))
 		case name == "":
 			return env.agentUsage("work send " + usage)
-		case strings.TrimSpace(*after) == "" && env.stepsDoubt(*t) != "":
-			return env.taskFail(ExitRefused, fmt.Errorf("say what the owner has to do after merging, with --after, or --after nothing. What is there may be wrong by now: %s. It says:\n%s", stepsWhy[env.stepsDoubt(*t)], env.steps(*t)))
+		case strings.TrimSpace(*after) == "" && !nothingLeft.MatchString(env.steps(*t)):
+			doubt := ""
+			if why := env.stepsDoubt(*t); why != "" {
+				doubt = " It may be wrong by now: " + stepsWhy[why] + "."
+			}
+			return env.taskFail(ExitRefused, fmt.Errorf("say again what the owner has to do after merging, with --after, or --after nothing.%s Until now it says:\n%s", doubt, env.steps(*t)))
 		}
 		say = "the owner reads it before it is sent"
 		err := env.tasks().Propose(t.ID, task.Proposal{Title: name, Text: text}, "")
@@ -203,13 +209,14 @@ func workReport(env *Env, sub string, args []string) int {
 			}
 		}
 	case "after":
-		t := env.workTaskOf(ch.ID)
-		if t == nil {
-			return env.taskFail(ExitRefused, errors.New("there is no task"))
+		t, err := env.stepsOf(ch.ID, *of)
+		if err != nil {
+			return env.taskFail(ExitRefused, err)
 		}
 		if err := env.tasks().Steps(t.ID, text); err != nil {
 			return env.taskFail(ExitFailed, err)
 		}
+		say = "noted for: " + t.Title
 	case "role":
 		bot, err := env.workBot()
 		if err != nil {
@@ -289,6 +296,40 @@ func (env *Env) stepsDoubt(t task.Task) string {
 	return ""
 }
 
+// stepsOf finds the task that the agent of a work speaks of. Without a name it is the newest, unless another one waits to be
+// checked: the answer must not land on the wrong one.
+func (env *Env) stepsOf(chat, want string) (*task.Task, error) {
+	all, err := env.chats().Started(chat)
+	if err != nil {
+		return nil, err
+	}
+	var newest *task.Task
+	var waits []string
+	for _, st := range slices.Backward(all) {
+		t, err := env.tasks().Load(st.Task)
+		if err != nil || !t.Work || t.Closed == string(task.Discarded) {
+			continue
+		}
+		if t.ID == want {
+			return &t, nil
+		}
+		if newest == nil {
+			newest = &t
+		} else if env.stepsDoubt(t) != "" {
+			waits = append(waits, t.ID)
+		}
+	}
+	switch {
+	case want != "":
+		return nil, fmt.Errorf("%s is not a task of this work", want)
+	case newest == nil:
+		return nil, errors.New("there is no task")
+	case len(waits) > 0:
+		return nil, fmt.Errorf("say which task you mean, with --task: %s, or %s, whose steps nobody checked yet", newest.ID, strings.Join(waits, ", "))
+	}
+	return newest, nil
+}
+
 func (env *Env) steps(t task.Task) string {
 	sig, _ := env.tasks().Signal(t.ID)
 	return sig.Merging
@@ -300,7 +341,7 @@ func (env *Env) checkSteps(t task.Task) string {
 	if why == "" {
 		return ""
 	}
-	return "\nOverdrive tells the owner to do this after the merge, but nobody checked it since: " + stepsWhy[why] + ". Compare it with the description on GitHub and with what was said here, then write what is right now: overdrive agent work after \"...\", or \"nothing\". It says:\n> " + strings.ReplaceAll(env.steps(t), "\n", "\n> ")
+	return "\nOverdrive tells the owner to do this after the merge, but nobody checked it since: " + stepsWhy[why] + ". Compare it with the description on GitHub and with what was said here, then write what is right now: overdrive agent work after --task " + t.ID + " \"...\", or \"nothing\". It says:\n> " + strings.ReplaceAll(env.steps(t), "\n", "\n> ")
 }
 
 func placeOf(t *task.Task) string {
