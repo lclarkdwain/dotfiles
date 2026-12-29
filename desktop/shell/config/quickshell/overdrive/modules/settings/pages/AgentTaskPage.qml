@@ -172,7 +172,7 @@ Page {
             width: parent.width
             wrapMode: Text.Wrap
             color: root.closed || Tasks.nothing(root.merging) ? Theme.fg : Theme.warn
-            text: "What to do now that it is merged: " + Redact.mask(Tasks.plain(root.merging))
+            text: (Tasks.doubt(root.task) ? Tasks.doubt(root.task) + ", so ask the agent before you do this: " : "What to do now that it is merged: ") + Redact.mask(Tasks.plain(root.merging))
         }
         Txt {
             visible: root.untold && root.busy === "" && (root.talking || !root.canChange)
@@ -506,7 +506,7 @@ Page {
                 "The project's checks, if it has any, run on both together",
                 "Then " + root.task.base + " changes, here and on the remote",
                 ...root.loosely,
-                ...(root.merging ? ["What you have to do after that: " + Redact.mask(Tasks.plain(root.merging))] : [])
+                ...(root.merging ? [(Tasks.doubt(root.task) ? "What to do after that may be out of date, so ask the agent first. " + Tasks.doubt(root.task) + ": " : "What you have to do after that: ") + Redact.mask(Tasks.plain(root.merging))] : [])
             ] : root.form === "undo" ? [
                 "A new commit reverses the work, here and on the remote. Nothing is erased",
                 "If later work changed the same lines, nothing is undone",

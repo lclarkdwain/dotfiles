@@ -549,9 +549,10 @@ type taskView struct {
 	PRTitle string           `json:"pull_request_title,omitempty"`
 	PRText  string           `json:"pull_request_text,omitempty"`
 	Merging string           `json:"after_merging,omitempty"` // what the owner has to do then, says the builder
-	Untold  bool             `json:"untold"`                  // the builder does not have the owner's last change
-	NoBot   bool             `json:"no_bot"`                  // its chat is gone, also while State tells of a review
-	Suggest *task.Suggestion `json:"suggest,omitempty"`       // by the helper, until something else happened
+	Doubt   string           `json:"after_merging_doubt,omitempty"`
+	Untold  bool             `json:"untold"`            // the builder does not have the owner's last change
+	NoBot   bool             `json:"no_bot"`            // its chat is gone, also while State tells of a review
+	Suggest *task.Suggestion `json:"suggest,omitempty"` // by the helper, until something else happened
 	Review  *reviewView      `json:"review,omitempty"`
 	Running bool             `json:"running"` // a session at rest starts again when its chat is opened
 	// a work's open pull request, and what it does not have yet
@@ -585,7 +586,7 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 			t.Session = at.ID
 		}
 	}
-	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time, PRTitle: sig.Title, PRText: sig.Text, Merging: sig.Merging, Untold: t.Heard < len(t.Changes)}
+	v := taskView{Task: t, State: t.Now(sig, ok, s), Message: sig.Message, Since: sig.Time, PRTitle: sig.Title, PRText: sig.Text, Merging: sig.Merging, Doubt: env.stepsDoubt(t), Untold: t.Heard < len(t.Changes)}
 	if t.Work && v.State == task.Gone {
 		v.State = task.Stopped // opening its chat brings it back
 	}
@@ -810,6 +811,9 @@ func taskShow(env *Env, args []string) int {
 	}
 	if d.Merging != "" {
 		o.Printf("\nafter merging: %s\n", d.Merging)
+		if d.Doubt != "" {
+			o.Note("warning", "ask its agent before you do that: %s", stepsWhy[d.Doubt])
+		}
 	}
 	if t.Plan != "" {
 		o.Printf("\n%s\n%s\n", o.paint(cyan, "approved plan"), t.Plan)

@@ -109,6 +109,7 @@ type Signal struct {
 	Message string    `json:"message,omitempty"` // its last message, without that line and the proposal
 	Proposal
 	Merging string `json:"after_merging,omitempty"` // what the owner has to do then
+	Edited  bool   `json:"edited,omitempty"`        // somebody changed the description on GitHub after Merging was written
 	// a reviewer's
 	Findings  []Finding `json:"findings,omitempty"`
 	Clean     bool      `json:"clean,omitempty"` // it said there are none
@@ -287,6 +288,20 @@ func (s Store) Signal(id string) (Signal, bool) {
 func (s Store) Propose(id string, p Proposal, merging string) error {
 	sig, _ := s.Signal(id)
 	sig.Proposal, sig.Merging = p, merging
+	return s.write(filepath.Join(s.Dir(id), "signal.json"), sig)
+}
+
+// Steps keeps what the agent of a work says that the owner has to do after merging. What a builder said before goes with it:
+// only a builder's signal has a time.
+func (s Store) Steps(id, merging string) error {
+	sig, _ := s.Signal(id)
+	return s.write(filepath.Join(s.Dir(id), "signal.json"), Signal{Proposal: sig.Proposal, Merging: merging})
+}
+
+// DoubtSteps notes that the description on GitHub changed after these steps were written.
+func (s Store) DoubtSteps(id string) error {
+	sig, _ := s.Signal(id)
+	sig.Edited = true
 	return s.write(filepath.Join(s.Dir(id), "signal.json"), sig)
 }
 

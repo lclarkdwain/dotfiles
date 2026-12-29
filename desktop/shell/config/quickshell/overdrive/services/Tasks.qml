@@ -26,6 +26,10 @@ Singleton {
     function nothing(text: string): bool {
         return /^\s*($|nothing\s*([.!]|$))/i.test(text);
     }
+    // why the steps for after merging may be wrong by now; "" when the agent stands for them
+    function doubt(t: var): string {
+        return ({ "builder": "Written before this became work", "edited": "Written before the description on GitHub was changed" })[t?.after_merging_doubt] ?? "";
+    }
     function merged(t: var): bool {
         return !!t.merge_commit && !t.undo_commit || t.pull_request_state === "merged";
     }
