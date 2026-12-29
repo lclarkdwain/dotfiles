@@ -557,7 +557,7 @@ func (env *Env) goalFits(t *task.Task) string {
 	all, _ := env.chats().Started(t.Chat)
 	if !slices.ContainsFunc(all, func(st task.Started) bool {
 		o, err := env.tasks().Load(st.Task)
-		return err == nil && o.ID != t.ID && o.Work && !o.Created.Before(agreed.Truncate(time.Second))
+		return err == nil && o.ID != t.ID && o.Work && (!o.Created.Before(agreed.Truncate(time.Second)) || o.Ended != nil && o.Ended.After(agreed)) // also the one it was agreed in
 	}) {
 		return ""
 	}

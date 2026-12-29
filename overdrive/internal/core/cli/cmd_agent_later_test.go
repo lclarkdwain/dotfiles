@@ -242,6 +242,13 @@ func TestGoalStillFits(t *testing.T) {
 	if out := begin("Third", "none"); strings.Contains(out, ask) {
 		t.Error("the new one was just agreed: ", out)
 	}
+	// agreed while a task runs, it is for that one
+	agree("2. Two | a test\n- Four | a test", "--why", "It is about four now")
+	w.hook("UserPromptSubmit", "prompt", "Overdrive has news for you")
+	merge("third")
+	if out := begin("Fourth", "none"); !strings.Contains(out, ask) {
+		t.Error("not asked after the task it was agreed in: ", out)
+	}
 }
 
 func TestLaterMergesWithoutTheRest(t *testing.T) {
