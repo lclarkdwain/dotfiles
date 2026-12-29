@@ -110,7 +110,7 @@ func (s Chats) Begin(c *Chat, title, prompt string, now time.Time) error {
 	if err := s.ChangeWork(c.ID, func(w *Work) error { w.Title, w.Start = title, prompt; return nil }); err != nil {
 		return err
 	}
-	return s.record(c.ID, "", "", title, "", "", "", now)
+	return s.record(c.ID, "", "", title, "", "", "", "", now)
 }
 
 // Item is one line of the goal. ID stays the same when its words change, and is never used again.
@@ -637,7 +637,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 				}
 			}
 		}
-		return s.record(id, h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, now)
+		return s.record(id, h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, "", now)
 	})
 	return h, tell, err
 }

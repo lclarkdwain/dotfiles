@@ -88,7 +88,7 @@ func chatList(env *Env, args []string) int {
 		if !asked || ch.Away && !*away {
 			continue
 		}
-		v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Message: sig.Message, Failed: sig.Failed}
+		v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Name, 60), firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Message: sig.Message, Failed: sig.Failed}
 		if _, done := sessions[ch.Account]; !done {
 			if sessions[ch.Account], err = env.claudeSessions(c, ch.Account); err != nil {
 				o.Note("warning", "the Claude sessions of %s could not be listed: %v", ch.Account, err)
@@ -337,19 +337,19 @@ func (env *Env) openChat(c *agent.Config, ch task.Chat, mark bool) int {
 	}
 	r.Signal = shellQuote(self) + " agent hook chat " + shellQuote(env.chats().Dir(ch.ID))
 	sig, _ := env.chats().Signal(ch.ID)
-	settings, name := env.chats().Settings(ch.ID), chatName(ch.ID)
+	settings := env.chats().Settings(ch.ID)
 	if ch.Repo == "" || ch.Edits {
-		return env.openTalk(c, ch, r, settings, sig.Session, mark, name)
+		return env.openTalk(c, ch, r, settings, sig.Session, mark)
 	}
 	r.Hello = fmt.Sprintf("Ask anything about %s. This chat can't change files. To have something built, press MAKE IT WORK in Overdrive.", filepath.Base(ch.Repo))
 	r.Allow = []any{"WebSearch", "WebFetch"}
 	env.readOnly(&r, ch.Repo)
-	return env.openReader(c, at, "chat", r, settings, sig.Session, mark, "--name", name)
+	return env.openReader(c, at, "chat", r, settings, sig.Session, mark)
 }
 
 // openTalk becomes Claude Code as it is on the account. The chats without a project share a folder, as Claude Code
 // asks about every new one whether it is trusted; not across accounts, as the files are not for the other.
-func (env *Env) openTalk(c *agent.Config, ch task.Chat, r claude.Rules, settings, session string, mark bool, name string) int {
+func (env *Env) openTalk(c *agent.Config, ch task.Chat, r claude.Rules, settings, session string, mark bool) int {
 	dir := ch.Repo
 	r.Hello = "This is Claude as usual, in " + filepath.Base(dir) + ". It can change files. MAKE IT WORK in Overdrive gives it a copy of its own to work in."
 	if dir == "" {
@@ -363,7 +363,7 @@ func (env *Env) openTalk(c *agent.Config, ch task.Chat, r claude.Rules, settings
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	return env.becomeChat(c, ch.Account, dir, settings, b, session, "", mark, "--name", name, "--append-system-prompt", task.Talk(ch.Repo != ""))
+	return env.becomeChat(c, ch.Account, dir, settings, b, session, "", mark, "--append-system-prompt", task.Talk(ch.Repo != ""))
 }
 
 // openReader becomes a chat that can change nothing, in the task's main folder.
@@ -436,6 +436,11 @@ func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules
 			return env.taskFail(ExitFailed, cmp.Or(err, ierr))
 		default:
 			show[1] = id
+			if !slices.Contains(argv, "--name") { // Claude Code names it itself, but not before something is asked
+				if err := env.chats().Began(filepath.Base(filepath.Dir(settings)), id); err != nil {
+					return env.taskFail(ExitFailed, err)
+				}
+			}
 		}
 	}
 	if mark && isTerminal(env.Stderr) {
@@ -447,6 +452,7 @@ func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules
 	return ExitOK
 }
 
+// chatName is the fixed name of a work's session.
 func chatName(id string) string { return "overdrive " + id }
 
 // stopUnasked stops the chats that were closed before anything was asked. They are in no list, so nobody else would.
@@ -458,7 +464,7 @@ func (env *Env) stopUnasked(c *agent.Config, account string, sessions []claude.S
 			continue
 		}
 		for _, s := range sessions {
-			if s.Kind == "background" && s.Name == chatName(ch.ID) && s.Status == "idle" && !attached[s.ID] {
+			if s.ID != "" && s.Kind == "background" && (s.Name == chatName(ch.ID) || s.ID == env.chats().BeganAs(ch.ID)) && s.Status == "idle" && !attached[s.ID] {
 				ids = append(ids, s.ID)
 			}
 		}

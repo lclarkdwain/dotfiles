@@ -1,9 +1,12 @@
 package task
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -34,7 +37,8 @@ type Chat struct {
 type ChatSignal struct {
 	Time     time.Time `json:"time"`
 	Session  string    `json:"session"`
-	Question string    `json:"question"`       // the first line of the first one, which names the chat
+	Question string    `json:"question"`       // the first line of the first one, which names the chat until Name does
+	Name     string    `json:"name,omitempty"` // what Claude Code calls it
 	Task     string    `json:"task,omitempty"` // the last one it wrote, title first
 	For      string    `json:"for,omitempty"`  // the folder of the project it is for, when the chat has none and named one
 	Event    string    `json:"event,omitempty"`
@@ -269,15 +273,50 @@ func RecordChat(dir string, hook []byte, now time.Time) error {
 		Prompt  string `json:"prompt"`
 		Last    string `json:"last_assistant_message"`
 		Error   string `json:"error"`
+		File    string `json:"transcript_path"`
 		Dialog
 	}
 	if err := json.Unmarshal(hook, &h); err != nil {
 		return err
 	}
-	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, now)
+	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, titleIn(h.File), now)
 }
 
-func (s Chats) record(id, event, session, prompt, last, asking, failed string, now time.Time) error {
+// titleIn is the name that Claude Code gave a chat, "" without one. It writes it into the chat's file again and again,
+// so the end is enough of a file that may be very long.
+func titleIn(file string) (title string) {
+	f, err := os.Open(file)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	const end = 1 << 20
+	if i, err := f.Stat(); err == nil && i.Size() > end {
+		_, _ = f.Seek(-end, io.SeekEnd)
+	}
+	b, _ := io.ReadAll(io.LimitReader(f, 2*end))
+	for line := range bytes.Lines(b) {
+		var t struct{ Type, AITitle string }
+		if bytes.Contains(line, []byte(`"ai-title"`)) && json.Unmarshal(line, &t) == nil && t.Type == "ai-title" {
+			title = cmp.Or(strings.Join(strings.Fields(t.AITitle), " "), title)
+		}
+	}
+	return title
+}
+
+// unasked holds the background session that a chat began with, to find it when nothing was asked in it.
+func (s Chats) unasked(id string) string { return filepath.Join(s.Dir(id), "session") }
+
+func (s Chats) Began(id, session string) error {
+	return fsops.WriteFile(s.unasked(id), []byte(session), 0o600)
+}
+
+func (s Chats) BeganAs(id string) string {
+	b, _ := os.ReadFile(s.unasked(id))
+	return string(b)
+}
+
+func (s Chats) record(id, event, session, prompt, last, asking, failed, name string, now time.Time) error {
 	c, err := s.Load(id)
 	if err != nil {
 		return err
@@ -287,6 +326,7 @@ func (s Chats) record(id, event, session, prompt, last, asking, failed string, n
 	if own := ownWords(prompt); sig.Question == "" || pasteRE.MatchString(sig.Question) && own != "" {
 		sig.Question = own
 	}
+	sig.Name = cmp.Or(name, sig.Name)
 	if event == "Stop" {
 		sig.Message = strings.TrimSpace(last)
 	}

@@ -23,7 +23,8 @@ case "$me $1 $2" in
   [ "$3" = abc12345-1 ] && [ $# = 5 ] && ! grep -q '"pid":7,' "$D/sessions" || { echo "backgrounded · c0c0c0c0 · a copy"; exit; }
   sed -i 's/"id":"abc12345",/&"pid":7,/; s/idle/busy/' "$D/sessions"
   echo "backgrounded · abc12345 · x" ;;
-"claude --bg --name")
+"claude --bg --name"|"claude --bg --setting-sources"|"claude --bg --append-system-prompt")
+  name=abc12345; [ "$2" = --name ] && name=$3
   case "$3" in *" reviewer")
     [ -f "$D/nosandbox" ] && { echo "Error: sandbox required but unavailable: socat not installed" >&2; exit 1; }
     sed -i "s|]\$|,{\"id\":\"def67890\",\"pid\":8,\"kind\":\"background\",\"cwd\":\"$PWD\",\"name\":\"$3\",\"status\":\"busy\"}]|" "$D/sessions"
@@ -33,7 +34,7 @@ case "$me $1 $2" in
     echo "backgrounded · eee00001 · x"; exit ;;
   esac
   [ -f "$D/untrusted" ] && { echo "Workspace not trusted. Run claude in $PWD once"; exit 1; }
-  printf '[{"id":"abc12345","pid":7,"sessionId":"abc12345-1","kind":"background","cwd":"%s","name":"%s","status":"busy"}]' "$PWD" "$3" > "$D/sessions"
+  printf '[{"id":"abc12345","pid":7,"sessionId":"abc12345-1","kind":"background","cwd":"%s","name":"%s","status":"busy"}]' "$PWD" "$name" > "$D/sessions"
   echo "backgrounded · abc12345 · x" ;;
 "claude stop abc12345") sed -i 's/"pid":7,//' "$D/sessions" ;;
 "claude stop eee00001") sed -i 's/"pid":9,//' "$D/sessions" ;;

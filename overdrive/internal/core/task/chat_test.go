@@ -1,6 +1,8 @@
 package task
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +52,29 @@ func TestChatStands(t *testing.T) {
 	} {
 		if got := (ChatSignal{Event: c.event, Time: now.Add(-c.ago)}).Stand(c.running, now); got != c.want {
 			t.Errorf("%q after %q: %q, want %q", c.running, c.event, got, c.want)
+		}
+	}
+}
+
+func TestTitleIn(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a.jsonl")
+	if got := titleIn(file); got != "" {
+		t.Error(got)
+	}
+	title := func(s string) string { return `{"type":"ai-title","aiTitle":"` + s + `","sessionId":"x"}` + "\n" }
+	long := `{"type":"user","text":"` + strings.Repeat("x", 2<<20) + `"}` + "\n"
+	for text, want := range map[string]string{
+		`{"type":"custom-title","customTitle":"overdrive chat"}` + "\n": "",
+		title("Bread") + title("Bread and\\nyeast"):                     "Bread and yeast",
+		title("Old") + long + title("New"):                              "New",
+		title("Bread") + `{"type":"user","text":"\"ai-title\""}`:        "Bread",
+		title("Bread") + `{"type":"ai-title","aiTi`:                     "Bread",
+	} {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := titleIn(file); got != want {
+			t.Errorf("%q, want %q", got, want)
 		}
 	}
 }

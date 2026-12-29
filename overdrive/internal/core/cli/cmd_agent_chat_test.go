@@ -51,13 +51,16 @@ func TestAgentChat(t *testing.T) {
 	chats := filepath.Join(filepath.Dir(filepath.Dir(b.dir("x"))), "chats")
 
 	b.do(ExitOK, "chat", "new", "--project", b.api)
-	for _, want := range []string{"--name overdrive api-chat ", "--settings " + chats + "/api-chat/settings.json", "--permission-mode dontAsk", "--setting-sources project,local", "MAKE IT WORK"} {
+	for _, want := range []string{"--settings " + chats + "/api-chat/settings.json", "--permission-mode dontAsk", "--setting-sources project,local", "MAKE IT WORK"} {
 		if !strings.Contains(last(), want) {
 			t.Errorf("no %q: %s", want, last())
 		}
 	}
 	if d := configDir((*b.started)[len(*b.started)-1]); strings.Contains(last(), "--resume") || strings.Contains(last(), "--add-dir") || d == ".claude-personal" {
 		t.Error(d, last())
+	}
+	if strings.Contains(last(), "--name") {
+		t.Error("Claude Code gives no name of its own then: " + last())
 	}
 	if wd, _ := os.Getwd(); wd != b.api || b.shown() != "attach abc12345" {
 		t.Error(wd, b.shown())
@@ -77,6 +80,14 @@ func TestAgentChat(t *testing.T) {
 	v := b.chatList()
 	if len(v) != 1 || v[0].Title != "How do coupons work?" || v[0].Task != "Remove a coupon\n\nA button.\n\n- test it" || v[0].Project != "~/company/api" || v[0].Open {
 		t.Fatalf("%+v", v)
+	}
+	said := filepath.Join(t.TempDir(), "s-1.jsonl")
+	os.WriteFile(said, []byte(`{"type":"ai-title","aiTitle":"Coupon rules"}`+"\n"), 0o644)
+	b.chatHook("api-chat", map[string]string{"hook_event_name": "Stop", "session_id": "s-1", "transcript_path": said})
+	os.Remove(said)
+	b.chatHook("api-chat", map[string]string{"hook_event_name": "Stop", "session_id": "s-1", "transcript_path": said})
+	if v := b.chatList(); v[0].Title != "Coupon rules" {
+		t.Errorf("%+v", v)
 	}
 	b.do(ExitOK, "chat", "open", "api-chat")
 	if !strings.Contains(last(), "--resume s-1") {
@@ -136,7 +147,7 @@ func TestAgentChat(t *testing.T) {
 	// Claude Code asks about a new folder only in a terminal
 	os.WriteFile(filepath.Join(b.bin, "untrusted"), nil, 0o644)
 	b.do(ExitOK, "chat", "new", "--project", b.api)
-	if s := b.shown(); !strings.HasPrefix(s, "--name overdrive api-chat-2 ") || !strings.Contains(s, "--settings ") {
+	if s := b.shown(); !strings.HasPrefix(s, "--setting-sources ") || !strings.Contains(s, "--settings ") {
 		t.Error(s)
 	}
 	os.Remove(filepath.Join(b.bin, "untrusted"))
@@ -176,7 +187,7 @@ func TestAgentChat(t *testing.T) {
 	os.MkdirAll(filepath.Dir(shared), 0o755)
 	os.WriteFile(shared, []byte(`{"statusLine":{"type":"command","command":"line"}}`), 0o644)
 	b.do(ExitOK, "chat", "new", "--account", "personal")
-	if d := configDir((*b.started)[len(*b.started)-1]); d != ".claude-personal" || strings.Contains(last(), "--permission-mode") || strings.Contains(last(), "--setting-sources") || !strings.Contains(last(), "--name overdrive chat ") {
+	if d := configDir((*b.started)[len(*b.started)-1]); d != ".claude-personal" || strings.Contains(last(), "--permission-mode") || strings.Contains(last(), "--setting-sources") || strings.Contains(last(), "--name") {
 		t.Error(d, last())
 	}
 	if wd, _ := os.Getwd(); !strings.HasSuffix(wd, "/overdrive/chats/personal") {
@@ -212,7 +223,7 @@ func TestAgentChat(t *testing.T) {
 	b.do(ExitOK, "chat", "new", "--project", b.api, "--edits")
 	at := "api-chat-3"
 	for range 2 {
-		if strings.Contains(last(), "--permission-mode") || !strings.Contains(last(), "you may change files") || !strings.Contains(last(), "--name overdrive "+at) {
+		if strings.Contains(last(), "--permission-mode") || !strings.Contains(last(), "you may change files") || !strings.Contains(last(), "/"+at+"/settings.json") {
 			t.Error(last())
 		}
 		if wd, _ := os.Getwd(); wd != b.api {
