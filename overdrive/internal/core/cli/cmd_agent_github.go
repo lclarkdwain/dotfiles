@@ -259,7 +259,8 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 	if t.PRState != "open" {
 		return ExitRefused, fmt.Errorf("the pull request is %s: %s", t.PRState, t.URL)
 	}
-	if code, err := resting(env.detail(c, *t)); err != nil {
+	d := env.detail(c, *t)
+	if code, err := resting(d); err != nil {
 		return code, err
 	}
 	u := env.updateOf(t)
@@ -306,6 +307,7 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 		for _, l := range u.Commits {
 			o.Printf("  %s\n", l)
 		}
+		o.Printf("%s\n", d.Looked.Text)
 	}
 	if u.Title != "" {
 		o.Printf("%s\n%s\n\n%s\n", o.paint(cyan, "New description"), u.Title, u.Text)

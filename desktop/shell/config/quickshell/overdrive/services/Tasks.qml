@@ -38,6 +38,8 @@ Singleton {
         if (t.work && merged(t) && ["merged", "finished"].includes(t.state))
             return t.closed ? "MERGED" : t.adopted ? "MERGED, STILL OPEN" : "MERGED, NOT CLEANED UP";
         const who = t.work ? "AGENT" : "BUILDER";
+        if (t.quiet)
+            return (t.state === "in review" ? "REVIEWER" : who) + " IS QUIET";
         return ({
             "working": who + " WORKING", "starting": "STARTING", "not started": "COULD NOT START", "needs permission": "ASKS PERMISSION", "question": "HAS A QUESTION",
             "done": who + " DONE", "wants a reviewer": "WANTS A REVIEWER", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "stopped": "STOPPED, TAKE A LOOK", "interrupted": "CUT OFF, CONTINUE?",
@@ -57,6 +59,10 @@ Singleton {
             return line.replace(/^#+ +/, "").replace(/^( *)[-*] +/, "$1·  ")
                 .replace(/`([^`]+)`|(^|[\s("'])\*\*(?=[^\s\/])([^*]*[^\s\/*])\*\*(?![\w\/*])/g, (all, span, before, bold) => span ?? before + bold.replace(/`([^`]+)`/g, "$1"));
         }).join("\n");
+    }
+    // of an agent at work, or a reviewer, from which nothing came for long
+    function silence(quiet: string): string {
+        return "Nothing came from it for " + Agents.ago(quiet).toLowerCase() + ". It may be stuck, or wait for something slow";
     }
     function tone(t: var): color {
         return t.work && merged(t) ? Theme.muted : t.needs_you ? Theme.head : ["working", "starting", "in review", "pull request"].includes(t.state) ? Theme.accent : Theme.muted;
@@ -94,7 +100,7 @@ Singleton {
         const now = JSON.stringify(env.data);
         if (now === raw && known)
             return;
-        const key = t => t.state + t.since, before = {};
+        const key = t => t.state + t.since + (t.quiet ? "quiet" : ""), before = {};
         for (const t of list)
             before[t.id] = key(t);
         const news = known ? env.data.filter(t => t.needs_you && !t.work && before[t.id] !== key(t)) : [];

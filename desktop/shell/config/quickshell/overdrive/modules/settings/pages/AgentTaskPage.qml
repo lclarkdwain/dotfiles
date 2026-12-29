@@ -170,7 +170,7 @@ Page {
         title: root.task ? Tasks.say(root.task) : ""
         headerRight: Txt { role: "caption"; text: (root.task?.account ?? "").toUpperCase() + (root.task?.since ? "   " + Agents.ago(root.task.since) : "") }
 
-        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; text: root.busy ? root.busy + "…" : root.untold && root.canChange && !root.talking ? "It has not got your last change yet. Send it again: that also makes it go on." : root.meaning }
+        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; text: root.busy ? root.busy + "…" : root.untold && root.canChange && !root.talking ? "It has not got your last change yet. Send it again: that also makes it go on." : root.task?.quiet ? Tasks.silence(root.task.quiet) + ". Look in its chat." : root.meaning }
         Txt {
             visible: text !== ""
             width: parent.width
@@ -292,7 +292,7 @@ Page {
             visible: text !== ""
             width: parent.width
             wrapMode: Text.Wrap
-            text: root.state_ === "in review" ? "It reads the changes and runs the project's tests. That takes a few minutes."
+            text: root.state_ === "in review" && root.task?.quiet ? "" : root.state_ === "in review" ? "It reads the changes and runs the project's tests. That takes a few minutes."
                 : ({ "stopped": "It stopped before it was done.", "interrupted": "It was cut off: the computer restarted, or it was stopped.", "chat gone": "Its chat was removed." })[root.review?.state]
                 ?? (root.review?.clean ? "It found nothing to report." : root.review?.state === "done" && root.findings.length === 0 ? "It did not give a list. Read what it says, or ask it in its chat." : "")
         }
@@ -479,6 +479,7 @@ Page {
             model: ["Pushes the branch " + (root.task?.branch ?? "") + ", then opens a pull request into " + (root.task?.base ?? ""), root.many(root.detail?.commits.length ?? 0, "commit").toLowerCase() + ", " + root.many(root.files.length, "file").toLowerCase(), ...root.loosely, "Nothing is merged here"]
             Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
         }
+        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: root.task?.looked?.fine ? Theme.fg : Theme.warn; text: root.task?.looked?.text ?? "" }
         Row {
             topPadding: Tokens.s3
             spacing: Tokens.s4
@@ -564,6 +565,7 @@ Page {
             ] : []
             Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
         }
+        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: root.task?.looked?.fine ? Theme.fg : Theme.warn; text: root.form === "merge" ? root.task?.looked?.text ?? "" : "" }
         Txt {
             visible: root.detail?.live === true
             width: parent.width

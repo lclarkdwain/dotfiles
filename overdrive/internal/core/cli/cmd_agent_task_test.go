@@ -27,7 +27,7 @@ case "$me $1 $2" in
   name=abc12345; [ "$2" = --name ] && name=$3
   case "$3" in *" reviewer")
     [ -f "$D/nosandbox" ] && { echo "Error: sandbox required but unavailable: socat not installed" >&2; exit 1; }
-    sed -i "s|]\$|,{\"id\":\"def67890\",\"pid\":8,\"kind\":\"background\",\"cwd\":\"$PWD\",\"name\":\"$3\",\"status\":\"busy\"}]|" "$D/sessions"
+    sed -i "s|]\$|,{\"id\":\"def67890\",\"pid\":8,\"sessionId\":\"def67890-1\",\"kind\":\"background\",\"cwd\":\"$PWD\",\"name\":\"$3\",\"status\":\"busy\"}]|" "$D/sessions"
     echo "backgrounded · def67890 · x"; exit ;;
   *" questions")
     sed -i "s|]\$|,{\"id\":\"eee00001\",\"pid\":9,\"sessionId\":\"eee-1\",\"kind\":\"background\",\"status\":\"idle\"}]|" "$D/sessions"

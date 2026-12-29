@@ -28,12 +28,51 @@ type reviewView struct {
 	Unchecked []string       `json:"unchecked"`
 	Sent      bool           `json:"sent"`  // the builder has the findings
 	Stale     bool           `json:"stale"` // the branch went on after it, or the owner changed the plan
+	Ended     bool           `json:"ended"` // it came to its end, and was not cut off
+}
+
+// looked is how the review of a task stands, for who is about to merge or send it.
+type looked struct {
+	Text string `json:"text"`
+	Fine bool   `json:"fine"` // a reviewer saw exactly this, and nothing must be fixed
+}
+
+func lookedAt(r *reviewView) looked {
+	switch {
+	case r == nil:
+		return looked{Text: "No reviewer looked at this"}
+	case !r.Ended:
+		return looked{Text: "The reviewer was cut off before it was done"}
+	case r.Stale:
+		return looked{Text: "The reviewer saw an earlier version. No reviewer looked at what changed since"}
+	}
+	must := 0
+	for _, f := range r.Findings {
+		if f.Must {
+			must++
+		}
+	}
+	text := "A reviewer looked at exactly this"
+	switch {
+	case must > 0:
+		text += ", and says that " + count(must, "thing") + " must be fixed"
+	case len(r.Findings) > 0:
+		text += ", and found only minor things: " + strconv.Itoa(len(r.Findings))
+	case r.Clean:
+		text += ", and found nothing"
+	default:
+		text += ". Read what it says"
+	}
+	if n := len(r.Unchecked); n > 0 {
+		text += ". It could not check " + count(n, "thing")
+	}
+	return looked{text, must == 0}
 }
 
 func (env *Env) viewReview(t task.Task, sessions []claude.Session) *reviewView {
 	sig, ok := env.tasks().ReviewSignal(t.ID)
 	r := &reviewView{State: t.ReviewNow(sig, ok, sessions), Commit: t.Review.Commit, Since: sig.Time, Message: sig.Message,
-		Findings: append([]task.Finding{}, sig.Findings...), Clean: sig.Clean, Unchecked: append([]string{}, sig.Unchecked...), Sent: t.Review.Sent != ""}
+		Findings: append([]task.Finding{}, sig.Findings...), Clean: sig.Clean, Unchecked: append([]string{}, sig.Unchecked...), Sent: t.Review.Sent != "", Ended: ok && sig.Event == "Stop"}
 	if at, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
 		at = strings.TrimSpace(at)
 		if at == t.Landed {

@@ -572,7 +572,9 @@ type taskView struct {
 	NoBot   bool             `json:"no_bot"`            // its chat is gone, also while State tells of a review
 	Suggest *task.Suggestion `json:"suggest,omitempty"` // by the helper, until something else happened
 	Review  *reviewView      `json:"review,omitempty"`
-	Running bool             `json:"running"` // a session at rest starts again when its chat is opened
+	Looked  looked           `json:"looked,omitzero"` // of an open one
+	Quiet   time.Time        `json:"quiet,omitzero"`  // since when nothing came from the bot that is at work; see quietSince
+	Running bool             `json:"running"`         // a session at rest starts again when its chat is opened
 	// a work's open pull request, and what it does not have yet
 	GitHub *task.GitHub `json:"github,omitempty"`
 	Update *prUpdate    `json:"update,omitempty"`
@@ -593,6 +595,37 @@ func (env *Env) sessionsOf(c *agent.Config, tasks []task.Task) map[string][]clau
 		all[t.Account] = s
 	}
 	return all
+}
+
+// quietAfter is how long a bot at work may write nothing. Claude Code ends a command after at most 10 minutes. waitsAfter is for
+// one whose turn is over and that waits for a command in the background, such as a long build.
+const (
+	quietAfter = 15 * time.Minute
+	waitsAfter = time.Hour
+)
+
+// quietSince is since when nothing came from a session that is at work, zero when that is not long ago or cannot be told.
+// said and event are the last word of its hooks.
+func (env *Env) quietSince(c *agent.Config, account, session string, said time.Time, event string) time.Time {
+	most := quietAfter
+	if event == "Stop" {
+		most = waitsAfter
+	}
+	folder := c.ClaudeFolder(account, env.Roots.Home)
+	if session == "" || folder == "" || time.Since(said) < most {
+		return time.Time{}
+	}
+	last := claude.LastWrite(folder, session)
+	if last.IsZero() {
+		return last
+	}
+	if said.After(last) {
+		last = said
+	}
+	if time.Since(last) < most {
+		return time.Time{}
+	}
+	return last
 }
 
 func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.Session) taskView {
@@ -641,7 +674,26 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 	if t.Work && t.PR > 0 {
 		v.GitHub, v.Update = env.tasks().GitHub(t.ID), env.updateOf(&t)
 	}
-	v.NeedsYou = v.State.NeedsYou()
+	if t.Closed == "" {
+		v.Looked = lookedAt(v.Review)
+	}
+	whole := func(id string) string {
+		if i := slices.IndexFunc(s, func(s claude.Session) bool { return id != "" && s.ID == id }); i >= 0 {
+			return s[i].SessionID
+		}
+		return ""
+	}
+	if v.State == task.Working {
+		v.Quiet = env.quietSince(c, t.Account, whole(t.Session), sig.Time, sig.Event)
+	} else if r := v.Review; v.State == task.Reviewing && (r.State == task.Working || r.State == task.Permission) {
+		rs, _ := env.tasks().ReviewSignal(t.ID)
+		said := t.Review.Started
+		if rs.Time.After(said) {
+			said = rs.Time
+		}
+		v.Quiet = env.quietSince(c, t.Account, whole(t.Review.Session), said, rs.Event)
+	}
+	v.NeedsYou = v.State.NeedsYou() || !v.Quiet.IsZero()
 	v.Running = slices.ContainsFunc(s, func(s claude.Session) bool { return s.ID == t.Session && s.PID > 0 })
 	return v
 }
@@ -695,7 +747,11 @@ func taskList(env *Env, args []string) int {
 		if v.NeedsYou {
 			color = yellow
 		}
-		o.Printf("%s  %s\n  %s\n", o.paint(color, string(v.State)), v.Title, o.paint(dim, v.ID+"  "+filepath.Base(v.Repo)+"  "+v.Account))
+		state := string(v.State)
+		if !v.Quiet.IsZero() {
+			state += ", quiet since " + v.Quiet.Local().Format("15:04")
+		}
+		o.Printf("%s  %s\n  %s\n", o.paint(color, state), v.Title, o.paint(dim, v.ID+"  "+filepath.Base(v.Repo)+"  "+v.Account))
 	}
 	if len(views) == 0 {
 		o.Printf("no tasks\n")
@@ -1056,6 +1112,7 @@ func (env *Env) sendMore(c *agent.Config, t *task.Task, d taskDetail, anyway boo
 	for _, l := range d.Commits[:min(d.Unsent, len(d.Commits))] {
 		o.Printf("  %s\n", l)
 	}
+	o.Printf("%s\n", d.Looked.Text)
 	what := count(d.Unsent, "commit")
 	if env.Global.DryRun {
 		o.Printf("would push %s to %s\n", what, t.URL)
@@ -1136,6 +1193,7 @@ func taskPR(env *Env, args []string) int {
 		for _, l := range d.Commits {
 			o.Printf("  %s\n", l)
 		}
+		o.Printf("%s\n", d.Looked.Text)
 		if env.Global.DryRun {
 			o.Printf("would push %s and open a pull request into %s\n", t.Branch, t.Base)
 			return ExitOK, nil

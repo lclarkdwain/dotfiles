@@ -36,7 +36,7 @@ Page {
         Txt {
             width: parent.width
             wrapMode: Text.Wrap
-            text: root.chat?.state === "question" ? Redact.mask(root.chat.asks || "It shows a question.") : root.chat?.state === "interrupted" ? Chats.failure(root.chat) + ". Open it and tell it to go on." : root.chat?.open ? "Go on in its terminal. You can close that: the chat keeps working." + root.can : root.chat?.state === "working" ? "It works in the background. Open it to watch." + root.can : root.chat?.state === "needs permission" ? "It wants to do something and asks you first. Open it to answer." : "It goes on where you left it." + root.can
+            text: root.chat?.state === "question" ? Redact.mask(root.chat.asks || "It shows a question.") : root.chat?.quiet ? Tasks.silence(root.chat.quiet) + ". " + (root.chat.open ? "Look in its terminal." : "Open it to see.") : root.chat?.state === "interrupted" ? Chats.failure(root.chat) + ". Open it and tell it to go on." : root.chat?.open ? "Go on in its terminal. You can close that: the chat keeps working." + root.can : root.chat?.state === "working" ? "It works in the background. Open it to watch." + root.can : root.chat?.state === "needs permission" ? "It wants to do something and asks you first. Open it to answer." : "It goes on where you left it." + root.can
         }
         Flow {
             width: parent.width

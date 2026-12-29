@@ -44,6 +44,9 @@ func TestTaskReview(t *testing.T) {
 		t.Error(out)
 	}
 	commit("one")
+	if out := b.do(ExitOK, "task", "merge", "one", "--dry-run"); !strings.Contains(out, "No reviewer looked at this") {
+		t.Error(out)
+	}
 	b.do(ExitRefused, "task", "review", "one") // nobody to ask
 	b.do(ExitOK, "task", "review", "one", "--dry-run")
 	b.do(ExitRefused, "task", "review", "one", "--stop")
@@ -129,6 +132,9 @@ func TestTaskReview(t *testing.T) {
 		t.Error("the old review still counts: " + s)
 	}
 	if out := b.do(ExitOK, "task", "show", "one"); !strings.Contains(out, "out of date") {
+		t.Error(out)
+	}
+	if out := b.do(ExitOK, "task", "pr", "one", "--dry-run"); !strings.Contains(out, "saw an earlier version") {
 		t.Error(out)
 	}
 	b.do(ExitRefused, "task", "review", "one", "--stash", "--yes")
@@ -261,5 +267,26 @@ func TestTaskForgetsReviewers(t *testing.T) {
 				t.Error("not put away: " + s)
 			}
 		})
+	}
+}
+
+func TestLookedAt(t *testing.T) {
+	must, minor := task.Finding{Must: true}, task.Finding{}
+	for _, c := range []struct {
+		r    *reviewView
+		want string
+		fine bool
+	}{
+		{nil, "No reviewer looked", false},
+		{&reviewView{Clean: true}, "cut off", false},
+		{&reviewView{Ended: true, Stale: true, Clean: true}, "an earlier version", false},
+		{&reviewView{Ended: true, Findings: []task.Finding{must, minor}}, "1 thing must be fixed", false},
+		{&reviewView{Ended: true, Findings: []task.Finding{minor}}, "only minor things: 1", true},
+		{&reviewView{Ended: true, Clean: true, Unchecked: []string{"x", "y"}}, "found nothing. It could not check 2 things", true},
+		{&reviewView{Ended: true}, "Read what it says", true},
+	} {
+		if got := lookedAt(c.r); !strings.Contains(got.Text, c.want) || got.Fine != c.fine {
+			t.Errorf("%+v, want %q %v", got, c.want, c.fine)
+		}
 	}
 }

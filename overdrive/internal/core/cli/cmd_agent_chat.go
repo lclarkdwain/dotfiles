@@ -53,6 +53,7 @@ type chatView struct {
 	Used     time.Time `json:"used"`
 	Open     bool      `json:"open"` // in a terminal now
 	State    string    `json:"state,omitempty"`
+	Quiet    time.Time `json:"quiet,omitzero"`   // since when nothing came from it, or from its reviewer, while at work
 	Asks     string    `json:"asks,omitempty"`   // the question with choices that it shows now
 	Failed   string    `json:"failed,omitempty"` // why Claude Code cut it off
 	Task     string    `json:"task,omitempty"`
@@ -103,6 +104,7 @@ func chatList(env *Env, args []string) int {
 				v.State = string(task.Permission)
 			} else if s.Status == "busy" {
 				v.State = string(task.Working)
+				v.Quiet = env.quietSince(c, ch.Account, sig.Session, sig.Time, sig.Event)
 			}
 		}
 		from, _ := env.chats().Started(ch.ID)
@@ -143,6 +145,9 @@ func chatList(env *Env, args []string) int {
 			v.Left = &left
 			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
 			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)
+			if now == task.Reviewing && latest != nil {
+				v.Quiet = latest.Quiet
+			}
 		}
 		if !ch.Work && listed[ch.Account] {
 			now := sig.Stand(task.State(v.State), time.Now())
@@ -153,6 +158,9 @@ func chatList(env *Env, args []string) int {
 			case task.YourTurn, task.Interrupted: // until they look. An answer without words is from before they were noted
 				v.NeedsYou = !ch.Away && (now != task.YourTurn || sig.Message != "") && env.chats().Seen(ch.ID).Before(sig.Time)
 			}
+		}
+		if !v.Quiet.IsZero() { // until they look: it may just wait for something slow
+			v.NeedsYou = !ch.Away && env.chats().Seen(ch.ID).Before(v.Quiet.Add(quietAfter))
 		}
 		views = append(views, v)
 	}

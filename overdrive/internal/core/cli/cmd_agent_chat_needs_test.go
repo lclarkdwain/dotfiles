@@ -2,9 +2,11 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"overdrive/internal/core/task"
 )
@@ -91,4 +93,82 @@ func TestChatNeedsYou(t *testing.T) {
 	}
 	hook("Stop", nil)
 	is("your turn", false)
+}
+
+// written gives a session a chat file that was written to that long ago, and puts its hooks before that.
+func (b *taskBox) written(session string, ago time.Duration, signals ...string) {
+	b.t.Helper()
+	at := time.Now().Add(-ago)
+	file := filepath.Join(b.sb, "home/.claude/projects/x", session+".jsonl")
+	os.MkdirAll(filepath.Dir(file), 0o755)
+	os.WriteFile(file, []byte("{}"), 0o600)
+	os.Chtimes(file, at, at)
+	for _, name := range signals {
+		raw, err := os.ReadFile(name)
+		var sig map[string]any
+		if err != nil || json.Unmarshal(raw, &sig) != nil {
+			b.t.Fatal(name, err)
+		}
+		sig["time"] = at.Add(-time.Minute)
+		raw, _ = json.Marshal(sig)
+		os.WriteFile(name, raw, 0o600)
+	}
+}
+
+// One at work from which nothing came for long needs a look, until its owner had one.
+func TestQuiet(t *testing.T) {
+	w := newWorkBox(t)
+	signal := filepath.Join(w.chats.Dir(w.id), "signal.json")
+	is := func(what string, quiet, needs bool) {
+		t.Helper()
+		if v := w.chatList("--all")[0]; v.State != "working" || v.Quiet.IsZero() == quiet || v.NeedsYou != needs {
+			t.Errorf("%s: %s, quiet since %v, needs you %v", what, v.State, v.Quiet, v.NeedsYou)
+		}
+	}
+	is("no chat file", false, false)
+	w.written("abc12345-1", 14*time.Minute, signal)
+	is("a slow command", false, false)
+	w.written("abc12345-1", 16*time.Minute, signal)
+	is("quiet", true, true)
+	w.do(ExitOK, "chat", "seen", w.id)
+	is("looked at", true, false)
+
+	helper := filepath.Join(w.sb, "home/.claude/projects/x/abc12345-1/subagents/agent-1.jsonl")
+	os.MkdirAll(filepath.Dir(helper), 0o755)
+	os.WriteFile(helper, []byte("{}"), 0o600)
+	is("its helper writes", false, false)
+	os.RemoveAll(filepath.Dir(filepath.Dir(helper)))
+
+	// its turn is over, and a command in the background keeps the session busy
+	raw, _ := os.ReadFile(signal)
+	os.WriteFile(signal, []byte(strings.Replace(string(raw), "UserPromptSubmit", "Stop", 1)), 0o600)
+	is("a build in the background", false, false)
+	w.written("abc12345-1", 61*time.Minute, signal)
+	is("for an hour", true, false)
+}
+
+func TestQuietReviewer(t *testing.T) {
+	b := newTaskBox(t)
+	b.old(ExitOK, "--project", b.api, "One")
+	at := filepath.Join(b.sb, "home/company/.worktrees/api/one")
+	b.signal("one", "Did it.\n\nSTATUS: done")
+	os.WriteFile(filepath.Join(at, "one"), nil, 0o644)
+	b.git("-C", at, "add", "-A")
+	b.git("-C", at, "commit", "-qm", "one")
+	b.do(ExitOK, "task", "review", "one", "--yes")
+	b.written("def67890-1", 20*time.Minute)
+	if v := b.view("one"); v.State != task.Reviewing || !v.Quiet.IsZero() || v.NeedsYou {
+		t.Errorf("it just began: %+v", v)
+	}
+	b.edit("one", func(t *task.Task) { t.Review.Started = time.Now().Add(-time.Hour) })
+	if v := b.view("one"); v.State != task.Reviewing || v.Quiet.IsZero() || !v.NeedsYou {
+		t.Errorf("not quiet: %+v", v)
+	}
+	if out := b.do(ExitOK, "task", "list"); !strings.Contains(out, "in review, quiet since ") {
+		t.Error(out)
+	}
+	b.reviewerSays("one", "Fine.\n\nNO FINDINGS\nSTATUS: done")
+	if v := b.view("one"); !v.Quiet.IsZero() {
+		t.Error("quiet after it was done")
+	}
 }

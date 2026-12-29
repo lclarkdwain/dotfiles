@@ -9,7 +9,7 @@ Page {
     id: root
 
     readonly property var works: Chats.works
-    readonly property var working: works.filter(c => ["working", "in review", "starting", "news from github", "can't tell"].includes(c.state))
+    readonly property var working: works.filter(c => !c.needs_you && ["working", "in review", "starting", "news from github", "can't tell"].includes(c.state))
     readonly property var waiting: works.filter(c => ["pull request", "waits its turn", "waits for the plan", "waits for its helpers"].includes(c.state))
     readonly property var needing: Chats.needing
     readonly property var resting: works.filter(c => c.state === "your turn")

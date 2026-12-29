@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Session is one entry of `claude agents --json --all`.
@@ -28,6 +31,26 @@ func ParseSessions(out string) ([]Session, error) {
 	var s []Session
 	err := json.Unmarshal([]byte(out), &s)
 	return s, err
+}
+
+// LastWrite is when a session wrote something last, itself or one of its helpers; zero when its chat is not found.
+// folder is the account's, session the whole id. Claude Code writes down each step when it is done.
+func LastWrite(folder, session string) (last time.Time) {
+	chats, _ := filepath.Glob(filepath.Join(folder, "projects", "*", session+".jsonl"))
+	for _, chat := range chats {
+		look := func(path string, _ fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if i, err := os.Stat(path); err == nil && i.Mode().IsRegular() && i.ModTime().After(last) {
+				last = i.ModTime()
+			}
+			return nil
+		}
+		_ = filepath.WalkDir(chat, look)
+		_ = filepath.WalkDir(strings.TrimSuffix(chat, ".jsonl"), look)
+	}
+	return last
 }
 
 // Start is a new background session.

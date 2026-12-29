@@ -418,6 +418,7 @@ func taskMerge(env *Env, args []string) int {
 		for _, l := range d.Commits {
 			o.Printf("  %s\n", l)
 		}
+		o.Printf("%s\n", d.Looked.Text)
 		if d.Live {
 			o.Printf("this is the desktop that is running: it changes as soon as this is merged\n")
 		}

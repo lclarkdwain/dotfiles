@@ -40,6 +40,8 @@ Singleton {
         return !c.failed ? "It was in the middle of something: the computer restarted, or it was stopped" : ({ "rate_limit": "A limit of the plan cut it off", "overloaded": "Claude was overloaded", "server_error": "Claude had a problem", "authentication_failed": "The account has to sign in again", "billing_error": "There is a problem with paying for the account" })[c.failed] ?? "An error cut it off: " + c.failed;
     }
     function say(c: var): string {
+        if (c.quiet)
+            return c.state === "in review" ? "ITS REVIEWER IS QUIET" : "QUIET, TAKE A LOOK";
         return ({
             "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
             "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": allDone(c) ? "ALL DONE" : "MERGED", "next is open": c.left?.merged ? "MERGED, NOT ALL DONE" : "NEXT TASK IS READY", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
@@ -65,6 +67,8 @@ Singleton {
     }
     // how a work stands, in one line
     function line(c: var): string {
+        if (c.quiet && !c.away)
+            return (c.state === "in review" ? "Its reviewer: " : "") + Tasks.silence(c.quiet);
         if (!c.report)
             return ({ "working": "At work", "needs permission": "It wants to do something and asks you first", "question": c.asks || "It shows a question", "interrupted": failure(c) })[c.state] ?? Tasks.plain(c.message ?? "").trim().split("\n")[0];
         const r = c.report, t = (c.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work && !t.closed).sort((a, b) => Tasks.merged(a) - Tasks.merged(b))[0] ?? null, hub = t?.github, pr = "#" + (t?.pull_request ?? "");
@@ -157,12 +161,12 @@ Singleton {
             // open in a terminal is not seen: that may be hidden
             const looks = c.open && Agents.showing;
             if (c.report) {
-                if (before && before.state !== c.state && (c.needs_you || c.state === "your turn") && !(c.state === "next is open" && ["merged", "your turn"].includes(before.state)) && !looks && !c.away)
+                if (before && (before.state !== c.state || c.quiet && !before.quiet) && (c.needs_you || c.state === "your turn") && !(c.state === "next is open" && ["merged", "your turn"].includes(before.state)) && !looks && !c.away)
                     show(c, say(c).charAt(0) + say(c).slice(1).toLowerCase());
                 continue;
             }
             // a short turn may begin and end between two looks
-            if (before && c.needs_you && (before.state !== c.state || before.used !== c.used) && !looks)
+            if (before && c.needs_you && (before.state !== c.state || before.used !== c.used || c.quiet && !before.quiet) && !looks)
                 show(c, say(c).charAt(0) + say(c).slice(1).toLowerCase());
         }
     }

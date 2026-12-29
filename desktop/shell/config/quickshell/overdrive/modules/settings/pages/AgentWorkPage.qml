@@ -133,6 +133,9 @@ Page {
         const said = start(chat?.message), t = task;
         if (chat?.away)
             return { head: "PUT AWAY", text: "Its chat is closed. Open it to go on where you left it.", calm: true };
+        if (chat?.quiet)
+            return state_ === "in review" ? { head: "ITS REVIEWER IS QUIET", text: Tasks.silence(chat.quiet) + ". Look in its chat, or stop it. You can have the work reviewed again after that." }
+                : { head: "QUIET, TAKE A LOOK", text: Tasks.silence(chat.quiet) + ". Look in its chat, or stop it." + (report.now ? "\nWhat it said last: " + report.now : "") };
         switch (state_) {
         case "working":
             return { head: "WORKING. NOTHING NEEDS YOU", text: report.now || "It has not said yet what it is doing.", calm: true };
@@ -235,6 +238,9 @@ Page {
                     visible: !root.chat?.away
                     spacing: Tokens.s4
                     Button { visible: root.working; text: "STOP"; confirm: true; onClicked: root.tellIt("Stopping it", ["stop", root.ident]) }
+                    Button { visible: root.working && !!root.chat?.quiet && !root.chat.open; text: "OPEN CHAT"; primary: true; onClicked: Chats.resume(root.ident) }
+                    Button { visible: root.state_ === "in review" && !!root.chat?.quiet; text: "STOP IT"; confirm: true; onClicked: Tasks.run(Agents.page, "Stopping the reviewer", ["review", "--stop", root.task.id]) }
+                    Button { visible: root.state_ === "in review" && !!root.chat?.quiet; text: "ITS CHAT"; primary: true; onClicked: Tasks.chat(root.task.id, true) }
                     Button { visible: root.state_ === "goal suggested"; text: "READ IT"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "goal"; } }
                     Button {
                         visible: !root.chat?.open && ["needs permission", "question", "stopped", "interrupted", "not started", "reviewed", "tell it to go on", "pull request closed"].includes(root.state_)
