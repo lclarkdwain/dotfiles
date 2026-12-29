@@ -238,7 +238,7 @@ Page {
         form = "";
         Tasks.run(Agents.page, what, args, "work");
     }
-    readonly property string cleanUp: cleanable.length === 0 ? "" : cleanable.length === 1 ? "CLEAN UP…" : "CLEAN UP " + cleanable.length + "…"
+    readonly property string cleanUp: cleanable.length === 0 ? "" : over.length === 1 ? "CLEAN UP…" : "CLEAN UP " + over.length + "…"
     function askClean() {
         contentY = -topMargin;
         form = "clean";
