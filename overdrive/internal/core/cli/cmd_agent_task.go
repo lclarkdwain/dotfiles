@@ -472,7 +472,11 @@ func approved(t *task.Task) string {
 // whereWork says how a bot can look at a merged task's changes; its branch may be gone.
 func (env *Env) whereWork(t task.Task) string {
 	if t.Landed != "" {
-		return fmt.Sprintf("Its commits: git log --no-merges %[1]s^1..%[1]s. All it changed: git diff %[1]s^1 %[1]s", short(t.Landed))
+		onto := short(t.Landed) + "^1"
+		if t.Before != "" {
+			onto = short(t.Before)
+		}
+		return fmt.Sprintf("Its commits: git log --no-merges %[1]s..%[2]s. All it changed: git diff %[1]s %[2]s", onto, short(t.Landed))
 	}
 	s := "Its pull request: " + t.URL + " (gh pr view, gh pr diff)"
 	if tip, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
@@ -540,8 +544,9 @@ func taskRetry(env *Env, args []string) int {
 type taskView struct {
 	task.Task
 	State    task.State `json:"state"`
-	Merge    bool       `json:"merge"`   // it may go into Base without a pull request
-	Project  string     `json:"project"` // as the accounts file spells its folder
+	Merge    bool       `json:"merge"`              // it may go into Base without a pull request
+	MergeAs  string     `json:"merge_as,omitempty"` // how, unless the owner picks another way
+	Project  string     `json:"project"`            // as the accounts file spells its folder
 	NeedsYou bool       `json:"needs_you"`
 	Message  string     `json:"message,omitempty"` // the bot's last one
 	Since    time.Time  `json:"since,omitzero"`
@@ -618,7 +623,7 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 		}
 	}
 	if i := env.projectAt(c, t.Repo); i >= 0 {
-		v.Project, v.Merge = c.Projects[i].Path, c.Projects[i].Merge
+		v.Project, v.Merge, v.MergeAs = c.Projects[i].Path, c.Projects[i].Merge, mergeAs(c.Projects[i])
 	}
 	if t.Work && t.PR > 0 {
 		v.GitHub, v.Update = env.tasks().GitHub(t.ID), env.updateOf(&t)
@@ -728,7 +733,7 @@ func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
 		}
 	}
 	if t.Landed != "" && !d.Pending {
-		d.Since = t.Landed + "^1" // still show what went in
+		d.Since = t.Onto() // still show what went in
 	}
 	if h, err := manifest.LoadHost(env.hostPath()); err == nil && h.Checkout != "" {
 		d.Live = agent.Real(agent.Expand(h.Checkout, env.Roots.Home)) == t.Repo
@@ -1310,6 +1315,9 @@ var stopRest = 2 * time.Second
 // age, and then its branch. An error means the worktree stays, and the branch with it.
 func (env *Env) cleanTask(c *agent.Config, t *task.Task) error {
 	place := env.locate(t.Repo)
+	if err := env.moveBranch(t); err != nil {
+		return err
+	}
 	head, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch)
 	if head = strings.TrimSpace(head); err != nil {
 		return fmt.Errorf("the branch %s is gone; leave out --clean", t.Branch)
@@ -1362,12 +1370,12 @@ func (env *Env) cleanTask(c *agent.Config, t *task.Task) error {
 	at, _, _ := strings.Cut(there, "\t")
 	switch {
 	case err == nil && at == "": // GitHub can be set to do it
-	case err == nil && at != head:
+	case err == nil && at != head && at != t.Tip:
 		env.Out.Note("warning", "the branch %s stays on the remote, as it has other commits there", t.Branch)
 	default:
 		if err == nil {
 			// no code is sent, so the project's checks before a push have nothing to look at
-			_, err = env.slowGit("-C", t.Repo, "push", "--quiet", "--no-verify", "--force-with-lease="+ref+":"+head, "origin", ":"+ref)
+			_, err = env.slowGit("-C", t.Repo, "push", "--quiet", "--no-verify", "--force-with-lease="+ref+":"+at, "origin", ":"+ref)
 		}
 		if err != nil {
 			env.Out.Note("warning", "the branch %s stays on the remote: %v", t.Branch, err)

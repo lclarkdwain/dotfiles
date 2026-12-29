@@ -55,6 +55,17 @@ Page {
     readonly property int unsent: !work && state_ === "pull request" && loose.length === 0 ? detail?.unsent ?? 0 : 0
     // the project lets a task into its main branch without a pull request
     readonly property bool canMerge: canPropose && task.merge === true
+    // how it goes there: as the project is set, until another way is picked for this merge. "" with a program that does not know it yet
+    property string pickedWay: ""
+    onFormChanged: pickedWay = ""
+    readonly property string mergeWay: pickedWay || (task?.merge_as ?? "")
+    readonly property string mergeTitle: Redact.mask(task?.pull_request_title || task?.title || "")
+    // what the main branch's history shows then, newest first
+    readonly property var mergeGets: {
+        const own = (detail?.commits ?? []).map(c => Redact.mask(c.replace(/^\S+ /, "")));
+        return mergeWay === "commits" ? own : mergeWay === "one" ? [own.length === 1 ? own[0] : mergeTitle] : ["Merge branch '" + (task?.branch ?? "") + "'", ...own];
+    }
+    readonly property var mergeArgs: ["merge", ident, ...(pickedWay ? ["--as", pickedWay] : [])]
     readonly property bool mergeOff: canPropose && !canMerge && !!task.project
     readonly property var review: closed ? null : task?.review ?? null
     // a work's agent takes up what a reviewer found by itself
@@ -497,7 +508,46 @@ Page {
             width: parent.width
             wrapMode: Text.Wrap
             color: Theme.bright
-            text: Redact.mask(root.task?.pull_request_title || root.task?.title || "")
+            text: root.mergeTitle
+        }
+        Column {
+            visible: root.form === "merge" && root.mergeWay !== ""
+            width: parent.width
+            spacing: Tokens.s3
+            Txt { role: "label"; text: "WHAT " + root.base + " GETS" }
+            Row {
+                spacing: Tokens.s3
+                Repeater {
+                    model: Agents.mergeWays
+                    Button {
+                        required property var modelData
+                        text: modelData.name
+                        primary: root.mergeWay === modelData.id
+                        onClicked: root.pickedWay = modelData.id
+                    }
+                }
+            }
+            Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: (Agents.mergeWays.find(w => w.id === root.mergeWay)?.text ?? "") + (root.mergeWay === "commits" ? ". If they do not fit there one by one, they go in as one" : "") }
+            Item {
+                width: parent.width
+                height: gets.height
+                Rectangle { x: Tokens.s3; width: 1; height: parent.height; color: Qt.alpha(Theme.accent, 0.6) }
+                Column {
+                    id: gets
+                    width: parent.width
+                    Repeater {
+                        model: root.mergeGets.slice(0, 8).concat(root.mergeGets.length > 8 ? ["and " + (root.mergeGets.length - 8) + " more"] : [])
+                        Item {
+                            id: got
+                            required property string modelData
+                            width: parent.width
+                            height: Tokens.px(22)
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 2 * Tokens.s3 + 1; height: 1; color: Theme.accent }
+                            Txt { x: Tokens.px(24); width: parent.width - x; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: got.modelData }
+                        }
+                    }
+                }
+            }
         }
         Repeater {
             model: root.form === "merge" ? [
@@ -529,9 +579,9 @@ Page {
                 text: "MERGE"
                 primary: true
                 enabled: root.canMerge
-                onClicked: root.act("Merging", ["merge", root.ident])
+                onClicked: root.act("Merging", root.mergeArgs)
             }
-            Button { visible: root.form === "merge" && root.unproven; text: "MERGE ANYWAY"; confirm: true; enabled: root.canMerge; onClicked: root.act("Merging", ["merge", root.ident, "--anyway"]) }
+            Button { visible: root.form === "merge" && root.unproven; text: "MERGE ANYWAY"; confirm: true; enabled: root.canMerge; onClicked: root.act("Merging", [...root.mergeArgs, "--anyway"]) }
             Button { text: "GO BACK"; primary: root.form === "undo"; onClicked: root.form = "" }
             Button { visible: root.form === "undo"; text: "UNDO THE MERGE"; danger: true; onClicked: root.act("Undoing it", ["undo", root.ident]) }
         }

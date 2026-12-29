@@ -22,9 +22,9 @@ Singleton {
     readonly property alias loading: listP.running
     readonly property var accounts: config ? Object.keys(config.accounts || {}).sort() : []
     readonly property var folders: config?.folders ?? []
-    // [{ path, name, account, disposable, merge, quiet }]
+    // [{ path, name, account, disposable, merge, mergeAs, quiet }]
     readonly property var projects: (config?.projects ?? []).map(p => ({
-        path: p.path, name: p.path.split("/").pop(), account: (config.uses || {})[p.path] || p.account || "", disposable: p.disposable || [], merge: p.merge === true, quiet: p.quiet === true
+        path: p.path, name: p.path.split("/").pop(), account: (config.uses || {})[p.path] || p.account || "", disposable: p.disposable || [], merge: p.merge === true, mergeAs: p.merge_as === undefined ? "" : p.merge_as || "commits", quiet: p.quiet === true
     }))
 
     // the work that is open here, or whose task is
@@ -322,6 +322,12 @@ Singleton {
         const [n, unit] = h < 1 ? [h * 60, "MIN"] : h < 24 ? [h, "HOUR"] : h < 24 * 14 ? [h / 24, "DAY"] : [h / 24 / 7, "WEEK"];
         return n < 1 ? "JUST NOW" : Math.floor(n) + " " + unit + (unit === "MIN" || Math.floor(n) === 1 ? "" : "S");
     }
+    // how a task can go into the main branch, as the program names them
+    readonly property var mergeWays: [
+        { id: "commits", name: "ITS COMMITS", text: "The task's own commits, one after another, as if they were made there" },
+        { id: "one", name: "ONE COMMIT", text: "Everything in one commit with the task's title" },
+        { id: "merge", name: "MERGE COMMIT", text: "Its commits on a line beside it, and a \"Merge branch\" commit that joins them" }
+    ]
     // an account's Claude limits: { text, high, seen, windows }, the windows for LimitBar; none without a Claude login
     function limits(account: string): var {
         clock.date;

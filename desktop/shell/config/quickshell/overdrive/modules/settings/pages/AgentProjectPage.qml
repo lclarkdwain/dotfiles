@@ -417,6 +417,24 @@ Page {
             Toggle { on: root.project.merge === true; onToggled: if (!Agents.changing) Agents.change(["project", "merge", root.path, on ? "off" : "on"], "", false) }
         }
         SettingRow {
+            visible: root.project.merge === true && root.project.mergeAs !== ""
+            label: "WHAT THE MAIN BRANCH GETS"
+            description: (Agents.mergeWays.find(w => w.id === root.project.mergeAs)?.text ?? "") + ". You can pick another way at each merge."
+            Row {
+                spacing: Tokens.s3
+                Repeater {
+                    model: Agents.mergeWays
+                    Button {
+                        required property var modelData
+                        text: modelData.name
+                        primary: root.project.mergeAs === modelData.id
+                        enabled: !Agents.changing
+                        onClicked: if (!primary) Agents.change(["project", "merge", root.path, modelData.id], "", false)
+                    }
+                }
+            }
+        }
+        SettingRow {
             label: "WORK ON REVIEWS BY ITSELF"
             description: root.project.quiet ? "Off: when a review comes or a check fails, the agent waits until you say so." : "When a review comes or a check fails, the agent starts on it here. Nothing is sent without you."
             Toggle { on: root.project.quiet !== true; onToggled: if (!Agents.changing) Agents.change(["project", "reviews", root.path, on ? "off" : "on"], "", false) }

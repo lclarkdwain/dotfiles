@@ -864,14 +864,17 @@ func agentProject(env *Env, args []string) int {
 			}
 			return "before a task of " + c.Projects[i].Path + " is merged with a newer main branch, this has to pass: " + c.Projects[i].Check, nil
 		})
-	case len(words) == 3 && words[0] == "merge" && (words[2] == "on" || words[2] == "off") && *account == "":
+	case len(words) == 3 && words[0] == "merge" && (words[2] == "on" || words[2] == "off" || slices.Contains(agent.MergeWays, words[2])) && *account == "":
 		return env.changeAgents(func(c *agent.Config) (string, error) {
 			i := slices.IndexFunc(c.Projects, func(p agent.Project) bool { return env.samePath(p.Path, words[1]) })
 			if i < 0 {
 				return "", fmt.Errorf("no project %s", words[1])
 			}
-			if c.Projects[i].Merge = words[2] == "on"; c.Projects[i].Merge {
-				return "tasks of " + c.Projects[i].Path + " may go into its main branch without a pull request", nil
+			if c.Projects[i].Merge = words[2] != "off"; c.Projects[i].Merge {
+				if words[2] != "on" {
+					c.Projects[i].MergeAs = words[2]
+				}
+				return "tasks of " + c.Projects[i].Path + " may go into its main branch without a pull request, " + mergeSays[mergeAs(c.Projects[i])], nil
 			}
 			return "tasks of " + c.Projects[i].Path + " need a pull request", nil
 		})
@@ -897,7 +900,7 @@ func agentProject(env *Env, args []string) int {
 			return fmt.Sprintf("forgot the project %s; its files stay, and it follows its folder again", gone.Path), nil
 		})
 	}
-	return env.agentUsage("project add DIR [--account NAME] | project setup DIR COMMAND | project check DIR COMMAND | project env DIR COMMAND (one that runs another, such as `direnv allow . && direnv exec .`) | project merge DIR on|off | project reviews DIR on|off | project remove DIR")
+	return env.agentUsage("project add DIR [--account NAME] | project setup DIR COMMAND | project check DIR COMMAND | project env DIR COMMAND (one that runs another, such as `direnv allow . && direnv exec .`) | project merge DIR on|off|commits|one|merge | project reviews DIR on|off | project remove DIR")
 }
 
 // agentSettings names the Claude Code settings file every account gets on top of its own.

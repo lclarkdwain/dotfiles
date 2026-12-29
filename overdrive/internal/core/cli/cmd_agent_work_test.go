@@ -320,7 +320,7 @@ func TestWorkTask(t *testing.T) {
 	w.hook("Stop", "last_assistant_message", "x")
 
 	w.do(ExitOK, "project", "merge", w.api, "on")
-	w.do(ExitOK, "task", "merge", "add-coupons", "--yes")
+	w.do(ExitOK, "task", "merge", "add-coupons", "--as", "merge", "--yes")
 	if m := w.git("-C", w.api, "log", "-1", "--format=%s%n%b", "main"); !strings.Contains(m, "Add coupons to the shop") {
 		t.Error(m)
 	}
