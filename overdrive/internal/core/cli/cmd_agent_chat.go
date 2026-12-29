@@ -90,6 +90,7 @@ func chatList(env *Env, args []string) int {
 			continue
 		}
 		v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Name, 60), firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Message: sig.Message, Failed: sig.Failed}
+		var noticed time.Time
 		if _, done := sessions[ch.Account]; !done {
 			if sessions[ch.Account], err = env.claudeSessions(c, ch.Account); err != nil {
 				o.Note("warning", "the Claude sessions of %s could not be listed: %v", ch.Account, err)
@@ -104,7 +105,7 @@ func chatList(env *Env, args []string) int {
 				v.State = string(task.Permission)
 			} else if s.Status == "busy" {
 				v.State = string(task.Working)
-				v.Quiet = env.quietSince(c, ch.Account, sig.Session, sig.Time, sig.Event)
+				v.Quiet, noticed = env.quietSince(c, ch.Account, sig.Session, sig.Time, sig.Event)
 			}
 		}
 		from, _ := env.chats().Started(ch.ID)
@@ -146,7 +147,7 @@ func chatList(env *Env, args []string) int {
 			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
 			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)
 			if now == task.Reviewing && latest != nil {
-				v.Quiet = latest.Quiet
+				v.Quiet, noticed = latest.Quiet, latest.noticed
 			}
 		}
 		if !ch.Work && listed[ch.Account] {
@@ -160,7 +161,7 @@ func chatList(env *Env, args []string) int {
 			}
 		}
 		if !v.Quiet.IsZero() { // until they look: it may just wait for something slow
-			v.NeedsYou = !ch.Away && env.chats().Seen(ch.ID).Before(v.Quiet.Add(quietAfter))
+			v.NeedsYou = !ch.Away && env.chats().Seen(ch.ID).Before(noticed)
 		}
 		views = append(views, v)
 	}

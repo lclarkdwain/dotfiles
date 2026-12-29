@@ -130,6 +130,10 @@ func TestQuiet(t *testing.T) {
 	is("a slow command", false, false)
 	w.written("abc12345-1", 16*time.Minute, signal)
 	is("quiet", true, true)
+	wokeAt = func(*Env) time.Time { return time.Now().Add(-time.Minute) }
+	is("the computer slept", false, false)
+	wokeAt = func(*Env) time.Time { return time.Now().Add(-2 * time.Hour) }
+	is("it slept before that", true, true)
 	w.do(ExitOK, "chat", "seen", w.id)
 	is("looked at", true, false)
 
@@ -144,7 +148,14 @@ func TestQuiet(t *testing.T) {
 	os.WriteFile(signal, []byte(strings.Replace(string(raw), "UserPromptSubmit", "Stop", 1)), 0o600)
 	is("a build in the background", false, false)
 	w.written("abc12345-1", 61*time.Minute, signal)
-	is("for an hour", true, false)
+	is("for an hour, looked at", true, false)
+	seen := func(ago time.Duration) {
+		if err := w.chats.See(w.id, time.Now().Add(-ago)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen(30 * time.Minute)
+	is("for an hour, looked at before that counted", true, true)
 }
 
 func TestQuietReviewer(t *testing.T) {
@@ -166,6 +177,10 @@ func TestQuietReviewer(t *testing.T) {
 	}
 	if out := b.do(ExitOK, "task", "list"); !strings.Contains(out, "in review, quiet since ") {
 		t.Error(out)
+	}
+	b.reviewerSays("one", "The tests still run.")
+	if v := b.view("one"); v.Looked.Fine || !strings.Contains(v.Looked.Text, "stopped before it was done") {
+		t.Errorf("a turn without a result: %+v", v.Looked)
 	}
 	b.reviewerSays("one", "Fine.\n\nNO FINDINGS\nSTATUS: done")
 	if v := b.view("one"); !v.Quiet.IsZero() {

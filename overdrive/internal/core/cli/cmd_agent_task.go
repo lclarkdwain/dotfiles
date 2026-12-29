@@ -574,7 +574,8 @@ type taskView struct {
 	Review  *reviewView      `json:"review,omitempty"`
 	Looked  looked           `json:"looked,omitzero"` // of an open one
 	Quiet   time.Time        `json:"quiet,omitzero"`  // since when nothing came from the bot that is at work; see quietSince
-	Running bool             `json:"running"`         // a session at rest starts again when its chat is opened
+	noticed time.Time        // when that was long enough to count
+	Running bool             `json:"running"` // a session at rest starts again when its chat is opened
 	// a work's open pull request, and what it does not have yet
 	GitHub *task.GitHub `json:"github,omitempty"`
 	Update *prUpdate    `json:"update,omitempty"`
@@ -604,28 +605,42 @@ const (
 	waitsAfter = time.Hour
 )
 
-// quietSince is since when nothing came from a session that is at work, zero when that is not long ago or cannot be told.
-// said and event are the last word of its hooks.
-func (env *Env) quietSince(c *agent.Config, account, session string, said time.Time, event string) time.Time {
+// wokeAt is when the computer last came back from sleep, zero when it did not or cannot be told. Swapped in tests.
+var wokeAt = func(env *Env) time.Time {
+	out, err := env.Run.Output(env.Ctx, "journalctl", "--quiet", "--boot", "--identifier=systemd-sleep", "--output=short-unix", "--no-pager", "--lines=1")
+	stamp, _, _ := strings.Cut(strings.TrimSpace(out), ".")
+	n, bad := strconv.ParseInt(stamp, 10, 64)
+	if err != nil || bad != nil {
+		return time.Time{}
+	}
+	return time.Unix(n, 0)
+}
+
+// quietSince is since when nothing came from a session that is at work, and when that began to count. Both are zero when it is
+// not long ago or cannot be told. said and event are the last word of its hooks.
+func (env *Env) quietSince(c *agent.Config, account, session string, said time.Time, event string) (since, noticed time.Time) {
 	most := quietAfter
 	if event == "Stop" {
 		most = waitsAfter
 	}
 	folder := c.ClaudeFolder(account, env.Roots.Home)
 	if session == "" || folder == "" || time.Since(said) < most {
-		return time.Time{}
+		return since, noticed
 	}
 	last := claude.LastWrite(folder, session)
-	if last.IsZero() {
-		return last
-	}
-	if said.After(last) {
+	if said.After(last) && !last.IsZero() {
 		last = said
 	}
-	if time.Since(last) < most {
-		return time.Time{}
+	if last.IsZero() || time.Since(last) < most {
+		return since, noticed
 	}
-	return last
+	if woke := wokeAt(env); woke.After(last) { // nothing can come while the computer sleeps
+		last = woke
+	}
+	if time.Since(last) < most {
+		return since, noticed
+	}
+	return last, last.Add(most)
 }
 
 func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.Session) taskView {
@@ -684,14 +699,14 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 		return ""
 	}
 	if v.State == task.Working {
-		v.Quiet = env.quietSince(c, t.Account, whole(t.Session), sig.Time, sig.Event)
+		v.Quiet, v.noticed = env.quietSince(c, t.Account, whole(t.Session), sig.Time, sig.Event)
 	} else if r := v.Review; v.State == task.Reviewing && (r.State == task.Working || r.State == task.Permission) {
 		rs, _ := env.tasks().ReviewSignal(t.ID)
 		said := t.Review.Started
 		if rs.Time.After(said) {
 			said = rs.Time
 		}
-		v.Quiet = env.quietSince(c, t.Account, whole(t.Review.Session), said, rs.Event)
+		v.Quiet, v.noticed = env.quietSince(c, t.Account, whole(t.Review.Session), said, rs.Event)
 	}
 	v.NeedsYou = v.State.NeedsYou() || !v.Quiet.IsZero()
 	v.Running = slices.ContainsFunc(s, func(s claude.Session) bool { return s.ID == t.Session && s.PID > 0 })

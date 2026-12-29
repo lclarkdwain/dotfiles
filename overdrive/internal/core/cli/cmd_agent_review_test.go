@@ -278,12 +278,12 @@ func TestLookedAt(t *testing.T) {
 		fine bool
 	}{
 		{nil, "No reviewer looked", false},
-		{&reviewView{Clean: true}, "cut off", false},
+		{&reviewView{}, "stopped before it was done", false},
 		{&reviewView{Ended: true, Stale: true, Clean: true}, "an earlier version", false},
 		{&reviewView{Ended: true, Findings: []task.Finding{must, minor}}, "1 thing must be fixed", false},
 		{&reviewView{Ended: true, Findings: []task.Finding{minor}}, "only minor things: 1", true},
 		{&reviewView{Ended: true, Clean: true, Unchecked: []string{"x", "y"}}, "found nothing. It could not check 2 things", true},
-		{&reviewView{Ended: true}, "Read what it says", true},
+		{&reviewView{Ended: true}, "gave no list", false},
 	} {
 		if got := lookedAt(c.r); !strings.Contains(got.Text, c.want) || got.Fine != c.fine {
 			t.Errorf("%+v, want %q %v", got, c.want, c.fine)

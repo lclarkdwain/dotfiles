@@ -28,7 +28,7 @@ type reviewView struct {
 	Unchecked []string       `json:"unchecked"`
 	Sent      bool           `json:"sent"`  // the builder has the findings
 	Stale     bool           `json:"stale"` // the branch went on after it, or the owner changed the plan
-	Ended     bool           `json:"ended"` // it came to its end, and was not cut off
+	Ended     bool           `json:"ended"` // it gave a result; a turn can end without one, as when it waits for its tests
 }
 
 // looked is how the review of a task stands, for who is about to merge or send it.
@@ -42,7 +42,7 @@ func lookedAt(r *reviewView) looked {
 	case r == nil:
 		return looked{Text: "No reviewer looked at this"}
 	case !r.Ended:
-		return looked{Text: "The reviewer was cut off before it was done"}
+		return looked{Text: "The reviewer stopped before it was done"}
 	case r.Stale:
 		return looked{Text: "The reviewer saw an earlier version. No reviewer looked at what changed since"}
 	}
@@ -52,7 +52,7 @@ func lookedAt(r *reviewView) looked {
 			must++
 		}
 	}
-	text := "A reviewer looked at exactly this"
+	text, fine := "A reviewer looked at exactly this", must == 0
 	switch {
 	case must > 0:
 		text += ", and says that " + count(must, "thing") + " must be fixed"
@@ -61,18 +61,18 @@ func lookedAt(r *reviewView) looked {
 	case r.Clean:
 		text += ", and found nothing"
 	default:
-		text += ". Read what it says"
+		text, fine = text+", but gave no list. Read what it says", false
 	}
 	if n := len(r.Unchecked); n > 0 {
 		text += ". It could not check " + count(n, "thing")
 	}
-	return looked{text, must == 0}
+	return looked{text, fine}
 }
 
 func (env *Env) viewReview(t task.Task, sessions []claude.Session) *reviewView {
 	sig, ok := env.tasks().ReviewSignal(t.ID)
 	r := &reviewView{State: t.ReviewNow(sig, ok, sessions), Commit: t.Review.Commit, Since: sig.Time, Message: sig.Message,
-		Findings: append([]task.Finding{}, sig.Findings...), Clean: sig.Clean, Unchecked: append([]string{}, sig.Unchecked...), Sent: t.Review.Sent != "", Ended: ok && sig.Event == "Stop"}
+		Findings: append([]task.Finding{}, sig.Findings...), Clean: sig.Clean, Unchecked: append([]string{}, sig.Unchecked...), Sent: t.Review.Sent != "", Ended: ok && sig.Event == "Stop" && (sig.Status == "done" || sig.Clean || len(sig.Findings) > 0)}
 	if at, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
 		at = strings.TrimSpace(at)
 		if at == t.Landed {
