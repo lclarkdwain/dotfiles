@@ -31,7 +31,12 @@ Column {
     }
     onVisibleChanged: if (visible) read()
 
-    readonly property var parts: [["push", (u.commits ?? []).length > 0], ["description", !!u.title && !u.changed], ["replies", (u.replies ?? []).length > 0], ["ask", (u.ask ?? []).length > 0]].filter(p => p[1]).map(p => p[0])
+    // whom to ask if the push clears their approval
+    readonly property var again: off.push ? [] : u.again ?? []
+    readonly property string onlyIf: again.join(" and ") + " to review again, if your new " + ((u.commits ?? []).length === 1 ? "commit clears" : "commits clear") + " the approval"
+    // the question for a review is all there is, so a no has to be said
+    readonly property bool onlyAsk: parts.length === 1 && parts[0] === "ask" && !(u.commits ?? []).length
+    readonly property var parts: [["push", (u.commits ?? []).length > 0], ["description", !!u.title && !u.changed], ["replies", (u.replies ?? []).length > 0], ["ask", (u.ask ?? []).length > 0 || again.length > 0]].filter(p => p[1]).map(p => p[0])
     readonly property var ticked: parts.filter(p => !off[p])
     function flip(part: string): void {
         off = Object.assign({}, off, { [part]: !off[part] });
@@ -131,7 +136,9 @@ Column {
         }
         Part {
             part: "ask"
-            head: "Ask " + Redact.mask((root.u.ask ?? []).join(" and ")) + " to review again"
+            head: "Ask " + Redact.mask((root.u.ask ?? []).length ? root.u.ask.join(" and ") + " to review again" : root.onlyIf)
+            Txt { visible: (root.u.cleared ?? []).length > 0; width: parent.width; wrapMode: Text.Wrap; text: Redact.mask("The approval by " + (root.u.cleared ?? []).join(" and ") + " does not count any more") }
+            Txt { visible: (root.u.ask ?? []).length > 0 && root.again.length > 0; width: parent.width; wrapMode: Text.Wrap; text: Redact.mask("Also " + root.onlyIf) }
         }
     }
     SettingsSection {
@@ -167,6 +174,7 @@ Column {
             spacing: Tokens.s4
             Button { text: root.ticked.length === root.parts.length && root.parts.length > 1 ? "SEND ALL " + root.parts.length : "SEND"; primary: true; enabled: root.busy === "" && !root.moved && root.ticked.length > 0; onClicked: root.go(false) }
             Button { visible: root.unproven && root.ticked.includes("push"); text: "SEND ANYWAY"; confirm: true; enabled: root.busy === "" && !root.moved; onClicked: root.go(true) }
+            Button { visible: root.onlyAsk; text: "DO NOT ASK"; enabled: root.busy === "" && !root.moved; onClicked: root.send(["--shown=" + root.u.id, "--skip=ask"]) }
             Button { text: "TELL THE AGENT SOMETHING FIRST"; onClicked: root.talk() }
             Button { text: "GO BACK"; onClicked: root.back() }
         }

@@ -178,6 +178,8 @@ Page {
         case "pull request":
             return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: hub?.asked?.length ? "It waits for a review by " + hub.asked.join(" and ") + "." : hub?.ci === "running" ? "Its checks are running." : hub?.ci === "cut off" ? "A check was cut off, which says nothing about the code. You can run it again on GitHub." : "It waits for others.", calm: true };
         case "ready to send":
+            if (update?.cleared?.length && unsent[0] === "a request for a review")
+                return { head: "THE APPROVAL DOES NOT COUNT ANY MORE", text: "GitHub cleared the approval by " + update.cleared.join(" and ") + (hub?.asked?.length ? "." : ", and nobody is asked for a review.") + " You can ask again." };
             return { head: "READY TO SEND", text: (report.finished ? report.finished + "\n" : "") + "Not on GitHub yet: " + unsent.join(", ") + "." };
         case "feedback":
             return { head: "NEWS FROM GITHUB", text: many(findings.filter(f => !f.answer && !f.held).length, "finding").toLowerCase() + (chat?.open ? ". Tell the agent in its chat to go on." : ". The agent has not started on it.") };
@@ -629,7 +631,7 @@ Page {
                 title: "ON GITHUB"
                 spacing: Tokens.s2
                 headerRight: Go { text: Tasks.looking ? "LOOKING…" : "LOOK NOW"; onClicked: Tasks.inspect(root.task.id, true) }
-                Fact { name: "REVIEW"; text: root.hub?.review === "approved" ? "Approved" : root.hub?.review === "changes requested" ? "Changes requested" : root.hub?.by?.length ? "Commented" : "None yet"; warns: root.hub?.review === "changes requested" }
+                Fact { name: "REVIEW"; text: root.hub?.review === "approved" ? "Approved" : root.hub?.review === "changes requested" ? "Changes requested" : root.hub?.by?.some(o => o.state === "cleared") ? "Approval cleared" : root.hub?.by?.some(o => o.state === "approved before") ? "Approved before the last push" : root.hub?.by?.length ? "Commented" : "None yet"; warns: root.hub?.review === "changes requested" || !root.hub?.review && root.hub?.by?.some(o => o.state === "cleared") === true }
                 Fact { visible: !!root.hub?.asked?.length; name: "WAITS FOR"; text: Redact.mask((root.hub?.asked ?? []).join(", ")) }
                 Fact { name: "CHECKS"; text: ({ "passed": "Passed", "failed": (root.hub?.checks ?? []).filter(c => ["failed", "timed out"].includes(c.state)).length + " failed", "running": "Running", "waiting": "Wait for somebody", "cut off": "Cut off, not failed" })[root.hub?.ci] ?? "None"; warns: ["failed", "cut off"].includes(root.hub?.ci) }
                 Repeater {
