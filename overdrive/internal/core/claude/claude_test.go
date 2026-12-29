@@ -47,7 +47,7 @@ func TestRefuseOwnersWord(t *testing.T) {
 		}
 	}
 	for _, c := range []string{
-		"env A=b overdrive agent work show", "nohup overdrive agent task list", "nohup overdrive agent worktree list x", "env A=b overdrive --root x status", "overdrive agent work accept x", // that one it refuses itself
+		"env A=b overdrive agent work show", "env A=b overdrive agent work title x", "nohup overdrive agent task list", "nohup overdrive agent worktree list x", "env A=b overdrive --root x status", "overdrive agent work accept x", // that one it refuses itself
 		"git commit -m 'overdrive agent work accept is the env of the owner'", "env go test ./...",
 	} {
 		if why := Refuse(c); why != "" {

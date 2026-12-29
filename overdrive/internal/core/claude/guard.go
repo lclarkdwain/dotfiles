@@ -22,7 +22,7 @@ var apart = []string{"env", "setsid", "nohup", "systemd-run", "hyprctl", "uwsm",
 func ownersWord(words []string) bool {
 	words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return strings.HasPrefix(w, "-") })
 	agents := map[string][]string{
-		"work":     {"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "after", "separate", "later", "role", "show"},
+		"work":     {"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "after", "separate", "later", "title", "role", "show"},
 		"task":     {"list", "show"},
 		"chat":     {"list"},
 		"worktree": {"list"},
