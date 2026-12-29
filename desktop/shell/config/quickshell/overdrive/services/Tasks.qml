@@ -22,6 +22,10 @@ Singleton {
     function find(id: string): var {
         return list.find(t => t.id === id) ?? null;
     }
+    // what an agent wrote of the time after merging says that nothing is left, as cmd_agent_chat.go reads it
+    function nothing(text: string): bool {
+        return /^\s*($|nothing\s*([.!]|$))/i.test(text);
+    }
     function merged(t: var): bool {
         return !!t.merge_commit && !t.undo_commit || t.pull_request_state === "merged";
     }

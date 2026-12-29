@@ -424,8 +424,8 @@ func (env *Env) stopUnasked(c *agent.Config, account string, sessions []claude.S
 }
 
 // chatAway takes a chat off the list and stops it. Nothing is deleted.
-// nothingLeft is what an agent says when the owner has nothing to do after merging.
-var nothingLeft = regexp.MustCompile(`(?i)^\s*(nothing\W*)?$`)
+// nothingLeft is how an agent begins when the owner has nothing to do after merging.
+var nothingLeft = regexp.MustCompile(`(?i)^\s*($|nothing\s*([.!]|$))`)
 
 // chatAway ends a chat for now. What a work has not merged yet stays as it is, for when its chat is opened again.
 func chatAway(env *Env, args []string) int {
@@ -464,20 +464,14 @@ func chatAway(env *Env, args []string) int {
 			return env.taskFail(ExitInterrupted, errors.New("nothing changed"))
 		}
 	}
-	for _, o := range open {
-		t, unlock, code := env.lockTask(o.ID)
-		if unlock == nil {
-			return code
+	if *clean {
+		if _, err := env.cleanMerged(c, open); err != nil {
+			return env.taskFail(ExitFailed, err)
 		}
-		env.refreshPR(&t)
-		if *clean && t.Merged() && !t.Adopted {
-			err = env.closeTask(c, &t, true)
-		} else {
-			err = env.stopBot(c, &t) // it is there again when the chat is opened
-		}
-		unlock()
-		if err != nil {
-			return env.taskFail(ExitFailed, fmt.Errorf("%s: %w", t.Title, err))
+	}
+	for _, o := range env.openTasks(ch) { // they are there again when the chat is opened
+		if err := env.stopBot(c, &o); err != nil {
+			return env.taskFail(ExitFailed, fmt.Errorf("%s: %w", o.Title, err))
 		}
 	}
 	if err := env.stopSessions(c, ch.Account, session); err != nil {
@@ -488,6 +482,70 @@ func chatAway(env *Env, args []string) int {
 		return env.taskFail(ExitFailed, err)
 	}
 	return env.Out.Finish(ExitOK, ch)
+}
+
+// cleanMerged cleans up those of a work's tasks that are merged, each on its own: err tells of all that have to stay.
+func (env *Env) cleanMerged(c *agent.Config, tasks []task.Task) (done int, err error) {
+	for _, o := range slices.Backward(tasks) { // the newest last, as its agent hears of that one only
+		unlock, terr := env.tasks().Lock(o.ID)
+		if terr != nil {
+			err = errors.Join(err, fmt.Errorf("%s: something else is changing it right now", o.Title))
+			continue
+		}
+		t, terr := env.tasks().Load(o.ID)
+		if terr == nil && t.Closed == "" {
+			env.refreshPR(&t)
+			if t.Merged() {
+				if terr = env.closeTask(c, &t, !t.Adopted); terr == nil {
+					done++
+				}
+			}
+		}
+		unlock()
+		if terr != nil {
+			err = errors.Join(err, fmt.Errorf("%s: %w", o.Title, terr))
+		}
+	}
+	return done, err
+}
+
+// workClean cleans up all merged tasks of a work. Its chat goes on, also when it is busy with another task.
+func workClean(env *Env, args []string) int {
+	args, code, ok := parseMixed(env.Flags("agent work clean"), args)
+	if !ok {
+		return code
+	}
+	if len(args) != 1 {
+		return env.agentUsage("work clean WORK")
+	}
+	c, ch, err := env.workOf(args[0])
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	merged := slices.DeleteFunc(env.openTasks(ch), func(t task.Task) bool { return !t.Merged() })
+	if len(merged) == 0 {
+		return env.taskFail(ExitRefused, errors.New("no merged task is left to clean up"))
+	}
+	for _, t := range merged {
+		env.Out.Printf("%s\n", t.Title)
+	}
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	if ok, err := env.askYes("clean", "Remove the worktrees and branches of these merged tasks ("+strconv.Itoa(len(merged))+"), here and on the remote?", false); err != nil {
+		return env.taskFail(ExitRefused, err)
+	} else if !ok {
+		return env.taskFail(ExitInterrupted, errors.New("nothing changed"))
+	}
+	done, err := env.cleanMerged(c, merged)
+	how := "Cleaned up " + count(done, "task")
+	if err != nil {
+		if done > 0 {
+			err = fmt.Errorf("%s. This has to stay for now:\n%w", how, err)
+		}
+		return env.taskFail(ExitFailed, err)
+	}
+	return env.Out.Finish(ExitOK, map[string]string{"said": how})
 }
 
 // openTasks are a work's own that were not put away, newest first.

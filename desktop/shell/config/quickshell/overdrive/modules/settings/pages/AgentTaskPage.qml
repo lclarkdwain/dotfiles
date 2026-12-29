@@ -171,7 +171,7 @@ Page {
             visible: root.merging !== "" && root.busy === "" && (root.state_ === "merged" || root.closed && !!root.task?.merge_commit)
             width: parent.width
             wrapMode: Text.Wrap
-            color: root.closed || /^nothing\W*$/i.test(root.merging) ? Theme.fg : Theme.warn
+            color: root.closed || Tasks.nothing(root.merging) ? Theme.fg : Theme.warn
             text: "What to do now that it is merged: " + Redact.mask(Tasks.plain(root.merging))
         }
         Txt {

@@ -578,3 +578,52 @@ func TestOpenChatWithPullRequest(t *testing.T) {
 		t.Errorf("%s, %v", v.State, v.Report.Unheard)
 	}
 }
+
+func TestWorkCleansUpAll(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	w.do(ExitRefused, "work", "clean", w.id, "--yes") // there is none
+	at := map[string]string{}
+	for _, id := range []string{"one", "two", "three"} {
+		at[id] = w.mergedTask(strings.ToUpper(id[:1])+id[1:], id, "Nothing. If it looks odd, restart")
+		w.is("merged", false) // it is told, but nobody has to do anything
+		w.hook("UserPromptSubmit", "prompt", "More")
+	}
+	w.says(ExitOK, "Do it", "task", "--title", "Four")
+	four := filepath.Join(w.sb, "home/company/.worktrees/api/four")
+	os.WriteFile(filepath.Join(at["two"], "notes"), []byte("x"), 0o644)
+
+	w.do(ExitRefused, "work", "clean", w.id) // nobody to ask
+	w.says(ExitRefused, "", "clean", w.id, "--yes")
+	if out := w.do(ExitOK, "work", "clean", w.id, "--dry-run"); !strings.Contains(out, "Three\nTwo\nOne") || strings.Contains(out, "Four") {
+		t.Error(out)
+	}
+	// the agent is busy with the fourth, and one of them holds something
+	out := w.do(ExitFailed, "work", "clean", w.id, "--yes")
+	if !strings.Contains(out, "Cleaned up 2 tasks") || !strings.Contains(out, "Two: ") || strings.Contains(out, "One: ") {
+		t.Error(out)
+	}
+	for file, stays := range map[string]bool{at["one"]: false, filepath.Join(at["two"], "notes"): true, at["three"]: false, four: true} {
+		if _, err := os.Stat(file); (err == nil) != stays {
+			t.Error(file, err)
+		}
+	}
+	if v := w.view(); v.Away || v.State != "working" {
+		t.Errorf("%+v", v)
+	}
+	if out := w.hook("Stop", "last_assistant_message", "x"); strings.Contains(out, "cleaned up") {
+		t.Error("told of what it is long done with: ", out)
+	}
+	os.Remove(filepath.Join(at["two"], "notes"))
+	if out := w.do(ExitOK, "work", "clean", w.id, "--yes", "--json"); !strings.Contains(out, "Cleaned up 1 task\"") {
+		t.Error(out)
+	}
+}
+
+func TestNothingLeft(t *testing.T) {
+	for text, nothing := range map[string]bool{"": true, "nothing": true, "Nothing.": true, "Nothing. If it looks odd, restart": true, "Nothing works before you restart": false, "Run x": false} {
+		if nothingLeft.MatchString(text) != nothing {
+			t.Errorf("%q", text)
+		}
+	}
+}
