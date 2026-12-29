@@ -541,7 +541,37 @@ func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
 	if code == ExitOK && called != "" {
 		env.Out.Printf("The owner sees the whole work as %q. If it is about something else by now, not only this task: overdrive agent work title \"A short name\"\n", called)
 	}
+	if code == ExitOK {
+		env.Out.Printf("%s", env.goalFits(t))
+	}
 	return code
+}
+
+// goalFits asks the agent of a new task about a goal that was agreed before an earlier one, "" when there is nothing to ask.
+func (env *Env) goalFits(t *task.Task) string {
+	w, err := env.chats().Work(t.Chat)
+	if err != nil || len(w.Goal) == 0 || len(w.History) == 0 || w.Suggested != nil {
+		return ""
+	}
+	agreed := w.History[len(w.History)-1].Time
+	all, _ := env.chats().Started(t.Chat)
+	if !slices.ContainsFunc(all, func(st task.Started) bool {
+		o, err := env.tasks().Load(st.Task)
+		return err == nil && o.ID != t.ID && o.Work && !o.Created.Before(agreed.Truncate(time.Second))
+	}) {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\nThe goal was agreed before an earlier task. Does it still fit what this task is about?\n")
+	for _, i := range w.Goal {
+		b.WriteString(i.Line())
+		if i.Reached() {
+			b.WriteString("  (reached)")
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("If it does, go on. If this task is about something else, suggest the whole goal as it should be now, with what is true after this task: overdrive agent work goal --why \"Why\". Keep the number of each point that stays. A reached point can go unless this task could break it; an open one goes only when the owner does not want it any more. Until they accept it, the goal above counts.\n")
+	return b.String()
 }
 
 // ---- for the owner

@@ -196,6 +196,54 @@ func TestLaterCoversTheGoal(t *testing.T) {
 	}
 }
 
+// A goal stays for the whole work, so its agent is asked about it when another task begins.
+func TestGoalStillFits(t *testing.T) {
+	const ask = "Does it still fit"
+	w := laterBox(t)
+	begin := func(title, line string) string {
+		t.Helper()
+		w.hook("UserPromptSubmit", "prompt", "More")
+		return w.says(ExitOK, "Do it", "task", "--title", title, "--line", line)
+	}
+	merge := func(id string) {
+		t.Helper()
+		w.commit(filepath.Join(w.sb, "home/company/.worktrees/api", id), id, "x")
+		w.says(ExitOK, "It works.", "send", "--title", id, "--after", "nothing")
+		w.hook("Stop", "last_assistant_message", "x") // reminded of what it did not report
+		w.hook("Stop", "last_assistant_message", "x")
+		w.do(ExitOK, "task", "merge", id, "--yes", "--anyway")
+	}
+	if out := begin("Zero", "none"); strings.Contains(out, ask) {
+		t.Error("there is no goal: ", out)
+	}
+	merge("zero")
+	// tasks are dated to the second
+	time.Sleep(time.Second)
+	agree := func(goal string, why ...string) {
+		t.Helper()
+		w.hook("UserPromptSubmit", "prompt", "x")
+		w.says(ExitOK, goal, append([]string{"goal"}, why...)...)
+		w.hook("Stop", "last_assistant_message", "x")
+		w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+	}
+	agree("- One | a test\n- Two | a test")
+	if out := begin("First", "none"); strings.Contains(out, ask) {
+		t.Error("it was just agreed: ", out)
+	}
+	w.says(ExitOK, "", "done", "1", "--shown", "a test")
+	merge("first")
+	out := begin("Second", "none")
+	if !strings.Contains(out, ask) || !strings.Contains(out, "1. One | a test  (reached)\n2. Two | a test\n") {
+		t.Error(out)
+	}
+	merge("second")
+	time.Sleep(time.Second)
+	agree("2. Two | a test\n- Three | a test", "--why", "It is about three now")
+	if out := begin("Third", "none"); strings.Contains(out, ask) {
+		t.Error("the new one was just agreed: ", out)
+	}
+}
+
 func TestLaterMergesWithoutTheRest(t *testing.T) {
 	w := laterBox(t)
 	w.says(ExitOK, "- One | a test | run: test -f one\n- Two | a test | run: grep -q good two\n- Looks nice | the page | you", "goal", "--title", "Both")
