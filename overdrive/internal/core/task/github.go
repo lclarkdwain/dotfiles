@@ -302,8 +302,12 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 		} else if t.OriginalLine > 0 {
 			th.Where += fmt.Sprintf(":%d", t.OriginalLine)
 		}
-		for _, c := range t.Comments.Nodes {
-			th.Comments = append(th.Comments, one(c))
+		others := false
+		for _, n := range t.Comments.Nodes {
+			c := one(n)
+			c.Other = c.Other || c.Bot && others // it may answer them, and repeat what they say
+			others = others || c.Other
+			th.Comments = append(th.Comments, c)
 		}
 		talk.Threads = append(talk.Threads, th)
 	}
@@ -380,18 +384,21 @@ func (w *Work) TakeGitHub(url string, g GitHub, talk Discussion, known bool, now
 	for _, p := range w.Findings {
 		id = max(id, p.ID)
 	}
+	// the newest; see put
 	find := func(key string) *Point {
-		i := slices.IndexFunc(w.Findings, func(p Point) bool { return p.GitHub != nil && p.GitHub.Key == key })
-		if i < 0 {
-			return nil
+		for i := len(w.Findings) - 1; i >= 0; i-- {
+			if p := &w.Findings[i]; p.GitHub != nil && p.GitHub.Key == key {
+				return p
+			}
 		}
-		return &w.Findings[i]
+		return nil
 	}
 	// put adds a finding, or opens the one that is there again
 	put := func(from string, f Finding, r Remote, held bool) {
 		p := find(r.Key)
 		again := ""
-		if p == nil {
+		// what is held does not take away what the agent works on, or a reply that waits to be sent
+		if p == nil || held && (p.Open() || p.Owed()) {
 			id++
 			w.Findings = append(w.Findings, Point{ID: id})
 			p = &w.Findings[len(w.Findings)-1]
@@ -433,11 +440,17 @@ func (w *Work) TakeGitHub(url string, g GitHub, talk Discussion, known bool, now
 			}
 			switch {
 			case t.Resolved || last.Me:
-				if p != nil {
-					p.GitHub.Sent = p.GitHub.Sent || t.Resolved || last.ID > seen
+				earlier := false // the last word is the reply to an earlier finding, not to what is held
+				for i := range w.Findings {
+					p := &w.Findings[i]
+					if p.GitHub == nil || p.GitHub.Key != key {
+						continue
+					}
+					p.GitHub.Sent = p.GitHub.Sent || t.Resolved || last.ID > p.GitHub.Last
+					earlier = earlier || p.GitHub.Reply != "" && tidy(p.GitHub.Reply) == last.Text
 					if t.Resolved {
 						end(p, "It was resolved on GitHub")
-					} else if p.Held {
+					} else if p.Held && !earlier {
 						end(p, "You answered it on GitHub")
 					}
 				}
@@ -448,7 +461,7 @@ func (w *Work) TakeGitHub(url string, g GitHub, talk Discussion, known bool, now
 			var all []string
 			for n, c := range t.Comments {
 				if c.Other && !other {
-					c.Text = "(" + c.Who + " has no say in the project. The owner decides whether you get what they wrote)"
+					c.Text = "(What " + c.Who + " wrote here went to the owner, who decides whether you get it)"
 				} else if n > 0 || c.Me || c.Who != last.Who {
 					c.Text = c.Who + ": " + c.Text
 				}
@@ -544,12 +557,16 @@ func (p Point) told(again string) string {
 
 // HearPoint is what the owner decides about something held: the agent gets it, or it is left alone. news is true when
 // the agent has something to do.
-func (w *Work) HearPoint(id int, hear bool, now time.Time) (news bool, err error) {
+// shown is the time of what the owner read, or zero.
+func (w *Work) HearPoint(id int, hear bool, shown, now time.Time) (news bool, err error) {
 	i := slices.IndexFunc(w.Findings, func(p Point) bool { return p.ID == id && p.Held })
 	if i < 0 {
 		return false, fmt.Errorf("finding %d does not wait for you", id)
 	}
 	p := &w.Findings[i]
+	if !shown.IsZero() && !shown.Equal(p.Time) {
+		return false, errors.New("they wrote more since you read it; read it again")
+	}
 	if !hear {
 		p.Answer, p.Why = "left", ""
 		return false, nil

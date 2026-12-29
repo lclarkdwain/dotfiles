@@ -247,6 +247,7 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		text := strings.Join(append([]string{cmp.Or(w.Text(), "nothing is agreed or noted yet"), env.workPlace(ch.ID)}, w.News...), "\n\n")
 		env.Out.Printf("%s\n", strings.TrimSpace(text))
+		w.Findings = slices.DeleteFunc(w.Findings, func(p task.Point) bool { return p.Held })
 		return env.Out.Finish(ExitOK, w)
 	}
 	if err := chats.ChangeWork(ch.ID, change); err != nil {

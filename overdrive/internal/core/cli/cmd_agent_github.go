@@ -504,6 +504,7 @@ func workGo(env *Env, args []string) int {
 func workHear(env *Env, args []string) int {
 	fl := env.Flags("agent work hear")
 	not := fl.Bool("not", false, "leave it alone")
+	shown := fl.String("shown", "", "the time of the finding you read")
 	words, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
@@ -512,8 +513,9 @@ func workHear(env *Env, args []string) int {
 	if len(words) == 2 {
 		id, _ = strconv.Atoi(words[1])
 	}
-	if id < 1 {
-		return env.agentUsage("work hear WORK FINDING [--not]")
+	read, err := time.Parse(time.RFC3339Nano, cmp.Or(*shown, "0001-01-01T00:00:00Z"))
+	if id < 1 || err != nil {
+		return env.agentUsage("work hear WORK FINDING [--not] [--shown TIME]")
 	}
 	c, ch, err := env.workOf(words[0])
 	if err != nil {
@@ -524,7 +526,7 @@ func workHear(env *Env, args []string) int {
 	}
 	news := false
 	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
-		news, err = w.HearPoint(id, !*not, time.Now())
+		news, err = w.HearPoint(id, !*not, read, time.Now())
 		return err
 	}); err != nil {
 		return env.taskFail(ExitRefused, err)

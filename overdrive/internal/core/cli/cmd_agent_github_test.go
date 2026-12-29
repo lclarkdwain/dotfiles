@@ -426,13 +426,14 @@ func TestStrangersDoNotWake(t *testing.T) {
 	if len(k.Findings) != 4 || k.Open() != 0 || strings.Contains(strings.Join(k.News, " ")+k.Text(), "evil") {
 		t.Errorf("%+v", k)
 	}
-	if p := w.says(ExitOK, "", "show"); strings.Contains(p, "evil") {
+	if p := w.says(ExitOK, "", "show") + w.says(ExitOK, "", "show", "--json"); strings.Contains(p, "evil") {
 		t.Error(p)
 	}
 	w.says(ExitFailed, "", "answer", "1", "fixed", "--why", "x", "--reply", "y")
 	w.says(ExitRefused, "", "hear", w.id, "1")
 	w.do(ExitRefused, "work", "hear", w.id, "9")
 	w.do(ExitUsage, "work", "hear", w.id)
+	w.do(ExitRefused, "work", "hear", w.id, "1", "--shown", "2026-01-02T03:04:05Z") // they wrote more since
 
 	// somebody with a say answers in the same thread: the agent gets that, and not what the stranger wrote
 	h.threads = []string{thread("T1", false, said(10, "stranger", "evil four"), said(11, "sam", "Rename it"))}
@@ -440,7 +441,7 @@ func TestStrangersDoNotWake(t *testing.T) {
 	if c := w.calls(); !strings.Contains(c, "--resume") {
 		t.Error("not woken: ", c)
 	}
-	if out := h.told(); !strings.Contains(out, "Rename it") || strings.Contains(out, "evil") || !strings.Contains(out, "stranger has no say") {
+	if out := h.told(); !strings.Contains(out, "Rename it") || strings.Contains(out, "evil") || !strings.Contains(out, "What stranger wrote here went to the owner") {
 		t.Error(out)
 	}
 	h.look()
@@ -457,7 +458,7 @@ func TestStrangersDoNotWake(t *testing.T) {
 	}
 	w.is("others wrote", true)
 	w.calls()
-	w.do(ExitOK, "work", "hear", w.id, "1")
+	w.do(ExitOK, "work", "hear", w.id, "1", "--shown="+w.view().Report.Findings[0].Time.Format(time.RFC3339Nano))
 	if c := w.calls(); !strings.Contains(c, "--resume") {
 		t.Error("not woken: ", c)
 	}
@@ -471,16 +472,29 @@ func TestStrangersDoNotWake(t *testing.T) {
 		t.Errorf("GitHub refuses to ask a stranger for a review: %+v", u)
 	}
 
-	// more from them is held again; an answer by hand ends that
-	h.threads = []string{thread("T1", false, said(10, "stranger", "evil four"), said(11, "sam", "Rename it"), said(12, "stranger", "evil five"))}
+	// more from them is held, also what a program answers them, and the reply that waits stays
+	four, five := []string{said(10, "stranger", "evil four"), said(11, "sam", "Rename it")}, []string{said(12, "stranger", "evil five"), said(13, "a-bot", "You say evil five")}
+	w.calls()
+	h.threads = []string{thread("T1", false, append(four, five...)...)}
 	h.look()
-	if p := w.view().Report.Findings[0]; !p.Held || p.Answer != "" || p.Owed() {
-		t.Errorf("%+v", p)
+	if c := w.calls(); strings.Contains(c, "--resume") {
+		t.Error("woken through a program: ", c)
 	}
-	h.threads = []string{thread("T1", false, said(10, "stranger", "evil four"), said(11, "sam", "Rename it"), said(12, "stranger", "evil five"), said(13, "me", "No"))}
+	last := func() task.Point { f := w.view().Report.Findings; return f[len(f)-1] }
+	if f := w.view().Report.Findings; len(f) != 6 || !f[0].Owed() || !last().Held || !strings.Contains(last().Text, "evil five") {
+		t.Errorf("%+v", f)
+	}
+	// that reply goes out: it does not answer what is held
+	h.threads = []string{thread("T1", false, append(append(four, five...), said(14, "me", "No, thanks."))...)}
 	h.look()
-	if p := w.view().Report.Findings[0]; p.Answer != "closed" {
-		t.Errorf("%+v", p)
+	if f := w.view().Report.Findings; f[0].Owed() || last().Answer != "" {
+		t.Errorf("%+v", f)
+	}
+	w.is("others wrote", true)
+	h.threads = []string{thread("T1", false, append(append(four, five...), said(14, "me", "No, thanks."), said(15, "me", "Nor that"))...)}
+	h.look()
+	if last().Answer != "closed" {
+		t.Errorf("%+v", last())
 	}
 	w.is("pull request", false)
 

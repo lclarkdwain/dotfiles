@@ -499,12 +499,12 @@ Page {
                             width: parent.width - end.width - Tokens.s5
                             spacing: Tokens.s1
                             Txt { visible: !!point.modelData.github; role: "caption"; text: point.modelData.from === "GitHub" ? "ON GITHUB" + (point.modelData.where ? "   " + Redact.mask(point.modelData.where) : "") : Redact.mask(point.modelData.from.toUpperCase()) + ", ON GITHUB" + (point.modelData.where ? "   " + Redact.mask(point.modelData.where) : "") }
-                            Txt { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 6; elide: Text.ElideRight; text: Redact.mask(Tasks.plain(point.modelData.text)) }
+                            Txt { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: point.modelData.held === true && !point.modelData.answer ? 1000 : 6; elide: Text.ElideRight; text: Redact.mask(Tasks.plain(point.modelData.text)) }
                             Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: point.modelData.why ? (point.modelData.answer === "closed" ? "" : "The agent: ") + Redact.mask(point.modelData.why) : "" }
                             Row {
                                 visible: point.modelData.held === true && !point.modelData.answer && root.busy === ""
                                 spacing: Tokens.s5
-                                Go { text: "LET THE AGENT LOOK"; onClicked: root.tellIt("Telling the agent", ["hear", root.ident, String(point.modelData.id)]) }
+                                Go { text: "LET THE AGENT LOOK"; onClicked: root.tellIt("Telling the agent", ["hear", root.ident, String(point.modelData.id), "--shown=" + point.modelData.time]) }
                                 Go { text: "LEAVE IT"; onClicked: root.tellIt("Noting it", ["hear", root.ident, String(point.modelData.id), "--not"]) }
                             }
                         }
@@ -514,7 +514,7 @@ Page {
                             y: Tokens.px(2)
                             role: "caption"
                             color: root.rank(point.modelData) === 1 ? Theme.head : point.modelData.answer ? Theme.muted : point.modelData.must ? Theme.warn : Theme.fg
-                            text: ({ "fixed": "FIXED", "disagreed": "DISAGREES", "owner": "YOU DECIDE", "closed": "GONE", "left": "LEFT ALONE" })[point.modelData.answer] ?? (point.modelData.held ? "NO SAY HERE" : point.modelData.must ? "MUST FIX" : "MINOR")
+                            text: ({ "fixed": "FIXED", "disagreed": "DISAGREES", "owner": "YOU DECIDE", "closed": "GONE", "left": "LEFT ALONE" })[point.modelData.answer] ?? (point.modelData.held ? "HELD FOR YOU" : point.modelData.must ? "MUST FIX" : "MINOR")
                         }
                     }
                 }
