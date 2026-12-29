@@ -11,7 +11,7 @@ Page {
     readonly property var works: Chats.works
     readonly property var working: works.filter(c => ["working", "in review", "starting", "news from github", "can't tell"].includes(c.state))
     readonly property var waiting: works.filter(c => ["pull request", "waits its turn", "waits for the plan"].includes(c.state))
-    readonly property var needing: works.filter(c => c.needs_you)
+    readonly property var needing: Chats.needing
     readonly property var resting: works.filter(c => c.state === "your turn")
     // merged ones with nothing left to do, and what was put away today
     readonly property var done: Chats.list.filter(c => c.report && (c.away ? new Date(c.used).toDateString() === new Date().toDateString() : c.state === "merged" && !c.needs_you))
@@ -23,7 +23,7 @@ Page {
     Component.onDestruction: Agents.said = ""
 
     SettingsSection {
-        visible: Chats.known && root.works.length === 0 && root.done.length === 0
+        visible: Chats.known && root.works.length === 0 && root.needing.length === 0 && root.done.length === 0
         title: "NO WORK YET"
         Txt { width: parent.width; wrapMode: Text.Wrap; text: "Start one, and say in its chat what you want. You see here how it goes." }
         Button { text: "NEW WORK"; primary: true; onClicked: Agents.page = "newwork" }
@@ -119,7 +119,7 @@ Page {
         id: row
         required property var modelData
         readonly property bool answers: !modelData.away && !modelData.open && ["question", "needs permission"].includes(modelData.state)
-        readonly property var goal: modelData.report.goal ?? []
+        readonly property var goal: modelData.report?.goal ?? []
         readonly property bool tight: width < Tokens.px(640)
         width: parent ? parent.width : 0
         height: Math.max(Tokens.px(46), line.height + 2 * Tokens.s4)
@@ -132,7 +132,7 @@ Page {
             width: parent.width * (row.tight ? 0.25 : 0.27)
             anchors.verticalCenter: parent.verticalCenter
             Txt { width: parent.width; elide: Text.ElideRight; font.pixelSize: Tokens.row; font.bold: true; color: row.modelData.needs_you ? Theme.bright : Theme.fg; text: Redact.mask(row.modelData.title) }
-            Txt { width: parent.width; elide: Text.ElideRight; role: "caption"; text: Redact.mask(row.modelData.repo.split("/").pop().toUpperCase()) }
+            Txt { width: parent.width; elide: Text.ElideRight; role: "caption"; text: Redact.mask((row.modelData.report ? "" : "CHAT · ") + (row.modelData.repo.split("/").pop() || row.modelData.account).toUpperCase()) }
         }
         Txt {
             id: line

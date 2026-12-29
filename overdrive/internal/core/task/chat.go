@@ -38,8 +38,9 @@ type ChatSignal struct {
 	Task     string    `json:"task,omitempty"` // the last one it wrote, title first
 	For      string    `json:"for,omitempty"`  // the folder of the project it is for, when the chat has none and named one
 	Event    string    `json:"event,omitempty"`
-	Message  string    `json:"message,omitempty"` // a work's: the last one of its agent
-	Failed   string    `json:"failed,omitempty"`  // a work's: why Claude Code cut its last turn off, such as rate_limit
+	Message  string    `json:"message,omitempty"` // the last one of its agent
+	Asking   string    `json:"asking,omitempty"`  // the question with choices that it shows now
+	Failed   string    `json:"failed,omitempty"`  // why Claude Code cut its last turn off, such as rate_limit
 }
 
 // Started is a task that came from a chat.
@@ -181,6 +182,85 @@ func drafted(message string) (text, project string) {
 	return strings.TrimSpace(message[at[2]:at[3]] + "\n\n" + rest), project
 }
 
+// Dialog is what a PermissionRequest asks for.
+type Dialog struct {
+	Tool  string          `json:"tool_name"`
+	Input json.RawMessage `json:"tool_input"`
+}
+
+// Asking is the question with choices that it shows, "" when it asks for a permission.
+func (d Dialog) Asking() string {
+	var in struct {
+		Questions []struct{ Question string }
+	}
+	if d.Tool != "AskUserQuestion" || json.Unmarshal(d.Input, &in) != nil {
+		return ""
+	}
+	var all []string
+	for _, q := range in.Questions {
+		all = append(all, q.Question)
+	}
+	return strings.Join(all, "\n")
+}
+
+// Claude Code marks what was pasted, with the same name in the tag at the start and at the end.
+var (
+	pasteRE = regexp.MustCompile(`^<pasted_content\b[^>]*>`)
+	pastes  = regexp.MustCompile(`(?s)<pasted_content\b[^>]*>.*?</pasted_content\b[^>]*>`)
+	marks   = regexp.MustCompile(`</?pasted_content\b[^>]*>`)
+)
+
+// ownWords is the first line that the owner typed, or else pasted.
+func ownWords(prompt string) string {
+	text := strings.TrimSpace(marks.ReplaceAllString(pastes.ReplaceAllString(prompt, ""), ""))
+	if text == "" {
+		text = strings.TrimSpace(marks.ReplaceAllString(prompt, ""))
+	}
+	line, _, _ := strings.Cut(text, "\n")
+	return strings.TrimSpace(line)
+}
+
+// See notes that the owner looked at a chat. It is apart from chat.toml, as started is.
+func (s Chats) See(id string, now time.Time) error {
+	if _, err := s.Load(id); err != nil {
+		return err
+	}
+	b, err := now.MarshalText()
+	if err != nil {
+		return err
+	}
+	if err := fsops.WriteFile(filepath.Join(s.Dir(id), "seen"), b, 0o600); err != nil {
+		return err
+	}
+	return Store(s).changed()
+}
+
+// Seen is when the owner looked at a chat last, zero when they never did.
+func (s Chats) Seen(id string) (at time.Time) {
+	if b, err := os.ReadFile(filepath.Join(s.Dir(id), "seen")); err == nil {
+		_ = at.UnmarshalText(b)
+	}
+	return at
+}
+
+// justNow is how long Claude Code's list may lag behind a hook.
+const justNow = 15 * time.Second
+
+// Stand is how a chat stands that is no work. running is what its session does, "" at rest.
+func (sig ChatSignal) Stand(running State, now time.Time) State {
+	switch {
+	case running != "":
+		return running
+	case sig.Event == "Stop":
+		return YourTurn
+	case sig.Event == "": // from before this was noted
+		return ""
+	case sig.Event != "StopFailure" && now.Sub(sig.Time) < justNow:
+		return Working
+	}
+	return Interrupted
+}
+
 // RecordChat writes a hook's event into the chat's folder.
 func RecordChat(dir string, hook []byte, now time.Time) error {
 	var h struct {
@@ -188,26 +268,29 @@ func RecordChat(dir string, hook []byte, now time.Time) error {
 		Session string `json:"session_id"`
 		Prompt  string `json:"prompt"`
 		Last    string `json:"last_assistant_message"`
+		Error   string `json:"error"`
+		Dialog
 	}
 	if err := json.Unmarshal(hook, &h); err != nil {
 		return err
 	}
-	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, "", now)
+	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, now)
 }
 
-func (s Chats) record(id, event, session, prompt, last, failed string, now time.Time) error {
+func (s Chats) record(id, event, session, prompt, last, asking, failed string, now time.Time) error {
 	c, err := s.Load(id)
 	if err != nil {
 		return err
 	}
 	sig, _ := s.Signal(c.ID)
-	sig.Time, sig.Session, sig.Event, sig.Failed = now, session, event, failed
-	if sig.Question == "" {
-		sig.Question, _, _ = strings.Cut(strings.TrimSpace(prompt), "\n")
+	sig.Time, sig.Session, sig.Event, sig.Failed, sig.Asking = now, session, event, failed, asking
+	if own := ownWords(prompt); sig.Question == "" || pasteRE.MatchString(sig.Question) && own != "" {
+		sig.Question = own
 	}
-	if event == "Stop" && c.Work {
+	if event == "Stop" {
 		sig.Message = strings.TrimSpace(last)
-	} else if event == "Stop" {
+	}
+	if event == "Stop" && !c.Work {
 		if t, project := drafted(last); t != "" {
 			sig.Task, sig.For = t, project
 		}

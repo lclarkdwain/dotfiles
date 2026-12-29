@@ -795,7 +795,7 @@ func (env *Env) signalOf(t task.Task) (task.Signal, bool) {
 const (
 	goalSuggested task.State = "goal suggested"
 	agentWanted   task.State = "agent suggested"
-	yourTurn      task.State = "your turn"
+	yourTurn                 = task.YourTurn
 	nextUp        task.State = "next is open"     // no task is unfinished, and something is left
 	unheard       task.State = "tell it to go on" // see Work.Unheard
 	// with an open pull request

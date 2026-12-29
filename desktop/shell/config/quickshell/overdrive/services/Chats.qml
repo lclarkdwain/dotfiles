@@ -15,7 +15,7 @@ Singleton {
     property string error: ""
     readonly property var here: list.filter(c => !c.away)
     readonly property var works: here.filter(c => c.report)
-    readonly property var needing: works.filter(c => c.needs_you)
+    readonly property var needing: here.filter(c => c.needs_you)
 
     function find(id: string): var {
         return list.find(c => c.id === id) ?? null;
@@ -29,7 +29,15 @@ Singleton {
     }
     // something goes on in it, so its state will change
     function moves(c: var): bool {
-        return c.report ? ["working", "needs permission", "in review", "starting", "can't tell", "news from github"].includes(c.state) : !!c.state;
+        return c.report ? ["working", "needs permission", "in review", "starting", "can't tell", "news from github"].includes(c.state) || c.state === "question" && !!c.asks : busy(c);
+    }
+    // its session is in the middle of a turn
+    function busy(c: var): bool {
+        return ["working", "needs permission", "question"].includes(c?.state);
+    }
+    // why Claude Code cut it off
+    function failure(c: var): string {
+        return !c.failed ? "It was in the middle of something: the computer restarted, or it was stopped" : ({ "rate_limit": "A limit of the plan cut it off", "overloaded": "Claude was overloaded", "server_error": "Claude had a problem", "authentication_failed": "The account has to sign in again", "billing_error": "There is a problem with paying for the account" })[c.failed] ?? "An error cut it off: " + c.failed;
     }
     function say(c: var): string {
         return ({
@@ -57,6 +65,8 @@ Singleton {
     }
     // how a work stands, in one line
     function line(c: var): string {
+        if (!c.report)
+            return ({ "working": "At work", "needs permission": "It wants to do something and asks you first", "question": c.asks || "It shows a question", "interrupted": failure(c) })[c.state] ?? Tasks.plain(c.message ?? "").trim().split("\n")[0];
         const r = c.report, t = (c.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work && !t.closed).sort((a, b) => Tasks.merged(a) - Tasks.merged(b))[0] ?? null, hub = t?.github, pr = "#" + (t?.pull_request ?? "");
         const first = text => Tasks.plain(text ?? "").trim().split("\n")[0];
         const many = (n, what) => n + " " + what + (n === 1 ? "" : "s");
@@ -65,7 +75,7 @@ Singleton {
         case "needs permission": return "It wants to do something and asks you first";
         case "goal suggested": return r.goal?.length ? "It wants to change the goal" + (r.suggested?.why ? ": " + r.suggested.why : "") : "It suggests a goal with " + many(r.suggested?.items?.length ?? 0, "point");
         case "agent suggested": return "It suggests a separate agent: " + (r.wants ?? []).map(w => w.title).join(", ");
-        case "question": return r.asks || "";
+        case "question": return r.asks || c.asks || "";
         case "in review": return "A fresh reviewer checks the result";
         case "waits its turn": return "Starts by itself when fewer others work";
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
@@ -100,8 +110,9 @@ Singleton {
         running: root.inLine.length > 0
         onTriggered: if (root.inLine.some(c => c.state === "waits its turn" || Date.parse(c.report.waits_until) < Date.now())) Tasks.run("chat:next", "Starting", ["next"], "work")
     }
+    // a chat that was looked at is only there
     function doing(c: var): string {
-        return c?.report ? say(c) : c?.state === "working" ? "WORKING" : c?.state ? "ASKS PERMISSION" : "";
+        return c && (c.report || busy(c) || c.needs_you) ? say(c) : "";
     }
     function wrote(c: var): string {
         return !c.task ? "" : follows(c) ? "WORK STARTED" : "WROTE A TASK";
@@ -141,14 +152,24 @@ Singleton {
     function tell(now: var): void {
         for (const c of now) {
             const before = find(c.id);
+            // open in a terminal is not seen: that may be hidden
+            const looks = c.open && Agents.showing;
             if (c.report) {
-                if (before && before.state !== c.state && (c.needs_you || c.state === "your turn") && !(c.state === "next is open" && ["merged", "your turn"].includes(before.state)) && !c.open && !c.away)
+                if (before && before.state !== c.state && (c.needs_you || c.state === "your turn") && !(c.state === "next is open" && ["merged", "your turn"].includes(before.state)) && !looks && !c.away)
                     show(c, say(c).charAt(0) + say(c).slice(1).toLowerCase());
                 continue;
             }
-            if (before?.state && before.state !== c.state && c.state !== "working" && !c.open && !c.away)
-                show(c, c.state ? "Asks permission" : "Your turn");
+            // a short turn may begin and end between two looks
+            if (before && c.needs_you && (before.state !== c.state || before.used !== c.used) && !looks)
+                show(c, say(c).charAt(0) + say(c).slice(1).toLowerCase());
         }
+    }
+    // what a chat said in a terminal that is in sight has been seen
+    readonly property var inSight: Agents.showing ? here.filter(c => !c.report && c.open && c.needs_you && !busy(c)) : []
+    onInSightChanged: if (inSight.length) sight.restart()
+    Timer { id: sight; interval: 1000; onTriggered: root.inSight.forEach(c => root.see(c.id)) }
+    function see(id: string): void {
+        Quickshell.execDetached(["overdrive", "agent", "chat", "seen", id]);
     }
     function show(c: var, what: string): void {
         if (Agents.open && Agents.showing && Agents.page === "chat:" + c.id)

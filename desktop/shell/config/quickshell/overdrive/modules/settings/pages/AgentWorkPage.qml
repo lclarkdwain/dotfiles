@@ -147,7 +147,7 @@ Page {
         case "waits for the plan":
             return { head: "WAITS FOR THE PLAN", text: "The plan of this account is used up. It goes on by itself after " + Chats.until(chat) + ".", calm: true };
         case "question":
-            return { head: "HAS A QUESTION", text: report.asks || "" };
+            return { head: "HAS A QUESTION", text: report.asks || chat?.asks || "" };
         case "done":
             return { head: sendable ? "READY" : "DONE", text: report.finished || "" };
         case "in review":

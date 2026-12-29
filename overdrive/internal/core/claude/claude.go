@@ -74,6 +74,9 @@ func Started(out string) (string, error) {
 // cover how the last turn ended.
 var signals = []string{"UserPromptSubmit", "PermissionRequest", "Stop", "StopFailure"}
 
+// Asks is what a session waits for that shows a question with choices, and not a permission.
+const Asks = "input needed"
+
 // Rules is what one bot's settings are made of.
 type Rules struct {
 	Shared   string   // the settings file every account gets; "" without one

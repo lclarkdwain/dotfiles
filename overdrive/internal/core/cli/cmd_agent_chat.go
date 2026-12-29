@@ -21,13 +21,13 @@ import (
 )
 
 func agentChat(env *Env, args []string) int {
-	subs := map[string]func(*Env, []string) int{"new": held(chatNew), "open": held(chatOpen), "list": chatList, "away": chatAway, "work": chatWork}
+	subs := map[string]func(*Env, []string) int{"new": held(chatNew), "open": held(chatOpen), "list": chatList, "away": chatAway, "seen": chatSeen, "work": chatWork}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent chat", args, "new", "open", "list", "away", "work")
+	return UnknownSub(env, "agent chat", args, "new", "open", "list", "away", "seen", "work")
 }
 
 // held keeps a terminal that was opened for a chat open when the chat does not start, so the reason can be read.
@@ -48,20 +48,22 @@ func (env *Env) chats() task.Chats {
 
 type chatView struct {
 	task.Chat
-	Title   string    `json:"title"`
-	Project string    `json:"project"` // its path as in agents.toml; "" without one, or when that is gone
-	Used    time.Time `json:"used"`
-	Open    bool      `json:"open"`            // in a terminal now
-	State   string    `json:"state,omitempty"` // working, needs permission; also without a terminal
-	Task    string    `json:"task,omitempty"`
-	For     string    `json:"for,omitempty"`   // the project Task is for, when the chat has none
-	Tasks   []string  `json:"tasks,omitempty"` // all that came from the chat, newest first
+	Title    string    `json:"title"`
+	Project  string    `json:"project"` // its path as in agents.toml; "" without one, or when that is gone
+	Used     time.Time `json:"used"`
+	Open     bool      `json:"open"` // in a terminal now
+	State    string    `json:"state,omitempty"`
+	Asks     string    `json:"asks,omitempty"`   // the question with choices that it shows now
+	Failed   string    `json:"failed,omitempty"` // why Claude Code cut it off
+	Task     string    `json:"task,omitempty"`
+	For      string    `json:"for,omitempty"`     // the project Task is for, when the chat has none
+	Tasks    []string  `json:"tasks,omitempty"`   // all that came from the chat, newest first
+	Message  string    `json:"message,omitempty"` // its agent's last one
+	NeedsYou bool      `json:"needs_you,omitempty"`
 	// a piece of work
-	Report   *task.Work `json:"report,omitempty"`
-	Asked    string     `json:"asked,omitempty"`   // what the owner said first
-	Message  string     `json:"message,omitempty"` // its agent's last one
-	NeedsYou bool       `json:"needs_you,omitempty"`
-	Left     *leftView  `json:"left,omitempty"`
+	Report *task.Work `json:"report,omitempty"`
+	Asked  string     `json:"asked,omitempty"` // what the owner said first
+	Left   *leftView  `json:"left,omitempty"`
 }
 
 func chatList(env *Env, args []string) int {
@@ -86,7 +88,7 @@ func chatList(env *Env, args []string) int {
 		if !asked || ch.Away && !*away {
 			continue
 		}
-		v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task}
+		v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Message: sig.Message, Failed: sig.Failed}
 		if _, done := sessions[ch.Account]; !done {
 			if sessions[ch.Account], err = env.claudeSessions(c, ch.Account); err != nil {
 				o.Note("warning", "the Claude sessions of %s could not be listed: %v", ch.Account, err)
@@ -95,7 +97,9 @@ func chatList(env *Env, args []string) int {
 		}
 		if s := sessionOf(sessions[ch.Account], sig.Session); s != nil && s.PID > 0 {
 			v.Open = s.Kind != "background" || attached[s.ID]
-			if s.WaitingFor != "" {
+			if s.WaitingFor == claude.Asks {
+				v.State, v.Asks = string(task.Question), sig.Asking
+			} else if s.WaitingFor != "" {
 				v.State = string(task.Permission)
 			} else if s.Status == "busy" {
 				v.State = string(task.Working)
@@ -139,6 +143,16 @@ func chatList(env *Env, args []string) int {
 			v.Left = &left
 			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
 			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)
+		}
+		if !ch.Work && listed[ch.Account] {
+			now := sig.Stand(task.State(v.State), time.Now())
+			v.State = string(now)
+			switch now {
+			case task.Question, task.Permission:
+				v.NeedsYou = !ch.Away
+			case task.YourTurn, task.Interrupted: // until they look. An answer without words is from before they were noted
+				v.NeedsYou = !ch.Away && (now != task.YourTurn || sig.Message != "") && env.chats().Seen(ch.ID).Before(sig.Time)
+			}
 		}
 		views = append(views, v)
 	}
@@ -281,7 +295,31 @@ func chatOpen(env *Env, args []string) int {
 			return env.taskFail(ExitFailed, err)
 		}
 	}
+	if err := env.chats().See(ch.ID, time.Now()); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
 	return env.openChat(c, ch, *mark)
+}
+
+// chatSeen notes that the owner saw what a chat said last.
+func chatSeen(env *Env, args []string) int {
+	args, code, ok := parseMixed(env.Flags("agent chat seen"), args)
+	if !ok {
+		return code
+	}
+	if len(args) != 1 {
+		return env.agentUsage("chat seen CHAT")
+	}
+	if err := env.ownerOnly(); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	if err := env.chats().See(args[0], time.Now()); err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	return env.Out.Finish(ExitOK, map[string]string{"said": "Noted"})
 }
 
 func (env *Env) openChat(c *agent.Config, ch task.Chat, mark bool) int {

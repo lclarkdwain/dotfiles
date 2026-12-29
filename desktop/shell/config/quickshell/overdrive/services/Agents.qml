@@ -54,7 +54,7 @@ Singleton {
     function chatPage(c: var): var {
         if (c.report)
             return workPage(c);
-        return { id: "chat:" + c.id, file: "AgentChatPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: Chats.doing(c) || Chats.wrote(c) || (c.repo ? Redact.mask(c.repo.split("/").pop().toUpperCase()) + (c.edits ? "  ·  CAN EDIT" : "") : c.account.toUpperCase()), tone: c.open || c.state ? Theme.accent : Theme.muted,
+        return { id: "chat:" + c.id, file: "AgentChatPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: Chats.doing(c) || Chats.wrote(c) || (c.repo ? Redact.mask(c.repo.split("/").pop().toUpperCase()) + (c.edits ? "  ·  CAN EDIT" : "") : c.account.toUpperCase()), tone: c.needs_you ? Theme.head : c.open || Chats.busy(c) ? Theme.accent : Theme.muted,
             sub: Redact.mask((c.repo.split("/").pop() || c.account + " account") + " / chat"), words: "" };
     }
 
