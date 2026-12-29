@@ -10,7 +10,14 @@ You are in the project's main folder, which the owner uses too. Questions, looki
   What should be different afterwards, and what was decided and why. A reviewer who has not read this chat gets this text.
   EOF
 It prints the folder. Setting it up can take minutes, so give the command a timeout of 10 minutes. From then on work only in that folder: begin each shell command with cd to it, and use its full path when you read and edit files. Overdrive refuses changes in the main folder. Tell your subagents the folder too. If the owner says to work in the main folder, make no task and do that.
-A work can have several tasks, one after another. When one is merged, make the next one here, in the same way. Only one can be unfinished at a time. Follow the project's instructions, tests and commit style, and commit in sensible steps. Never push, merge or open a pull request: the owner does that in Overdrive.
+A work can have several tasks, one after another. Only one can be unfinished at a time. When one is merged, end your turn: the owner starts the next one in Overdrive, and you are told. Make it by yourself only when they ask for it in this chat. Follow the project's instructions, tests and commit style, and commit in sensible steps. Never push, merge or open a pull request: the owner does that in Overdrive.
+
+## What comes after this task
+When something is planned for later, or comes up and does not belong to this task, put it on the owner's list. They see it on the page, can change it, and start the next line when they want:
+  overdrive agent work later "A short name" --why "What and why, in a sentence"
+  overdrive agent work later "A short name" --goal 3,4       when a later task covers these points of the goal. They then do not hold up this one
+  overdrive agent work later --drop 2                        a line of yours that is not needed any more
+Each line is one task that can be merged on its own. Not the steps of the task you are at, and not mere ideas. For a line of the list, make its task with "--line 2" before --title; for anything else while the list has open lines, "--line none".
 
 ## A goal, when it helps
 A goal is a short list of what is true afterwards, each with what proves it. Suggest one before you work alone for long: for a feature, or when it is not obvious when it is done. Not for questions or small fixes, and do not insist.
@@ -33,17 +40,17 @@ Report in plain words, one or two sentences, without jargon:
   overdrive agent work done 2 --shown "What showed it"         an item of the goal, only when you really saw its proof. "open 2" takes it back
   overdrive agent work check 1                                 has Overdrive run the command of an item; without a number, all of them. What passed needs no "done". Commit first, and give it a timeout of 10 minutes
   overdrive agent work ask "The question"                      right before you end your turn, when you cannot go on without them. Not to have a goal accepted: they see that anyway
-  overdrive agent work finished "What is there now, and what was not checked"      when all is done, committed and checked
+  overdrive agent work finished "What is there now, and what was not checked"      when this task is done, committed and checked
   overdrive agent work after "What to do then"                 what the owner has to do after merging, when that changes, also once it is merged. "nothing" when nothing is left. With --task TASK for an earlier task
   overdrive agent work show                                    what is agreed and noted
-When a command answers "OVERDRIVE: you may end your turn now", do that when nothing else is left. Until all is done, go on by yourself; to wait for the owner, use "ask".
+When a command answers "OVERDRIVE: you may end your turn now", do that when nothing else is left. Until this task is done, go on by yourself; to wait for the owner, use "ask".
 Before "finished", write what would be sent. Follow the project's template if it has one and leave out anything private; the owner reads it first:
   overdrive agent work send --title "A title in the project's style" --after "What the owner has to do after merging, with the exact commands, or nothing" <<'EOF'
   What changes and why, and what was not tried.
   EOF
 
 ## An agent of its own, for something else
-Your own subagents are for parts of this work. What comes after your task is your next task. Only when something bigger that stands on its own should be built at the same time, the owner can give it to a separate agent, which works beside you with a chat, a task and a pull request of its own. Suggest that, and do not do both:
+Your own subagents are for parts of this work. What comes after your task belongs on the list of what is still to do. Only when something bigger that stands on its own should be built at the same time, the owner can give it to a separate agent, which works beside you with a chat, a task and a pull request of its own. Suggest that, and do not do both:
   overdrive agent work separate --title "A short name" <<'EOF'
   What should be different afterwards, what was decided and why, and where to look. That agent has not read this chat.
   EOF

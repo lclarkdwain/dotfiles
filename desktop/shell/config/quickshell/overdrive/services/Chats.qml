@@ -34,10 +34,21 @@ Singleton {
     function say(c: var): string {
         return ({
             "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
-            "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": "MERGED", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
+            "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": allDone(c) ? "ALL DONE" : "MERGED", "next is open": c.left?.merged ? "MERGED, NOT ALL DONE" : "NEXT TASK IS READY", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
             "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT",
             "agent suggested": "SUGGESTS ANOTHER AGENT", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN"
         })[c.state] ?? (c.state ?? "").toUpperCase();
+    }
+    // nothing of the list and the goal is left. One without either only says that nobody noted more
+    function allDone(c: var): bool {
+        const l = c?.left;
+        return !!l && l.noted && l.merged > 0 && l.lines.length === 0 && l.goal.length === 0;
+    }
+    // how far it is, in a few words
+    function count(c: var): var {
+        const l = c?.left ?? { merged: 0, lines: [], goal: [] }, all = c?.report?.goal?.length ?? 0;
+        const merged = l.merged + (l.merged === 1 ? " task merged" : " tasks merged"), todo = l.lines.length ? ", " + l.lines.length + " to do" : "";
+        return merged + todo + (all ? ". " + (all - l.goal.length) + " of " + all + " points of the goal are reached" : "");
     }
     // when one that waits for the plan is tried again
     function until(c: var): string {
@@ -46,7 +57,7 @@ Singleton {
     }
     // how a work stands, in one line
     function line(c: var): string {
-        const r = c.report, t = (c.tasks ?? []).map(id => Tasks.find(id)).find(t => t?.work && !t.closed) ?? null, hub = t?.github, pr = "#" + (t?.pull_request ?? "");
+        const r = c.report, t = (c.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work && !t.closed).sort((a, b) => Tasks.merged(a) - Tasks.merged(b))[0] ?? null, hub = t?.github, pr = "#" + (t?.pull_request ?? "");
         const first = text => Tasks.plain(text ?? "").trim().split("\n")[0];
         const many = (n, what) => n + " " + what + (n === 1 ? "" : "s");
         switch (c.away ? "" : c.state) {
@@ -58,7 +69,8 @@ Singleton {
         case "in review": return "A fresh reviewer checks the result";
         case "waits its turn": return "Starts by itself when fewer others work";
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
-        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? "Merged. Say what is next, or leave it" : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
+        case "next is open": return c.left.lines.length ? "Next: " + c.left.lines[0].text : c.left.goal.every(g => g.you) ? "The goal waits for your look" : count(c);
+        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
         case "pull request": {
             const checks = ({ "passed": "Checks passed", "running": "Checks are running", "waiting": "A check waits for somebody", "cut off": "A check was cut off, not failed. Run it again there", "failed": "A check failed" })[hub?.ci];
             return (hub?.asked?.length ? hub.asked.join(" and ") + (hub.asked.length === 1 ? " has" : " have") + " to review " + pr : pr + " waits for others") + (checks ? ". " + checks : "");
@@ -130,7 +142,7 @@ Singleton {
         for (const c of now) {
             const before = find(c.id);
             if (c.report) {
-                if (before && before.state !== c.state && (c.needs_you || c.state === "your turn") && !c.open && !c.away)
+                if (before && before.state !== c.state && (c.needs_you || c.state === "your turn") && !(c.state === "next is open" && ["merged", "your turn"].includes(before.state)) && !c.open && !c.away)
                     show(c, say(c).charAt(0) + say(c).slice(1).toLowerCase());
                 continue;
             }

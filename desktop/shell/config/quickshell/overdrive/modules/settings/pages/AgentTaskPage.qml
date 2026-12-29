@@ -30,7 +30,7 @@ Page {
 
     readonly property var report: work ? chat?.report ?? null : null
     // a command that proves the goal failed on the newest commit
-    readonly property bool unproven: (report?.goal ?? []).some(i => i.vouch === "failed")
+    readonly property bool unproven: (report?.goal ?? []).some(i => i.vouch === "failed" && !i.later)
     // what is still loose about a work, read before it goes to others
     readonly property var loosely: {
         const goal = report?.goal ?? [], open = (report?.findings ?? []).filter(f => !f.answer || f.answer === "owner").length;

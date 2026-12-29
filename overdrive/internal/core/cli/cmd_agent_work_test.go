@@ -374,7 +374,7 @@ func TestWorkCleansUpItsTasks(t *testing.T) {
 	w.is("merged", true) // something is left to do
 	w.hook("UserPromptSubmit", "prompt", "More")
 	two := w.mergedTask("Two", "two", "nothing")
-	w.is("merged", false)
+	w.is("merged", true) // the first one's steps are still there
 
 	// the agent is busy with something else, and the older one can go all the same
 	w.hook("UserPromptSubmit", "prompt", "And more")

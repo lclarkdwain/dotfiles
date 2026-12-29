@@ -1,0 +1,358 @@
+package cli
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"overdrive/internal/core/task"
+)
+
+// The tasks of a work that come later. The agent and the owner write the list, and only the owner starts one.
+
+// thenStop goes with the news that a task is over.
+const thenStop = " Do not start the next task by yourself: the owner starts it in Overdrive, or asks for it here. If nothing else is asked of you, note what is still to do with overdrive agent work later, say finished, and end your turn."
+
+// leftView is what is left of a work.
+type leftView struct {
+	Merged int            `json:"merged"` // its tasks that are merged, also those cleaned up
+	Lines  []task.Planned `json:"lines"`  // open or started
+	Goal   []leftPoint    `json:"goal"`   // points that nobody stands for
+	Noted  bool           `json:"noted"`  // there is a goal, or was a list
+}
+
+type leftPoint struct {
+	ID  int  `json:"id"`
+	You bool `json:"you,omitempty"` // it waits for the owner's look only
+}
+
+// later is the list, with how each line stands.
+func (env *Env) later(w task.Work) []task.Planned {
+	all := slices.Clone(w.Later)
+	for i := range all {
+		all[i].State = task.PlanOpen
+		if all[i].Task == "" {
+			continue
+		}
+		if t, err := env.tasks().Load(all[i].Task); err == nil && t.Merged() {
+			all[i].State = task.PlanDone
+		} else if err == nil && t.Closed == "" {
+			all[i].State = task.PlanStarted
+		}
+	}
+	return all
+}
+
+func (env *Env) laterLeft(w task.Work) []task.Planned {
+	return slices.DeleteFunc(env.later(w), func(p task.Planned) bool { return p.State == task.PlanDone })
+}
+
+func openLines(lines []task.Planned) []task.Planned {
+	return slices.DeleteFunc(slices.Clone(lines), func(p task.Planned) bool { return p.State != task.PlanOpen })
+}
+
+// planned are the points of the goal that a task covers which has not started.
+func (env *Env) planned(w task.Work) map[int]bool {
+	points := map[int]bool{}
+	for _, p := range openLines(env.later(w)) {
+		if w.Begun != nil && w.Begun.Line == p.ID {
+			continue
+		}
+		for _, n := range p.Goal {
+			points[n] = true
+		}
+	}
+	return points
+}
+
+func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
+	l := leftView{Lines: env.laterLeft(w), Goal: []leftPoint{}, Noted: len(w.Goal) > 0 || w.LastLine > 0}
+	all, _ := env.chats().Started(ch.ID)
+	for _, st := range all {
+		if t, err := env.tasks().Load(st.Task); err == nil && t.Work && t.Merged() {
+			l.Merged++
+		}
+	}
+	for _, i := range w.Goal {
+		if !i.Reached() {
+			who, _ := i.Vouched("")
+			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you"})
+		}
+	}
+	return l
+}
+
+// more says that something is left to start or to look at.
+func (l leftView) more() bool {
+	return len(openLines(l.Lines)) > 0 || l.Merged > 0 && len(l.Goal) > 0
+}
+
+// text says what is still open, one line for each.
+func (l leftView) text(w task.Work) (lines []string) {
+	for _, p := range l.Lines {
+		lines = append(lines, "still to do: "+p.Text)
+	}
+	for _, g := range l.Goal {
+		i := slices.IndexFunc(w.Goal, func(i task.Item) bool { return i.ID == g.ID })
+		lines = append(lines, fmt.Sprintf("point %d of the goal is open: %s", g.ID, w.Goal[i].Text))
+	}
+	return lines
+}
+
+func lineText(p task.Planned) string {
+	s := fmt.Sprintf("%d. %s", p.ID, p.Text)
+	if p.Why != "" {
+		s += " | " + p.Why
+	}
+	if len(p.Goal) > 0 {
+		n := make([]string, len(p.Goal))
+		for i, g := range p.Goal {
+			n[i] = strconv.Itoa(g)
+		}
+		s += " | goal: " + strings.Join(n, ",")
+	}
+	return s
+}
+
+// listText is the list for the agent, "" without one.
+func (env *Env) listText(w task.Work) string {
+	var b strings.Builder
+	for _, p := range env.laterLeft(w) {
+		b.WriteString("\n" + lineText(p))
+		if p.Yours {
+			b.WriteString("  (the owner wrote this)")
+		}
+		if p.State == task.PlanStarted {
+			b.WriteString("  (started)")
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "\n\nStill to do in later tasks, which the owner starts:" + b.String()
+}
+
+// workLater is the agent writing on the list.
+func (env *Env) workLater(ch task.Chat, text, why, goal string, drop int) int {
+	p := task.Planned{Text: text, Why: strings.TrimSpace(why)}
+	for _, s := range strings.FieldsFunc(goal, func(r rune) bool { return r == ',' || r == ' ' }) {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return env.agentUsage("work later NAME --goal NUMBER,NUMBER")
+		}
+		p.Goal = append(p.Goal, n)
+	}
+	id := drop
+	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
+		if drop > 0 {
+			return w.Unplan(drop, false)
+		}
+		id, err = w.Plan(p, env.laterLeft(*w))
+		return err
+	})
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	if drop > 0 {
+		env.Out.Printf("line %d is off the list\n", id)
+	} else {
+		env.Out.Printf("noted as line %d of what is still to do. The owner starts it\n", id)
+	}
+	return env.Out.Finish(ExitOK, nil)
+}
+
+// lineFor finds the line that a new task is for, 0 for none.
+func (env *Env) lineFor(w task.Work, want string) (int, error) {
+	open := openLines(env.later(w))
+	if want == "none" || want == "" && len(open) == 0 {
+		return 0, nil
+	}
+	n, _ := strconv.Atoi(want)
+	if slices.ContainsFunc(open, func(p task.Planned) bool { return p.ID == n }) {
+		return n, nil
+	}
+	var b strings.Builder
+	for _, p := range open {
+		b.WriteString("\n" + lineText(p))
+	}
+	if want == "" {
+		return 0, errors.New("say which line of the list this task is for with --line NUMBER, or --line none when it is for none of them:" + b.String())
+	}
+	return 0, fmt.Errorf("the list has no open line %s:%s", want, cmp.Or(b.String(), " it is empty"))
+}
+
+// ---- for the owner
+
+func workAdd(env *Env, args []string) int {
+	args, code, ok := parseMixed(env.Flags("agent work add"), args)
+	if !ok {
+		return code
+	}
+	text := ""
+	if len(args) > 1 {
+		text = strings.Join(strings.Fields(strings.Join(args[1:], " ")), " ")
+	}
+	if text == "" {
+		return env.agentUsage("work add WORK TEXT")
+	}
+	return env.changeList(args[0], func(w *task.Work) error {
+		_, err := w.Plan(task.Planned{Text: text, Yours: true}, env.laterLeft(*w))
+		return err
+	})
+}
+
+func workRemove(env *Env, args []string) int {
+	args, code, ok := parseMixed(env.Flags("agent work remove"), args)
+	if !ok {
+		return code
+	}
+	n := 0
+	if len(args) == 2 {
+		n, _ = strconv.Atoi(args[1])
+	}
+	if n < 1 {
+		return env.agentUsage("work remove WORK LINE")
+	}
+	return env.changeList(args[0], func(w *task.Work) error { return w.Unplan(n, true) })
+}
+
+func (env *Env) changeList(id string, change func(w *task.Work) error) int {
+	_, ch, err := env.workOf(id)
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	if env.Global.DryRun {
+		return env.Out.Finish(ExitOK, nil)
+	}
+	if err := env.chats().ChangeWork(ch.ID, change); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	return env.Out.Finish(ExitOK, map[string]string{"said": "Noted"})
+}
+
+// workBegin starts the next task: a line of the list, else what is left of the goal. Nothing else does.
+func workBegin(env *Env, args []string) int {
+	args, code, ok := parseMixed(env.Flags("agent work begin"), args)
+	if !ok {
+		return code
+	}
+	n := 0
+	if len(args) == 2 {
+		if n, _ = strconv.Atoi(args[1]); n < 1 {
+			args = nil
+		}
+	}
+	if len(args) < 1 || len(args) > 2 {
+		return env.agentUsage("work begin WORK [LINE]")
+	}
+	c, ch, err := env.workOf(args[0])
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	if ch.Away {
+		return env.taskFail(ExitRefused, errors.New("this work is put away; open its chat first"))
+	}
+	for _, t := range env.openTasks(ch) {
+		if !t.Merged() {
+			return env.taskFail(ExitRefused, fmt.Errorf("one task at a time: %s is not merged yet", t.Title))
+		}
+	}
+	sig, _ := env.chats().Signal(ch.ID)
+	sessions, err := env.claudeSessions(c, ch.Account)
+	if err != nil {
+		return env.taskFail(ExitFailed, fmt.Errorf("the Claude sessions could not be listed: %w", err))
+	}
+	if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 && (s.Status == "busy" || s.WaitingFor != "") {
+		return env.taskFail(ExitRefused, errors.New("its agent is still at work"))
+	}
+	begin := func(w *task.Work) error {
+		switch {
+		case w.Start != "" || w.Waits != "":
+			return errors.New("its agent waits to start already")
+		case w.Suggested != nil:
+			return errors.New("it suggests a goal; answer that first")
+		case w.Asks != "":
+			return errors.New("it has a question; answer that first")
+		}
+		line, text, err := env.nextText(ch, *w, n)
+		if err == nil {
+			w.Begin(line, text)
+		}
+		return err
+	}
+	if env.Global.DryRun {
+		w, err := env.chats().Work(ch.ID)
+		if err == nil {
+			err = begin(&w)
+		}
+		if err != nil {
+			return env.taskFail(ExitRefused, err)
+		}
+		return env.Out.Finish(ExitOK, nil)
+	}
+	if err := env.chats().ChangeWork(ch.ID, begin); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	how, err := env.wake(c, ch, false)
+	if err != nil {
+		return env.taskFail(ExitFailed, fmt.Errorf("the agent could not be told now; try again, or write to it in its chat: %w", err))
+	}
+	env.Out.Printf("%s\n", how)
+	return env.Out.Finish(ExitOK, map[string]string{"said": how})
+}
+
+// nextText is what the agent is told to do next, and the line it is, 0 for the rest of the goal. want is a line, 0 for the
+// first one.
+func (env *Env) nextText(ch task.Chat, w task.Work, want int) (int, string, error) {
+	// an agent that ran before there was a list does not know of it
+	const after = "\nWhen it is done, say finished and end your turn: the owner starts the task after it. What comes up for later goes on their list: overdrive agent work later \"A short name\" --why \"Why\""
+	const how = "overdrive agent work task%s --title \"A short name\" <<'EOF'\nWhat should be different afterwards, and what was decided and why.\nEOF"
+	open := openLines(env.later(w))
+	for _, p := range open {
+		if want == 0 || p.ID == want {
+			return p.ID, "The owner started the next task of the list:\n" + lineText(p) + "\nMake a task for it now, and do it:\n" + fmt.Sprintf(how, fmt.Sprintf(" --line %d", p.ID)) + after, nil
+		}
+	}
+	if want > 0 {
+		return 0, "", fmt.Errorf("line %d is not open any more", want)
+	}
+	var points []string
+	for _, g := range env.leftOf(ch, w).Goal {
+		if !g.You {
+			i := slices.IndexFunc(w.Goal, func(i task.Item) bool { return i.ID == g.ID })
+			points = append(points, w.Goal[i].Line())
+		}
+	}
+	if len(points) == 0 {
+		return 0, "", errors.New("nothing is left that the agent could do")
+	}
+	return 0, "The owner wants you to go on with the goal. This is still open:\n" + strings.Join(points, "\n") + "\nMake a task for it now, and do it:\n" + fmt.Sprintf(how, "") + after, nil
+}
+
+// undone puts a task on the list again that was cleaned up before its work was taken out. One with a line is open by itself.
+func (env *Env) undone(t *task.Task) error {
+	return env.chats().ChangeWork(t.Chat, func(w *task.Work) error {
+		w.News = append(w.News, "The owner took the work of your earlier task \""+t.Title+"\" out of "+t.Base+" again. It is on their list of what is still to do. Do not start on it by yourself.")
+		if slices.ContainsFunc(w.Later, func(p task.Planned) bool { return p.Task == t.ID }) {
+			return nil
+		}
+		w.LastLine++
+		w.Later = append(w.Later, task.Planned{ID: w.LastLine, Text: t.Title, Why: "Its work was taken out of " + t.Base + " again", Yours: true, Task: t.ID})
+		return nil
+	})
+}
+
+// forgetTask takes back what a discarded task showed of the goal.
+func (env *Env) forgetTask(t *task.Task) error {
+	if !t.Work {
+		return nil
+	}
+	out, err := env.cleanGit("-C", t.Repo, "rev-list", t.From+"..refs/heads/"+t.Branch)
+	if err != nil {
+		out = "" // what the agent said in it still goes
+	}
+	return env.chats().ChangeWork(t.Chat, func(w *task.Work) error { w.Forget(t.ID, strings.Fields(out)); return nil })
+}

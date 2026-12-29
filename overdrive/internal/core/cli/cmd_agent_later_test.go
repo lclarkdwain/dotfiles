@@ -1,0 +1,253 @@
+package cli
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// line is how a line of the list stands, "" when it is done or not there.
+func (w *workBox) line(id int) string {
+	w.t.Helper()
+	for _, p := range w.view().Left.Lines {
+		if p.ID == id {
+			return p.State
+		}
+	}
+	return ""
+}
+
+// built is mergedTask for a line, without the merge.
+func (w *workBox) built(title, id, line string) string {
+	w.t.Helper()
+	w.hook("UserPromptSubmit", "prompt", "More") // it takes in the news
+	w.says(ExitOK, "Do it", "task", "--title", title, "--line", line)
+	at := filepath.Join(w.sb, "home/company/.worktrees/api", id)
+	w.commit(at, id, "x")
+	w.says(ExitOK, "It works.", "send", "--title", title, "--after", "nothing")
+	w.says(ExitOK, "", "finished", "All there")
+	w.hook("Stop", "last_assistant_message", "x")
+	return at
+}
+
+func laterBox(t *testing.T) *workBox {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	return w
+}
+
+func TestLaterFromTaskToTask(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitUsage, "", "later")
+	w.says(ExitOK, "", "later", "Two", "--why", "It comes after")
+	w.do(ExitOK, "work", "add", w.id, "Three,", "please")
+	w.do(ExitRefused, "work", "add", w.id, "two")
+	w.do(ExitUsage, "work", "add", w.id)
+	w.says(ExitFailed, "", "later", "--drop", "2") // the owner's
+	w.says(ExitRefused, "", "remove", w.id, "1")
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "1. Two | It comes after\n2. Three, please  (the owner wrote this)") {
+		t.Error(out)
+	}
+	if out := w.says(ExitRefused, "x", "task", "--title", "One"); !strings.Contains(out, "--line none") {
+		t.Error(out)
+	}
+	w.says(ExitRefused, "x", "task", "--title", "One", "--line", "7")
+	w.do(ExitRefused, "work", "begin", w.id) // it works
+	w.built("One", "one", "none")
+	w.is("done", true)
+	if out := w.do(ExitRefused, "work", "begin", w.id); !strings.Contains(out, "One is not merged yet") {
+		t.Error(out)
+	}
+	w.calls()
+	w.do(ExitOK, "task", "merge", "one", "--yes")
+	w.is("next is open", true)
+	if c := w.calls(); strings.Contains(c, "--resume") {
+		t.Error("it started by itself: ", c)
+	}
+	if out := w.do(ExitOK, "chat", "away", w.id, "--dry-run"); !strings.Contains(out, "still to do: Two") || !strings.Contains(out, "still to do: Three, please") {
+		t.Error(out)
+	}
+	// also when it is cleaned up
+	w.do(ExitOK, "work", "clean", w.id, "--yes")
+	w.is("next is open", true)
+	w.do(ExitOK, "work", "begin", w.id, "--dry-run")
+	if w.view().Report.Begun != nil {
+		t.Error("a dry run began it")
+	}
+	w.do(ExitOK, "work", "begin", w.id, "1")
+	if c := w.calls(); strings.Count(c, "--resume abc12345-1") != 1 {
+		t.Error("not told: ", c)
+	}
+	out := w.hook("UserPromptSubmit", "prompt", "Overdrive has news for you")
+	if !strings.Contains(out, "1. Two | It comes after") || !strings.Contains(out, "--line 1") || !strings.Contains(out, "Do not start the next task by yourself") {
+		t.Error(out)
+	}
+	if w.view().Report.Begun != nil {
+		t.Error("it has heard that")
+	}
+	w.do(ExitRefused, "work", "begin", w.id) // pressed again
+
+	// a small thing in between is not that line
+	w.built("Typo", "typo", "none")
+	w.do(ExitOK, "task", "merge", "typo", "--yes")
+	if s := w.line(1); s != "open" {
+		t.Error(s)
+	}
+	w.built("Two", "two", "1")
+	if s := w.line(1); s != "started" {
+		t.Error(s)
+	}
+	w.do(ExitOK, "task", "discard", "two", "--yes")
+	if s := w.line(1); s != "open" {
+		t.Error(s)
+	}
+	w.is("next is open", true)
+	w.built("Two again", "two-again", "1")
+	w.do(ExitOK, "task", "merge", "two-again", "--yes")
+	if s := w.line(1); s != "" {
+		t.Error(s)
+	}
+	w.is("next is open", true)
+	w.do(ExitOK, "work", "remove", w.id, "2")
+	w.is("merged", false)
+	if l := w.view().Left; l.Merged != 3 || len(l.Lines) != 0 || !l.Noted {
+		t.Errorf("%+v", l)
+	}
+	w.do(ExitRefused, "work", "begin", w.id) // nothing is left
+
+	// taken out again: unfinished while its folder is there
+	w.do(ExitOK, "task", "undo", "two-again", "--yes")
+	if s := w.line(1); s != "started" {
+		t.Error(s)
+	}
+	w.do(ExitRefused, "work", "begin", w.id)
+}
+
+// What is taken out after it was cleaned up is on the list again, also what never was there.
+func TestLaterAfterUndo(t *testing.T) {
+	w := laterBox(t)
+	w.mergedTask("One", "one", "nothing")
+	w.is("merged", false)
+	if w.view().Left.Noted {
+		t.Error("nobody noted anything")
+	}
+	w.do(ExitOK, "work", "clean", w.id, "--yes")
+	w.is("your turn", false)
+	w.do(ExitOK, "task", "undo", "one", "--yes")
+	w.is("next is open", true)
+	if s := w.line(1); s != "open" {
+		t.Error(s)
+	}
+	if out := w.hook("UserPromptSubmit", "prompt", "Hm"); !strings.Contains(out, "took the work of your earlier task") {
+		t.Error(out)
+	}
+}
+
+// An older task whose merge was undone is what the agent goes on with, once the newer one is merged.
+func TestOlderTaskUndone(t *testing.T) {
+	w := laterBox(t)
+	w.mergedTask("One", "one", "nothing")
+	w.built("Two", "two", "none")
+	w.do(ExitOK, "task", "undo", "one", "--yes")
+	w.do(ExitOK, "task", "merge", "two", "--yes")
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "/one\n") {
+		t.Error(out)
+	}
+	w.do(ExitRefused, "work", "begin", w.id)
+	w.says(ExitRefused, "x", "task", "--title", "Three")
+}
+
+func TestLaterCoversTheGoal(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitOK, "- One | a test\n- Two | a test | run: grep -q good two\n- Looks nice | the page | you", "goal", "--title", "Both")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+	w.hook("UserPromptSubmit", "prompt", "/goal x")
+	w.says(ExitFailed, "", "later", "Two", "--goal", "9")
+	w.says(ExitOK, "", "later", "Two", "--goal", "2,3")
+	w.says(ExitOK, "x", "task", "--title", "Coupons", "--line", "none")
+	at := filepath.Join(w.sb, "home/company/.worktrees/api/coupons")
+	w.commit(at, "one", "x")
+	w.says(ExitFailed, "", "check") // none of this task's has a command
+	if out := w.says(ExitFailed, "", "finished", "x"); !strings.Contains(out, "point 1") || strings.Contains(out, "point 2") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "", "done", "1", "--shown", "a test")
+	w.calls()
+	w.says(ExitOK, "", "review")
+	if c := w.calls(); !strings.Contains(c, "Point 2 is planned for a later task") || strings.Contains(c, "Point 1 is planned") {
+		t.Error(c)
+	}
+	w.hook("Stop", "last_assistant_message", "x")
+	w.reviewer("StopFailure", "")
+	w.hook("UserPromptSubmit", "prompt", "Stop that")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "task", "discard", "coupons", "--yes")
+	if w.view().Report.Goal[0].Done {
+		t.Error("what a discarded task showed still counts")
+	}
+}
+
+func TestLaterMergesWithoutTheRest(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitOK, "- One | a test | run: test -f one\n- Two | a test | run: grep -q good two\n- Looks nice | the page | you", "goal", "--title", "Both")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+	w.hook("UserPromptSubmit", "prompt", "/goal x")
+	w.says(ExitOK, "", "later", "Two", "--goal", "2,3")
+	w.says(ExitOK, "x", "task", "--title", "One", "--line", "none")
+	w.commit(filepath.Join(w.sb, "home/company/.worktrees/api/one"), "one", "x")
+	w.says(ExitOK, "", "check")
+	w.says(ExitOK, "", "finished", "One is there")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "task", "merge", "one", "--yes")
+	w.is("next is open", true)
+	if l := w.view().Left; len(l.Goal) != 2 || !w.view().Report.Goal[1].Later {
+		t.Errorf("%+v", l)
+	}
+
+	// without the line, the rest of the goal is next
+	w.do(ExitOK, "work", "remove", w.id, "1")
+	w.is("next is open", true)
+	w.calls()
+	w.do(ExitOK, "work", "begin", w.id)
+	if c := w.calls(); !strings.Contains(c, "/goal The newest") {
+		t.Error(c)
+	}
+	if out := w.hook("UserPromptSubmit", "prompt", "/goal x"); !strings.Contains(out, "2. Two | a test | run: grep -q good two") || strings.Contains(out, "1. One | a test") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "x", "task", "--title", "Two")
+	w.commit(filepath.Join(w.sb, "home/company/.worktrees/api/two"), "two", "good")
+	w.says(ExitOK, "", "check")
+	w.says(ExitOK, "", "done", "3", "--shown", "the page")
+	w.says(ExitOK, "", "finished", "Two is there")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "task", "merge", "two", "--yes")
+
+	// only the owner's look is left, so there is nothing to start
+	w.is("next is open", true)
+	if l := w.view().Left; len(l.Goal) != 1 || !l.Goal[0].You {
+		t.Errorf("%+v", l)
+	}
+	w.do(ExitRefused, "work", "begin", w.id)
+	w.do(ExitOK, "work", "seen", w.id, "3")
+	w.is("merged", false)
+	if l := w.view().Left; len(l.Goal) != 0 {
+		t.Errorf("%+v", l)
+	}
+}
+
+func TestBeginInAnOpenChat(t *testing.T) {
+	w := laterBox(t)
+	w.mergedTask("One", "one", "nothing")
+	w.do(ExitOK, "work", "add", w.id, "Two")
+	w.inTerminal(true)
+	for range 2 {
+		w.do(ExitOK, "work", "begin", w.id)
+	}
+	w.is("tell it to go on", true)
+	if out := w.hook("UserPromptSubmit", "prompt", "go on"); strings.Count(out, "The owner started the next task") != 1 {
+		t.Error(out)
+	}
+}

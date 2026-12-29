@@ -103,7 +103,7 @@ func TestWorkProof(t *testing.T) {
 		t.Error("it was merged: ", m)
 	}
 	w.do(ExitOK, "task", "merge", "coupons", "--anyway", "--yes")
-	w.is("merged", false)
+	w.is("next is open", true) // of the goal
 }
 
 func TestWorkReview(t *testing.T) {

@@ -27,7 +27,7 @@ const ifOpen = "If this chat is open in a terminal then, you hear of it only wit
 // newsText wakes a work's agent. With an agreed goal that is not reached, Claude Code's /goal then keeps it at it.
 func (env *Env) newsText(ch task.Chat) string {
 	const show = ". If you do not see it, run: overdrive agent work show"
-	if w, err := env.chats().Work(ch.ID); err == nil && len(w.Goal) > 0 && w.Finished == "" && len(w.Left(env.headOf(env.workTaskOf(ch.ID)))) > 0 {
+	if w, err := env.chats().Work(ch.ID); err == nil && len(w.Goal) > 0 && w.Finished == "" && len(w.Left(env.headOf(env.workTaskOf(ch.ID)), env.planned(w))) > 0 {
 		return "/goal The newest output of an overdrive agent work command since this message says \"" + endTurn + "\". Give up after 30 turns. " + task.NewsText + ", which comes with this message" + show
 	}
 	return task.NewsText + ", which comes with this message" + show
@@ -86,7 +86,10 @@ func (env *Env) workCheck(ch task.Chat, n int) int {
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	items := slices.DeleteFunc(slices.Clone(w.Goal), func(i task.Item) bool { return i.Run == "" || n > 0 && i.ID != n })
+	later := env.planned(w)
+	items := slices.DeleteFunc(slices.Clone(w.Goal), func(i task.Item) bool {
+		return i.Run == "" || n > 0 && i.ID != n || n == 0 && later[i.ID]
+	})
 	if len(items) == 0 {
 		return env.taskFail(ExitFailed, errors.New("no such point of the agreed goal has a command"))
 	}
@@ -157,8 +160,9 @@ func (env *Env) prove(c *agent.Config, t *task.Task, head string, anyway bool) (
 	if err != nil {
 		return ExitFailed, err
 	}
+	later := env.planned(w)
 	for _, i := range w.Goal {
-		if i.Run == "" || i.Passed != nil && i.Passed.OK && i.Passed.Commit == head {
+		if later[i.ID] || i.Run == "" || i.Passed != nil && i.Passed.OK && i.Passed.Commit == head {
 			continue
 		}
 		env.event("proof", "Checking point %d of the goal", i.ID)

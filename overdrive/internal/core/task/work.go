@@ -37,8 +37,11 @@ type Work struct {
 	Said      []string   `json:"said,omitempty"`    // the owner's own messages, for the reviewer
 	Heard     []string   `json:"heard,omitempty"`   // the reviews and comments on GitHub that it knows
 	Wants     []Want     `json:"wants,omitempty"`   // separate agents it suggests
-	Start     string     `json:"start,omitempty"`   // the first message of an agent that was not started yet
-	Adopt     string     `json:"adopt,omitempty"`   // the worktree its first task goes on in
+	Later     []Planned  `json:"later,omitempty"`   // the tasks that come after this one, in order
+	LastLine  int        `json:"last_line,omitempty"`
+	Begun     *Begun     `json:"begun,omitempty"` // what START NEXT told it, until it has heard that
+	Start     string     `json:"start,omitempty"` // the first message of an agent that was not started yet
+	Adopt     string     `json:"adopt,omitempty"` // the worktree its first task goes on in
 	// it took over a pull request that was there before: the first look tells what is new, and how much was answered already
 	CatchUp bool      `json:"catch_up,omitempty"`
 	Skipped int       `json:"skipped,omitempty"`
@@ -119,6 +122,7 @@ type Item struct {
 	You   bool   `json:"you,omitempty"`  // only the owner can judge it
 	Done  bool   `json:"done,omitempty"` // the agent says so
 	Shown string `json:"shown,omitempty"`
+	In    string `json:"in,omitempty"` // the task in which it said so
 
 	Passed *Proof `json:"passed,omitempty"` // Run's last result
 	Judged *Proof `json:"judged,omitempty"` // the reviewer's
@@ -126,6 +130,7 @@ type Item struct {
 	// for the page only, by Vouched
 	Vouch string `json:"vouch,omitempty"`
 	Stale bool   `json:"stale,omitempty"`
+	Later bool   `json:"later,omitempty"` // a planned task that has not started covers it
 }
 
 // Proof is what somebody found out about an item, on one commit.
@@ -186,6 +191,12 @@ func (i Item) Vouched(head string) (who string, stale bool) {
 	return "open", false
 }
 
+// Reached says that somebody stands for an item now that its task is over. What only the owner can judge, they looked at.
+func (i Item) Reached() bool {
+	who, _ := i.Vouched("")
+	return slices.Contains([]string{"proven", "reviewer", "seen", "agent"}, who)
+}
+
 // Point is a finding the agent has to answer. Its ID is never used again.
 type Point struct {
 	ID     int       `json:"id"`
@@ -201,9 +212,13 @@ type Point struct {
 // Answers are how a finding can end; "owner" leaves it to them.
 var Answers = []string{"fixed", "disagreed", "owner"}
 
-// Left is what the agent still has to do before it can say it is finished.
-func (w Work) Left(head string) (left []string) {
+// Left is what the agent still has to do before it can say it is finished. later are the points of the goal that a
+// planned task covers.
+func (w Work) Left(head string, later map[int]bool) (left []string) {
 	for _, i := range w.Goal {
+		if later[i.ID] {
+			continue
+		}
 		who, stale := i.Vouched(head)
 		switch {
 		case i.Run != "" && (who != "proven" || stale):
@@ -481,8 +496,8 @@ func (w *Work) Refuse(shown string) error {
 	return nil
 }
 
-// Mark notes that the agent says an item is done, or open again.
-func (w *Work) Mark(id int, done bool, shown string) error {
+// Mark notes that the agent says an item is done, or open again. head is the newest commit of its task in.
+func (w *Work) Mark(id int, done bool, shown, head, in string) error {
 	if len(w.Goal) == 0 {
 		return errors.New("no goal is agreed yet; the owner accepts it in Overdrive first")
 	}
@@ -494,8 +509,10 @@ func (w *Work) Mark(id int, done bool, shown string) error {
 	if done && it.Run != "" {
 		return fmt.Errorf("item %d is proven by its command, which Overdrive runs: overdrive agent work check %d", id, id)
 	}
-	if it.Done, it.Shown = done, shown; !done {
-		it.Passed, it.Judged, it.Seen = nil, nil, nil
+	if it.Done, it.Shown, it.In = done, shown, in; !done {
+		it.Passed, it.Judged, it.Seen, it.In = nil, nil, nil, ""
+	} else if head != "" && it.Judged != nil && !it.Judged.OK && it.Judged.Commit != head {
+		it.Judged = nil // it was mended since; after the merge nothing else would say so
 	}
 	return nil
 }
@@ -582,7 +599,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 	err = s.ChangeWork(id, func(w *Work) error {
 		news := func() {
 			tell = strings.Join(w.News, "\n\n")
-			w.News, w.Unheard = nil, false
+			w.News, w.Unheard, w.Begun = nil, false, nil
 		}
 		switch h.Event {
 		case "SubagentStart":

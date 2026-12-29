@@ -112,7 +112,11 @@ func (env *Env) prState(t *task.Task, state string) error {
 		t.End()
 	}
 	if t.Work && state != "open" {
-		env.workNews(t, "Your pull request was "+state+": "+t.URL+env.checkSteps(*t))
+		then := ""
+		if state == "merged" {
+			then = "." + thenStop
+		}
+		env.workNews(t, "Your pull request was "+state+": "+t.URL+then+env.checkSteps(*t))
 	}
 	return env.tasks().Save(*t)
 }

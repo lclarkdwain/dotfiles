@@ -188,7 +188,7 @@ func (env *Env) startReview(c *agent.Config, t *task.Task, d taskDetail) (int, e
 			return ExitFailed, err
 		}
 		goal = w.GoalText()
-		prompt += workPrompt(w)
+		prompt += workPrompt(w, env.planned(w))
 	}
 	if err := env.tasks().ForgetReview(t.ID); err != nil {
 		return ExitFailed, err
@@ -259,7 +259,7 @@ func reviewPrompt(t *task.Task, d taskDetail) string {
 }
 
 // workPrompt is what was agreed with the owner of a work, in their words and not in its agent's.
-func workPrompt(w task.Work) string {
+func workPrompt(w task.Work, later map[int]bool) string {
 	var b strings.Builder
 	if len(w.Said) > 0 {
 		b.WriteString("\n\nWhat the owner wrote to the agent, oldest first. It wins over how the agent tells it:\n")
@@ -274,6 +274,11 @@ Before your findings, write one line for each point that you could judge, in exa
 GOAL 1: met | how you saw it, in plain words
 GOAL 1: not met | what is missing, in plain words
 Write an UNCHECKED line for a point you could not judge. A point that is not met is a must fix finding too, once.`)
+		for _, i := range w.Goal {
+			if later[i.ID] {
+				fmt.Fprintf(&b, "\nPoint %d is planned for a later task: do not judge it, and do not report it as missing.", i.ID)
+			}
+		}
 	} else {
 		b.WriteString("\n\nNo goal was agreed, so compare the work with what the owner wrote.")
 	}

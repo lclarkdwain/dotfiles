@@ -1300,7 +1300,7 @@ func (env *Env) closeTask(c *agent.Config, t *task.Task, clean bool) error {
 		if clean {
 			what = "cleaned up your merged task: its folder and branch are gone"
 		}
-		env.workNews(t, "The owner "+what+". For more changes, make a new one.")
+		env.workNews(t, "The owner "+what+". For more changes, make a new one."+thenStop)
 	}
 	return nil
 }
@@ -1439,6 +1439,9 @@ func taskDiscard(env *Env, args []string) int {
 			return ExitFailed, err
 		}
 		env.forgetReviewers(c, t)
+		if err := env.forgetTask(t); err != nil {
+			o.Note("warning", "what the task showed of the goal still counts: %v", err)
+		}
 		env.workNews(t, "The owner discarded your task: its folder is gone, and what was done is on the branch "+t.Branch+". Do not go on with it unless they say so.")
 		o.Printf("discarded %s\n", t.ID)
 		return ExitOK, nil

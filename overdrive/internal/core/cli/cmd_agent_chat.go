@@ -61,6 +61,7 @@ type chatView struct {
 	Asked    string     `json:"asked,omitempty"`   // what the owner said first
 	Message  string     `json:"message,omitempty"` // its agent's last one
 	NeedsYou bool       `json:"needs_you,omitempty"`
+	Left     *leftView  `json:"left,omitempty"`
 }
 
 func chatList(env *Env, args []string) int {
@@ -116,22 +117,28 @@ func chatList(env *Env, args []string) int {
 				o.Note("warning", "%v", err)
 			}
 			var latest *taskView
-			over := false
+			left, steps, unfinished := env.leftOf(ch, w), false, false
+			for _, t := range env.openTasks(ch) {
+				if t.Merged() {
+					steps = steps || !nothingLeft.MatchString(env.steps(t))
+				} else {
+					unfinished = true
+				}
+			}
 			if t := env.workTaskOf(ch.ID); t != nil {
 				tv := env.view(c, *t, sessions)
 				latest = &tv
-			} else if len(v.Tasks) > 0 {
-				t, err := env.tasks().Load(v.Tasks[0])
-				over = err == nil && t.Work && t.Merged()
 			}
-			head := env.workHead(latest)
+			head, later := env.workHead(latest), env.planned(w)
 			for i := range w.Goal {
 				w.Goal[i].Vouch, w.Goal[i].Stale = w.Goal[i].Vouched(head)
+				w.Goal[i].Later = later[w.Goal[i].ID]
 			}
 			w.Said = nil // for the reviewer only
-			now := workState(w, sig, v.State, listed[ch.Account], latest, over)
+			now := workState(w, sig, v.State, listed[ch.Account], latest, latest == nil && left.Merged > 0, !unfinished && left.more())
+			v.Left = &left
 			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
-			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && nothingLeft.MatchString(latest.Merging))
+			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)
 		}
 		views = append(views, v)
 	}
@@ -453,10 +460,19 @@ func chatAway(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
+	open := env.openTasks(ch)
+	if ch.Work {
+		w, err := env.chats().Work(ch.ID)
+		if err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+		for _, s := range env.leftOf(ch, w).text(w) {
+			env.Out.Note("warning", "%s", s)
+		}
+	}
 	if env.Global.DryRun {
 		return env.Out.Finish(ExitOK, nil)
 	}
-	open := env.openTasks(ch)
 	if *clean && len(open) > 0 {
 		if ok, err := env.askYes("clean", "Put it away, and remove the worktrees and branches of its merged tasks, here and on the remote?", false); err != nil {
 			return env.taskFail(ExitRefused, err)
