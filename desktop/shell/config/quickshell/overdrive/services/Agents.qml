@@ -325,7 +325,7 @@ Singleton {
     // how a task can go into the main branch, as the program names them
     readonly property var mergeWays: [
         { id: "commits", name: "ITS COMMITS", text: "The task's own commits, one after another, as if they were made there" },
-        { id: "one", name: "ONE COMMIT", text: "Everything in one commit with the task's title" },
+        { id: "one", name: "ONE COMMIT", text: "Everything in one commit with the task's title. If it has only one, that one keeps its own message" },
         { id: "merge", name: "MERGE COMMIT", text: "Its commits on a line beside it, and a \"Merge branch\" commit that joins them" }
     ]
     // an account's Claude limits: { text, high, seen, windows }, the windows for LimitBar; none without a Claude login
