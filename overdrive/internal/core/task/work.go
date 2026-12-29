@@ -49,6 +49,7 @@ type Work struct {
 	Woken   time.Time `json:"woken,omitzero"`    // when Overdrive last told it to go on
 	Unheard bool      `json:"unheard,omitempty"` // it could not be told, as its chat was open in a terminal
 	Called  bool      `json:"called,omitempty"`  // what waits in its session has to wake it; see Chats.Await
+	Keep    int       `json:"keep,omitempty"`    // how often a turn may still not end before one of its commands says so
 	Main    bool      `json:"main,omitempty"`    // the owner lets it change the project's main folder
 	// Waits says that Overdrive starts it later: Queued until fewer others work, Limited until the plan has room again,
 	// Helped until its helpers are done
@@ -140,7 +141,7 @@ func (w *Work) hear(said string) {
 // Go notes that the agent is told to go on now.
 func (w *Work) Go(now time.Time) {
 	w.Leave()
-	w.Woken, w.Unheard = now, false
+	w.Woken, w.Unheard, w.Keep = now, false, 0
 }
 
 // Begin makes the work of an agent that Overdrive starts itself, with the first message it gets.
@@ -628,6 +629,8 @@ const NewsText = "Overdrive has news for you"
 // Until begins the message that wakes an agent with a goal.
 const Until = "/goal The newest output of an overdrive agent work command"
 
+const goOnText = "The goal is not reached yet, so go on. You may end your turn when the newest answer of an overdrive agent work command says so. If you cannot go on without the owner, use overdrive agent work ask."
+
 // WorkHook is one event of the agent's session.
 type WorkHook struct {
 	Event   string `json:"hook_event_name"`
@@ -672,7 +675,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 			if ours := fromOverdrive(said); ours || !fromProgram(said) { // else its question and what it finished still stand
 				w.Asks, w.Finished = "", ""
 				if said != "" && !ours {
-					w.Reviews = 0
+					w.Reviews, w.Keep = 0, 0
 					w.hear(said)
 				}
 			}
@@ -691,6 +694,11 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 					tell = "There are new commits, and the owner sees nothing of what they bring. Report with overdrive agent work: decided, done, check, now, and finished or ask when it fits. Then end your turn."
 					return nil
 				}
+			}
+			if w.Keep > 0 && !w.Helped(now) {
+				w.Keep--
+				tell = goOnText
+				return nil
 			}
 		}
 		return s.record(id, h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, "", now)

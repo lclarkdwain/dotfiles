@@ -28,10 +28,15 @@ const untilTold = task.Until + " since this message says \"" + endTurn + "\". No
 // newsText wakes a work's agent. With an agreed goal that is not reached, Claude Code's /goal then keeps it at it; the
 // news comes with it, from the hook.
 func (env *Env) newsText(ch task.Chat) string {
-	if w, err := env.chats().Work(ch.ID); err == nil && len(w.Goal) > 0 && w.Finished == "" && len(w.Left(env.headOf(env.workTaskOf(ch.ID)), env.planned(w))) > 0 {
+	if env.goalOpen(ch) {
 		return untilTold
 	}
 	return task.NewsText + ", which comes with this message. If you do not see it, run: overdrive agent work show"
+}
+
+func (env *Env) goalOpen(ch task.Chat) bool {
+	w, err := env.chats().Work(ch.ID)
+	return err == nil && len(w.Goal) > 0 && w.Finished == "" && len(w.Left(env.headOf(env.workTaskOf(ch.ID)), env.planned(w))) > 0
 }
 
 // headOf is the newest commit of a task, "" without one or once it is merged.
@@ -214,6 +219,9 @@ func (env *Env) workReview(ch task.Chat) int {
 	case t.Step != task.Ready || t.Merged():
 		return env.taskFail(ExitRefused, errors.New("there is nothing to review"))
 	case d.Review != nil && (d.Review.State == task.Working || d.Review.State == task.Permission):
+		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Keep = 0; return nil }); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
 		return env.taskFail(ExitRefused, errors.New("a reviewer is looking already. "+endTurn))
 	case len(d.Uncommitted) > 0:
 		return env.taskFail(ExitRefused, fmt.Errorf("only committed work is reviewed, but there is work that is not (%s)", count(len(d.Uncommitted), "file")))
@@ -227,7 +235,7 @@ func (env *Env) workReview(ch task.Chat) int {
 	if code, err := env.startReview(c, &t, d); err != nil {
 		return env.taskFail(code, err)
 	}
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Reviews++; return nil }); err != nil {
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Reviews++; w.Keep = 0; return nil }); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
 	env.Out.Printf("a reviewer is looking at your commit. Change nothing in the task's folder until you hear what it found; that comes by itself. %s\n", endTurn)

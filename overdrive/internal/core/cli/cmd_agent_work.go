@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -250,7 +251,12 @@ func workReport(env *Env, sub string, args []string) int {
 		w.Findings = slices.DeleteFunc(w.Findings, func(p task.Point) bool { return p.Held })
 		return env.Out.Finish(ExitOK, w)
 	}
-	if err := chats.ChangeWork(ch.ID, change); err != nil {
+	if err := chats.ChangeWork(ch.ID, func(w *task.Work) error {
+		if strings.Contains(say, endTurn) {
+			w.Keep = 0
+		}
+		return change(w)
+	}); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
 	if from, err := chats.Load(ch.From); sub == "finished" && err == nil && from.Work {
@@ -627,13 +633,13 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 			if how, err := env.mustWait(c, ch, anyway); how != "" || err != nil {
 				return how, err
 			}
-			if ok, err := env.callWork(ch); ok || err != nil {
+			if ok, err := env.callWork(ch, 0); ok || err != nil {
 				return "The agent goes on.", err
 			}
 		}
 		return "Its chat is open in a terminal. Say there that it can go on.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 			w.Leave()
-			w.Called, w.Woken, w.Unheard = false, time.Time{}, len(w.News) > 0
+			w.Woken, w.Unheard = time.Time{}, len(w.News) > 0
 			return nil
 		})
 	case s.PID > 0 && w.Helped(time.Now()):
@@ -648,15 +654,52 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 	if how, err := env.mustWait(c, ch, anyway); how != "" || err != nil {
 		return how, err
 	}
+	// going on with it from outside ends the commands it left running
+	if s.PID > 0 && env.chats().Awaits(ch.ID) && env.sameRules(c, ch) {
+		keep := 0
+		if env.goalOpen(ch) {
+			keep = keepTurns
+		}
+		if ok, err := env.callWork(ch, keep); ok || err != nil {
+			return "The agent goes on.", err
+		}
+		// it may just have heard it
+		if sessions, err := env.claudeSessions(c, ch.Account); err != nil {
+			return "", err
+		} else if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 && s.Status == "busy" {
+			return "The agent goes on.", nil
+		}
+	}
 	return "The agent goes on.", env.goOn(ch, func() error { return env.tellWork(c, ch, s.ID, env.newsText(ch)) })
 }
 
 // callWait is how long an agent may take to hear a call. A variable for the tests.
 var callWait = 10 * time.Second
 
+// keepTurns is how often an agent with an open goal is kept from ending its turn, as /goal does after a new start.
+const keepTurns = 30
+
+// sameRules reports whether the work's session would get the same settings if it started now.
+func (env *Env) sameRules(c *agent.Config, ch task.Chat) bool {
+	r, err := env.workRules(c, ch)
+	if err != nil {
+		return false
+	}
+	now, err := claude.Settings(r)
+	if err != nil {
+		return false
+	}
+	has, err := os.ReadFile(env.chats().Settings(ch.ID))
+	return err == nil && bytes.Equal(has, now)
+}
+
 // callWork wakes an agent through what waits in its session, and is false when it did not take in its news.
-func (env *Env) callWork(ch task.Chat) (bool, error) {
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Go(time.Now()); w.Called = true; return nil }); err != nil {
+func (env *Env) callWork(ch task.Chat, keep int) (bool, error) {
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+		w.Go(time.Now())
+		w.Called, w.Keep = true, keep
+		return nil
+	}); err != nil {
 		return false, err
 	}
 	for until := time.Now().Add(callWait); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
@@ -664,7 +707,9 @@ func (env *Env) callWork(ch task.Chat) (bool, error) {
 			return err == nil, err
 		}
 	}
-	return false, nil
+	heard := false
+	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { heard, w.Called = !w.Called, false; return nil })
+	return heard, err
 }
 
 // tellWork says something to a work's agent at rest.

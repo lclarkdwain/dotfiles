@@ -505,22 +505,7 @@ func TestOpenChatIsCalled(t *testing.T) {
 	w.inTerminal(true)
 	w.says(ExitOK, "", "ask", "Which ones?")
 	w.hook("Stop", "last_assistant_message", "x")
-	heard := make(chan string, 1)
-	go func() {
-		if code, out := w.call(map[string]any{"hook_event_name": "Stop"}, "wait", w.chats.Dir(w.id)); code != 2 || !strings.Contains(out, task.NewsText) {
-			heard <- out
-			return
-		}
-		raw, _ := json.Marshal(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "abc12345-1", "prompt": wokenPrompt})
-		_, tell, err := w.chats.RecordWork(w.id, raw, "", time.Now())
-		if err != nil {
-			tell = err.Error()
-		}
-		heard <- tell
-	}()
-	for end := time.Now().Add(5 * time.Second); !w.chats.Awaits(w.id) && time.Now().Before(end); {
-		time.Sleep(10 * time.Millisecond)
-	}
+	heard := w.waits()
 	w.calls()
 	if out := w.do(ExitOK, "work", "allow", w.id); !strings.Contains(out, "The agent goes on") {
 		t.Error(out)
@@ -534,6 +519,136 @@ func TestOpenChatIsCalled(t *testing.T) {
 	k, _ := w.chats.Work(w.id)
 	if k.Asks != "" || k.Unheard || k.Called || len(k.News) > 0 || len(k.OwnWords()) != 1 {
 		t.Errorf("%+v", k)
+	}
+}
+
+// waits is Claude Code with what waits in the session: a call starts a turn, and what that is told comes back.
+func (w *workBox) waits() <-chan string {
+	w.t.Helper()
+	heard := make(chan string, 1)
+	go func() {
+		if code, out := w.call(map[string]any{"hook_event_name": "Stop"}, "wait", w.chats.Dir(w.id)); code != 2 || !strings.Contains(out, task.NewsText) {
+			heard <- out
+			return
+		}
+		raw, _ := json.Marshal(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "abc12345-1", "prompt": wokenPrompt})
+		_, tell, err := w.chats.RecordWork(w.id, raw, "", time.Now())
+		if err != nil {
+			tell = err.Error()
+		}
+		heard <- tell
+	}()
+	w.untilWaits()
+	return heard
+}
+
+func (w *workBox) untilWaits() {
+	w.t.Helper()
+	for end := time.Now().Add(5 * time.Second); !w.chats.Awaits(w.id); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			w.t.Fatal("nothing waits")
+		}
+	}
+}
+
+func TestClosedChatIsCalled(t *testing.T) {
+	w := newWorkBox(t)
+	w.hook("Stop", "last_assistant_message", "x")
+	heard := w.waits()
+	w.calls()
+	if out := w.do(ExitOK, "work", "allow", w.id); !strings.Contains(out, "The agent goes on") {
+		t.Error(out)
+	}
+	if out := <-heard; !strings.Contains(out, "lets you change files") {
+		t.Error(out)
+	}
+	if c := w.calls(); strings.Contains(c, "stop") || strings.Contains(c, "--resume") {
+		t.Error("its session was started again: ", c)
+	}
+	if out := w.hook("Stop", "last_assistant_message", "x"); out != "" {
+		t.Error("kept without a goal: ", out)
+	}
+}
+
+// A call cannot start /goal, so Overdrive keeps the agent at an open goal.
+func TestCalledAgentIsKeptAtItsGoal(t *testing.T) {
+	w := newWorkBox(t)
+	called := func() {
+		t.Helper()
+		w.says(ExitOK, "- Something new "+strconv.Itoa(len(w.view().Report.History))+" | a test", "goal", "--title", "New", "--why", "new")
+		w.hook("Stop", "last_assistant_message", "x")
+		heard := w.waits()
+		w.calls()
+		w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+		if out := <-heard; !strings.Contains(out, "accepted the") {
+			t.Error(out)
+		}
+		if c := w.calls(); strings.Contains(c, "--resume") {
+			t.Error(c)
+		}
+	}
+	kept := func(want bool) {
+		t.Helper()
+		if out := w.hook("Stop", "last_assistant_message", "x"); strings.Contains(out, "not reached yet") != want {
+			t.Errorf("kept: %v; %s", !want, out)
+		}
+	}
+	called()
+	kept(true)
+	w.says(ExitOK, "", "now", "Building")
+	kept(true)
+	w.says(ExitOK, "", "ask", "Which ones?")
+	kept(false)
+
+	called()
+	w.hook("UserPromptSubmit", "prompt", "<task-notification>\na command is done")
+	kept(true)
+	w.hook("SubagentStart", "agent_id", "h1")
+	kept(false) // its end starts a turn
+	w.hook("SubagentStop", "agent_id", "h1")
+	kept(true)
+	w.hook("UserPromptSubmit", "prompt", "Just tell me how it stands")
+	kept(false)
+
+	called()
+	for range keepTurns {
+		kept(true)
+	}
+	kept(false)
+}
+
+// Its session starts again when that brings new rules, or when it does not hear the call.
+func TestClosedChatStartsAgain(t *testing.T) {
+	w := newWorkBox(t)
+	prev := callWait
+	callWait = 0
+	t.Cleanup(func() { callWait = prev })
+	for _, rules := range []bool{true, false} {
+		w.hook("Stop", "last_assistant_message", "x")
+		if rules {
+			if err := os.WriteFile(w.chats.Settings(w.id), []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ended := make(chan bool, 1)
+		go func() { w.call(map[string]any{}, "wait", w.chats.Dir(w.id)); ended <- true }()
+		w.untilWaits()
+		w.calls()
+		if err := w.chats.ChangeWork(w.id, func(k *task.Work) error { k.News = []string{"x"}; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if out := w.do(ExitOK, "work", "go", w.id); !strings.Contains(out, "The agent goes on") {
+			t.Error(out)
+		}
+		if c := w.calls(); strings.Count(c, "--resume abc12345-1") != 1 {
+			t.Error(rules, c)
+		}
+		if k, _ := w.chats.Work(w.id); k.Called || len(k.News) != 1 {
+			t.Errorf("%+v", k)
+		}
+		os.WriteFile(filepath.Join(w.chats.Dir(w.id), "await"), nil, 0o600)
+		<-ended
+		w.hook("UserPromptSubmit", "prompt", task.NewsText)
 	}
 }
 
