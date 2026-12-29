@@ -139,7 +139,7 @@ Page {
         "in review": "A reviewer is looking at the work. It changes no files, and nothing can be merged until it is done.",
         "reviewed": "The reviewer is done, but the agent has not heard of it yet. The page of the work says what to do.",
         "merged": "Its work is in " + (task?.base ?? "") + ". It is done" + (task?.adopted ? "." : "; its folder and branch are only in the way now."),
-        "pull request": "Its pull request is open. The task stays until that is merged or closed.",
+        "pull request": task?.github?.queue ? "Its pull request is in the merge queue. GitHub merges it by itself." : "Its pull request is open. The task stays until that is merged or closed.",
         "pull request closed": "Its pull request was closed without merging.",
         "finished": Tasks.merged(task ?? {}) ? "Its work is in " + task.base + ", and nothing is left to do for it here." : task?.undo_commit ? "You put it away, and took its work out of " + task.base + " again." : "You put it away.",
         "discarded": "You discarded it. Anything it had done is on its branch."

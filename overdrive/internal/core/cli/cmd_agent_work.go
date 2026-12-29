@@ -250,6 +250,11 @@ func workReport(env *Env, sub string, args []string) int {
 		env.Out.Printf("%s\n", bot.Role)
 		return env.Out.Finish(ExitOK, nil)
 	case "show":
+		if t := env.workTaskOf(ch.ID); t != nil && *finding == 0 && !*news {
+			if c, err := env.agentConfig(); err == nil {
+				env.followPR(c, t.ID, time.Minute)
+			}
+		}
 		w, err := chats.Work(ch.ID)
 		if err != nil {
 			return env.taskFail(ExitFailed, err)
@@ -339,7 +344,7 @@ func (env *Env) placeNow(chat string, w task.Work) string {
 	case t.Step != task.Ready:
 		return "Your task is not set up yet: overdrive agent work task again."
 	}
-	return placeOf(t) + env.checkSteps(*t)
+	return env.placeOf(t) + env.checkSteps(*t)
 }
 
 // stepsWhy says why what is there to do after merging may be wrong.
@@ -410,10 +415,13 @@ func (env *Env) checkSteps(t task.Task) string {
 	return "\nOverdrive tells the owner to do this after the merge, but nobody checked it since: " + stepsWhy[why] + ". Compare it with the description on GitHub and with what was said here, then write what is right now: overdrive agent work after --task " + t.ID + " \"...\", or \"nothing\". It says:\n> " + strings.ReplaceAll(env.steps(t), "\n", "\n> ")
 }
 
-func placeOf(t *task.Task) string {
+func (env *Env) placeOf(t *task.Task) string {
 	place := "Your task's folder: " + t.Worktree + "\nIts branch: " + t.Branch + ", which goes into " + t.Base
 	if t.PR > 0 {
 		place += "\nIts pull request is " + t.PRState + ": " + t.URL
+		if g := env.tasks().GitHub(t.ID); g != nil && g.State == t.PRState && g.Standing() != "" {
+			place += "\n" + g.Standing() + " (GitHub at " + g.Read.Format("15:04") + ")"
+		}
 	}
 	return place
 }
@@ -1057,6 +1065,8 @@ func prStateOf(w task.Work, t *taskView, now time.Time) task.State {
 		return task.Stopped
 	case t.Update.any():
 		return readyToSend
+	case t.GitHub != nil && t.GitHub.Queue != nil:
+		return task.Merging
 	case t.GitHub != nil && t.GitHub.Approved():
 		return mayMerge
 	case slices.ContainsFunc(w.Findings, func(p task.Point) bool { return p.Held && p.Answer == "" }):

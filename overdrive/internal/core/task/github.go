@@ -29,7 +29,10 @@ type GitHub struct {
 	By     []Opinion `json:"by,omitempty"`     // each person's last review
 	Asked  []string  `json:"asked,omitempty"`  // whose review it waits for
 	Checks []Check   `json:"checks,omitempty"`
-	CI     string    `json:"ci,omitempty"` // failed, running, waiting, cut off, passed; "" without checks
+	CI     string    `json:"ci,omitempty"`        // failed, running, waiting, cut off, passed; "" without checks
+	Queue  *Queue    `json:"queue,omitempty"`     // it waits in the merge queue: somebody pressed merge already
+	Out    *Dropped  `json:"out,omitempty"`       // it was taken out of the queue, and is not in there again
+	Auto   bool      `json:"automatic,omitempty"` // GitHub merges it by itself as soon as it may
 
 	// Based is the description that the agent's newest one was written on top of
 	Based Proposal `json:"based"`
@@ -41,6 +44,51 @@ type GitHub struct {
 	Again []string `json:"again,omitempty"`
 	// Unasked is the commit for which the owner does not want to ask those whose approval was cleared
 	Unasked string `json:"unasked,omitempty"`
+}
+
+// Queue is its place in the merge queue.
+type Queue struct {
+	Place int  `json:"place"`
+	Stuck bool `json:"stuck,omitempty"` // GitHub cannot merge it as it is there
+}
+
+// Dropped is how it left the merge queue.
+type Dropped struct {
+	Time time.Time `json:"time"`
+	Why  string    `json:"why,omitempty"` // in GitHub's words
+}
+
+// byHand reports that somebody took it out on purpose. GitHub does not document its words, so any other counts as thrown out.
+func (d Dropped) byHand() bool { return strings.Contains(strings.ToLower(d.Why), "manual") }
+
+// Standing says for its agent what the merge waits for, "" when that is nothing special.
+func (g GitHub) Standing() string {
+	switch {
+	case g.State != "open":
+		return ""
+	case g.Queue != nil:
+		s := fmt.Sprintf("It is in GitHub's merge queue, at place %d: it was told to merge already, so do not ask the owner to do that. New commits would take it out again.", g.Queue.Place)
+		if g.Queue.Stuck {
+			s += " GitHub says it cannot be merged as it is there."
+		}
+		return s
+	case g.Auto:
+		return "It was told to merge already: GitHub does that by itself as soon as it may."
+	case g.Out != nil && g.Out.byHand():
+		return "Somebody took it out of the merge queue."
+	case g.Out != nil:
+		return "It was thrown out of the merge queue" + g.Out.because() + ". The owner has to put it in again once that is solved."
+	case g.Approved():
+		return "It is approved, and the owner can merge it on GitHub."
+	}
+	return ""
+}
+
+func (d Dropped) because() string {
+	if d.Why == "" {
+		return ""
+	}
+	return " (" + d.Why + ")"
 }
 
 type Opinion struct {
@@ -68,12 +116,12 @@ func (c Check) failed() bool { return c.State == "failed" || c.State == "timed o
 
 // Approved reports that nothing on GitHub is in the way of a merge, as far as Overdrive can see.
 func (g GitHub) Approved() bool {
-	return g.State == "open" && g.Review == "approved" && !g.Draft && !g.Clash && (g.CI == "" || g.CI == "passed")
+	return g.State == "open" && g.Queue == nil && !g.Auto && g.Review == "approved" && !g.Draft && !g.Clash && (g.CI == "" || g.CI == "passed")
 }
 
 // Pushed forgets what was found out about the commit before: it does not count for this one.
 func (g *GitHub) Pushed(head string) {
-	g.Head, g.Checks, g.CI, g.Clash = head, nil, "", false
+	g.Head, g.Checks, g.CI, g.Clash, g.Queue = head, nil, "", false, nil
 	g.Outdate()
 }
 
@@ -159,10 +207,16 @@ var mayWake = []string{"OWNER", "MEMBER", "COLLABORATOR"}
 
 const comment = `databaseId url body authorAssociation author{login __typename}`
 
-// PRQuery asks GitHub for everything at once.
-func PRQuery(owner, repo string, number int) string {
+// PRQuery asks GitHub for everything at once. queue also asks for the merge queue: a server of a company's own can be too
+// old to know it, and would answer nothing at all.
+func PRQuery(owner, repo string, number int, queue bool) string {
+	merging := ""
+	if queue {
+		merging = `autoMergeRequest{enabledAt} mergeQueueEntry{position state} ` +
+			`queueEvents:timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{createdAt reason}}} `
+	}
 	return fmt.Sprintf(`query{viewer{login} repository(owner:%q,name:%q){isPrivate pullRequest(number:%d){`+
-		`state isDraft title body headRefOid baseRefName mergeable reviewDecision `+
+		`state isDraft title body headRefOid baseRefName mergeable reviewDecision `+merging+
 		`latestOpinionatedReviews(first:50){nodes{state authorAssociation author{login __typename}}} `+
 		`timelineItems(last:50,itemTypes:[REVIEW_DISMISSED_EVENT]){nodes{... on ReviewDismissedEvent{previousReviewState review{authorAssociation author{login __typename}}}}} `+
 		`reviewRequests(first:50){nodes{requestedReviewer{... on User{login} ... on Bot{login} ... on Mannequin{login} ... on Team{name}}}} `+
@@ -220,6 +274,18 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 							Review              *said
 						}
 					}
+					AutoMergeRequest *struct{ EnabledAt time.Time }
+					MergeQueueEntry  *struct {
+						Position int
+						State    string
+					}
+					QueueEvents struct {
+						Nodes []struct {
+							Type      string `json:"__typename"`
+							CreatedAt time.Time
+							Reason    string
+						}
+					}
 					ReviewRequests struct {
 						Nodes []struct{ RequestedReviewer *struct{ Login, Name string } }
 					}
@@ -270,7 +336,12 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 		c.Other = !c.Me && !c.Bot && !a.Data.Repository.IsPrivate && !slices.Contains(mayWake, s.Association)
 		return c
 	}
-	g = GitHub{Read: now, Me: me, State: strings.ToLower(pr.State), Draft: pr.IsDraft, Head: pr.HeadRefOid, Base: pr.BaseRefName, Title: pr.Title, Text: tidy(pr.Body), Clash: pr.Mergeable == "CONFLICTING"}
+	g = GitHub{Read: now, Me: me, State: strings.ToLower(pr.State), Draft: pr.IsDraft, Head: pr.HeadRefOid, Base: pr.BaseRefName, Title: pr.Title, Text: tidy(pr.Body), Clash: pr.Mergeable == "CONFLICTING", Auto: pr.AutoMergeRequest != nil}
+	if q := pr.MergeQueueEntry; q != nil {
+		g.Queue = &Queue{q.Position, q.State == "UNMERGEABLE"}
+	} else if e := pr.QueueEvents.Nodes; len(e) > 0 && e[len(e)-1].Type == "RemovedFromMergeQueueEvent" {
+		g.Out = &Dropped{e[len(e)-1].CreatedAt, visible(e[len(e)-1].Reason)}
+	}
 	word := func(s string) string { return strings.ReplaceAll(strings.ToLower(s), "_", " ") }
 	for _, r := range pr.LatestOpinionatedReviews.Nodes {
 		if c := one(r); !c.Me && (r.State == "APPROVED" || r.State == "CHANGES_REQUESTED") {
@@ -534,6 +605,19 @@ func (w *Work) TakeGitHub(url string, g GitHub, talk Discussion, known bool, now
 	}
 	about("pushed", !known, Finding{Text: "The branch on GitHub has commits that are not here. Fetch it, look at what they are, and merge them into your branch. Do not rebase."}, url, "They are here now")
 	about("clash", g.Clash, Finding{Text: "Your branch and the branch it goes into changed the same lines. Fetch the newest one, merge it into your branch and solve it there. Do not rebase."}, url, "It fits again")
+	// it stays the last event after new commits, so it is told once for each time
+	thrown := ""
+	if g.Out != nil && !g.Out.byHand() {
+		thrown = "queue:" + g.Out.Time.Format(time.RFC3339)
+	}
+	for i := range w.Findings {
+		if p := &w.Findings[i]; p.GitHub != nil && strings.HasPrefix(p.GitHub.Key, "queue:") && p.GitHub.Key != thrown {
+			end(p, "It is in the merge queue again, or was told to stay out")
+		}
+	}
+	if thrown != "" && find(thrown) == nil {
+		put("GitHub", Finding{Must: true, Text: "Your pull request was thrown out of the merge queue" + g.Out.because() + ". Find out why: the queue tests it together with the newest main branch, in runs of its own (gh run list --event merge_group). Solve it when your change is the cause, and tell the owner when it can go into the queue again: only they put it there."}, Remote{Key: thrown, URL: url}, false)
+	}
 	settled := !slices.ContainsFunc(g.Checks, func(c Check) bool { return c.State == "running" })
 	for _, c := range g.Checks {
 		if c.failed() && (settled || now.Sub(c.Ended) > slowCI) {

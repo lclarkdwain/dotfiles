@@ -21,6 +21,7 @@ type hub struct {
 	cleared                                     []string // reviews that were dismissed
 	checks                                      []string
 	private                                     bool
+	queue                                       string // the merge queue's part of the answer
 }
 
 func said(id int, who, text string) string {
@@ -46,8 +47,8 @@ func check(name, status, conclusion string, ended time.Time) string {
 func (h *hub) save() {
 	h.w.t.Helper()
 	list := func(s []string) string { return `{"nodes":[` + strings.Join(s, ",") + `]}` }
-	s := fmt.Sprintf(`{"data":{"viewer":{"login":"me"},"repository":{"isPrivate":%v,"pullRequest":{"state":%q,"isDraft":false,"title":%q,"body":%q,"headRefOid":%q,"baseRefName":"main","mergeable":%q,"reviewDecision":%q,"latestOpinionatedReviews":%s,"timelineItems":%s,"reviewRequests":%s,"reviewThreads":%s,"reviews":%s,"comments":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":%s}}}]}}}}}`,
-		h.private, h.state, h.title, h.body, h.head, h.mergeable, h.review, list(h.opinions), list(h.cleared), list(h.asked), list(h.threads), list(h.reviews), list(h.comments), list(h.checks))
+	s := fmt.Sprintf(`{"data":{"viewer":{"login":"me"},"repository":{"isPrivate":%v,"pullRequest":{%s"state":%q,"isDraft":false,"title":%q,"body":%q,"headRefOid":%q,"baseRefName":"main","mergeable":%q,"reviewDecision":%q,"latestOpinionatedReviews":%s,"timelineItems":%s,"reviewRequests":%s,"reviewThreads":%s,"reviews":%s,"comments":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":%s}}}]}}}}}`,
+		h.private, h.queue, h.state, h.title, h.body, h.head, h.mergeable, h.review, list(h.opinions), list(h.cleared), list(h.asked), list(h.threads), list(h.reviews), list(h.comments), list(h.checks))
 	if !json.Valid([]byte(s)) {
 		h.w.t.Fatal(s)
 	}
@@ -815,4 +816,94 @@ func TestReviewerPromptHasALimit(t *testing.T) {
 	if len(p) > 110_000 || strings.Contains(p, "number 10 ") || !strings.Contains(p, "number 11 ") || strings.Contains(p, "end 11\n") || !strings.Contains(p, "end 40\n") || strings.Index(p, "number 39 ") > strings.Index(p, "number 40 ") {
 		t.Error(len(p))
 	}
+}
+
+func thrownOut(at, why string) string {
+	return `"mergeQueueEntry":null,"queueEvents":{"nodes":[{"__typename":"RemovedFromMergeQueueEvent","createdAt":"` + at + `","reason":"` + why + `"}]},`
+}
+
+func TestMergeQueue(t *testing.T) {
+	h := newHub(t)
+	w := h.w
+	show := func(want string) {
+		t.Helper()
+		h.look()
+		if out := w.says(ExitOK, "", "show"); !strings.Contains(out, want) {
+			t.Errorf("no %q: %s", want, out)
+		}
+	}
+	h.review = "APPROVED"
+	show("the owner can merge it on GitHub")
+	w.is("approved", true)
+	w.calls()
+
+	// it was told to merge: nobody has to do anything
+	const queued = `"mergeQueueEntry":{"position":3,"state":"AWAITING_CHECKS"},"queueEvents":{"nodes":[{"__typename":"AddedToMergeQueueEvent"}]},`
+	h.queue = `"autoMergeRequest":{"enabledAt":"2026-12-30T10:00:00Z"},`
+	show("as soon as it may")
+	w.is("pull request", false)
+	h.queue = queued
+	show("merge queue, at place 3")
+	w.is("in merge queue", false)
+	if c := w.calls(); strings.Contains(c, "--resume") || !strings.Contains(c, "mergeQueueEntry") {
+		t.Error("woken for nothing, or not asked: ", c)
+	}
+
+	// thrown out: somebody has to act, once
+	h.queue = thrownOut("2026-12-30T11:00:00Z", "failed status checks")
+	h.look()
+	if c := w.calls(); !strings.Contains(c, "--resume") {
+		t.Error("not woken: ", c)
+	}
+	if out := h.told(); !strings.Contains(out, "thrown out of the merge queue (failed status checks)") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "", "answer", "1", "disagreed", "--why", "The runner broke")
+	h.rest()
+	w.calls()
+	show("thrown out of the merge queue (failed status checks)")
+	w.is("approved", true)
+	w.commit(h.at, "more", "good")
+	h.head = w.git("-C", h.at, "rev-parse", "HEAD") // new commits do not make it news again
+	h.look()
+	if c := w.calls(); strings.Contains(c, "--resume") {
+		t.Error("told twice: ", c)
+	}
+
+	// again, and then the owner takes it out: that is no news
+	h.queue = queued
+	h.look()
+	h.queue = thrownOut("2026-12-30T12:00:00Z", "")
+	h.look()
+	if out := h.told(); !strings.Contains(out, "Finding 2, by GitHub") {
+		t.Error("the second time is not told: ", out)
+	}
+	h.rest()
+	h.queue = queued
+	h.look()
+	if k, _ := w.chats.Work(w.id); k.Open() != 0 {
+		t.Error("in the queue again, and still open")
+	}
+	w.calls()
+	h.queue = thrownOut("2026-12-30T13:00:00Z", "manual")
+	show("Somebody took it out")
+	if c := w.calls(); strings.Contains(c, "--resume") {
+		t.Error("woken by what the owner did: ", c)
+	}
+
+	// a merge takes it out of the queue as well
+	h.state, h.queue = "MERGED", thrownOut("2026-12-30T14:00:00Z", "merge")
+	h.look()
+	if k, _ := w.chats.Work(w.id); len(k.Findings) != 2 {
+		t.Errorf("thrown out by its merge: %+v", k.Findings)
+	}
+}
+
+// An older server of a company's own would refuse the whole question.
+func TestMergeQueueOnlyWhereItIsKnown(t *testing.T) {
+	h := newHub(t)
+	os.WriteFile(filepath.Join(h.w.bin, "noqueue"), nil, 0o644)
+	h.review = "APPROVED"
+	h.look()
+	h.w.is("approved", true)
 }

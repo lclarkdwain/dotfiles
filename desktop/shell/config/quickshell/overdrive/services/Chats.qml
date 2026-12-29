@@ -45,7 +45,7 @@ Singleton {
         return ({
             "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
             "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": allDone(c) ? "ALL DONE" : "MERGED", "next is open": c.left?.merged ? "MERGED, NOT ALL DONE" : "NEXT TASK IS READY", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
-            "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "others wrote": "OTHERS WROTE", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT",
+            "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "others wrote": "OTHERS WROTE", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT", "in merge queue": "IN THE MERGE QUEUE",
             "agent suggested": "SUGGESTS ANOTHER AGENT", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK"
         })[c.state] ?? (c.state ?? "").toUpperCase();
     }
@@ -93,12 +93,15 @@ Singleton {
         case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
         case "pull request": {
             const checks = ({ "passed": "Checks passed", "running": "Checks are running", "waiting": "A check waits for somebody", "cut off": "A check was cut off, not failed. Run it again there", "failed": "A check failed" })[hub?.ci];
+            if (hub?.automatic)
+                return "GitHub merges " + pr + " by itself as soon as it may" + (checks ? ". " + checks : "");
             return (hub?.asked?.length ? hub.asked.join(" and ") + (hub.asked.length === 1 ? " has" : " have") + " to review " + pr : pr + " waits for others") + (checks ? ". " + checks : "");
         }
         case "ready to send": return "Work and replies for " + pr + " are ready. Send them?";
         case "feedback": case "news from github": return many((r.findings ?? []).filter(f => !f.answer && !f.held).length, "new finding") + " on " + pr;
         case "others wrote": return many((r.findings ?? []).filter(f => !f.answer && f.held).length, "comment") + " by others on " + pr + ". Should the agent look?";
-        case "approved": return pr + " is approved. Merge it on GitHub";
+        case "approved": return pr + " is approved. " + (hub?.out ? "It left the merge queue. Put it in again on GitHub" : "Merge it on GitHub");
+        case "in merge queue": return hub?.queue?.stuck ? pr + " cannot be merged as it is in the queue. Look on GitHub" : pr + " is at place " + (hub?.queue?.place ?? "?") + " of the merge queue. GitHub merges it";
         case "pull request closed": return pr + " was closed without merging";
         case "tell it to go on": return "It has not heard the latest yet. Write \"go on\" in its chat";
         case "interrupted": return "It was cut off. Tell it to go on";

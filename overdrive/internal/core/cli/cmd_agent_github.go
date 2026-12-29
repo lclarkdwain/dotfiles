@@ -16,6 +16,9 @@ import (
 	"overdrive/internal/core/task"
 )
 
+// notKnown is how a server says that a question has something it does not know, and answers nothing of it.
+var notKnown = regexp.MustCompile(`doesn't exist on type|has an invalid value`)
+
 var prURL = regexp.MustCompile(`^https://([^/]+)/([\w.-]+)/([\w.-]+)/pull/([0-9]+)`)
 
 // prAPI calls GitHub's API for a task's pull request. path is under repos/OWNER/REPO/, or graphql.
@@ -36,7 +39,13 @@ func (env *Env) readPR(t *task.Task) (g task.GitHub, talk task.Discussion, err e
 		return g, talk, fmt.Errorf("not the address of a pull request: %s", t.URL)
 	}
 	number, _ := strconv.Atoi(m[4])
-	out, err := env.prAPI(t, "POST", "graphql", "-f", "query="+task.PRQuery(m[2], m[3], number))
+	ask := func(queue bool) (string, error) {
+		return env.prAPI(t, "POST", "graphql", "-f", "query="+task.PRQuery(m[2], m[3], number, queue))
+	}
+	out, err := ask(true)
+	if err != nil && notKnown.MatchString(err.Error()) {
+		out, err = ask(false)
+	}
 	if err != nil {
 		return g, talk, err
 	}

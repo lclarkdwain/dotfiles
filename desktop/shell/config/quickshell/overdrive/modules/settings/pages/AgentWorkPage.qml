@@ -44,7 +44,7 @@ Page {
     function rank(f) {
         return !f.answer ? 0 : f.answer === "owner" ? 1 : 2;
     }
-    readonly property bool canReview: task !== null && detail?.pending === true && loose.length === 0 && ["done", "stopped", "tell it to go on", "your turn", "interrupted", "pull request", "ready to send", "approved", "others wrote"].includes(state_)
+    readonly property bool canReview: task !== null && detail?.pending === true && loose.length === 0 && ["done", "stopped", "tell it to go on", "your turn", "interrupted", "pull request", "ready to send", "approved", "in merge queue", "others wrote"].includes(state_)
     // who stands for a point of the goal
     function vouch(i) {
         const now = i.vouch ?? (i.done ? "agent" : "open");
@@ -176,11 +176,11 @@ Page {
                 : Chats.allDone(chat) ? { head: "ALL DONE", text: Chats.count(chat) + ".", calm: true }
                 : { head: "MERGED. NOTHING ELSE IS NOTED", text: "Say in its chat what is next, or leave it.", calm: true };
         case "pull request":
-            return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: hub?.asked?.length ? "It waits for a review by " + hub.asked.join(" and ") + "." : hub?.ci === "running" ? "Its checks are running." : hub?.ci === "cut off" ? "A check was cut off, which says nothing about the code. You can run it again on GitHub." : "It waits for others.", calm: true };
+            return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: hub?.automatic ? "It was told to merge already. GitHub does that by itself as soon as it may." : hub?.asked?.length ? "It waits for a review by " + hub.asked.join(" and ") + "." : hub?.ci === "running" ? "Its checks are running." : hub?.ci === "cut off" ? "A check was cut off, which says nothing about the code. You can run it again on GitHub." : "It waits for others.", calm: true };
         case "ready to send":
             if (update?.cleared?.length && unsent[0] === "a request for a review")
                 return { head: "THE APPROVAL DOES NOT COUNT ANY MORE", text: "GitHub cleared the approval by " + update.cleared.join(" and ") + (hub?.asked?.length ? "." : ", and nobody is asked for a review.") + " You can ask again." };
-            return { head: "READY TO SEND", text: (report.finished ? report.finished + "\n" : "") + "Not on GitHub yet: " + unsent.join(", ") + "." };
+            return { head: "READY TO SEND", text: (report.finished ? report.finished + "\n" : "") + "Not on GitHub yet: " + unsent.join(", ") + "." + (hub?.queue ? " It is in the merge queue now, and new commits take it out again." : "") };
         case "feedback":
             return { head: "NEWS FROM GITHUB", text: many(findings.filter(f => !f.answer && !f.held).length, "finding").toLowerCase() + (chat?.open ? ". Tell the agent in its chat to go on." : ". The agent has not started on it.") };
         case "others wrote":
@@ -188,7 +188,10 @@ Page {
         case "news from github":
             return { head: "NEWS FROM GITHUB", text: "The agent is about to read it.", calm: true };
         case "approved":
-            return { head: "APPROVED", text: "Nothing is in the way as far as Overdrive can see. You can merge it on GitHub." };
+            return { head: "APPROVED", text: hub?.out ? "It left the merge queue. As far as Overdrive can see nothing is in the way, so you can put it in again on GitHub." : "Nothing is in the way as far as Overdrive can see. You can merge it on GitHub." };
+        case "in merge queue":
+            return hub?.queue?.stuck ? { head: "STUCK IN THE MERGE QUEUE", text: "GitHub says that it cannot be merged as it is. Look at it there." }
+                : { head: "IN THE MERGE QUEUE", text: "It is at place " + (hub?.queue?.place ?? "?") + ". GitHub merges it by itself, and Overdrive tells the agent if it is thrown out.", calm: true };
         case "pull request closed":
             return { head: "PULL REQUEST CLOSED", text: "It was closed without merging." };
         case "not started":
@@ -268,7 +271,7 @@ Page {
                     Button { visible: root.state_ === "ready to send"; text: "LOOK AND SEND"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "send"; } }
                     Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }
                     Button { visible: ["waits its turn", "waits for the plan"].includes(root.state_); text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
-                    Button { visible: ["pull request", "approved", "others wrote"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Agents.web(root.task.account, root.task.url) }
+                    Button { visible: ["pull request", "approved", "in merge queue", "others wrote"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Agents.web(root.task.account, root.task.url) }
                     Button { visible: root.state_ === "next is open" && root.told && !root.chat?.open; text: "OPEN CHAT"; primary: true; onClicked: Chats.resume(root.ident) }
                     Go { visible: root.state_ === "next is open" && root.cleanUp !== ""; anchors.verticalCenter: parent.verticalCenter; text: root.cleanUp; onClicked: root.askClean() }
                     Button { visible: root.state_ === "next is open" && root.canStart && !root.told; text: "START NEXT"; primary: true; onClicked: root.tellIt("Telling the agent", ["begin", root.ident, ...(root.nextLine ? [String(root.nextLine.id)] : [])]) }
@@ -655,6 +658,7 @@ Page {
                 }
                 Fact { visible: root.hub?.clash === true; name: "MERGE"; text: "Clashes with " + (root.task?.base ?? ""); warns: true }
                 Fact { visible: root.hub?.draft === true; name: "STATE"; text: "Draft" }
+                Fact { visible: !!(root.hub?.queue || root.hub?.out || root.hub?.automatic); name: "QUEUE"; text: root.hub?.queue ? root.hub.queue.stuck ? "In it, but GitHub cannot merge it so" : "At place " + root.hub.queue.place : root.hub?.automatic ? "Merges by itself when it may" : "Taken out" + (root.hub?.out?.why ? ": " + Redact.mask(root.hub.out.why) : ""); warns: !!(root.hub?.out || root.hub?.queue?.stuck) }
                 Fact { visible: root.unsent.length > 0; name: "ONLY HERE"; text: root.unsent.join(", "); warns: true }
                 Txt { visible: (root.report.skipped ?? 0) > 0; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.report.skipped === 1 ? "One earlier comment counts as answered, as you wrote after it" : root.report.skipped + " earlier comments count as answered, as you wrote after them" }
                 Txt { role: "caption"; text: root.hub ? "LAST LOOK: " + Agents.ago(root.hub.read) : "" }
