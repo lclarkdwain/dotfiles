@@ -24,13 +24,17 @@ const endTurn = "OVERDRIVE: you may end your turn now"
 // ifOpen goes where the agent is promised news; see wake.
 const ifOpen = "If this chat is open in a terminal then, you hear of it only with the owner's next message: ask them to write \"go on\" here."
 
-// newsText wakes a work's agent. With an agreed goal that is not reached, Claude Code's /goal then keeps it at it.
+// untilTold is all that Claude Code's /goal gets. Its checker takes every word for a part of the condition: with a line
+// about the news in it, it waited for more news, also when all was done.
+const untilTold = task.Until + " since this message says \"" + endTurn + "\". Nothing else counts, also not that somebody still has to answer. Give up after 30 turns."
+
+// newsText wakes a work's agent. With an agreed goal that is not reached, Claude Code's /goal then keeps it at it; the
+// news comes with it, from the hook.
 func (env *Env) newsText(ch task.Chat) string {
-	const show = ". If you do not see it, run: overdrive agent work show"
 	if w, err := env.chats().Work(ch.ID); err == nil && len(w.Goal) > 0 && w.Finished == "" && len(w.Left(env.headOf(env.workTaskOf(ch.ID)), env.planned(w))) > 0 {
-		return "/goal The newest output of an overdrive agent work command since this message says \"" + endTurn + "\". Give up after 30 turns. " + task.NewsText + ", which comes with this message" + show
+		return untilTold
 	}
-	return task.NewsText + ", which comes with this message" + show
+	return task.NewsText + ", which comes with this message. If you do not see it, run: overdrive agent work show"
 }
 
 // headOf is the newest commit of a task, "" without one or once it is merged.

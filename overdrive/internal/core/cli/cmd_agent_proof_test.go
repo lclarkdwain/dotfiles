@@ -40,10 +40,16 @@ func proofBox(t *testing.T) (w *workBox, at string) {
 	w.hook("Stop", "last_assistant_message", "x")
 	w.calls()
 	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
-	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1 -- /goal The newest output") || !strings.Contains(c, "Overdrive has news for you") {
+	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1 -- /goal The newest output") || strings.Contains(c, "news") {
 		t.Error(c)
 	}
-	if out := w.hook("UserPromptSubmit", "prompt", "/goal x"); !strings.Contains(out, "| run: grep -q good coupons") || !strings.Contains(out, "| you") {
+	if out := w.hook("UserPromptSubmit", "prompt", "/goal x"); !strings.Contains(out, "Overdrive has news for you") || !strings.Contains(out, "| run: grep -q good coupons") || !strings.Contains(out, "| you") {
+		t.Error(out)
+	}
+	if out := w.hook("UserPromptSubmit", "prompt", "/goal all tests pass"); strings.Contains(out, "news") {
+		t.Error("the owner's own goal: " + out)
+	}
+	if out := w.hook("UserPromptSubmit", "prompt", untilTold); !strings.Contains(out, "news for you") || !strings.Contains(out, "overdrive agent work show") {
 		t.Error(out)
 	}
 	w.says(ExitRefused, "", "check")

@@ -1,6 +1,7 @@
 package task
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -577,6 +578,9 @@ func (w Work) Text() string {
 // NewsText begins the message that wakes an agent, so it is not taken for the owner's.
 const NewsText = "Overdrive has news for you"
 
+// Until begins the message that wakes an agent with a goal.
+const Until = "/goal The newest output of an overdrive agent work command"
+
 // WorkHook is one event of the agent's session.
 type WorkHook struct {
 	Event   string `json:"hook_event_name"`
@@ -623,7 +627,10 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 				w.Said = append(w.Said, string([]rune(said)[:min(2000, len([]rune(said)))]))
 				w.Said = w.Said[max(0, len(w.Said)-20):]
 			}
-			news()
+			if news(); tell != "" && strings.HasPrefix(h.Prompt, "/goal ") || strings.HasPrefix(h.Prompt, Until) {
+				// the command itself says nothing of it
+				tell = NewsText + ":\n\n" + cmp.Or(tell, "Go on where you were. What is agreed: overdrive agent work show")
+			}
 		case "Stop":
 			// before the end of the turn is written: whoever adds news later sees that it has ended
 			if news(); tell != "" {
