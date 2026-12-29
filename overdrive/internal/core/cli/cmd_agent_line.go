@@ -253,14 +253,7 @@ func workStart(env *Env, args []string) int {
 	if c == nil {
 		return code
 	}
-	// checked first, as it runs on the account of the project now
-	_, place, err := env.repoAt(ch.Repo)
-	if err == nil {
-		if a := c.Resolve(place, env.Roots.Home); a.Account != ch.Account {
-			err = fmt.Errorf("this project belongs to another account than this chat now: %s", a.Why)
-		}
-	}
-	if err != nil {
+	if err := env.canSeparate(c, ch); err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
 	if env.Global.DryRun {
@@ -268,7 +261,7 @@ func workStart(env *Env, args []string) int {
 	}
 	var want task.Want
 	title := ""
-	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
+	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
 		if want, err = w.TakeWant(shown); err == nil {
 			title = w.Title
 			w.News = append(w.News, "The owner started a separate agent for \""+want.Title+"\". Leave that to it.")
@@ -283,6 +276,22 @@ func workStart(env *Env, args []string) int {
 	if err := env.chats().Begin(&next, want.Title, first, time.Now()); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
+	return env.startApart(c, next)
+}
+
+// canSeparate checks first what a separate agent needs, as it runs on the account that the project has now.
+func (env *Env) canSeparate(c *agent.Config, ch task.Chat) error {
+	_, place, err := env.repoAt(ch.Repo)
+	if err != nil {
+		return err
+	}
+	if a := c.Resolve(place, env.Roots.Home); a.Account != ch.Account {
+		return fmt.Errorf("this project belongs to another account than this chat now: %s", a.Why)
+	}
+	return nil
+}
+
+func (env *Env) startApart(c *agent.Config, next task.Chat) int {
 	how, err := env.wake(c, next, false)
 	if err != nil {
 		return env.taskFail(ExitFailed, fmt.Errorf("it could not be started; open its chat to try again: %w", err))

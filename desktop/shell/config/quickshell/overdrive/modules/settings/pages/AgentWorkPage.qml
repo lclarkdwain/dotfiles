@@ -25,8 +25,10 @@ Page {
     // what is left once no task is unfinished, as cmd_agent_later.go counts it
     readonly property var rest: chat?.left ?? ({ merged: 0, lines: [], goal: [], noted: false })
     readonly property var lines: rest.lines ?? []
+    // the line that is asked about
+    readonly property var apart: form.startsWith("apart:") ? lines.find(l => l.state === "open" && String(l.id) === form.slice(6)) ?? null : null
     readonly property var nextLine: lines.find(l => l.state === "open") ?? null
-    readonly property bool canStart: nextLine !== null || rest.goal.some(g => !g.you)
+    readonly property bool canStart: nextLine !== null || rest.goal.some(g => !g.you && !g.apart)
     readonly property bool told: !!report.begun
     // what the owner still has to do for tasks that are merged; cleaning up says that it is done
     readonly property var steps: over.filter(t => !Tasks.nothing(t.after_merging ?? ""))
@@ -93,6 +95,7 @@ Page {
             form = "";
     }
     onWishChanged: if (wish === null) form = ""
+    onApartChanged: if (apart === null && form.startsWith("apart:")) form = ""
 
     readonly property string moment: (task?.id ?? "") + (task?.state ?? "") + (task?.since ?? "")
     onMomentChanged: if (task) Tasks.inspect(task.id)
@@ -174,6 +177,7 @@ Page {
         case "merged":
             return steps.length ? { head: "MERGED. SOMETHING IS LEFT FOR YOU", text: stepsText() + "\nClean up when you have done that." }
                 : Chats.allDone(chat) ? { head: "ALL DONE", text: Chats.count(chat) + ".", calm: true }
+                : lines.length ? { head: "MERGED. ANOTHER AGENT BUILDS THE REST", text: Chats.count(chat) + ". Its page is under STILL TO DO.", calm: true }
                 : { head: "MERGED. NOTHING ELSE IS NOTED", text: "Say in its chat what is next, or leave it.", calm: true };
         case "pull request":
             return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: hub?.automatic ? "It was told to merge already. GitHub does that by itself as soon as it may." : hub?.asked?.length ? "It waits for a review by " + hub.asked.join(" and ") + "." : hub?.ci === "running" ? "Its checks are running." : hub?.ci === "cut off" ? "A check was cut off, which says nothing about the code. You can run it again on GitHub." : "It waits for others.", calm: true };
@@ -369,6 +373,29 @@ Page {
         }
     }
 
+    // ---- another agent, for a line of the list
+    SettingsSection {
+        visible: root.apart !== null
+        sign: Theme.head
+        title: "GIVE THIS TO A SEPARATE AGENT?"
+        Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; font.bold: true; text: Redact.mask(root.apart?.text ?? "") }
+        Repeater {
+            model: root.apart === null ? [] : [
+                "It works at the same time as this agent, with a chat, a task and a pull request of its own",
+                "It gets the words of this line and what was decided in this work so far, and asks you when that is not enough",
+                "It starts from the main branch. What this work has not merged yet is not in there" + (root.unmerged.length ? ", so wait if this line builds on it" : ""),
+                "Two agents use up your plan faster"
+            ]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+        }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: "START IT"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Starting it", ["begin", root.ident, String(root.apart.id), "--separate"]) }
+            Button { text: "GO BACK"; onClicked: root.form = "" }
+        }
+    }
+
     // ---- another agent, when it suggests one
     Repeater {
         model: root.form === "" ? root.report.wants ?? [] : []
@@ -452,9 +479,9 @@ Page {
                         height: lineText.height
                         Column {
                             id: lineText
-                            width: parent.width - lineEnd.width - Tokens.s5
+                            width: parent.width
                             spacing: Tokens.s1
-                            Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(line.modelData.text) }
+                            Txt { width: parent.width - lineEnd.width - Tokens.s5; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(line.modelData.text) }
                             Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(line.modelData.why ?? "") }
                             Txt { visible: !!line.modelData.goal?.length; role: "caption"; text: "FOR THE GOAL: " + (line.modelData.goal ?? []).map(n => root.goal.findIndex(i => i.id === n) + 1).filter(n => n > 0).map(n => "POINT " + n).join(", ") }
                         }
@@ -462,7 +489,9 @@ Page {
                             id: lineEnd
                             anchors.right: parent.right
                             spacing: Tokens.s4
-                            Txt { visible: line.modelData.state === "started"; anchors.verticalCenter: parent.verticalCenter; role: "caption"; color: Theme.accent; text: "STARTED" }
+                            Txt { visible: line.modelData.state === "started" && !line.modelData.work; anchors.verticalCenter: parent.verticalCenter; role: "caption"; color: Theme.accent; text: "STARTED" }
+                            Go { visible: line.modelData.state === "started" && !!line.modelData.work; text: "ANOTHER AGENT BUILDS IT"; onClicked: Agents.page = "chat:" + line.modelData.work }
+                            Go { visible: line.modelData.state === "open" && root.busy === "" && root.report.begun?.line !== line.modelData.id && !root.chat?.away; text: "SEPARATE AGENT…"; onClicked: { root.contentY = -root.topMargin; root.form = "apart:" + line.modelData.id; } }
                             Go { visible: root.busy === ""; text: "REMOVE"; onClicked: root.tellIt("Removing it", ["remove", root.ident, String(line.modelData.id)]) }
                         }
                     }

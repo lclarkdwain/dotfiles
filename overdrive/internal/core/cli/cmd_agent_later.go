@@ -7,7 +7,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"overdrive/internal/core/agent"
 	"overdrive/internal/core/task"
 )
 
@@ -29,6 +31,8 @@ type leftView struct {
 type leftPoint struct {
 	ID  int  `json:"id"`
 	You bool `json:"you,omitempty"` // it waits for the owner's look only
+	// a separate agent builds what it is about
+	Apart bool `json:"apart,omitempty"`
 }
 
 // later is the list, with how each line stands.
@@ -36,6 +40,10 @@ func (env *Env) later(w task.Work) []task.Planned {
 	all := slices.Clone(w.Later)
 	for i := range all {
 		all[i].State = task.PlanOpen
+		if all[i].Work != "" {
+			all[i].State = env.apartState(all[i].Work)
+			continue
+		}
 		if all[i].Task == "" {
 			continue
 		}
@@ -48,6 +56,40 @@ func (env *Env) later(w task.Work) []task.Planned {
 	return all
 }
 
+// apartState is how a line stands that a separate agent builds. One that was put away without a merge does not any more.
+func (env *Env) apartState(id string) string {
+	ch, err := env.chats().Load(id)
+	if err != nil {
+		return task.PlanOpen
+	}
+	w, err := env.chats().Work(id)
+	if err != nil {
+		return task.PlanStarted
+	}
+	left := env.leftOf(ch, w)
+	unfinished := slices.ContainsFunc(env.openTasks(ch), func(t task.Task) bool { return !t.Merged() })
+	switch {
+	case ch.Away && left.Merged == 0:
+		return task.PlanOpen
+	case ch.Away || left.Merged > 0 && !unfinished && !left.more() && len(left.Lines) == 0:
+		return task.PlanDone
+	}
+	return task.PlanStarted
+}
+
+// apart are the points of the goal that separate agents work on.
+func apart(lines []task.Planned) map[int]bool {
+	points := map[int]bool{}
+	for _, p := range lines {
+		if p.Work != "" && p.State == task.PlanStarted {
+			for _, n := range p.Goal {
+				points[n] = true
+			}
+		}
+	}
+	return points
+}
+
 func (env *Env) laterLeft(w task.Work) []task.Planned {
 	return slices.DeleteFunc(env.later(w), func(p task.Planned) bool { return p.State == task.PlanDone })
 }
@@ -56,10 +98,11 @@ func openLines(lines []task.Planned) []task.Planned {
 	return slices.DeleteFunc(slices.Clone(lines), func(p task.Planned) bool { return p.State != task.PlanOpen })
 }
 
-// planned are the points of the goal that a task covers which has not started.
+// planned are the points of the goal that a task covers which has not started, or that a separate agent works on.
 func (env *Env) planned(w task.Work) map[int]bool {
-	points := map[int]bool{}
-	for _, p := range openLines(env.later(w)) {
+	lines := env.later(w)
+	points := apart(lines)
+	for _, p := range openLines(lines) {
 		if w.Begun != nil && w.Begun.Line == p.ID {
 			continue
 		}
@@ -82,10 +125,11 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 			l.Merged++
 		}
 	}
+	others := apart(l.Lines)
 	for _, i := range w.Goal {
 		if !i.Reached() {
 			who, _ := i.Vouched("")
-			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you"})
+			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you", others[i.ID]})
 		}
 	}
 	return l
@@ -93,7 +137,7 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 
 // more says that something is left to start or to look at.
 func (l leftView) more() bool {
-	return len(openLines(l.Lines)) > 0 || l.Merged > 0 && len(l.Goal) > 0
+	return len(openLines(l.Lines)) > 0 || l.Merged > 0 && slices.ContainsFunc(l.Goal, func(g leftPoint) bool { return !g.Apart })
 }
 
 // text says what is still open, one line for each.
@@ -132,7 +176,9 @@ func (env *Env) listText(w task.Work) string {
 		if p.Yours {
 			b.WriteString("  (the owner wrote this)")
 		}
-		if p.State == task.PlanStarted {
+		if p.State == task.PlanStarted && p.Work != "" {
+			b.WriteString("  (a separate agent builds this, so leave it to that one)")
+		} else if p.State == task.PlanStarted {
 			b.WriteString("  (started)")
 		}
 	}
@@ -269,7 +315,9 @@ func (env *Env) changeList(id string, change func(w *task.Work) error) int {
 
 // workBegin starts the next task: a line of the list, else what is left of the goal. Nothing else does.
 func workBegin(env *Env, args []string) int {
-	args, code, ok := parseMixed(env.Flags("agent work begin"), args)
+	fl := env.Flags("agent work begin")
+	separate := fl.Bool("separate", false, "give the line to an agent of its own, which works at the same time")
+	args, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
 	}
@@ -279,8 +327,8 @@ func workBegin(env *Env, args []string) int {
 			args = nil
 		}
 	}
-	if len(args) < 1 || len(args) > 2 {
-		return env.agentUsage("work begin WORK [LINE]")
+	if len(args) < 1 || len(args) > 2 || *separate && n == 0 {
+		return env.agentUsage("work begin WORK [LINE] | work begin WORK LINE --separate")
 	}
 	c, ch, err := env.workOf(args[0])
 	if err != nil {
@@ -288,6 +336,9 @@ func workBegin(env *Env, args []string) int {
 	}
 	if ch.Away {
 		return env.taskFail(ExitRefused, errors.New("this work is put away; open its chat first"))
+	}
+	if *separate {
+		return env.beginApart(c, ch, n)
 	}
 	for _, t := range env.openTasks(ch) {
 		if !t.Merged() {
@@ -338,6 +389,81 @@ func workBegin(env *Env, args []string) int {
 	return env.Out.Finish(ExitOK, map[string]string{"said": how})
 }
 
+// beginApart gives a line to a separate agent.
+func (env *Env) beginApart(c *agent.Config, ch task.Chat, n int) int {
+	if err := env.canSeparate(c, ch); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	next := task.Chat{Repo: ch.Repo, Account: ch.Account, Work: true, From: ch.ID, Created: time.Now().Truncate(time.Second)}
+	change := func(w *task.Work) error {
+		open := openLines(env.later(*w))
+		i := slices.IndexFunc(open, func(p task.Planned) bool { return p.ID == n })
+		if i < 0 || w.Begun != nil && w.Begun.Line == n {
+			return fmt.Errorf("line %d is not open any more", n)
+		}
+		if env.Global.DryRun {
+			return nil
+		}
+		if err := env.chats().Begin(&next, open[i].Text, env.apartText(ch, *w, open[i]), time.Now()); err != nil {
+			return err
+		}
+		w.Apart(n, next.ID)
+		return nil
+	}
+	if env.Global.DryRun {
+		w, err := env.chats().Work(ch.ID)
+		if err = cmp.Or(err, change(&w)); err != nil {
+			return env.taskFail(ExitRefused, err)
+		}
+		return env.Out.Finish(ExitOK, nil)
+	}
+	if err := env.chats().ChangeWork(ch.ID, change); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	return env.startApart(c, next)
+}
+
+// mostHanded is how much of the decisions a separate agent gets, the newest ones.
+const mostHanded = 8000
+
+// apartText is the first message of the agent that builds a line: nobody has to explain the line again.
+func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "This is a piece of work of its own, from the to-do list of another one (%s). The owner gave it to you, so that it is built at the same time:\n\n%s", cmp.Or(w.Title, ch.ID), p.Text)
+	if p.Why != "" {
+		b.WriteString("\n" + p.Why)
+	}
+	points := ""
+	for _, i := range w.Goal {
+		if slices.Contains(p.Goal, i.ID) {
+			points += "\n- " + i.Text + " | " + i.Proof
+		}
+	}
+	if points != "" {
+		b.WriteString("\n\nIt has to reach this part of the goal there:" + points)
+	}
+	said, size := []string{}, 0
+	for _, d := range slices.Backward(w.Decisions) {
+		s := "\n- " + d.Text
+		if d.Why != "" {
+			s += " (" + d.Why + ")"
+		}
+		if size += len(s); size > mostHanded {
+			break
+		}
+		said = append(said, s)
+	}
+	if len(said) > 0 {
+		slices.Reverse(said)
+		b.WriteString("\n\nWhat was decided there so far. Not all of it is about your part:" + strings.Join(said, ""))
+	}
+	if t := env.workTaskOf(ch.ID); t != nil && !t.Merged() {
+		fmt.Fprintf(&b, "\n\nIts agent works on %q at the same time, on the branch %s, which you do not have. Look at that branch when you may need the same places, and keep your changes there small.", t.Title, t.Branch)
+	}
+	b.WriteString("\n\nYou have not read the chat there. Look at the project first, and ask the owner when something important is still not clear.")
+	return b.String()
+}
+
 // nextText is what the agent is told to do next, and the line it is, 0 for the rest of the goal. want is a line, 0 for the
 // first one.
 func (env *Env) nextText(ch task.Chat, w task.Work, want int) (int, string, error) {
@@ -355,7 +481,7 @@ func (env *Env) nextText(ch task.Chat, w task.Work, want int) (int, string, erro
 	}
 	var points []string
 	for _, g := range env.leftOf(ch, w).Goal {
-		if !g.You {
+		if !g.You && !g.Apart {
 			i := slices.IndexFunc(w.Goal, func(i task.Item) bool { return i.ID == g.ID })
 			points = append(points, w.Goal[i].Line())
 		}

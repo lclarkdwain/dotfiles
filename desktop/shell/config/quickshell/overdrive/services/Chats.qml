@@ -89,8 +89,8 @@ Singleton {
         case "waits its turn": return "Starts by itself when fewer others work";
         case "waits for its helpers": return "Goes on when its helpers are done";
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
-        case "next is open": return c.left.lines?.length ? "Next: " + c.left.lines[0].text : c.left.goal.every(g => g.you) ? "The goal waits for your look" : count(c);
-        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
+        case "next is open": return c.left.lines?.some(l => l.state === "open") ? "Next: " + c.left.lines.find(l => l.state === "open").text : c.left.goal.every(g => g.you || g.apart) ? "The goal waits for your look" : count(c);
+        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : c.left?.lines?.length ? "Merged. Another agent builds the rest" : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
         case "pull request": {
             const checks = ({ "passed": "Checks passed", "running": "Checks are running", "waiting": "A check waits for somebody", "cut off": "A check was cut off, not failed. Run it again there", "failed": "A check failed" })[hub?.ci];
             if (hub?.automatic)

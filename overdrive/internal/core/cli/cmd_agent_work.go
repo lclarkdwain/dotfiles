@@ -336,10 +336,10 @@ func workReport(env *Env, sub string, args []string) int {
 	if from, err := chats.Load(ch.From); sub == "finished" && err == nil && from.Work {
 		// for its next turn; it is not woken for this
 		if err := chats.ChangeWork(ch.From, func(w *task.Work) error {
-			w.News = append(w.News, "The separate agent you suggested says that it is finished: "+text)
+			w.News = append(w.News, "A separate agent of this work says that it is finished: "+text)
 			return nil
 		}); err != nil {
-			env.Out.Note("warning", "the agent that suggested this work does not hear of it: %v", err)
+			env.Out.Note("warning", "the agent of the work it came from does not hear of it: %v", err)
 		}
 	}
 	env.Out.Printf("%s\n", say)
@@ -520,7 +520,7 @@ func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
 				w.Title, w.Reported, w.Adopt = cmp.Or(w.Title, title), t.From, ""
 				for i := range w.Later {
 					if w.Later[i].ID == n {
-						w.Later[i].Task = t.ID
+						w.Later[i].Task, w.Later[i].Work = t.ID, ""
 					}
 				}
 				return nil

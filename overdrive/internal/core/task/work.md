@@ -53,7 +53,7 @@ Before "finished", write what would be sent. Follow the project's template if it
   EOF
 
 ## An agent of its own, for something else
-Your own subagents are for parts of this work. What comes after your task belongs on the list of what is still to do. Only when something bigger that stands on its own should be built at the same time, the owner can give it to a separate agent, which works beside you with a chat, a task and a pull request of its own. Suggest that, and do not do both:
+Your own subagents are for parts of this work. What comes after your task belongs on the list of what is still to do. Only when something bigger that stands on its own should be built at the same time, the owner can give it to a separate agent, which works beside you with a chat, a task and a pull request of its own. Suggest that, and do not do both. They can also give it a line of the list by themselves; you are told, and leave that line alone:
   overdrive agent work separate --title "A short name" <<'EOF'
   What should be different afterwards, what was decided and why, and where to look. That agent has not read this chat.
   EOF

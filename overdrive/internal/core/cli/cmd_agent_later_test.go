@@ -2,9 +2,13 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"overdrive/internal/core/task"
 )
 
 // line is how a line of the list stands, "" when it is done or not there.
@@ -323,5 +327,90 @@ func TestEachWorkCommandExplainsItself(t *testing.T) {
 	}
 	if out := w.says(ExitUsage, "", "later", "--wrong"); !strings.Contains(out, workAbout["later"]) {
 		t.Error(out)
+	}
+}
+
+func TestLineInASeparateAgent(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitOK, "- Fast | a test\n- Small | a look", "goal", "--title", "Both")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+	w.hook("UserPromptSubmit", "prompt", "/goal x")
+	w.says(ExitOK, "", "decided", "Go stays", "--why", "It is there")
+	w.says(ExitOK, "", "later", "Two", "--why", "It comes after", "--goal", "1")
+	w.says(ExitOK, "", "later", "Three")
+	w.says(ExitRefused, "", "begin", w.id, "1", "--separate") // only the owner
+	w.do(ExitUsage, "work", "begin", w.id, "--separate")
+	w.do(ExitRefused, "work", "begin", w.id, "7", "--separate")
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--dry-run")
+	if n := len(w.chatList("--all")); n != 1 {
+		t.Fatal("a dry run made one: ", n)
+	}
+	w.says(ExitOK, "x", "task", "--title", "One", "--line", "2")
+	w.calls()
+
+	// also while the first agent is at work
+	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+	c := w.calls()
+	for _, want := range []string{"--bg --name", "Two\nIt comes after", "- Fast | a test", "- Go stays (It is there)", "works on \"One\" at the same time"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("no %q: %s", want, c)
+		}
+	}
+	if strings.Contains(c, "- Small") || strings.Contains(c, "--resume") {
+		t.Error(c)
+	}
+	w.sessions(string(first))
+	child := ""
+	for _, v := range w.chatList("--all") {
+		if v.From == w.id {
+			child = v.ID
+		}
+	}
+	if s := w.line(1); s != "started" || child == "" {
+		t.Fatal(s, child)
+	}
+	w.do(ExitRefused, "work", "begin", w.id, "1", "--separate") // pressed again
+	w.says(ExitFailed, "", "later", "--change", "1", "Other")
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "goal: 1  (a separate agent builds this") {
+		t.Error(out)
+	}
+	if out := w.hook("UserPromptSubmit", "prompt", "x"); !strings.Contains(out, "gave line 1 of the list") {
+		t.Error(out)
+	}
+	// what the other one builds holds up nothing here
+	if out := w.says(ExitFailed, "", "finished", "x"); strings.Contains(out, "point 1") || !strings.Contains(out, "point 2") {
+		t.Error(out)
+	}
+
+	// put away without a merge, the line is open again
+	w.do(ExitOK, "chat", "away", child)
+	if s := w.line(1); s != "open" {
+		t.Error(s)
+	}
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+	w.sessions(string(first))
+	if s := w.line(1); s != "started" {
+		t.Error(s)
+	}
+	second := ""
+	for _, p := range w.view().Left.Lines {
+		second += p.Work
+	}
+	if second == "" || second == child {
+		t.Error(second)
+	}
+
+	// merged there, it is done here
+	k := task.Task{ID: "two", Title: "Two", Chat: second, Work: true, Repo: w.api, Created: time.Now(), Step: task.Ready, PRState: "merged"}
+	if err := task.Store(filepath.Join(w.sb, "home/.local/state/overdrive/tasks")).Save(k); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.chats.Start(second, task.Started{Task: "two"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := w.line(1); s != "" {
+		t.Error(s)
 	}
 }

@@ -15,7 +15,8 @@ type Planned struct {
 	Goal  []int  `json:"goal,omitempty"`  // the points of the goal it covers
 	Yours bool   `json:"yours,omitempty"` // the owner wrote it
 	Task  string `json:"task,omitempty"`  // the last one that was made for it
-	// not saved: it follows from Task. PlanOpen, PlanStarted or PlanDone
+	Work  string `json:"work,omitempty"`  // the separate agent that builds it, instead of Task
+	// not saved: it follows from Task or Work. PlanOpen, PlanStarted or PlanDone
 	State string `json:"state,omitempty"`
 }
 
@@ -115,6 +116,16 @@ func (w *Work) Unplan(id int, owner bool) error {
 		w.unbegin()
 	}
 	return nil
+}
+
+// Apart gives an open line to a separate agent's work.
+func (w *Work) Apart(id int, work string) {
+	for i := range w.Later {
+		if w.Later[i].ID == id {
+			w.Later[i].Task, w.Later[i].Work = "", work
+			w.News = append(w.News, fmt.Sprintf("The owner gave line %d of the list, %q, to a separate agent, which builds it at the same time. Leave that to it.", id, w.Later[i].Text))
+		}
+	}
 }
 
 // Begin tells the agent what the owner started. Said again, it takes the place of what it did not hear yet.
