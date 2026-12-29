@@ -308,7 +308,7 @@ func (env *Env) openTalk(c *agent.Config, ch task.Chat, r claude.Rules, settings
 	dir := ch.Repo
 	r.Hello = "This is Claude as usual, in " + filepath.Base(dir) + ". It can change files. MAKE IT WORK in Overdrive gives it a copy of its own to work in."
 	if dir == "" {
-		r.Hello = "Ask anything. This is Claude as usual, on the account " + ch.Account + ". To have something built in a project, say: make it work."
+		r.Hello = "Ask anything. This is Claude as usual, on the account " + ch.Account + ". It can build and change things itself; for a separate agent, ask for a handover."
 		dir = filepath.Join(env.Roots.Data, "overdrive", "chats", ch.Account)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return env.taskFail(ExitFailed, err)

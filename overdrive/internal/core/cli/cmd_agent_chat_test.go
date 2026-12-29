@@ -183,6 +183,12 @@ func TestAgentChat(t *testing.T) {
 		t.Error(wd)
 	}
 	raw, _ = os.ReadFile(filepath.Join(chats, "chat/settings.json"))
+	if s := string(raw); !strings.Contains(s, "It can build and change things itself") || strings.Contains(s, "make it work") {
+		t.Error(s)
+	}
+	if !strings.Contains(last(), "do it yourself in this chat") {
+		t.Error(last())
+	}
 	if s := string(raw); !strings.Contains(s, "agent hook chat") || !strings.Contains(s, "statusLine") || strings.Contains(s, "sandbox") || strings.Contains(s, "deny") || strings.Contains(s, "hook guard") || strings.Contains(s, "GIT_CONFIG") {
 		t.Error(s)
 	}

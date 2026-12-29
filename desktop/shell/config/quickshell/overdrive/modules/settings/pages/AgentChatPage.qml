@@ -97,8 +97,8 @@ Page {
     // ---- one without a project writes down what an agent there gets
     SettingsSection {
         visible: root.can === ""
-        title: root.follows ? "WORK STARTED" : "WANT SOMETHING BUILT?"
-        Txt { visible: root.task === ""; width: parent.width; wrapMode: Text.Wrap; text: "Say in the chat: make it work. It then writes down what you settled, and you start it here in one of your projects." }
+        title: root.follows ? "WORK STARTED" : "WANT A SEPARATE AGENT FOR IT?"
+        Txt { visible: root.task === ""; width: parent.width; wrapMode: Text.Wrap; text: "The chat builds things itself when you ask. To give it to an agent that works on its own, ask in the chat for a handover. It then writes down what you settled, and you start it here in one of your projects." }
         Area {
             id: words
             visible: root.task !== "" && !root.follows
