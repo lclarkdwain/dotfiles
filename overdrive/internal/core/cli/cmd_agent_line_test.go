@@ -315,3 +315,34 @@ func TestLostHelper(t *testing.T) {
 		t.Error(c)
 	}
 }
+
+func TestAnswerWaitsForHelpers(t *testing.T) {
+	w := newWorkBox(t)
+	w.says(ExitOK, "", "ask", "May I change the main folder?")
+	w.hook("SubagentStart", "agent_id", "h1", "agent_type", "Explore")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("question", true)
+	w.do(ExitOK, "work", "allow", w.id)
+	w.is("waits for its helpers", false)
+	if out := w.hook("UserPromptSubmit", "prompt", "<task-notification>"); !strings.Contains(out, "lets you change files") || !strings.Contains(out, "You also asked: May I") {
+		t.Error(out)
+	}
+	w.hook("Stop", "last_assistant_message", "x")
+	if v := w.view(); v.State == "question" || v.Report.Asks != "" {
+		t.Errorf("%q still asks %q", v.State, v.Report.Asks)
+	}
+}
+
+func TestLimitOutlastsHelpers(t *testing.T) {
+	w := newWorkBox(t)
+	w.hook("SubagentStart", "agent_id", "h1", "agent_type", "Explore")
+	w.hook("StopFailure", "error", "rate_limit")
+	s, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	w.sessions(strings.Replace(string(s), "busy", "idle", 1))
+	until := w.view().Report.Until
+	w.do(ExitOK, "work", "next")
+	w.is("waits for the plan", false)
+	if r := w.view().Report; until.IsZero() || !r.Until.Equal(until) {
+		t.Errorf("%v, was %v", r.Until, until)
+	}
+}

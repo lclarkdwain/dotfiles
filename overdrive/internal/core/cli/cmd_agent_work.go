@@ -517,8 +517,9 @@ func (env *Env) workAnswer(sub string, args []string, answer func(w *task.Work, 
 	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 		text, err := answer(w, *shown)
 		if err == nil && w.Asks != "" {
-			// the wake below ends the question, as any message does
+			// told to ask again, as the message that wakes it ends the question; when it has to wait, nothing else would
 			text += "\n\nYou also asked: " + w.Asks + "\nThe owner answered only the goal here. Ask again right away if you still need to know it; else go on."
+			w.Asks = ""
 		}
 		if err == nil {
 			w.News = append(w.News, text)
@@ -565,6 +566,7 @@ func workAllow(env *Env, args []string) int {
 			text = "The owner lets you change files in the project's main folder now, for this work. What you change there counts at once. If that is what you waited for, go on; else end your turn."
 			if w.Asks != "" {
 				text += "\nYou also asked: " + w.Asks + "\nIf that is not answered by this, ask it again."
+				w.Asks = ""
 			}
 		}
 		w.News = append(w.News, text)
@@ -628,7 +630,9 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 	case s.PID > 0 && w.Helped(time.Now()):
 		// the end of a helper starts a turn that brings the news; if not, the line does
 		return "The agent hears of it when its helpers are done.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
-			w.Wait(task.Helped, time.Time{}, time.Now())
+			if now := time.Now(); w.Waits != task.Limited || !w.Until.After(now) { // else the end of the limit would be forgotten
+				w.Wait(task.Helped, time.Time{}, now)
+			}
 			return nil
 		})
 	}
