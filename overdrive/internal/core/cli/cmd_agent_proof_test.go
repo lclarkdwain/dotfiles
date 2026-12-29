@@ -199,3 +199,34 @@ func TestWorkReview(t *testing.T) {
 	w.hook("UserPromptSubmit", "prompt", "Go on")
 	w.says(ExitOK, "", "review")
 }
+
+// A reviewer whose sandbox stops the tests gets what Overdrive saw of them, and the owner hears when none ran.
+func TestReviewerGetsTheTests(t *testing.T) {
+	w, at := proofBox(t)
+	runs := filepath.Join(t.TempDir(), "runs")
+	w.do(ExitOK, "project", "check", w.api, "echo x >> "+runs+"; touch left; echo 3 broken; exit 1")
+	w.commit(at, "coupons", "good")
+	w.says(ExitOK, "", "review")
+	c := w.calls()
+	for _, want := range []string{"- passed: grep -q good coupons", "- FAILED: echo x", "3 broken"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("no %q: %s", want, c)
+		}
+	}
+	w.vouch(1, "proven")
+	if n, _ := os.ReadFile(runs); string(n) != "x\n" {
+		t.Errorf("ran %q", n)
+	}
+	if out := w.git("-C", at, "status", "--porcelain"); out != "" {
+		t.Error("the check left something behind: ", out)
+	}
+
+	w.hook("Stop", "last_assistant_message", "x")
+	w.reviewer("Stop", "NOT TESTED: looks right.\n\nFINDING: none\nTESTS: not run | they need a server\nSTATUS: done")
+	if out := w.hook("UserPromptSubmit", "prompt", untilTold); !strings.Contains(out, "No tests ran on this commit: they need a server") || !strings.Contains(out, "project check") {
+		t.Error(out)
+	}
+	if out := w.do(ExitOK, "task", "show", "coupons"); !strings.Contains(out, "tests not run: they need a server") {
+		t.Error(out)
+	}
+}

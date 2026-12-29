@@ -61,7 +61,7 @@ It starts from the main branch, so it does not have what you did here. The owner
 ## A fresh look
 Before you finish something bigger than a small fix, commit it and have it reviewed:
   overdrive agent work review
-A reviewer who has not read this chat compares your commit with the goal, or with what the owner wrote. End your turn after it and change nothing in the task's folder; what it found comes to you by itself. The owner can start one too. Check each finding, as a reviewer can be wrong, and answer every one:
+Overdrive first runs the commands of the goal and the project's check, for the reviewer, so give it a timeout of 10 minutes. A reviewer who has not read this chat compares your commit with the goal, or with what the owner wrote. End your turn after it and change nothing in the task's folder; what it found comes to you by itself. The owner can start one too. Check each finding, as a reviewer can be wrong, and answer every one:
   overdrive agent work answer 3 fixed --why "What you did"
   overdrive agent work answer 4 disagreed --why "Why it is wrong, or not worth it"
   overdrive agent work answer 5 owner --why "What they have to decide"      when it asks for something else than was agreed. Then ask, or suggest a change of the goal

@@ -377,7 +377,7 @@ func (env *Env) openTalk(c *agent.Config, ch task.Chat, r claude.Rules, settings
 
 // openReader becomes a chat that can change nothing, in the task's main folder.
 func (env *Env) openReader(c *agent.Config, t *task.Task, role string, r claude.Rules, settings, session string, mark bool, argv ...string) int {
-	if err := noWayOut(t); err != nil {
+	if err := env.noWayOut(c, t); err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
 	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), role)

@@ -331,6 +331,9 @@ func (w *Work) Hand(r Review, sig Signal, now time.Time) (news bool) {
 	}
 	w.Handed = r.Started
 	fmt.Fprintf(&b, "A reviewer who does not know this chat looked at your commit %s. It says:\n%s\n", r.Commit[:min(7, len(r.Commit))], sig.Message)
+	if sig.Tests != nil && sig.Tests.State == "not run" {
+		b.WriteString("\nNo tests ran on this commit: " + sig.Tests.Text + "\nTell the owner so. When the project has a command for its tests, Overdrive can run it before each review; the owner sets it: overdrive agent project check PROJECT COMMAND\n")
+	}
 	missed := false
 	for n := range w.Goal {
 		i := &w.Goal[n]

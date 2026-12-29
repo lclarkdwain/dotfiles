@@ -114,6 +114,13 @@ type Signal struct {
 	Clean     bool      `json:"clean,omitempty"` // it said there are none
 	Unchecked []string  `json:"unchecked,omitempty"`
 	Points    []Judged  `json:"points,omitempty"`
+	Tests     *Tests    `json:"tests,omitempty"` // nil when it said nothing of them
+}
+
+// Tests is what a reviewer says of the tests of a change: passed, failed, not run or not needed.
+type Tests struct {
+	State string `json:"state"`
+	Text  string `json:"text"`
 }
 
 // Judged is what a reviewer says of an item of the goal.
@@ -304,11 +311,14 @@ func Record(dir string, hook []byte, now time.Time) error {
 		return nil
 	}
 	before, _ := s.ReviewSignal(t.ID)
-	sig := Signal{Time: now, Event: h.Event, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked, Points: before.Points}
+	sig := Signal{Time: now, Event: h.Event, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked, Points: before.Points, Tests: before.Tests}
 	if h.Event == "Stop" {
 		sig.Status, sig.Message = closing(h.Last)
 		if message, points := judged(sig.Message); len(points) > 0 {
 			sig.Message, sig.Points = message, points
+		}
+		if message, tests := tested(sig.Message); tests != nil {
+			sig.Message, sig.Tests = message, tests
 		}
 		if message, found, clean, unchecked := findings(sig.Message); clean || len(found) > 0 {
 			sig.Message, sig.Findings, sig.Clean, sig.Unchecked = message, found, clean && len(found) == 0, unchecked
@@ -358,6 +368,16 @@ func findings(message string) (rest string, found []Finding, clean bool, uncheck
 		}
 	}
 	return strings.TrimSpace(strings.Join(keep, "\n")), found, clean, unchecked
+}
+
+var testsRE = regexp.MustCompile(`(?im)^[-*>\s]*TESTS:[*\s]*(passed|failed|not run|not needed)[*\s]*\|(.*)$\n?`)
+
+// tested takes what a reviewer says of the tests out of its message.
+func tested(message string) (rest string, t *Tests) {
+	if m := testsRE.FindStringSubmatch(message); m != nil {
+		t = &Tests{strings.ToLower(m[1]), strings.TrimSpace(m[2])}
+	}
+	return strings.TrimSpace(testsRE.ReplaceAllString(message, "")), t
 }
 
 var judgedRE = regexp.MustCompile(`(?im)^[-*>\s]*GOAL ([0-9]+):[*\s]*(met|not met)[*\s]*\|(.*)$\n?`)

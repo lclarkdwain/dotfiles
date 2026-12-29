@@ -68,16 +68,26 @@ func TestTaskReview(t *testing.T) {
 		t.Error(out)
 	}
 	os.Remove(local)
+	account := filepath.Join(b.sb, "home/.claude/settings.json") // the account's own
+	os.MkdirAll(filepath.Dir(account), 0o755)
+	old, _ := os.ReadFile(account)
+	os.WriteFile(account, []byte(`{"sandbox":{"excludedCommands":["podman *"]}}`), 0o644)
+	if out := b.do(ExitRefused, "task", "review", "one", "--yes"); !strings.Contains(out, "podman *") {
+		t.Error(out)
+	}
+	if os.Remove(account); old != nil {
+		os.WriteFile(account, old, 0o644)
+	}
 
 	b.calls()
 	b.do(ExitOK, "task", "review", "one", "--yes")
 	calls := b.calls()
-	for _, want := range []string{"--name overdrive one reviewer", "--settings " + b.dir("one") + "/reviewer.json", "--permission-mode dontAsk", "--setting-sources project,local", "You are the reviewer", "What it does.", "The agent's last message:\nDid it."} {
+	for _, want := range []string{"--name overdrive one reviewer", "--settings " + b.dir("one") + "/reviewer.json", "--permission-mode dontAsk", "--setting-sources project,local", "You are the reviewer", "What it does.", "The agent's last message:\nDid it.", "Overdrive has no command for this project's tests"} {
 		if !strings.Contains(calls, want) {
 			t.Errorf("the reviewer was not started with %q: %s", want, calls)
 		}
 	}
-	if s, _ := os.ReadFile(filepath.Join(b.dir("one"), "reviewer.json")); !strings.Contains(string(s), "failIfUnavailable") || !strings.Contains(string(s), " reviewer\"") {
+	if s, _ := os.ReadFile(filepath.Join(b.dir("one"), "reviewer.json")); !strings.Contains(string(s), "failIfUnavailable") || !strings.Contains(string(s), `"allow": [`) || !strings.Contains(string(s), " reviewer\"") {
 		t.Errorf("settings: %s", s)
 	}
 	if s := b.state("one"); s != "in review" {
@@ -89,11 +99,11 @@ func TestTaskReview(t *testing.T) {
 	}
 	b.do(ExitRefused, "task", "pr", "one", "--yes")
 
-	b.reviewerSays("one", "Close.\n\nFINDING: must fix | a:1 | it fails\nFINDING: minor | b:2 | unused\nUNCHECKED: the net\nSTATUS: done")
+	b.reviewerSays("one", "Close.\n\nFINDING: must fix | a:1 | it fails\nFINDING: minor | b:2 | unused\nUNCHECKED: the net\nTESTS: failed | the shop's\nSTATUS: done")
 	if s := b.state("one"); s != "in review" { // until its agent has heard of it
 		t.Error(s)
 	}
-	if out := b.do(ExitOK, "task", "show", "one"); !strings.Contains(out, "1  must fix | a:1 | it fails") || !strings.Contains(out, "could not check: the net") || !strings.Contains(out, "Did it.") {
+	if out := b.do(ExitOK, "task", "show", "one"); !strings.Contains(out, "1  must fix | a:1 | it fails") || !strings.Contains(out, "could not check: the net") || !strings.Contains(out, "tests failed: the shop's") || !strings.Contains(out, "Did it.") {
 		t.Error(out)
 	}
 	b.do(ExitOK, "task", "chat", "one", "--reviewer")
@@ -241,6 +251,8 @@ func TestLookedAt(t *testing.T) {
 		{&reviewView{Ended: true, Findings: []task.Finding{must, minor}}, "1 thing must be fixed", false},
 		{&reviewView{Ended: true, Findings: []task.Finding{minor}}, "only minor things: 1", true},
 		{&reviewView{Ended: true, Clean: true, Unchecked: []string{"x", "y"}}, "found nothing. It could not check 2 things", true},
+		{&reviewView{Ended: true, Clean: true, Tests: &task.Tests{State: "not run"}}, "found nothing. But no tests ran", false},
+		{&reviewView{Ended: true, Clean: true, Tests: &task.Tests{State: "not needed"}}, "found nothing", true},
 		{&reviewView{Ended: true}, "gave no list", false},
 	} {
 		if got := lookedAt(c.r); !strings.Contains(got.Text, c.want) || got.Fine != c.fine {

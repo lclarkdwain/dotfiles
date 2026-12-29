@@ -58,13 +58,13 @@ func TestRecord(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	put("cd34-9", `All good.\n\nFINDING: none\n**STATUS: Done**`)
+	put("cd34-9", `All good.\n\nFINDING: none\n**TESTS:** Not run | no server\n**STATUS: Done**`)
 	put("ab12-9", `Something else\nSTATUS: done`)
-	if sig, ok := s.ReviewSignal("a-task"); !ok || sig.Status != "done" || sig.Message != "All good." || !sig.Clean {
+	if sig, ok := s.ReviewSignal("a-task"); !ok || sig.Status != "done" || sig.Message != "All good." || !sig.Clean || sig.Tests == nil || *sig.Tests != (Tests{"not run", "no server"}) {
 		t.Errorf("%+v", sig)
 	}
 	put("cd34-9", `The status: done is not a line of its own`)
-	if sig, _ := s.ReviewSignal("a-task"); sig.Status != "" || !sig.Clean {
+	if sig, _ := s.ReviewSignal("a-task"); sig.Status != "" || !sig.Clean || sig.Tests == nil {
 		t.Errorf("a later message lost its list, or was taken for the end: %+v", sig)
 	}
 	if fi, _ := os.Stat(s.Dir("a-task")); fi.Mode().Perm() != 0o700 {

@@ -618,6 +618,7 @@ Page {
                 title: "LAST REVIEW"
                 spacing: Tokens.s2
                 headerRight: Go { text: "REVIEWER'S CHAT"; onClicked: Tasks.reviewer(root.task.id) }
+                Txt { visible: ["not run", "failed"].includes(root.review?.tests?.state); width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: (root.review?.tests?.state === "failed" ? "Tests failed: " : "No tests ran: ") + Redact.mask(Tasks.plain(root.review?.tests?.text ?? "")) }
                 Txt { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 5; text: Redact.mask(root.start(root.review?.message) || (root.review?.clean ? "It found nothing to report." : "It stopped before it was done.")) }
                 Txt { visible: root.review?.stale === true; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "The code changed after it" }
                 Repeater {

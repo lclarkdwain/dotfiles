@@ -230,6 +230,13 @@ Page {
                 ?? (root.review?.clean ? "It found nothing to report." : root.review?.state === "done" && root.findings.length === 0 ? "It did not give a list. Read what it says, or ask it in its chat." : "")
         }
         Txt {
+            visible: root.state_ !== "in review" && ["not run", "failed"].includes(root.review?.tests?.state)
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: Theme.warn
+            text: (root.review?.tests?.state === "failed" ? "Tests failed: " : "No tests ran: ") + Redact.mask(Tasks.plain(root.review?.tests?.text ?? ""))
+        }
+        Txt {
             visible: text !== ""
             width: parent.width
             wrapMode: Text.Wrap

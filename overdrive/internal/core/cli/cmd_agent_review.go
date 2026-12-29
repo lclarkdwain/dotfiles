@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -26,6 +27,7 @@ type reviewView struct {
 	Findings  []task.Finding `json:"findings"`
 	Clean     bool           `json:"clean"` // it said there is nothing to report
 	Unchecked []string       `json:"unchecked"`
+	Tests     *task.Tests    `json:"tests,omitempty"`
 	Stale     bool           `json:"stale"` // the branch went on after it
 	Ended     bool           `json:"ended"` // it gave a result; a turn can end without one, as when it waits for its tests
 }
@@ -62,6 +64,9 @@ func lookedAt(r *reviewView) looked {
 	default:
 		text, fine = text+", but gave no list. Read what it says", false
 	}
+	if r.Tests != nil && r.Tests.State == "not run" {
+		text, fine = text+". But no tests ran", false
+	}
 	if n := len(r.Unchecked); n > 0 {
 		text += ". It could not check " + count(n, "thing")
 	}
@@ -71,7 +76,7 @@ func lookedAt(r *reviewView) looked {
 func (env *Env) viewReview(t task.Task, sessions []claude.Session) *reviewView {
 	sig, ok := env.tasks().ReviewSignal(t.ID)
 	r := &reviewView{State: t.ReviewNow(sig, ok, sessions), Commit: t.Review.Commit, Since: sig.Time, Message: sig.Message,
-		Findings: append([]task.Finding{}, sig.Findings...), Clean: sig.Clean, Unchecked: append([]string{}, sig.Unchecked...), Ended: ok && sig.Event == "Stop" && (sig.Status == "done" || sig.Clean || len(sig.Findings) > 0)}
+		Findings: append([]task.Finding{}, sig.Findings...), Clean: sig.Clean, Unchecked: append([]string{}, sig.Unchecked...), Tests: sig.Tests, Ended: ok && sig.Event == "Stop" && (sig.Status == "done" || sig.Clean || len(sig.Findings) > 0)}
 	if at, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
 		at = strings.TrimSpace(at)
 		if at == t.Landed {
@@ -90,6 +95,9 @@ func (env *Env) printReview(r *reviewView) {
 	}
 	for i, f := range r.Findings {
 		o.Printf("  %d  %s\n", i+1, f)
+	}
+	if r.Tests != nil {
+		o.Printf("  tests %s: %s\n", r.Tests.State, r.Tests.Text)
 	}
 	if r.Clean {
 		o.Printf("  nothing to report\n")
@@ -122,19 +130,22 @@ func (env *Env) writeReviewerSettings(c *agent.Config, t *task.Task) error {
 		}
 	}
 	env.readOnly(&r, closed)
+	// the sandbox is what holds; without this a command such as VAR=x make test is refused, as nobody is there to ask
+	r.Allow = []any{"Bash"}
 	return writeRules(r, env.tasks().ReviewerSettings(t.ID))
 }
 
 func (env *Env) readOnly(r *claude.Rules, folders ...string) {
 	r.ReadOnly = folders
-	r.Caches = []string{filepath.Join(env.Roots.Home, ".cache/go-build")} // Go does not test without it
+	cache := filepath.Join(env.Roots.Home, ".cache")
+	r.Caches = []string{filepath.Join(cache, "go-build"), filepath.Join(cache, "staticcheck")} // they do not run without
 }
 
 var lookPath = exec.LookPath // swapped in tests
 
 // noWayOut refuses when a bot's commands could not be kept in the sandbox: its programs are missing, or the
-// project's own settings let commands out.
-func noWayOut(t *task.Task) error {
+// project's, the account's or the shared settings let commands out.
+func (env *Env) noWayOut(c *agent.Config, t *task.Task) error {
 	var missing []string
 	for name, pkg := range map[string]string{"bwrap": "bubblewrap", "socat": "socat"} {
 		if _, err := lookPath(name); err != nil {
@@ -144,9 +155,14 @@ func noWayOut(t *task.Task) error {
 	if slices.Sort(missing); len(missing) > 0 {
 		return fmt.Errorf("not installed: %s. Claude Code needs that to keep this bot from changing files. This installs it: overdrive module enable desktop/apps/claude (when that is on already: overdrive apply)", strings.Join(missing, " and "))
 	}
-	way, err := claude.WayOut(filepath.Join(t.Repo, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.local.json"), filepath.Join(t.Repo, ".claude/settings.local.json"))
+	files := []string{filepath.Join(t.Repo, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.local.json"), filepath.Join(t.Repo, ".claude/settings.local.json"),
+		filepath.Join(agent.Expand(c.Accounts[t.Account].Claude, env.Roots.Home), "settings.json")}
+	if shared := env.sharedSettings(c); shared != "" {
+		files = append(files, shared)
+	}
+	way, err := claude.WayOut(files...)
 	if err == nil && len(way) > 0 {
-		err = fmt.Errorf("the project's Claude Code settings let commands out of the sandbox (excludedCommands: %s), so this bot could change files", strings.Join(way, ", "))
+		err = fmt.Errorf("the Claude Code settings let commands out of the sandbox (excludedCommands: %s), so this bot could change files", strings.Join(way, ", "))
 	}
 	return err
 }
@@ -206,7 +222,7 @@ func taskReview(env *Env, args []string) int {
 
 // startReview starts a reviewer on the task's newest commit, in place of an earlier one.
 func (env *Env) startReview(c *agent.Config, t *task.Task, d taskDetail) (int, error) {
-	if err := noWayOut(t); err != nil {
+	if err := env.noWayOut(c, t); err != nil {
 		return ExitRefused, err
 	}
 	bot, err := task.LoadBot(filepath.Join(env.Roots.Config, "overdrive", "bots"), "reviewer")
@@ -217,6 +233,14 @@ func (env *Env) startReview(c *agent.Config, t *task.Task, d taskDetail) (int, e
 	if err != nil {
 		return ExitFailed, fmt.Errorf("the Claude sessions could not be listed: %w", err)
 	}
+	w, err := env.chats().Work(t.Chat)
+	if err != nil {
+		return ExitFailed, err
+	}
+	ran, err := env.runTests(c, t, w)
+	if err != nil {
+		return ExitInterrupted, err
+	}
 	// an earlier one, also from just before a crash
 	if err := env.stopSessions(c, t.Account, reviewersOf(t, sessions)...); err != nil {
 		return ExitFailed, err
@@ -226,11 +250,7 @@ func (env *Env) startReview(c *agent.Config, t *task.Task, d taskDetail) (int, e
 	if err != nil {
 		return ExitFailed, err
 	}
-	w, err := env.chats().Work(t.Chat)
-	if err != nil {
-		return ExitFailed, err
-	}
-	prompt := reviewPrompt(t, d) + workPrompt(w, env.planned(w))
+	prompt := reviewPrompt(t, d) + ran + workPrompt(w, env.planned(w))
 	if err := env.tasks().ForgetReview(t.ID); err != nil {
 		return ExitFailed, err
 	}
@@ -249,6 +269,59 @@ func (env *Env) startReview(c *agent.Config, t *task.Task, d taskDetail) (int, e
 		return ExitFailed, err
 	}
 	return ExitOK, nil
+}
+
+// runTests runs the goal's commands and the project's check on the newest commit and says how they went, as some tests
+// cannot run in a reviewer's sandbox. An error means that it was interrupted.
+func (env *Env) runTests(c *agent.Config, t *task.Task, w task.Work) (string, error) {
+	var b strings.Builder
+	head, later, done := env.headOf(t), env.planned(w), map[string]bool{}
+	say := func(command string, p task.Proof) {
+		if done[command] = true; p.OK {
+			fmt.Fprintf(&b, "- passed: %s\n", command)
+		} else {
+			fmt.Fprintf(&b, "- FAILED: %s\n  %s\n", command, strings.ReplaceAll(p.Text, "\n", "\n  "))
+		}
+	}
+	run := func(command string) (p task.Proof, err error) {
+		env.event("check", "Running %s", command)
+		err = env.checkCombined(c, t, command, head, "it does not pass", env.noPush(t)...)
+		if errors.Is(err, context.Canceled) {
+			return p, err
+		}
+		p = task.Proof{Commit: head, Time: time.Now(), OK: err == nil}
+		if err != nil {
+			p.Text = lastLines(strings.TrimPrefix(err.Error(), t.Base+" was not changed: "), 12)
+		}
+		return p, nil
+	}
+	for _, i := range w.Goal {
+		if i.Run == "" || later[i.ID] || done[i.Run] {
+			continue
+		}
+		if i.Passed == nil || i.Passed.Commit != head {
+			p, err := run(i.Run)
+			if err != nil {
+				return "", err
+			}
+			if err := env.saveProof(t.Chat, i, p); err != nil {
+				env.Out.Note("warning", "%v", err)
+			}
+			i.Passed = &p
+		}
+		say(i.Run, *i.Passed)
+	}
+	if i := env.projectAt(c, t.Repo); i >= 0 && c.Projects[i].Check != "" && !done[c.Projects[i].Check] {
+		p, err := run(c.Projects[i].Check)
+		if err != nil {
+			return "", err
+		}
+		say(c.Projects[i].Check, p)
+	}
+	if b.Len() == 0 {
+		return "\n\nOverdrive has no command for this project's tests, so whether they pass is for you to find out.", nil
+	}
+	return "\n\nOverdrive ran these itself on the commit you look at, outside your sandbox. They count as run; look whether they really test the change:\n" + strings.TrimSpace(b.String()), nil
 }
 
 func reviewerName(t *task.Task) string { return "overdrive " + t.ID + " reviewer" }
