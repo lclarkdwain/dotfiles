@@ -458,7 +458,7 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 		if edit > 0 {
 			id = edit
 			over, was := env.overOf(ch, env.later(*w)), wordsOf(w, edit)
-			err := w.Replan(edit, env.laterLeft(*w), func(l *task.Planned) {
+			err := w.Replan(edit, slices.DeleteFunc(env.later(*w), func(p task.Planned) bool { return p.State == task.PlanDone || p.State == task.PlanDropped }), func(l *task.Planned) {
 				l.Text = cmp.Or(p.Text, l.Text)
 				if given["why"] {
 					l.Why = p.Why

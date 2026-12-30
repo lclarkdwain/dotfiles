@@ -215,6 +215,41 @@ func TestParkByALead(t *testing.T) {
 	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), `is on the list again`)
 }
 
+// The lead can look whether a parked line fits beside what others build, so that the owner can start it from the board.
+func TestParkVetAndStart(t *testing.T) {
+	w, _ := led(t) // line 1 is with a separate agent
+	w.says(ExitOK, "", "later", "Second")
+	w.do(ExitOK, "work", "aside", w.id, "2", "parked")
+	has(t, w.do(ExitRefused, "work", "begin", w.id, "2", "--separate"), "has not looked lately")
+	if w.asideOf(2) == nil {
+		t.Error("a refused start took it back")
+	}
+	w.do(ExitOK, "work", "vet", w.id, "2")
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "--change 2 --apart")
+	check := func() string {
+		t.Helper()
+		for _, p := range w.view().Left.Aside {
+			if p.ID == 2 {
+				return p.Check
+			}
+		}
+		return "not parked"
+	}
+	w.says(ExitOK, "", "later", "--change", "2", "--needs", "1")
+	if c := check(); c != task.CheckWaits {
+		t.Error(c)
+	}
+	w.says(ExitOK, "", "later", "--change", "2", "--apart", "Other files")
+	if c := check(); c != task.CheckFree {
+		t.Error(c)
+	}
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "begin", w.id, "2", "--separate")
+	if s := w.line(2); s != "started" || w.asideOf(2) != nil {
+		t.Error(s)
+	}
+}
+
 // ---- every place that shows a state knows all of them
 
 // statesIn reads the constants of type State from the source, so that a new one cannot be forgotten here.

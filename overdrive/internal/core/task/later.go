@@ -78,10 +78,10 @@ func (p Planned) Marked() bool { return len(p.Needs) > 0 || p.Apart != "" }
 func (w *Work) Checked(all []Planned, over int) {
 	for i := range all {
 		p := &all[i]
-		if p.State != PlanOpen {
+		if p.State != PlanOpen && p.State != PlanParked { // the owner may start a parked one
 			continue
 		}
-		p.Ask = w.Lead && w.Approved && !w.agreed(*p)
+		p.Ask = p.State == PlanOpen && w.Lead && w.Approved && !w.agreed(*p)
 		gone := false
 		for _, n := range p.Needs {
 			at := slices.IndexFunc(all, func(o Planned) bool { return o.ID == n })
