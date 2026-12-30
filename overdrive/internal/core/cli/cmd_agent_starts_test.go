@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"overdrive/internal/core/task"
 )
@@ -53,10 +54,10 @@ func TestLeadStartsAgents(t *testing.T) {
 	w.says(ExitUsage, "", "build", "1")
 	w.says(ExitUsage, "", "build", "--why", "x")
 	has(t, w.says(ExitRefused, "", "build", "1", "--why", "x"), "which files or folders line 1 may change")
-	w.says(ExitOK, "", "later", "--change", "1", "--parts", "src/shop/")
-	w.says(ExitOK, "", "later", "--change", "2", "--parts", "src/shop/a.go")
-	w.says(ExitOK, "", "later", "--change", "3", "--parts", "docs/", "--needs", "1")
-	w.says(ExitOK, "", "later", "--change", "4", "--parts", "docs/", "--person", "the support team")
+	w.says(ExitOK, "", "later", "--change", "1", "--parts", "./src/shop/")
+	w.says(ExitOK, "", "later", "--change", "2", "--parts", "./src/shop/a.go")
+	w.says(ExitOK, "", "later", "--change", "3", "--parts", "./docs/", "--needs", "1", "--because", "It builds on it")
+	w.says(ExitOK, "", "later", "--change", "4", "--parts", "./docs/", "--person", "the support team", "--because", "They know")
 	w.calls()
 	has(t, w.builds("1", "Nothing else is built"), "Builder 1 gets line 1")
 	has(t, w.calls(), "Its lead gave it to you", "One")
@@ -71,9 +72,16 @@ func TestLeadStartsAgents(t *testing.T) {
 	has(t, w.says(ExitRefused, "", "build", "2", "--why", "x"), "and so does line 1")
 	has(t, w.says(ExitRefused, "", "build", "3", "--why", "x"), "comes after line 1")
 	has(t, w.says(ExitRefused, "", "build", "4", "--why", "x"), "waits for the support team")
+	w.says(ExitOK, "", "later", "--change", "2", "--parts", "./b/, Makefile")
+	has(t, w.says(ExitRefused, "", "build", "2", "--why", "x"), "name nothing in the project's folder: Makefile")
 	// what makes a line wait goes only with a reason, which the owner sees
 	has(t, w.says(ExitFailed, "", "later", "--change", "4", "--person", "none"), "--because")
 	w.says(ExitOK, "", "later", "--change", "4", "--person", "none", "--because", "They said yes")
+	k = w.read(w.id)
+	if l := k.Changes[len(k.Changes)-1]; l.What != "reordered" || l.Waited != "the support team" || l.Waits != "nothing" {
+		t.Errorf("%+v", l)
+	}
+	has(t, w.says(ExitFailed, "", "later", "--change", "4", "--needs", "2"), "--because")
 	w.builds("4", "Other files")
 
 	// news may matter for the next start
@@ -85,7 +93,7 @@ func TestLeadStartsAgents(t *testing.T) {
 
 func TestOnlyWithinWhatIsAgreed(t *testing.T) {
 	w := laterBox(t)
-	w.says(ExitOK, "", "later", "One", "--parts", "a/")
+	w.says(ExitOK, "", "later", "One", "--parts", "./a/")
 	w.do(ExitRefused, "work", "run", w.id, "--shown", w.rev()) // it does not lead
 	has(t, w.says(ExitRefused, "", "build", "1", "--why", "x"), "only the lead")
 	w.hook("Stop", "last_assistant_message", "x")
@@ -100,8 +108,8 @@ func TestOnlyWithinWhatIsAgreed(t *testing.T) {
 	w.hook("UserPromptSubmit", "prompt", task.NewsText)
 
 	// without a goal every new line needs a yes
-	has(t, w.says(ExitFailed, "", "later", "Beyond", "--parts", "b/"), "--because")
-	has(t, w.says(ExitOK, "", "later", "Beyond", "--parts", "b/", "--because", "It came up"), "has to say yes")
+	has(t, w.says(ExitFailed, "", "later", "Beyond", "--parts", "./b/"), "--because")
+	has(t, w.says(ExitOK, "", "later", "Beyond", "--parts", "./b/", "--because", "It came up"), "has to say yes")
 	has(t, w.says(ExitRefused, "", "build", "2", "--why", "x"), "the owner has to say yes")
 	w.hook("Stop", "last_assistant_message", "x")
 	w.hook("Stop", "last_assistant_message", "x")
@@ -130,8 +138,8 @@ func TestOnlyWithinWhatIsAgreed(t *testing.T) {
 
 func TestLeadHearsWhatCanStart(t *testing.T) {
 	w := starting(t, "One", "Two")
-	w.says(ExitOK, "", "later", "--change", "1", "--parts", "a/")
-	w.says(ExitOK, "", "later", "--change", "2", "--parts", "b/", "--needs", "1")
+	w.says(ExitOK, "", "later", "--change", "1", "--parts", "./a/")
+	w.says(ExitOK, "", "later", "--change", "2", "--parts", "./b/", "--needs", "1", "--because", "It builds on it")
 	out := w.hook("Stop", "last_assistant_message", "x")
 	has(t, out, "you can start them", "1. One")
 	if strings.Contains(out, "2. Two") {
@@ -144,8 +152,8 @@ func TestLeadHearsWhatCanStart(t *testing.T) {
 
 func TestLimitOfALead(t *testing.T) {
 	w := starting(t, "One", "Two")
-	w.says(ExitOK, "", "later", "--change", "1", "--parts", "a/")
-	w.says(ExitOK, "", "later", "--change", "2", "--parts", "b/")
+	w.says(ExitOK, "", "later", "--change", "1", "--parts", "./a/")
+	w.says(ExitOK, "", "later", "--change", "2", "--parts", "./b/")
 	w.do(ExitUsage, "work", "most", w.id, "0")
 	w.do(ExitOK, "work", "most", w.id, "1")
 	w.do(ExitOK, "work", "together", "5")
@@ -202,5 +210,64 @@ func TestDoneAgentIsClosed(t *testing.T) {
 	w.says(ExitRefused, "", "tell", "1", "--owner", "Say what the table is called")
 	if c := w.calls(); !strings.Contains(c, "--resume def45678-1") {
 		t.Error("not opened again: ", c)
+	}
+}
+
+// A pause also holds those that wait in the line, but not what the owner starts.
+func TestPauseHoldsTheLine(t *testing.T) {
+	w := starting(t, "One", "Two", "Three")
+	for n, at := range map[string]string{"1": "./a/", "2": "./b/", "3": "./c/"} {
+		w.says(ExitOK, "", "later", "--change", n, "--parts", at)
+	}
+	w.do(ExitOK, "work", "together", "1")
+	w.others(1)
+	w.says(ExitOK, "", "build", "1", "--why", "x")
+	w.do(ExitOK, "work", "begin", w.id, "2", "--separate", "--anyway")
+	one, two := w.read(w.id).Later[0].Work, w.read(w.id).Later[1].Work
+	if a, b := w.read(one), w.read(two); a.Waits != task.Queued || b.Waits != task.Queued || a.First || !b.First {
+		t.Fatalf("%+v %+v", a, b)
+	}
+	w.do(ExitOK, "work", "run", w.id, "--off")
+	w.do(ExitOK, "work", "together", "9")
+	w.do(ExitOK, "work", "next")
+	if a, b := w.read(one), w.read(two); a.Waits != task.Queued || b.Waits != "" {
+		t.Errorf("%+v %+v", a, b)
+	}
+	w.do(ExitOK, "work", "run", w.id)
+	w.do(ExitOK, "work", "next")
+	if a := w.read(one); a.Waits != "" {
+		t.Errorf("%+v", a)
+	}
+}
+
+// The files of a task of another work in the same project count too.
+func TestStartBesideAnotherWork(t *testing.T) {
+	w := starting(t, "One")
+	w.says(ExitOK, "", "later", "--change", "1", "--parts", "./a/")
+	ch := task.Chat{Repo: w.api, Account: "work", Work: true, Created: time.Now()}
+	if err := w.chats.New(&ch); err != nil {
+		t.Fatal(err)
+	}
+	at := filepath.Join(w.sb, "home/company/.worktrees/api/else")
+	w.git("-C", w.api, "worktree", "add", "-q", "-b", "task/else", at, "main")
+	if err := os.MkdirAll(filepath.Join(at, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.commit(at, "a/x", "x")
+	if err := task.Store(filepath.Join(w.sb, "home/.local/state/overdrive/tasks")).Save(task.Task{ID: "else", Title: "Else", Chat: ch.ID, Account: "work", Work: true, Repo: w.api, Worktree: at, Branch: "task/else", Base: "main", Created: time.Now(), Step: task.Ready}); err != nil {
+		t.Fatal(err)
+	}
+	has(t, w.says(ExitRefused, "", "build", "1", "--why", "x"), `so does the task "Else"`)
+}
+
+func TestQuestionOfALeadStays(t *testing.T) {
+	w := starting(t)
+	w.says(ExitOK, "", "later", "Beyond", "--because", "It came up")
+	w.says(ExitOK, "", "ask", "May I see the bills?")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "agree", w.id, "1", "--shown", w.rev())
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "still stands: May I see the bills?")
+	if k := w.read(w.id); k.Asks == "" {
+		t.Error("gone")
 	}
 }

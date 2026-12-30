@@ -15,14 +15,20 @@ import (
 // LineAsks is a lead at rest with a line on its list that goes beyond the goal, so the owner has to say yes to it
 const LineAsks State = "a line needs your yes"
 
+// AboutStarts begins what a lead hears about its list and the agents it starts.
+const AboutStarts = "About the list and the agents you start: "
+
 // Change is what a lead did with the list after the owner let it start agents.
 type Change struct {
-	Time time.Time `json:"time"`
-	Line int       `json:"line"`
-	What string    `json:"what"` // started, added, changed, waits for less or removed
-	Text string    `json:"text"`
-	Was  string    `json:"was,omitempty"` // the words before, or what it waited for
-	Why  string    `json:"why"`
+	Time   time.Time `json:"time"`
+	Line   int       `json:"line"`
+	What   string    `json:"what"` // started, added, changed, reordered or removed
+	Text   string    `json:"text"`
+	Was    string    `json:"was,omitempty"`    // the words before
+	Waited string    `json:"waited,omitempty"` // what it waited for, when that changed
+	Waits  string    `json:"waits,omitempty"`  // and what it waits for now
+	Goal   []int     `json:"goal,omitempty"`   // the points that the lead says it serves
+	Why    string    `json:"why"`
 }
 
 // mostChanges is how many of them a work keeps, the newest ones.
@@ -73,27 +79,37 @@ func (w *Work) Agree(id, rev int) error {
 	return nil
 }
 
-var pathRE = regexp.MustCompile(`^[\w.@+-]*[\w@+-]+(/[\w.@+*-]*)+$|^\.?[\w@+-]+\.[\w.+-]*\w$|^\.[\w@+-]+$`)
+var noteRE = regexp.MustCompile(`\s+\([^()]*\)`)
 
-// Paths are the files and folders that a note about parts names. A folder has a slash in it, a file a dot or one too.
-func Paths(parts string) (all []string) {
-	for _, f := range strings.FieldsFunc(parts, func(r rune) bool { return strings.ContainsRune(" ,;\n\t()\"'`", r) }) {
-		f = strings.TrimPrefix(strings.TrimRight(f, ".:"), "./")
-		if !pathRE.MatchString(f) || f == "e.g" || f == "i.e" {
+// Paths are the files and folders that a line may change, written from the project's folder and with commas between them. A
+// note in brackets may follow each. unclear is what is none: a sentence, or what the project does not have. has reports
+// whether something of that name is in the project's folder; what is new there begins with ./
+func Paths(parts string, has func(name string) bool) (all, unclear []string) {
+	for _, f := range strings.FieldsFunc(noteRE.ReplaceAllString(parts, ""), func(r rune) bool { return strings.ContainsRune(",;\n", r) }) {
+		f = strings.Trim(strings.TrimSpace(f), "`'\"")
+		if f == "" {
 			continue
 		}
-		if star := strings.Index(f, "*"); star >= 0 { // the folder in which it matches something
-			f = f[:strings.LastIndex(f[:star], "/")+1]
+		said, isNew := f, strings.HasPrefix(f, "./")
+		if at := strings.IndexAny(f, "*?[{"); at >= 0 { // the folder in which it matches something
+			f = f[:strings.LastIndex(f[:at], "/")+1] + "."
 		}
-		if f = path.Clean(f); f != "." && !slices.Contains(all, f) {
+		if strings.ContainsAny(f, " \t}~\\") || strings.HasPrefix(f, "/") {
+			unclear = append(unclear, said)
+			continue
+		}
+		f = path.Clean(f)
+		if first, _, _ := strings.Cut(f, "/"); first == ".." || first != "." && !isNew && !has(first) {
+			unclear = append(unclear, said)
+		} else if !slices.Contains(all, f) {
 			all = append(all, f)
 		}
 	}
-	return all
+	return all, unclear
 }
 
-// Meets reports whether two of them can be the same place: one is in the other, or one is only a file's name.
+// Meets reports whether two of them are the same place, or one is in the other. "." is the whole project.
 func Meets(a, b string) bool {
-	in := func(a, b string) bool { return a == b || strings.HasPrefix(a, b+"/") || strings.HasSuffix(a, "/"+b) }
+	in := func(a, b string) bool { return b == "." || a == b || strings.HasPrefix(a, b+"/") }
 	return in(a, b) || in(b, a)
 }

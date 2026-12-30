@@ -185,11 +185,13 @@ Page {
                 return { head: "IT SUGGESTS TO LEAD THIS WORK", text: report.lead_why };
             return { head: "IT SUGGESTS ANOTHER AGENT", text: "For something that stands on its own. Read it below." };
         case "waits its turn":
+            if (report.start && !report.first && whole?.report?.paused)
+                return { head: "HELD BACK", text: "You paused new starts. It starts when you let the lead go on.", calm: true };
             return { head: "WAITS ITS TURN", text: "Enough others work now. It starts by itself when one is done.", calm: true };
         case "waits for its helpers":
             return { head: "ITS HELPERS ARE AT WORK", text: "There is news for it. It hears of it when they are done, as they would be cut off otherwise.", calm: true };
         case "a line needs your yes":
-            return { head: "A LINE NEEDS YOUR YES", text: Chats.line(chat) + ". Read it on the board. The rest goes on meanwhile." };
+            return { head: "A LINE NEEDS YOUR YES", text: Chats.line(chat) + ". Read it on the board." + (report.paused ? "" : " The rest goes on meanwhile.") };
         case "waits for its agents":
             return { head: "OTHERS BUILD, IT LEADS", text: Chats.line(chat) + ". It hears of them by itself. Write in its chat when you want to know or change something.", calm: true };
         case "waits for the lead":
@@ -604,7 +606,7 @@ Page {
                     Go { visible: root.busy === "" && !starts.on && !root.wish; text: "LET IT START THEM…"; onClicked: { root.runRev = root.report.rev ?? 0; root.contentY = -root.topMargin; root.form = "run"; } }
                     Go { visible: root.busy === "" && starts.on; text: root.report.paused ? "LET IT GO ON" : "PAUSE"; onClicked: root.tellIt(root.report.paused ? "Telling the lead" : "Pausing", ["run", root.ident, ...(root.report.paused ? [] : ["--off"])]) }
                 }
-                Txt { visible: root.report.paused === true; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "It starts nobody. Agents at work finish their task." }
+                Txt { visible: root.report.paused === true; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "Nobody new starts, also not those that wait in the line. Agents at work finish their task." }
                 Row {
                     spacing: Tokens.s2
                     Txt { anchors.verticalCenter: parent.verticalCenter; rightPadding: Tokens.s3; role: "caption"; text: "AT WORK AT THE SAME TIME" }
@@ -622,7 +624,9 @@ Page {
                         width: parent.width
                         Txt { width: parent.width; wrapMode: Text.Wrap; text: step.modelData.what.toUpperCase() + "  " + step.modelData.line + "  " + Redact.mask(step.modelData.text) }
                         Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(step.modelData.why) + "  ·  " + Agents.ago(step.modelData.time) }
-                        Txt { visible: !!step.modelData.was; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: starts.all ? 20 : 2; elide: Text.ElideRight; color: Theme.muted; text: (step.modelData.what === "changed" ? "Before: " : "It waited for: ") + Redact.mask(step.modelData.was ?? "") }
+                        Txt { visible: !!step.modelData.was; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: starts.all ? 20 : 2; elide: Text.ElideRight; color: Theme.muted; text: "Before: " + Redact.mask(step.modelData.was ?? "") }
+                        Txt { visible: !!step.modelData.waits; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "It waited for " + Redact.mask(step.modelData.waited ?? "") + ", now for " + Redact.mask(step.modelData.waits ?? "") }
+                        Txt { visible: text !== ""; role: "caption"; text: (step.modelData.goal ?? []).map(n => root.goal.findIndex(i => i.id === n) + 1).filter(n => n > 0).map(n => "FOR POINT " + n).join(", ") }
                     }
                 }
                 Go { visible: starts.did.length > 3; text: starts.all ? "SHOW FEWER" : "AND " + (starts.did.length - 3) + " MORE"; onClicked: starts.all = !starts.all }

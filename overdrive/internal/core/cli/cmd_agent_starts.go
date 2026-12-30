@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,7 +21,7 @@ const mostStarts = 10
 
 const (
 	buildHow  = "overdrive agent work build NUMBER --why \"Why it can be built now, beside what others build\""
-	startsNow = "You start the agents for the lines of the list yourself now: " + buildHow + "\nThe owner approved the goal and the list. Start a line as soon as it waits for nothing and fits beside what is being built, without asking them. Look before each start whether that is so, as the main branch and the other lines change. Overdrive refuses a line that waits for another one or a person, that may change the same places as a running task, or whose --parts name no files or folders.\nYou may correct the list: split, reword, mark or drop your own lines, and add what a point of the agreed goal needs (--goal). Say why with --because; the owner sees each change. What serves no point of the goal needs their yes: put it on the list, and they are asked."
+	startsNow = "You start the agents for the lines of the list yourself now: " + buildHow + "\nThe owner approved the goal and the list. Start a line as soon as it waits for nothing and fits beside what is being built, without asking them. Look before each start whether that is so, as the main branch and the other lines change. Overdrive refuses a line that waits for another one or a person, that may change the same places as a running task, or whose --parts are not files and folders of the project, with commas between them.\nYou may correct the list: split, reword, mark or drop your own lines, and add what a point of the agreed goal needs (--goal). Say why with --because; the owner sees each change. What serves no point of the goal needs their yes: put it on the list, and they are asked."
 	startsNot = "The owner starts each line, and a new agent builds it. You start none."
 	startsOff = "The owner paused new starts, so start no agent until they let you go on. What is being built goes on, and you still answer the agents and keep the list right."
 )
@@ -59,7 +61,7 @@ func (env *Env) workBuild(ch task.Chat, n int, why string) (say string, err erro
 		}
 		w.Apart(n, next.ID, false)
 		w.Started++
-		w.Did(task.Change{Time: time.Now(), Line: n, What: "started", Text: p.Text, Why: why})
+		w.Did(task.Change{Time: time.Now(), Line: n, What: "started", Text: p.Text, Why: why, Goal: p.Goal})
 		return env.chats().ChangeWork(next.ID, func(k *task.Work) error { k.Line = n; return nil })
 	}); err != nil {
 		return "", err
@@ -94,16 +96,28 @@ func (env *Env) mayBuild(ch task.Chat, w task.Work, lines []task.Planned, n int)
 	case len(p.Waits) > 0:
 		return p, fmt.Errorf("line %d comes after %s, which is not merged yet", n, numbers(p.Waits))
 	case p.Person != "":
-		return p, fmt.Errorf("line %d waits for %s. Once that is settled: overdrive agent work later --change %d --person none", n, p.Person, n)
+		return p, fmt.Errorf("line %d waits for %s. Once that is settled: overdrive agent work later --change %d --person none --because \"What was settled\"", n, p.Person, n)
 	}
 	return p, env.clash(ch, lines, p)
 }
 
+const partsHow = "Write files and folders from the project's folder with commas between them, a note in brackets, and ./ before what is new there"
+
+// errParts is a line that can start once its parts are written so that they can be compared.
+var errParts = errors.New("")
+
 // clash refuses a line that may change the same places as something that is being built.
 func (env *Env) clash(ch task.Chat, lines []task.Planned, p task.Planned) error {
-	mine := task.Paths(p.Parts)
+	has := func(name string) bool {
+		_, err := os.Lstat(filepath.Join(ch.Repo, name))
+		return err == nil
+	}
+	mine, unclear := task.Paths(p.Parts, has)
+	if len(unclear) > 0 {
+		return fmt.Errorf("these --parts of line %d name nothing in the project's folder: %s. %s%w", p.ID, strings.Join(unclear, ", "), partsHow, errParts)
+	}
 	if len(mine) == 0 {
-		return fmt.Errorf("say first which files or folders line %d may change, so that Overdrive can compare them with what others change (a folder with a slash at its end): overdrive agent work later --change %[1]d --parts \"src/shop/, docs/prices.md\"", p.ID)
+		return fmt.Errorf("say first which files or folders line %d may change, so that Overdrive can compare them with what others change: overdrive agent work later --change %[1]d --parts \"src/shop/, docs/prices.md\". %s%w", p.ID, partsHow, errParts)
 	}
 	meet := func(theirs []string) string {
 		for _, a := range mine {
@@ -116,23 +130,28 @@ func (env *Env) clash(ch task.Chat, lines []task.Planned, p task.Planned) error 
 		return ""
 	}
 	refuse := func(who, where string) error {
-		return fmt.Errorf("line %d may change %s, and so does %s. Let it wait for that (later --change %[1]d --needs LINE), or name its parts more exactly when they do not overlap. Only the owner starts it all the same", p.ID, where, who)
+		return fmt.Errorf("line %d may change %s, and so does %s. Let it wait for that (later --change %[1]d --needs LINE --because WHY), or name its parts more exactly when they do not overlap. Only the owner starts it all the same", p.ID, where, who)
 	}
 	for _, o := range lines {
 		if o.State != task.PlanStarted {
 			continue
 		}
-		theirs := task.Paths(o.Parts)
-		if len(theirs) == 0 {
-			return fmt.Errorf("line %d is being built, and its --parts name no files or folders to compare with. Look what it changes and note that first: overdrive agent work later --change %[1]d --parts \"…\"", o.ID)
+		theirs, unclear := task.Paths(o.Parts, has)
+		if len(theirs) == 0 || len(unclear) > 0 {
+			return fmt.Errorf("line %d is being built, and its --parts name no files or folders to compare with. Look what it changes and note that first: overdrive agent work later --change %[1]d --parts \"…\". %s", o.ID, partsHow)
 		}
 		if at := meet(theirs); at != "" {
 			return refuse(fmt.Sprintf("line %d", o.ID), at)
 		}
 	}
-	for _, m := range env.members(ch) {
-		t := env.workTaskOf(m.ID)
-		if m.Away || t == nil || t.Merged() || t.Step != task.Ready {
+	// of every work in the project, not only of this one
+	tasks, _ := env.tasks().All()
+	for i := range tasks {
+		t := &tasks[i]
+		if t.Repo != ch.Repo || t.Closed != "" || t.Merged() || t.Step != task.Ready {
+			continue
+		}
+		if of, err := env.chats().Load(t.Chat); err == nil && of.Away {
 			continue
 		}
 		if files, ok := env.touched(t); !ok {
@@ -158,7 +177,7 @@ func (env *Env) showStartable(id string) error {
 	lines := env.checked(ch, w)
 	for _, p := range ready(lines) {
 		// one without parts can start once it has some
-		if _, err := env.mayBuild(ch, w, lines, p.ID); err == nil || len(task.Paths(p.Parts)) == 0 {
+		if _, err := env.mayBuild(ch, w, lines, p.ID); err == nil || errors.Is(err, errParts) {
 			key += strconv.Itoa(p.ID) + " "
 			text += fmt.Sprintf("\n%d. %s", p.ID, p.Text)
 		}
@@ -168,7 +187,7 @@ func (env *Env) showStartable(id string) error {
 	}
 	return env.chats().ChangeWork(id, func(w *task.Work) error {
 		if w.Startable = key; key != "" {
-			w.News = append(w.News, "These lines wait for nothing, so you can start them:"+text+"\nLook whether each one fits beside what is being built, and start it: "+buildHow+"\nWhen one has to wait after all, note for what (later --change NUMBER --needs or --person). Then end your turn.")
+			w.News = append(w.News, task.AboutStarts+"These lines wait for nothing, so you can start them:"+text+"\nLook whether each one fits beside what is being built, and start it: "+buildHow+"\nWhen one has to wait after all, note for what (later --change NUMBER --needs or --person, with --because). Then end your turn.")
 		}
 		return nil
 	})
@@ -233,7 +252,7 @@ func workRun(env *Env, args []string) int {
 	if len(words) != 1 || *off && *shown >= 0 {
 		return env.agentUsage("work run WORK [--shown REV | --off]")
 	}
-	return env.changeLead(words[0], func(w *task.Work) (string, error) {
+	code = env.changeLead(words[0], func(w *task.Work) (string, error) {
 		switch {
 		case !w.Lead:
 			return "", errors.New("only an agent that leads starts others")
@@ -256,6 +275,12 @@ func workRun(env *Env, args []string) int {
 		w.Started, w.Passed, w.Startable = 0, 0, ""
 		return startsNow, nil
 	})
+	if code == ExitOK && !*off && !env.Global.DryRun {
+		if err := env.placeFree(); err != nil { // those that were held back
+			env.Out.Note("warning", "%v", err)
+		}
+	}
+	return code
 }
 
 // workAgree is the owner's yes to a line that goes beyond the goal.
@@ -339,8 +364,8 @@ func (env *Env) changeLead(id string, change func(w *task.Work) (news string, er
 			return err
 		}
 		// of these only the last one counts
-		w.News = slices.DeleteFunc(w.News, func(s string) bool { return s == startsNow || s == startsOff })
-		w.News = append(w.News, news)
+		w.News = slices.DeleteFunc(w.News, func(s string) bool { return s == task.AboutStarts+startsNow || s == task.AboutStarts+startsOff })
+		w.News = append(w.News, task.AboutStarts+news)
 		return nil
 	}); err != nil {
 		return env.taskFail(ExitRefused, err)

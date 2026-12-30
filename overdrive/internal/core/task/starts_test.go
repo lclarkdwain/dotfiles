@@ -6,22 +6,29 @@ import (
 )
 
 func TestPaths(t *testing.T) {
-	for in, want := range map[string][]string{
-		"src/shop/, docs/prices.md (the table)":    {"src/shop", "docs/prices.md"},
-		"`internal/core/cli/cmd_*.go`, AGENTS.md.": {"internal/core/cli", "AGENTS.md"},
-		"src/*/prices": {"src"},
-		"./web/":       {"web"},
-		"the prices and the basket, e.g. discounts": nil,
-		".env and .github/workflows":                {".env", ".github/workflows"},
+	has := func(name string) bool {
+		return slices.Contains([]string{"src", "docs", "Makefile", "AGENTS.md", ".github", ".env", "app"}, name)
+	}
+	for in, want := range map[string][2][]string{
+		"src/shop/, docs/prices.md (the table, and its test)": {{"src/shop", "docs/prices.md"}},
+		"`src/core/cmd_*.go`; AGENTS.md":                      {{"src/core", "AGENTS.md"}},
+		"src/*/prices, Makefile, src":                         {{"src", "Makefile"}},
+		"*.go":                                                {{"."}},
+		"src/[id]/page.tsx, app/(shop)/page.tsx":              {{"src", "app/(shop)/page.tsx"}},
+		"./web/, ./Dockerfile":                                {{"web", "Dockerfile"}},
+		"src/{a,b}/x":                                         {{"src"}, {"b}/x"}},
+		".env and .github/workflows":                          {nil, {".env and .github/workflows"}},
+		"Makefile, the prices, justfile, core/cli":            {{"Makefile"}, {"the prices", "justfile", "core/cli"}},
+		"../other, /etc/passwd":                               {nil, {"../other", "/etc/passwd"}},
 	} {
-		if got := Paths(in); !slices.Equal(got, want) {
-			t.Errorf("%q: %q, want %q", in, got, want)
+		if all, unclear := Paths(in, has); !slices.Equal(all, want[0]) || !slices.Equal(unclear, want[1]) {
+			t.Errorf("%q: %q, %q, want %q", in, all, unclear, want)
 		}
 	}
 	for _, c := range []struct {
 		a, b string
 		want bool
-	}{{"src/shop", "src/shop/a.go", true}, {"src/shop/a.go", "src/shop", true}, {"src/shop", "src/shopping", false}, {"a.go", "src/a.go", true}, {"src/a.go", "src/b.go", false}} {
+	}{{"src/shop", "src/shop/a.go", true}, {"src/shop/a.go", "src/shop", true}, {"src/shop", "src/shopping", false}, {"a.go", "src/a.go", false}, {".", "src/a.go", true}} {
 		if Meets(c.a, c.b) != c.want {
 			t.Errorf("%+v", c)
 		}

@@ -335,14 +335,15 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 	id, full, asks, starts := drop, false, false, false
 	because = strings.TrimSpace(because)
 	// what a lead does with a list that the owner approved shows on their page
-	did := func(w *task.Work, line int, what, now, was string) error {
+	did := func(w *task.Work, c task.Change) error {
 		if !w.Lead || !w.Approved {
 			return nil
 		}
 		if because == "" {
 			return errors.New("the owner approved this list, so say why you change it: --because \"Why\". They see that")
 		}
-		w.Did(task.Change{Time: time.Now(), Line: line, What: what, Text: now, Was: was, Why: because})
+		c.Time, c.Why = time.Now(), because
+		w.Did(c)
 		return nil
 	}
 	wordsOf := func(w *task.Work, id int) (p task.Planned) {
@@ -361,7 +362,7 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 			if err := w.Unplan(drop, false); err != nil {
 				return err
 			}
-			return did(w, drop, "removed", text, "")
+			return did(w, task.Change{Line: drop, What: "removed", Text: text})
 		}
 		if edit > 0 {
 			id = edit
@@ -389,23 +390,28 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 				return err
 			}
 			asks = now.Ask
-			// what it does not wait for any more can be started, so that shows too
-			free := was.Person != "" && now.Person == "" || slices.ContainsFunc(was.Waits, func(n int) bool { return !slices.Contains(now.Waits, n) })
-			if now.Text == was.Text && now.Why == was.Why && slices.Equal(now.Goal, was.Goal) {
-				if free {
-					before := was.Person
-					if len(was.Waits) > 0 {
-						before = strings.TrimSpace(before + " " + numbers(was.Waits))
-					}
-					return did(w, edit, "waits for less", now.Text, before)
+			waits := func(p task.Planned) string {
+				all := []string{}
+				if len(p.Waits) > 0 {
+					all = append(all, numbers(p.Waits))
 				}
+				if p.Person != "" {
+					all = append(all, p.Person)
+				}
+				return cmp.Or(strings.Join(all, ", and "), "nothing")
+			}
+			c := task.Change{Line: edit, What: "changed", Text: now.Text, Goal: now.Goal}
+			if c.Waited, c.Waits = waits(was), waits(now); c.Waited == c.Waits {
+				c.Waited, c.Waits = "", ""
+			}
+			if now.Text != was.Text || now.Why != was.Why || !slices.Equal(now.Goal, was.Goal) {
+				if c.Was = was.Text; was.Why != "" {
+					c.Was += ": " + was.Why
+				}
+			} else if c.What = "reordered"; c.Waits == "" {
 				return nil
 			}
-			before := was.Text
-			if was.Why != "" {
-				before += ": " + was.Why
-			}
-			return did(w, edit, "changed", now.Text, before)
+			return did(w, c)
 		}
 		w.MarkLine(&p, first, beside, env.overOf(ch, env.later(*w)))
 		if id, err = w.Plan(p, env.laterLeft(*w)); errors.Is(err, task.ErrFull) {
@@ -420,7 +426,7 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 		if lines := env.checked(ch, *w); len(lines) > 0 {
 			asks = lines[len(lines)-1].Ask
 		}
-		return did(w, id, "added", p.Text, "")
+		return did(w, task.Change{Line: id, What: "added", Text: p.Text, Goal: p.Goal})
 	})
 	if full {
 		err = fmt.Errorf("%w, so this one is not. The owner sees that it did not fit. Drop or join lines of yours that are not needed any more, then add it again. If you joined it with another line: overdrive agent work later --forget", task.ErrFull)
@@ -488,7 +494,7 @@ func workAdd(env *Env, args []string) int {
 	return env.changeList(args[0], func(w *task.Work) error {
 		n, err := w.Plan(task.Planned{Text: text, Yours: true}, env.laterLeft(*w))
 		if err == nil && w.Starts() {
-			w.News = append(w.News, fmt.Sprintf("The owner put line %d on the list: %s\nLook in the project what it may change and what it needs (later --change %[1]d --parts … --needs … or --apart …), and start it when it can. When it is not clear what they want, ask them.", n, text))
+			w.News = append(w.News, task.AboutStarts+fmt.Sprintf("The owner put line %d on the list: %s\nLook in the project what it may change and what it needs (later --change %[1]d --parts … --needs … or --apart …), and start it when it can. When it is not clear what they want, ask them.", n, text))
 		}
 		return err
 	})
@@ -509,7 +515,7 @@ func workRemove(env *Env, args []string) int {
 	return env.changeList(args[0], func(w *task.Work) error {
 		i := slices.IndexFunc(w.Later, func(p task.Planned) bool { return p.ID == n })
 		if i >= 0 && w.Starts() {
-			w.News = append(w.News, fmt.Sprintf("The owner took line %d off the list: %s\nDo not add it again unless they ask for it.", n, w.Later[i].Text))
+			w.News = append(w.News, task.AboutStarts+fmt.Sprintf("The owner took line %d off the list: %s\nDo not add it again unless they ask for it.", n, w.Later[i].Text))
 		}
 		return w.Unplan(n, true)
 	})

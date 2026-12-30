@@ -117,7 +117,7 @@ Singleton {
         case "agent suggested": return r.lead_why ? "It suggests to lead, and to have others build: " + r.lead_why : "It suggests a separate agent: " + (r.wants ?? []).map(w => w.title).join(", ");
         case "question": return r.asks || c.asks || "";
         case "in review": return "A fresh reviewer checks the result";
-        case "waits its turn": return "Starts by itself when fewer others work";
+        case "waits its turn": return r.start && !r.first && parentOf(c)?.report?.paused ? "Held back, as you paused new starts" : "Starts by itself when fewer others work";
         case "waits for its helpers": return "Goes on when its helpers are done";
         case "waits for somebody else": return "Goes on when " + r.awaits.map(a => "#" + a.url.split("/").pop()).join(" and ") + (r.awaits.length === 1 ? " is" : " are") + " merged or closed";
         case "stopped": return first(r.asks_lead ? "It asked the lead and got no answer: " + r.asks_lead : c.failed ? failure(c) : c.message);

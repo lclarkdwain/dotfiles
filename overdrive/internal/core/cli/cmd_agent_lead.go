@@ -376,7 +376,7 @@ func workPromote(env *Env, args []string) int {
 			return nil
 		case *off:
 			news = task.AboutLead + "you do not lead this work any more. You build again yourself, one task at a time, with the instructions you had before: overdrive agent work role. The agents that build a part of it now go on with that. Do not start a task by yourself."
-			w.Unanswered, w.Reminded, w.Approved, w.Paused, w.Most = nil, false, false, false, 0
+			w.Unanswered, w.Reminded, w.Approved, w.Most = nil, false, false, 0 // paused stays, as what waits in the line is still held
 		case w.Begun != nil:
 			return errors.New("it was just told to start a task; wait until it has made that")
 		default:

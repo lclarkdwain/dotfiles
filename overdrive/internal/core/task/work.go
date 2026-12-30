@@ -181,10 +181,11 @@ func (w *Work) Owed() bool {
 // BesideMerged begins the news of a merge that the agent has to take in.
 const BesideMerged = "Merged beside you: "
 
-// leavesQuestion reports whether all that waits came from other agents, so what this one asked the owner is still open.
+// leavesQuestion reports whether all that waits came from other agents, or is about the list and who starts it, so what
+// this one asked the owner is still open.
 func (w *Work) leavesQuestion() bool {
 	return len(w.News) > 0 && !slices.ContainsFunc(w.News, func(s string) bool {
-		return !slices.ContainsFunc([]string{reported, BesideMerged, SameFiles, FromLead, AboutLead}, func(by string) bool { return strings.HasPrefix(s, by) })
+		return !slices.ContainsFunc([]string{reported, BesideMerged, SameFiles, FromLead, AboutLead, AboutStarts}, func(by string) bool { return strings.HasPrefix(s, by) })
 	})
 }
 
@@ -272,7 +273,7 @@ func (w *Work) hear(said string) {
 // Go notes that the agent is told to go on now.
 func (w *Work) Go(now time.Time) {
 	w.Leave()
-	w.Woken, w.Unheard, w.Keep, w.First = now, false, 0, false
+	w.Woken, w.Unheard, w.Keep = now, false, 0
 }
 
 // Begin makes the work of an agent that Overdrive starts itself, with the first message it gets.
@@ -888,7 +889,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 			said := strings.TrimSpace(h.Prompt)
 			ours := fromOverdrive(said)
 			w.Talks = !ours && !fromProgram(said) && w.Start == ""
-			w.Start = ""
+			w.Start, w.First = "", false
 			w.Leave()
 			again := ""
 			if ours && w.Asks != "" && w.leavesQuestion() {

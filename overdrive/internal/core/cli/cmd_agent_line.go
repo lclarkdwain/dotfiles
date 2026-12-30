@@ -72,6 +72,11 @@ func (env *Env) mustWait(c *agent.Config, ch task.Chat, anyway bool) (string, er
 	if w, err := env.chats().Work(ch.ID); err == nil && env.leads(ch.ID, w) {
 		return "", nil // it builds nothing, so it takes no place
 	}
+	if k, err := env.chats().Work(ch.ID); err == nil && k.Start != "" && !k.First {
+		if _, w, _ := env.leadOf(ch); w.Paused { // also when it does not lead any more
+			return wait(task.Queued, time.Time{}, "You paused new starts, so this one waits until you let the lead go on.")
+		}
+	}
 	busy := env.atWork(c, ch.ID)
 	if lead, w, ok := env.leadOf(ch); ok && w.Most > 0 {
 		n := 0
