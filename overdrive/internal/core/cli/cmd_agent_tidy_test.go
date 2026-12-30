@@ -280,3 +280,30 @@ func TestTidyClosesReviewers(t *testing.T) {
 		t.Error("not closed: ", out)
 	}
 }
+
+// Claude Code's background service may have been started by an earlier round and still run. In the same control group as the
+// next round, it would make that one look like an agent's.
+func TestTidyByTimer(t *testing.T) {
+	unit, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "desktop", "session", "units", "overdrive-agent-tidy.service")) // before the box changes the folder
+	w := newWorkBox(t)
+	proc := t.TempDir()
+	add := func(pid int, group string, args ...string) {
+		dir := filepath.Join(proc, strconv.Itoa(pid))
+		os.MkdirAll(dir, 0o755)
+		os.WriteFile(filepath.Join(dir, "stat"), []byte(strconv.Itoa(pid)+" (x) S 1 1 1 0 0"), 0o644)
+		os.WriteFile(filepath.Join(dir, "cgroup"), []byte("0::/"+group), 0o644)
+		os.WriteFile(filepath.Join(dir, "cmdline"), []byte(strings.Join(args, "\x00")), 0o644)
+	}
+	prev := callers
+	callers = proc
+	t.Cleanup(func() { callers = prev })
+	add(4000000, "first.scope", "claude", "daemon", "run")
+	add(os.Getpid(), "first.scope", "overdrive", "agent", "tidy")
+	w.do(ExitRefused, "tidy")
+	add(os.Getpid(), "second.scope", "overdrive", "agent", "tidy")
+	w.do(ExitOK, "tidy")
+
+	if err != nil || !strings.Contains(string(unit), "\nExecStart=/usr/bin/systemd-run --user --scope ") {
+		t.Error("the timer does not give each round a scope of its own: ", err)
+	}
+}

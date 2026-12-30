@@ -5,6 +5,6 @@ PartOf=graphical-session.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/overdrive agent tidy
-# Claude Code may start its background service from here, which has to stay.
-KillMode=process
+# In a scope of its own: Claude Code may start its background service from here, which has to stay. Left in this unit, it
+# would make the next run look like one of an agent, which is refused.
+ExecStart=/usr/bin/systemd-run --user --scope --quiet --collect --property=OOMPolicy=continue /usr/bin/overdrive agent tidy
