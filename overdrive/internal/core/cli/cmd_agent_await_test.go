@@ -10,6 +10,7 @@ import (
 func TestWaitForSomebodyElse(t *testing.T) {
 	const url = "https://github.com/acme/shop/pull/7"
 	w := laterBox(t)
+	w.do(ExitOK, "project", "reviews", w.api, "off") // that is about its own pull request
 	stands := func(state string) {
 		os.WriteFile(filepath.Join(w.bin, "pr.json"), []byte(`{"data":{"repository":{"pullRequest":{"state":"`+state+`","title":"evil title"}}}}`), 0o644)
 	}
@@ -93,4 +94,15 @@ func TestWaitForSomebodyElse(t *testing.T) {
 	w.says(ExitOK, "", "after", "Restart the shop")
 	w.hook("Stop", "last_assistant_message", "x")
 	w.is("merged", true)
+
+	// that nothing had to change is for the owner to see, also while it waits
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "x", "task", "--title", "Two")
+	w.says(ExitOK, "", "finished", "It is there already")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "clean", w.id, "--yes")
+	w.is("done", true)
+	w.hook("UserPromptSubmit", "prompt", "Thanks")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("waits for somebody else", false)
 }

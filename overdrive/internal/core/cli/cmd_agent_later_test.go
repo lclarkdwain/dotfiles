@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/task"
 )
 
@@ -375,7 +376,13 @@ func TestLaterFull(t *testing.T) {
 
 func TestEachWorkCommandExplainsItself(t *testing.T) {
 	w := laterBox(t)
+	if len(workAbout) != len(claude.AgentWork) {
+		t.Error("not each command is explained")
+	}
 	for sub, about := range workAbout {
+		if why := claude.Refuse("env A=b overdrive agent work " + sub + " x"); why != "" {
+			t.Errorf("%s: %s", sub, why)
+		}
 		if out := w.says(ExitOK, "", sub, "--help"); !strings.Contains(out, "usage: overdrive agent work "+sub) || !strings.Contains(out, about) {
 			t.Errorf("%s: %s", sub, out)
 		}

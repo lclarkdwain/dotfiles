@@ -24,8 +24,7 @@ import (
 // agentWork is a piece of work (ADR 0027). Its agent reports and suggests with some of these, in its own session; the
 // owner decides with the others, which refuse there.
 func agentWork(env *Env, args []string) int {
-	agents := []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "after", "separate", "later", "wait", "title", "role", "show"}
-	if len(args) > 0 && slices.Contains(agents, args[0]) {
+	if len(args) > 0 && slices.Contains(claude.AgentWork, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
 	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait}
@@ -34,7 +33,7 @@ func agentWork(env *Env, args []string) int {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "begin", "next", "together", "allow", "hear", "unwait")...)
+	return UnknownSub(env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "begin", "next", "together", "allow", "hear", "unwait"})...)
 }
 
 // ---- for the agent
@@ -1198,7 +1197,7 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return task.Interrupted
 	case more:
 		return nextUp
-	case len(w.Awaits) > 0 && (!open || !t.Merged() && t.PR == 0 && w.Finished == ""):
+	case len(w.Awaits) > 0 && w.Finished == "" && (!open || !t.Merged() && t.PR == 0):
 		return task.Awaiting
 	case open && t.Merged():
 		return task.Merged

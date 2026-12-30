@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"overdrive/internal/core/agent"
 	"overdrive/internal/core/task"
 )
 
@@ -78,7 +77,7 @@ func (env *Env) workWait(ch task.Chat, text, why, drop string) int {
 }
 
 // followOthers looks at what the works wait for, and wakes the agent of one that is over.
-func (env *Env) followOthers(c *agent.Config) {
+func (env *Env) followOthers() {
 	all, _ := env.chats().All()
 	for _, ch := range all {
 		if !ch.Work || ch.Away {
@@ -102,7 +101,11 @@ func (env *Env) followOthers(c *agent.Config) {
 				news = true
 			}
 		}
-		env.wakeForPR(c, &task.Task{Repo: ch.Repo, Chat: ch.ID}, news)
+		if news { // it asked for this itself, so the project's switch for reviews does not count
+			if err := wakeLater(env, env.chats().Dir(ch.ID)); err != nil {
+				env.Out.Note("warning", "the agent could not be told: %v", err)
+			}
+		}
 	}
 }
 

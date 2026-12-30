@@ -634,7 +634,7 @@ func taskList(env *Env, args []string) int {
 				tasks[i] = now
 			}
 		}
-		env.followOthers(c)
+		env.followOthers()
 	}
 	sessions := env.sessionsOf(c, tasks)
 	views := []taskView{}

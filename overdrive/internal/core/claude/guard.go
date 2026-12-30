@@ -18,11 +18,14 @@ var reportRE = regexp.MustCompile("(?ms)^overdrive agent work [^|;&`$()\n]*<<'EO
 // for what is the owner's, but behind these it may not know one.
 var apart = []string{"env", "setsid", "nohup", "systemd-run", "hyprctl", "uwsm", "script", "ssh", "at", "batch", "unshare", "bwrap", "tmux", "screen", "wezterm", "kitty", "foot"}
 
+// AgentWork are the commands of overdrive agent work that are for the agent. The others are the owner's.
+var AgentWork = []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "after", "separate", "later", "wait", "title", "role", "show"}
+
 // ownersWord reports whether these words after "overdrive" ask for something only the owner decides.
 func ownersWord(words []string) bool {
 	words = slices.DeleteFunc(slices.Clone(words), func(w string) bool { return strings.HasPrefix(w, "-") })
 	agents := map[string][]string{
-		"work":     {"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "after", "separate", "later", "title", "role", "show"},
+		"work":     AgentWork,
 		"task":     {"list", "show"},
 		"chat":     {"list"},
 		"worktree": {"list"},
