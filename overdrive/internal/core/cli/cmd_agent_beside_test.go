@@ -120,9 +120,23 @@ func TestPullRequestBesideIsTakenIn(t *testing.T) {
 	w.hook("UserPromptSubmit", "prompt", "x")
 	child, _ := w.besides()
 	w.hook("Stop", "last_assistant_message", "x")
-	// GitHub squashed it
-	w.git("-C", w.api, "update-ref", "refs/remotes/origin/main", w.git("-C", w.api, "commit-tree", "-p", "main", "-m", "Add coupons", h.head+"^{tree}"))
+	// GitHub squashed it, and cannot be reached right after
+	remote := filepath.Join(w.sb, "remote.git")
+	was := w.git("-C", w.api, "rev-parse", "refs/remotes/origin/main")
+	now := w.git("-C", w.api, "commit-tree", "-p", was, "-m", "Add coupons", h.head+"^{tree}")
+	w.git("-C", w.api, "push", "-q", "origin", now+":refs/heads/main")
+	w.git("-C", w.api, "update-ref", "refs/remotes/origin/main", was)
+	os.Rename(remote, remote+".gone")
 	h.state = "MERGED"
+	h.look()
+	if n := w.newsOf(child); strings.Contains(n, "another agent built") {
+		t.Error("told although nobody knows the newest main branch: ", n)
+	}
+	h.save()
+	if out := w.do(ExitOK, "task", "list", "--all", "--pr"); !strings.Contains(out, "could not be fetched") {
+		t.Error("nobody hears that it failed: ", out)
+	}
+	os.Rename(remote+".gone", remote)
 	h.look()
 	k, err := w.chats.Work(child)
 	if err != nil {
@@ -131,11 +145,25 @@ func TestPullRequestBesideIsTakenIn(t *testing.T) {
 	if n := strings.Join(k.News, "\n"); !strings.Contains(n, "Take the newest origin/main into your branch") || strings.Contains(n, "Both of you changed") {
 		t.Error(n)
 	}
-	if k.TakeIn != w.git("-C", w.api, "rev-parse", "refs/remotes/origin/main") {
+	if k.TakeIn != now {
 		t.Errorf("%q", k.TakeIn)
 	}
 	h.look()
 	if again, _ := w.chats.Work(child); len(again.News) != len(k.News) {
 		t.Error("told twice: ", again.News)
+	}
+}
+
+// One that a separate agent's own list started belongs to the same thing.
+func TestBesideOverTwoSteps(t *testing.T) {
+	w := laterBox(t)
+	child, _ := w.besides()
+	third := task.Chat{Repo: w.api, Account: "work", Work: true, From: child, Created: time.Now()}
+	if err := w.chats.New(&third); err != nil {
+		t.Fatal(err)
+	}
+	w.says(ExitOK, "", "decided", "Cents", "--tell")
+	if n := w.newsOf(third.ID); !strings.Contains(n, "decided: Cents") {
+		t.Error(n)
 	}
 }

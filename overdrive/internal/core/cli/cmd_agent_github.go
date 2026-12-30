@@ -132,11 +132,12 @@ func (env *Env) prState(t *task.Task, state, head string) error {
 		}
 		env.workNews(t, "Your pull request was "+state+": "+t.URL+then+env.checkSteps(*t))
 	}
+	t.Untold = t.Work && state == "merged"
 	if err := env.tasks().Save(*t); err != nil {
 		return err
 	}
-	if state == "merged" {
-		env.mergedBeside(t)
+	if t.Untold {
+		env.mergedOnGitHub(t)
 	}
 	return nil
 }
@@ -256,6 +257,10 @@ func (env *Env) followPR(c *agent.Config, id string, enough time.Duration) {
 	}
 	defer unlock()
 	t, err := env.tasks().Load(id)
+	if err == nil && t.Untold {
+		env.mergedOnGitHub(&t)
+		return
+	}
 	if err != nil || !t.Work || t.PR == 0 || t.PRState == "merged" || t.Closed != "" {
 		return
 	}

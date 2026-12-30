@@ -24,13 +24,27 @@ type neighbour struct {
 
 // beside are the others that still have something to do.
 func (env *Env) beside(ch task.Chat) (them []neighbour) {
-	root := ch.ID
-	if from, err := env.chats().Load(ch.From); err == nil && from.Work {
-		root = from.ID
-	}
 	all, _ := env.chats().All()
+	works := map[string]task.Chat{}
 	for _, o := range all {
-		if o.ID == ch.ID || !o.Work || o.Away || o.Repo != ch.Repo || o.ID != root && o.From != root && o.From != ch.ID {
+		if o.Work {
+			works[o.ID] = o
+		}
+	}
+	// the work that all of it began with
+	rootOf := func(c task.Chat) string {
+		for range works {
+			from, ok := works[c.From]
+			if !ok {
+				break
+			}
+			c = from
+		}
+		return c.ID
+	}
+	root := rootOf(ch)
+	for _, o := range all {
+		if o.ID == ch.ID || !o.Work || o.Away || o.Repo != ch.Repo || rootOf(o) != root {
 			continue
 		}
 		w, err := env.chats().Work(o.ID)
@@ -85,6 +99,25 @@ func (env *Env) passOn(ch task.Chat, what, why string) (told []string, err error
 		told = append(told, n.Title)
 	}
 	return told, err
+}
+
+// mergedOnGitHub tells the others of a merged pull request. Without the newest main branch nobody knows who lacks it, so
+// that is tried again with each look until it came.
+func (env *Env) mergedOnGitHub(t *task.Task) {
+	ch, err := env.chats().Load(t.Chat)
+	waits := err == nil && slices.ContainsFunc(env.beside(ch), func(n neighbour) bool { return n.Task != nil })
+	if waits {
+		_, err = env.slowGit("-C", t.Repo, "fetch", "--quiet", "--no-write-fetch-head", "origin", "+refs/heads/"+t.Base+":refs/remotes/origin/"+t.Base)
+	}
+	if t.Untold = waits && err != nil; t.Untold {
+		env.Out.Note("warning", "the agents that work beside %q do not know yet that it was merged, as the newest %s could not be fetched. Overdrive tries again: %v", t.Title, t.Base, err)
+	} else if waits {
+		env.keepSent(t, "", true)
+		env.mergedBeside(t)
+	}
+	if err := env.tasks().Save(*t); err != nil {
+		env.Out.Note("warning", "%v", err)
+	}
 }
 
 // mergedBeside tells the others that a task was merged, so that they take it in before they are finished.
