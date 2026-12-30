@@ -1,0 +1,8 @@
+[Unit]
+Description=Coding agents and all they start
+
+[Slice]
+# Together, so that several test runs cannot take the memory of the desktop. At the limit the kernel ends one of theirs.
+MemoryMax=50%
+# Swap is compressed memory here, so it is no way around the limit.
+MemorySwapMax=2G

@@ -11,3 +11,8 @@ before this module's cutover.
 `overdrive-agent-tidy.timer` runs `overdrive agent tidy` every 10 minutes: it stops what agents at rest left running in
 their tasks' folders, and closes those that rested for an hour. `user-tmpfiles.d/overdrive-agents.conf` clears their
 temporary files after 3 days, through systemd's own `systemd-tmpfiles-clean.timer`.
+
+`overdrive-agents.slice` holds the coding agents and all they start, and the project commands that `overdrive agent` runs.
+Together they get at most half of the memory. Overdrive also keeps them off a quarter of the CPUs and has the kernel end
+them first (`internal/core/confine`). To change the limit on one machine:
+`systemctl --user edit overdrive-agents.slice`.

@@ -58,6 +58,25 @@ func group(proc string, pid int) string {
 	return strings.TrimSpace(string(b))
 }
 
+// SessionScope is how the control group of an agent's session begins, once it is under the limits that agents share.
+const SessionScope = "overdrive-agent-"
+
+// Claude is the Claude Code that started a process, the nearest when there are several; 0 without one.
+func Claude(proc string, pid int) int {
+	for seen := map[int]bool{}; pid > 1 && !seen[pid]; {
+		seen[pid] = true
+		p, ok := read(proc, pid)
+		if !ok {
+			return 0
+		}
+		if p.isClaude() {
+			return pid
+		}
+		pid = p.parent
+	}
+	return 0
+}
+
 // Agent reports whether Claude Code started a process, directly or through others. One that was cut loose has no parent to
 // tell by, but stays in Claude Code's control group; there it counts unless it has a terminal or comes from the desktop.
 func Agent(proc string, pid int) bool {
@@ -81,6 +100,9 @@ func Agent(proc string, pid int) bool {
 	mine := group(proc, pid)
 	if owner || mine == "" {
 		return false
+	}
+	if strings.HasPrefix(filepath.Base(mine), SessionScope) { // also once its Claude Code ended
+		return true
 	}
 	entries, _ := os.ReadDir(proc)
 	for _, e := range entries {

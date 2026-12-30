@@ -43,8 +43,9 @@ const printEnv = `printf "\000overdrive\000"; /usr/bin/env -0; printf "\000overd
 
 // loadEnv reads a project's environment in the task's worktree: PATH from the owner's interactive
 // shell, then everything the project's env command changes. This can run code the task wrote, so only
-// do it where the project's own commands run too.
+// do it where the project's own commands run too. From here on Overdrive is under the limits of the agents.
 func (env *Env) loadEnv(ctx context.Context, c *agent.Config, t *task.Task) (e projectEnv) {
+	env.confineSelf()
 	read := func(limit time.Duration, argv ...string) (map[string]string, error) {
 		argv = slices.Concat([]string{"-C", t.Worktree}, env.cleanEnv(), argv)
 		out, err := run.Exec{Timeout: limit, Session: true}.OutputEnv(ctx, e.vars, "env", argv...)

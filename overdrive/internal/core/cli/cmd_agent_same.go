@@ -113,6 +113,12 @@ func turnEnds(in []byte) bool {
 	return json.Unmarshal(in, &h) == nil && h.Event == "Stop"
 }
 
+// turnBegins reports whether a hook's event is a new message, or a session that starts.
+func turnBegins(in []byte) bool {
+	var h task.WorkHook
+	return json.Unmarshal(in, &h) == nil && (h.Event == "UserPromptSubmit" || h.Event == "SessionStart")
+}
+
 // lookBeside tells of files that an agent and another one both change. With a lead that is the lead. Without one it is the
 // agent itself, as the other one hears of it when its own turn ends, and the first agent with its next turn. early is in the
 // middle of a turn: it says only that two tasks begin to share files.

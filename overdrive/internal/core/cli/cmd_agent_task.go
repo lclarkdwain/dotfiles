@@ -1501,6 +1501,9 @@ func (env *Env) dropWorktree(t *task.Task) error {
 // agentHook answers Claude Code's hooks. A guard that fails refuses: exit 2 is what blocks.
 func agentHook(env *Env, args []string) int {
 	in, err := io.ReadAll(io.LimitReader(env.Stdin, 16<<20))
+	if len(args) > 1 && slices.Contains([]string{"signal", "chat", "work"}, args[0]) && turnBegins(in) {
+		env.confineSession()
+	}
 	switch {
 	case (len(args) == 1 || len(args) == 2 && filepath.IsAbs(args[1])) && args[0] == "guard":
 		var h struct {
