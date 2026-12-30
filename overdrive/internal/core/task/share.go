@@ -9,10 +9,11 @@ import (
 // SameFiles begins the news that another agent changes the same files.
 const SameFiles = "Changed beside you: "
 
-// Share is what two tasks both change, as their agent or their lead was told.
+// Share is what two tasks of one work both change.
 type Share struct {
 	Tasks []string `json:"tasks"` // sorted
-	Files []string `json:"files"`
+	Files []string `json:"files"` // now
+	Told  []string `json:"told"`  // all that the agent heard of, so that nothing comes twice
 }
 
 // Shares notes what two tasks both change now, and gives what was not told yet. early leaves alone what it knows of the
@@ -20,22 +21,19 @@ type Share struct {
 func (w *Work) Shares(a, b string, files []string, early bool) (fresh []string) {
 	pair := []string{min(a, b), max(a, b)}
 	i := slices.IndexFunc(w.SameFiles, func(s Share) bool { return slices.Equal(s.Tasks, pair) })
-	if i >= 0 && early {
+	if i < 0 && len(files) == 0 || i >= 0 && early {
 		return nil
 	}
+	if i < 0 {
+		i, w.SameFiles = len(w.SameFiles), append(w.SameFiles, Share{Tasks: pair})
+	}
+	s := &w.SameFiles[i]
 	for _, f := range files {
-		if i < 0 || !slices.Contains(w.SameFiles[i].Files, f) {
+		if !slices.Contains(s.Told, f) {
 			fresh = append(fresh, f)
 		}
 	}
-	switch {
-	case i < 0 && len(files) > 0:
-		w.SameFiles = append(w.SameFiles, Share{pair, files})
-	case i >= 0 && len(files) > 0:
-		w.SameFiles[i].Files = files
-	case i >= 0:
-		w.SameFiles = slices.Delete(w.SameFiles, i, i+1)
-	}
+	s.Files, s.Told = files, append(s.Told, fresh...)
 	return fresh
 }
 

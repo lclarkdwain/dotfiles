@@ -77,8 +77,50 @@ func TestSameFilesWithoutALead(t *testing.T) {
 		os.Remove(filepath.Join(one, f))
 	}
 	w.hook("Stop", "last_assistant_message", "x")
-	if s := w.view().Report.SameFiles; len(s) != 0 {
+	if s := w.view().Report.SameFiles; len(s) != 1 || len(s[0].Files) != 0 {
 		t.Errorf("%+v", s)
+	}
+	// and comes back, as after a rebase
+	w.put(one, "third", "1")
+	if out := w.hook("Stop", "last_assistant_message", "x"); strings.Contains(out, task.SameFiles) {
+		t.Error("told twice: ", out)
+	}
+	if s := w.view().Report.SameFiles; len(s) != 1 || len(s[0].Files) != 1 {
+		t.Errorf("%+v", s)
+	}
+}
+
+func TestFirstAgentHearsOfSameFiles(t *testing.T) {
+	w := laterBox(t)
+	k := newKid(w)
+	_, at := w.third()
+	w.put(at, "two", "other")
+	has(t, k.hook("Stop", "last_assistant_message", "x"), task.SameFiles)
+	k.hook("Stop", "last_assistant_message", "x")
+	if c := w.calls(); strings.Contains(c, "--resume") {
+		t.Error("called for it: ", c)
+	}
+	if s := w.view().Report.SameFiles; len(s) != 1 || strings.Join(s[0].Tasks, " ") != "three two" || strings.Join(s[0].Files, " ") != "two" {
+		t.Errorf("%+v", s)
+	}
+	n := w.newsOf(w.id)
+	if strings.Count(n, "both change two.") != 1 {
+		t.Error(n)
+	}
+	has(t, n, `From the separate agent of "Two": Overdrive saw that it and the agent of`)
+}
+
+func TestAlike(t *testing.T) {
+	d := t.TempDir()
+	at := func(name string) string { return filepath.Join(d, name) }
+	os.Symlink("x", at("a"))
+	os.Symlink("x", at("b"))
+	os.Symlink("y", at("c"))
+	os.WriteFile(at("d"), []byte("x"), 0o644)
+	for pair, want := range map[string]bool{"ab": true, "ac": false, "ad": false, "dd": true, "ef": true, "de": false} {
+		if alike(at(pair[:1]), at(pair[1:])) != want {
+			t.Error(pair)
+		}
 	}
 }
 
@@ -153,7 +195,17 @@ func TestTouchedSinceTheNewestMain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f := w.env().touched(&two); strings.Join(f, " ") != "two" {
+	if f, ok := w.env().touched(&two); !ok || strings.Join(f, " ") != "two" {
 		t.Error(f)
+	}
+	// also while it is taken in
+	w.commit(w.api, "later", "x")
+	w.git("-C", at, "merge", "-q", "--no-commit", "--no-ff", "main")
+	if f, ok := w.env().touched(&two); !ok || strings.Join(f, " ") != "two" {
+		t.Error(f)
+	}
+	two.Worktree = filepath.Join(w.sb, "gone")
+	if _, ok := w.env().touched(&two); ok {
+		t.Error("git cannot tell that")
 	}
 }

@@ -27,10 +27,10 @@ Singleton {
     function shared(detail: var): var {
         return (detail?.shared ?? []).map(s => Redact.mask(s.title + " changes the same " + (s.files.length === 1 ? "file" : "files") + ": " + files(s.files)));
     }
-    // what the lead was told of that
-    function sharedBetween(all: var): var {
+    // the same of two other tasks, as the agent that holds the plan was told. own is its own task, which shared has
+    function sharedBetween(all: var, own: string): var {
         const open = t => t && !t.closed && !merged(t);
-        return (all ?? []).map(s => ({ files: s.files, tasks: s.tasks.map(id => find(id)) })).filter(s => s.tasks.every(open)).map(s => Redact.mask(s.tasks.map(t => t.title).join(" and ") + " change the same " + (s.files.length === 1 ? "file" : "files") + ": " + files(s.files)));
+        return (all ?? []).filter(s => s.files?.length && !s.tasks.includes(own)).map(s => ({ files: s.files, tasks: s.tasks.map(id => find(id)) })).filter(s => s.tasks.every(open)).map(s => Redact.mask(s.tasks.map(t => t.title).join(" and ") + " change the same " + (s.files.length === 1 ? "file" : "files") + ": " + files(s.files)));
     }
     // what an agent wrote of the time after merging says that nothing is left, as cmd_agent_chat.go reads it
     function nothing(text: string): bool {
