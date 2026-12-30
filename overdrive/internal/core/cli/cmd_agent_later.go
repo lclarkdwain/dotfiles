@@ -633,6 +633,7 @@ func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned) string {
 	} else {
 		b.WriteString("\n\nNobody has looked lately whether it builds on something that is not merged yet, or changes the same places as other work. Look at that first, and ask the owner before you go on if it does.")
 	}
+	b.WriteString("\n\nWhen you decide something that matters to the agent there, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell")
 	b.WriteString("\n\nYou have not read the chat there. Look at the project first, and ask the owner when something important is still not clear.")
 	return b.String()
 }

@@ -1,0 +1,141 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"overdrive/internal/core/task"
+)
+
+// besides gives a line to a separate agent that has a task with a commit, and returns its work and its folder.
+func (w *workBox) besides() (child, at string) {
+	w.t.Helper()
+	w.says(ExitOK, "", "later", "Two", "--apart", "Other files")
+	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+	w.sessions(string(first))
+	child = w.view().Left.Lines[0].Work
+	at = filepath.Join(w.sb, "home/company/.worktrees/api/two")
+	w.git("-C", w.api, "worktree", "add", "-q", "-b", "task/two", at, "main")
+	w.commit(at, "two", "x")
+	k := task.Task{ID: "two", Title: "Two", Chat: child, Account: "work", Work: true, Repo: w.api, Worktree: at, Branch: "task/two", Base: "main", From: w.git("-C", w.api, "rev-parse", "main"), Created: time.Now(), Step: task.Ready}
+	if err := task.Store(filepath.Join(w.sb, "home/.local/state/overdrive/tasks")).Save(k); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := w.chats.Start(child, task.Started{Task: "two"}); err != nil {
+		w.t.Fatal(err)
+	}
+	return child, at
+}
+
+func (w *workBox) newsOf(id string) string {
+	w.t.Helper()
+	k, err := w.chats.Work(id)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return strings.Join(k.News, "\n")
+}
+
+func TestDecisionIsPassedOn(t *testing.T) {
+	w := laterBox(t)
+	if out := w.says(ExitOK, "", "decided", "Alone", "--tell"); !strings.Contains(out, "Nobody works beside you") {
+		t.Error(out)
+	}
+	child, _ := w.besides()
+	w.others(1) // of the same project, but of something else
+	w.says(ExitOK, "", "decided", "Kept here")
+	if n := w.newsOf(child); n != "" {
+		t.Error("told without --tell: ", n)
+	}
+	if out := w.says(ExitOK, "", "decided", "Cents, not euros", "--why", "No rounding", "--tell"); !strings.Contains(out, "passed on to: Two") {
+		t.Error(out)
+	}
+	if n := w.newsOf(child); !strings.Contains(n, "decided: Cents, not euros (No rounding)") || !strings.Contains(n, "not the owner's") {
+		t.Error(n)
+	}
+	d := w.view().Report.Decisions
+	if len(d) != 3 || len(d[0].Told)+len(d[1].Told) != 0 || len(d[2].Told) != 1 {
+		t.Errorf("%+v", d)
+	}
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, `now at "Two" on the branch task/two`) {
+		t.Error(out)
+	}
+
+	// two agents do not keep each other awake
+	for range mostPassed - 1 {
+		w.says(ExitOK, "", "decided", "More", "--tell")
+	}
+	w.says(ExitFailed, "", "decided", "Too much", "--tell")
+	w.says(ExitOK, "", "decided", "Too much")
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.says(ExitFailed, "", "decided", "Too much", "--tell")
+	w.hook("UserPromptSubmit", "prompt", "Go on")
+	w.says(ExitOK, "", "decided", "Again", "--tell")
+
+	w.do(ExitOK, "chat", "away", child)
+	if out := w.says(ExitOK, "", "decided", "Gone", "--tell"); !strings.Contains(out, "Nobody works beside you") {
+		t.Error(out)
+	}
+}
+
+func TestMergeBesideIsTakenIn(t *testing.T) {
+	w := laterBox(t)
+	child, _ := w.besides()
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "Do it", "task", "--title", "One", "--line", "none")
+	one := filepath.Join(w.sb, "home/company/.worktrees/api/one")
+	w.commit(one, "one", "x")
+	w.commit(one, "two", "mine")
+	w.says(ExitOK, "It works.", "send", "--title", "One", "--after", "nothing")
+	w.says(ExitOK, "", "finished", "All there")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.calls()
+
+	w.do(ExitOK, "task", "merge", "two", "--yes")
+	if n := w.newsOf(child); strings.Contains(n, "another agent built") {
+		t.Error("told of its own: ", n)
+	}
+	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1") {
+		t.Error("not woken: ", c)
+	}
+	out := w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	if !strings.Contains(out, `\"Two\", which another agent built`) || !strings.Contains(out, "Both of you changed: two") || !strings.Contains(out, "say it again") {
+		t.Error(out)
+	}
+	if out := w.says(ExitRefused, "", "finished", "All there"); !strings.Contains(out, "does not have it yet") {
+		t.Error(out)
+	}
+	w.git("-C", one, "merge", "-q", "-X", "ours", "--no-edit", "main")
+	w.says(ExitOK, "", "finished", "All there")
+}
+
+func TestPullRequestBesideIsTakenIn(t *testing.T) {
+	h := newHub(t)
+	w := h.w
+	w.hook("UserPromptSubmit", "prompt", "x")
+	child, _ := w.besides()
+	w.hook("Stop", "last_assistant_message", "x")
+	// GitHub squashed it
+	w.git("-C", w.api, "update-ref", "refs/remotes/origin/main", w.git("-C", w.api, "commit-tree", "-p", "main", "-m", "Add coupons", h.head+"^{tree}"))
+	h.state = "MERGED"
+	h.look()
+	k, err := w.chats.Work(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Join(k.News, "\n"); !strings.Contains(n, "Take the newest origin/main into your branch") || strings.Contains(n, "Both of you changed") {
+		t.Error(n)
+	}
+	if k.TakeIn != w.git("-C", w.api, "rev-parse", "refs/remotes/origin/main") {
+		t.Errorf("%q", k.TakeIn)
+	}
+	h.look()
+	if again, _ := w.chats.Work(child); len(again.News) != len(k.News) {
+		t.Error("told twice: ", again.News)
+	}
+}

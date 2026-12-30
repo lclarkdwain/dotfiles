@@ -231,7 +231,7 @@ func (w *Work) Apart(id int, work string) {
 					g.Done, g.Shown, g.In, g.Passed, g.Judged, g.Seen = false, "", "", nil, nil, nil
 				}
 			}
-			w.News = append(w.News, fmt.Sprintf("The owner gave line %d of the list, %q, to a separate agent, which builds it at the same time. Leave that to it.", id, w.Later[i].Text))
+			w.News = append(w.News, fmt.Sprintf("The owner gave line %d of the list, %q, to a separate agent, which builds it at the same time. Leave that to it. When you decide something that matters to it, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell", id, w.Later[i].Text))
 		}
 	}
 }
@@ -241,7 +241,7 @@ func (w *Work) Begin(line int, text string) {
 	w.unbegin()
 	w.Begun = &Begun{line, text}
 	w.News = append(w.News, text)
-	w.Reviews, w.Finished = 0, ""
+	w.Reviews, w.Passed, w.Finished = 0, 0, ""
 }
 
 func (w *Work) unbegin() {

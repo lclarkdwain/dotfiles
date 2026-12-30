@@ -132,7 +132,13 @@ func (env *Env) prState(t *task.Task, state, head string) error {
 		}
 		env.workNews(t, "Your pull request was "+state+": "+t.URL+then+env.checkSteps(*t))
 	}
-	return env.tasks().Save(*t)
+	if err := env.tasks().Save(*t); err != nil {
+		return err
+	}
+	if state == "merged" {
+		env.mergedBeside(t)
+	}
+	return nil
 }
 
 // keepSent notes what GitHub merged, as its branch can go and its commits can be others on the main branch. head is ""

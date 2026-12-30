@@ -51,7 +51,7 @@ var workAbout = map[string]string{
 	"goal":     "Suggests what is true afterwards. It counts once the owner accepts it in Overdrive.",
 	"task":     "Makes the folder and the branch that you work in.",
 	"now":      "Tells the owner what you are doing.",
-	"decided":  "Notes a choice that the owner did not make and would want to know of.",
+	"decided":  "Notes a choice that the owner did not make and would want to know of. --tell also passes it on to the agents that work on parts of the same thing at the same time.",
 	"done":     "Says that a point of the goal is reached, once you saw its proof.",
 	"open":     "Takes back that a point of the goal is reached.",
 	"check":    "Has Overdrive run the command of a point of the goal, or of all of them, on what is committed.",
@@ -76,7 +76,7 @@ func workReport(env *Env, sub string, args []string) int {
 	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] <<'EOF' (what should be different, and why)",
-		"now": "TEXT", "decided": "TEXT [--why WHY]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
+		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "title": "NAME",
 		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] | --drop NUMBER | --forget",
@@ -114,7 +114,10 @@ func workReport(env *Env, sub string, args []string) int {
 	case "answer":
 		reply = fl.String("reply", "", "what to answer on GitHub, or none")
 	}
-	finding, news := new(int), new(bool)
+	finding, news, tell := new(int), new(bool), new(bool)
+	if sub == "decided" {
+		tell = fl.Bool("tell", false, "pass it on to the agents that work beside you")
+	}
 	if sub == "show" {
 		finding = fl.Int("finding", 0, "only this finding, with every word")
 		news = fl.Bool("news", false, "the last news that was too long for one message, all of it")
@@ -210,8 +213,23 @@ func workReport(env *Env, sub string, args []string) int {
 	case "now":
 		change = func(w *task.Work) error { w.Now, w.NowAt = text, now; return nil }
 	case "decided":
+		var told []string
+		if *tell {
+			var err error
+			if told, err = env.passOn(ch, text, strings.TrimSpace(*why)); err != nil && len(told) == 0 {
+				return env.taskFail(ExitFailed, err)
+			} else if err != nil {
+				env.Out.Note("warning", "not every agent heard of it: %v", err)
+			}
+			if say = "noted. Nobody works beside you now, so it was not passed on"; len(told) > 0 {
+				say = "noted, and passed on to: " + strings.Join(told, ", ")
+			}
+		}
 		change = func(w *task.Work) error {
-			w.Decisions = append(w.Decisions, task.Decision{Time: now, Text: text, Why: strings.TrimSpace(*why)})
+			w.Decisions = append(w.Decisions, task.Decision{Time: now, Text: text, Why: strings.TrimSpace(*why), Told: told})
+			if len(told) > 0 {
+				w.Passed++
+			}
 			return nil
 		}
 	case "done", "open":
@@ -240,6 +258,11 @@ func workReport(env *Env, sub string, args []string) int {
 				say += ". You have not written what would be sent yet: overdrive agent work send"
 			}
 			head, merged = env.headOf(t), t.Merged()
+			if w, err := chats.Work(ch.ID); err == nil && !merged && !same {
+				if lacks := env.notTakenIn(w, t, head); lacks != "" {
+					return env.taskFail(ExitRefused, errors.New(lacks))
+				}
+			}
 		}
 		say += ". The owner is told. If something comes after this task, note it first: overdrive agent work later \"A short name\" --why \"Why\". " + endTurn
 		change = func(w *task.Work) error {
@@ -465,7 +488,7 @@ func (env *Env) workPlace(chat string) string {
 	if w.Main {
 		place += "\nThe owner lets you change the project's main folder too."
 	}
-	return place + env.listText(task.Chat{ID: chat}, w)
+	return place + env.besideText(chat) + env.listText(task.Chat{ID: chat}, w)
 }
 
 func (env *Env) placeNow(chat string, w task.Work) string {

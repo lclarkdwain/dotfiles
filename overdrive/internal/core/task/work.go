@@ -35,6 +35,8 @@ type Work struct {
 	Findings  []Point    `json:"findings,omitempty"`
 	Handed    time.Time  `json:"handed,omitzero"`   // the start of the review whose findings it has
 	Reviews   int        `json:"reviews,omitempty"` // how many it started since the owner last wrote
+	Passed    int        `json:"passed,omitempty"`  // how many decisions it passed on to others since then
+	TakeIn    string     `json:"take_in,omitempty"` // the commit of the main branch that its task needs, as another agent's was merged
 	Said      []string   `json:"said,omitempty"`    // the owner's own messages, for the reviewer
 	Heard     []string   `json:"heard,omitempty"`   // the reviews and comments on GitHub that it knows
 	Wants     []Want     `json:"wants,omitempty"`   // separate agents it suggests
@@ -450,6 +452,7 @@ type Decision struct {
 	Time time.Time `json:"time"`
 	Text string    `json:"text"`
 	Why  string    `json:"why,omitempty"`
+	Told []string  `json:"told,omitempty"` // the works whose agents heard of it
 }
 
 // Helper is a subagent that runs.
@@ -797,7 +800,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 				}
 				w.Asks, w.Finished = "", ""
 				if said != "" && !ours {
-					w.Reviews, w.Keep = 0, 0
+					w.Reviews, w.Keep, w.Passed = 0, 0, 0
 					w.hear(said)
 				}
 			}

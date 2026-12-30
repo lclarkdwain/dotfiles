@@ -681,6 +681,7 @@ Page {
                         width: parent.width
                         Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(modelData.text) }
                         Txt { visible: !!modelData.why; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(modelData.why ?? "") }
+                        Txt { visible: !!modelData.told?.length; width: parent.width; wrapMode: Text.Wrap; role: "caption"; text: "PASSED ON TO: " + Redact.mask((modelData.told ?? []).join(", ")) }
                     }
                 }
                 Go { visible: decided.them.length > 4; text: decided.all ? "SHOW FEWER" : "AND " + (decided.them.length - 4) + " MORE"; onClicked: decided.all = !decided.all }
