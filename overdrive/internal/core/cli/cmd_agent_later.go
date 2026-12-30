@@ -766,7 +766,7 @@ func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned, alone, byOw
 	if p.Parts != "" {
 		b.WriteString("\n\nThe agent there noted what you may change: " + p.Parts + ". When you need other places, look in the plan whether somebody else works there, and pass on what you take with --tell, as below.")
 	}
-	if t := env.workTaskOf(ch.ID); t != nil && !t.Merged() {
+	if t := env.workTaskOf(ch.ID); t != nil && !t.Merged() && t.ID != p.Task {
 		fmt.Fprintf(&b, "\n\nIts agent works on %q at the same time, on the branch %s, which you do not have. Look at that branch when you may need the same places, and keep your changes there small.", t.Title, t.Branch)
 	}
 	if p.Check == task.CheckFree {

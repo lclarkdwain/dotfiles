@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"overdrive/internal/core/task"
 )
@@ -79,6 +80,10 @@ func TestHandOver(t *testing.T) {
 	})
 	has(t, w.calls(), "The sum was wrong twice", "make no new one", at, "Cents, not euros", "1. It works")
 
+	if text := w.read(w.read(w.id).Later[0].Work).Start; strings.Contains(text, "at the same time, on the branch") {
+		t.Error("says that the lead still builds it: ", text)
+	}
+
 	// in the same step it cannot change the folder any more
 	if code, out := w.guards(map[string]any{"file_path": filepath.Join(at, "one")}); code != 2 || !strings.Contains(out, "you lead this work") {
 		t.Error(code, out)
@@ -112,16 +117,34 @@ func TestTakenBack(t *testing.T) {
 	k.hook("UserPromptSubmit", "prompt", "This is a piece of work of its own")
 	k.says("decided", "Rounded up")
 	k.refused("handover")
+	k.says("later", "Rounding rules", "--goal", "1")
+	k.says("later", "Rounding page", "--needs", "1")
+	if err := w.chats.ChangeWork(id, func(k *task.Work) error {
+		k.Goal[0].Text = "It works with cents"
+		k.Goal = append(k.Goal, task.Item{ID: 2, Text: "It rounds", Proof: "a test"})
+		k.Wants = []task.Want{{ID: "w1", Title: "A table"}}
+		return k.WaitFor(task.Awaited{URL: "https://github.com/o/r/pull/9", Why: "It has the table"})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	k.hook("Stop", "last_assistant_message", "x")
 	w.do(ExitOK, "work", "hand", id)
 	has(t, k.hook("UserPromptSubmit", "prompt", task.NewsText), "the lead to go on with your task")
 	w.keeps(func() { has(t, k.reads("handover"), "the lead has the task again") })
 	lead := w.read(w.id)
-	if w.ownerOf("one") != w.id || lead.Later[0].Task != "one" || lead.Later[0].Work != "" || len(lead.Findings) != 1 || len(lead.Goal) != 2 || !lead.Goal[0].Done {
+	if w.ownerOf("one") != w.id || lead.Later[0].Task != "one" || lead.Later[0].Work != "" || len(lead.Findings) != 1 || len(lead.Goal) != 3 || !lead.Goal[0].Done || lead.Goal[0].Text != "It works with cents" || lead.Goal[1].Text != "It is fast" || lead.Goal[2].ID != 3 {
 		t.Errorf("%s %+v", w.ownerOf("one"), lead)
 	}
 	if !strings.Contains(strings.Join(lead.News, "\n"), "It works.") || lead.Decisions[len(lead.Decisions)-1].Text != "Rounded up" {
 		t.Errorf("%+v", lead)
+	}
+	// what it still had open goes along
+	if l := lead.Later; len(l) != 3 || l[1].ID != 2 || l[1].Text != "Rounding rules" || l[1].Goal[0] != 1 || l[2].Needs[0] != 2 || len(lead.Awaits) != 1 || len(lead.Wants) != 1 {
+		t.Errorf("%+v %+v %+v", l, lead.Awaits, lead.Wants)
+	}
+	has(t, strings.Join(lead.News, "\n"), "2. Rounding rules", "3. Rounding page")
+	if k := w.read(id); len(k.Later)+len(k.Awaits)+len(k.Wants) > 0 {
+		t.Errorf("both have it: %+v", k)
 	}
 	if code, out := w.guards(map[string]any{"file_path": filepath.Join(at, "one")}); code != ExitOK {
 		t.Error("kept out of its own task: ", out)
@@ -137,6 +160,17 @@ func TestTakenBack(t *testing.T) {
 	}
 	if ch, err := w.chats.Load(id); err != nil || !ch.Away {
 		t.Error("not put away: ", err)
+	}
+
+	// opened again, it can begin something new
+	ch, _ := w.chats.Load(id)
+	ch.Away = false
+	if err := w.chats.Save(ch); err != nil {
+		t.Fatal(err)
+	}
+	k.says("task", "--title", "New")
+	if k := w.read(id); k.GaveBack || k.GotFrom != "" || w.env().closable(ch) {
+		t.Errorf("%+v", k)
 	}
 }
 
@@ -168,4 +202,31 @@ func TestNoHandover(t *testing.T) {
 	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "does not want the handover")
 	w.says(ExitRefused, "x", "handover")
 	w.says(ExitRefused, "", "hand", w.id) // only the owner
+}
+
+// An agent that builds a line of the one that gives back belongs to the lead from then on.
+func TestTakenBackWithAnAgent(t *testing.T) {
+	w, _ := handing(t)
+	w.says(ExitOK, "", "answer", "1", "fixed", "--why", "Summed again")
+	w.keeps(func() { w.says(ExitOK, "All there", "handover", "--goal", "1") })
+	w.hook("Stop", "last_assistant_message", "x")
+	id := w.read(w.id).Later[0].Work
+	k := &kid{workBox: w, id: id}
+	k.hook("UserPromptSubmit", "prompt", "This is a piece of work of its own")
+	third := task.Chat{Repo: w.api, Account: "work", Work: true, From: id, Created: time.Now()}
+	if err := w.chats.New(&third); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.chats.ChangeWork(id, func(k *task.Work) error { k.OwnLine("Rounding", third.ID); k.HandOver = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	w.keeps(func() { k.says("handover") })
+	if l := w.read(w.id).Later; len(l) != 2 || l[1].Work != third.ID {
+		t.Fatalf("%+v", l)
+	}
+	if of, err := w.chats.Load(third.ID); err != nil || of.From != w.id {
+		t.Error(of, err)
+	} else if name, _ := w.env().nameOf(of); name != "Builder 2" {
+		t.Error(name)
+	}
 }

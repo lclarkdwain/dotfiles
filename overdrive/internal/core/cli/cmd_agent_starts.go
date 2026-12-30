@@ -205,7 +205,7 @@ func (env *Env) closable(ch task.Chat) bool {
 		return false
 	}
 	w, err := env.chats().Work(ch.ID)
-	if err == nil && w.GaveBack {
+	if t := env.workTaskOf(ch.ID); err == nil && w.GaveBack && (t == nil || t.Merged()) {
 		return true
 	}
 	if err != nil || w.Asks != "" || w.AsksLead != "" || w.Correct != "" || w.Suggested != nil || w.Waits != "" || w.Start != "" || w.HoldsUp() || len(w.Wants)+len(w.Awaits)+len(w.Helpers) > 0 {

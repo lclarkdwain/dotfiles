@@ -755,6 +755,7 @@ func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
 			err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 				called = w.Title
 				w.Title, w.Reported, w.Adopt, w.Correct = cmp.Or(w.Title, title), t.From, "", ""
+				w.GotFrom, w.GaveBack, w.HandOver = "", false, false // that was about the task before
 				for i := range w.Later {
 					if w.Later[i].ID == n {
 						w.Later[i].Task, w.Later[i].Work = t.ID, ""

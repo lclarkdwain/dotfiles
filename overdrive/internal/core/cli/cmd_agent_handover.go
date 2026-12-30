@@ -124,7 +124,7 @@ func (env *Env) giveAway(ch task.Chat, text, points string) (string, error) {
 			return err
 		}
 		i := slices.IndexFunc(w.Later, func(p task.Planned) bool { return p.Task == t.ID })
-		p := task.Planned{Text: t.Title}
+		p := task.Planned{Text: t.Title, Task: t.ID}
 		if i >= 0 {
 			p = w.Later[i]
 		}
@@ -219,8 +219,28 @@ func (env *Env) giveBack(ch task.Chat, text string) (string, error) {
 				said = env.handText(t, k, text)
 			}
 			w.News = append(w.News, task.AboutLead+fmt.Sprintf("you go on with the task %q yourself, as the owner wants. Finish it as you did before; until then you do not only lead. %s", t.Title, said))
-			w.Take(k, nil, time.Now())
+			open := slices.DeleteFunc(env.later(*k), func(p task.Planned) bool { return p.State == task.PlanDone })
+			lines := w.TakeBack(k, open, time.Now())
+			var noted []string
+			for _, p := range open {
+				noted = append(noted, fmt.Sprintf("%d. %s", lines[p.ID], p.Text))
+				if p.Work == "" {
+					continue
+				}
+				// its agent belongs to this list from now on, which also names it
+				if of, err := env.chats().Load(p.Work); err == nil {
+					of.From = lead.ID
+					if err := errors.Join(env.chats().Save(of), env.chats().ChangeWork(of.ID, func(o *task.Work) error { o.Line = lines[p.ID]; return nil })); err != nil {
+						env.Out.Note("warning", "%s: %v", of.ID, err)
+					}
+				}
+			}
+			if len(noted) > 0 {
+				w.News = append(w.News, task.AboutLead+"these lines were on the list of the agent that had the task, and are on yours now. Look how they fit with the rest:\n"+strings.Join(noted, "\n"))
+			}
 			k.LetGo()
+			k.Wants = nil
+			k.Later = slices.DeleteFunc(k.Later, func(p task.Planned) bool { return lines[p.ID] > 0 })
 			w.Decisions = append(w.Decisions, k.Decisions...) // the plan does not show those of one that is put away
 			slices.SortStableFunc(w.Decisions, func(a, b task.Decision) int { return a.Time.Compare(b.Time) })
 			for i := range w.Later {
