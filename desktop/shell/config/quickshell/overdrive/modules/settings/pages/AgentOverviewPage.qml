@@ -127,6 +127,8 @@ Page {
         id: row
         property var chat: ({})
         property int depth: 0
+        // what it is a part of, also when that is put away and not in the list
+        readonly property var whole: Chats.parentOf(chat)
         readonly property real inset: Math.min(depth, 3) * Tokens.px(22)
         readonly property bool answers: !chat.away && !chat.open && ["question", "needs permission"].includes(chat.state)
         readonly property var goal: chat.report?.goal ?? []
@@ -151,7 +153,7 @@ Page {
             anchors.verticalCenter: parent.verticalCenter
             Txt { width: parent.width; elide: Text.ElideRight; font.pixelSize: Tokens.row; font.bold: true; color: row.chat.needs_you ? Theme.bright : Theme.fg; text: Redact.mask(row.chat.title) }
             Txt { visible: text !== ""; width: parent.width; elide: Text.ElideRight; text: Redact.mask(row.chat.report ? Chats.at(row.chat) : "") }
-            Txt { width: parent.width; elide: Text.ElideRight; role: "caption"; text: row.depth > 0 ? "SEPARATE AGENT" : Redact.mask((row.chat.report ? "" : "CHAT · ") + (row.chat.repo.split("/").pop() || row.chat.account).toUpperCase()) }
+            Txt { width: parent.width; elide: Text.ElideRight; role: "caption"; text: row.depth > 0 ? "SEPARATE AGENT" : row.whole ? "PART OF " + Redact.mask(row.whole.title.toUpperCase()) : Redact.mask((row.chat.report ? "" : "CHAT · ") + (row.chat.repo.split("/").pop() || row.chat.account).toUpperCase()) }
         }
         Txt {
             id: line
