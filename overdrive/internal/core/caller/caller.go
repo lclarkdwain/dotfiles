@@ -10,9 +10,9 @@ import (
 )
 
 type process struct {
-	parent, tty int
-	name        string
-	args        []string
+	parent, session, tty int
+	name, state, start   string
+	args                 []string
 }
 
 func read(proc string, pid int) (p process, ok bool) {
@@ -32,7 +32,11 @@ func read(proc string, pid int) (p process, ok bool) {
 	}
 	p.name = string(b[from+1 : to])
 	p.parent, _ = strconv.Atoi(rest[1])
+	p.session, _ = strconv.Atoi(rest[3])
 	p.tty, _ = strconv.Atoi(rest[4])
+	if p.state = rest[0]; len(rest) > 19 {
+		p.start = rest[19]
+	}
 	line, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
 	p.args = strings.Split(string(line), "\x00")
 	return p, true

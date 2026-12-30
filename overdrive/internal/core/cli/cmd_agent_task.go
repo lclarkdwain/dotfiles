@@ -1205,12 +1205,15 @@ func (env *Env) workRests(c *agent.Config, t *task.Task) error {
 	return nil
 }
 
-// stopBot stops the reviewer of a task. The agent of the work goes on without it.
+// stopBot stops the reviewer of a task and what agents left running in its folder. The agent of the work goes on without it.
 func (env *Env) stopBot(c *agent.Config, t *task.Task) error {
-	if t.Review == nil {
-		return nil
+	if t.Review != nil {
+		if err := env.stopSessions(c, t.Account, t.Review.Session); err != nil {
+			return err
+		}
 	}
-	return env.stopSessions(c, t.Account, t.Review.Session)
+	env.stopLeft(env.leftRunning(t))
+	return nil
 }
 
 // stopSessions stops those that run, by their short or whole ids; "" is none.
