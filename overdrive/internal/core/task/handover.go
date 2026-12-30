@@ -2,6 +2,7 @@ package task
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -35,6 +36,7 @@ func (w *Work) Take(from *Work, points []int, now time.Time) {
 	}
 	w.Handed, w.Reported, w.TakeIn, w.Skipped = from.Handed, from.Reported, from.TakeIn, from.Skipped
 	w.Finished, w.Was, w.WasAt = "", "", ""
+	w.Correct = strings.TrimSpace(w.Correct + "\n" + from.Correct)
 	for _, a := range from.Awaits {
 		if w.awaits(a.URL) < 0 {
 			w.Awaits = append(w.Awaits, a)
@@ -121,7 +123,7 @@ func (w *Work) TakeBack(from *Work, open []Planned, now time.Time) (lines map[in
 // LetGo drops what belonged to a task that another agent has now.
 func (w *Work) LetGo() {
 	w.Findings, w.TakeIn, w.Finished, w.Was, w.WasAt = nil, "", "", "", ""
-	w.Reviews, w.Keep, w.HandOver, w.Awaits = 0, 0, false, nil
+	w.Reviews, w.Keep, w.HandOver, w.Awaits, w.Correct = 0, 0, false, nil, ""
 }
 
 // Unsent reports whether an answer for GitHub waits for the owner.

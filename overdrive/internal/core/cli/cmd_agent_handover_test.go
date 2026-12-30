@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -228,5 +229,43 @@ func TestTakenBackWithAnAgent(t *testing.T) {
 		t.Error(of, err)
 	} else if name, _ := w.env().nameOf(of); name != "Builder 2" {
 		t.Error(name)
+	}
+}
+
+// What reached it while it waited is for the lead then, and the lead can stop leading before it reads that.
+func TestTakenBackWithNews(t *testing.T) {
+	w, _ := handing(t)
+	w.says(ExitOK, "", "answer", "1", "fixed", "--why", "Summed again")
+	if err := w.chats.ChangeWork(w.id, func(k *task.Work) error {
+		return errors.Join(k.WaitFor(task.Awaited{URL: "https://github.com/o/r/pull/8", Why: "x"}), k.WaitFor(task.Awaited{URL: "https://github.com/o/r/pull/9", Why: "y"}))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.others(2)
+	w.says(ExitOK, "All there", "handover", "--goal", "none")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.says(ExitOK, "", "tell", "1", "--owner", "Make the total blue")
+	id := w.read(w.id).Later[0].Work
+	if err := w.chats.ChangeWork(id, func(k *task.Work) error { // as when one of them was merged
+		k.Awaits = k.Awaits[1:]
+		k.News = append(k.News, "pull/8 was merged")
+		k.Findings = append(k.Findings, task.Point{ID: 2, From: "reviewer", Finding: task.Finding{Text: "Too slow"}})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.do(ExitOK, "work", "hand", id)
+	lead := w.read(w.id)
+	if lead.Correct != "Make the total blue" || len(lead.Awaits) != 1 || lead.Awaits[0].URL != "https://github.com/o/r/pull/9" {
+		t.Errorf("%q %+v", lead.Correct, lead.Awaits)
+	}
+	if k := w.read(id); len(k.News) > 0 || k.Correct != "" {
+		t.Errorf("both have it: %+v", k)
+	}
+	w.do(ExitOK, "work", "promote", w.id, "--off")
+	news := strings.Join(w.read(w.id).News, "\n")
+	has(t, news, "the folder is as you left it", "Make the total blue", "pull/8 was merged", "findings without an answer", "you do not lead this work any more")
+	if strings.Contains(news, "nothing changed") {
+		t.Error(news)
 	}
 }

@@ -21,6 +21,8 @@ const (
 	FromLead = "The lead of the whole work writes to you: "
 	// AboutLead begins the news that an agent leads now, or does not any more.
 	AboutLead = "The owner changed who builds: "
+	// GivenBack begins the news about a task that the lead has again. A change of who leads does not make it old.
+	GivenBack = "You have your task again: "
 )
 
 const (

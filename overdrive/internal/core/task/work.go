@@ -188,7 +188,7 @@ const BesideMerged = "Merged beside you: "
 // this one asked the owner is still open.
 func (w *Work) leavesQuestion() bool {
 	return len(w.News) > 0 && !slices.ContainsFunc(w.News, func(s string) bool {
-		return !slices.ContainsFunc([]string{reported, BesideMerged, SameFiles, FromLead, AboutLead, AboutStarts}, func(by string) bool { return strings.HasPrefix(s, by) })
+		return !slices.ContainsFunc([]string{reported, BesideMerged, SameFiles, FromLead, AboutLead, GivenBack, AboutStarts}, func(by string) bool { return strings.HasPrefix(s, by) })
 	})
 }
 

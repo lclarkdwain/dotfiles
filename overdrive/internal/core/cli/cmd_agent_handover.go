@@ -13,10 +13,11 @@ import (
 // ---- an unfinished task that goes to another agent (ADR 0028): a lead gives its own away, and can get it back
 
 const (
-	handHow  = "Bring it to a quiet point first: all committed, every finding answered, no review and no command of yours running. Start nothing else. Then write what the other agent has to know, as it has not read this chat: what was decided and why, what was tried and failed, what reviewers said, what is not checked or still open, and where you put things that are not in the folder. In that step you lose the right to change the folder, and it gets the folder, the branch, the pull request, the findings with your answers, and the text of the pull request:\n  overdrive agent work handover <<'EOF'\n  …\n  EOF"
-	handNews = "the owner wants you to hand over your unfinished task to a fresh agent, so that you only lead. " + handHow + "\nWhen the goal has points and the line of this task names none, say which ones it has to reach: --goal 1,2 or --goal none"
-	backNews = "the owner wants the lead to go on with your task itself. " + handHow
-	handOff  = "the owner does not want the handover any more. Go on with your task as before."
+	handHow     = "Bring it to a quiet point first: all committed, every finding answered, no review and no command of yours running. Start nothing else. Then write what the other agent has to know, as it has not read this chat: what was decided and why, what was tried and failed, what reviewers said, what is not checked or still open, and where you put things that are not in the folder. In that step you lose the right to change the folder, and it gets the folder, the branch, the pull request, the findings with your answers, and the text of the pull request:\n  overdrive agent work handover <<'EOF'\n  …\n  EOF"
+	handNews    = "the owner wants you to hand over your unfinished task to a fresh agent, so that you only lead. " + handHow + "\nWhen the goal has points and the line of this task names none, say which ones it has to reach: --goal 1,2 or --goal none"
+	backNews    = "the owner wants the lead to go on with your task itself. " + handHow
+	stillWanted = "The owner wants this changed, and nobody has said yet that it is: "
+	handOff     = "the owner does not want the handover any more. Go on with your task as before."
 )
 
 // quiet says why a task cannot go to another agent now, nil when nothing is under way. w is as it was just now: what comes
@@ -214,11 +215,18 @@ func (env *Env) giveBack(ch task.Chat, text string) (string, error) {
 			if err := env.moveTask(&t, lead.ID); err != nil {
 				return err
 			}
-			said := "\nIts agent had not begun, so nothing changed there."
+			said := "\nIts agent had not begun, so the folder is as you left it."
 			if began {
 				said = env.handText(t, k, text)
+			} else {
+				if k.Correct != "" {
+					said += "\n" + stillWanted + k.Correct
+				}
+				if slices.ContainsFunc(k.Findings, task.Point.Open) {
+					said += "\nThere are findings without an answer: overdrive agent work show"
+				}
 			}
-			w.News = append(w.News, task.AboutLead+fmt.Sprintf("you go on with the task %q yourself, as the owner wants. Finish it as you did before; until then you do not only lead. %s", t.Title, said))
+			w.News = append(w.News, task.GivenBack+fmt.Sprintf("you go on with the task %q yourself, as the owner wants. Finish it as you did before; until then you do not only lead. %s", t.Title, said))
 			open := slices.DeleteFunc(env.later(*k), func(p task.Planned) bool { return p.State == task.PlanDone })
 			lines := w.TakeBack(k, open, time.Now())
 			var noted []string
@@ -235,8 +243,12 @@ func (env *Env) giveBack(ch task.Chat, text string) (string, error) {
 					}
 				}
 			}
+			if len(k.News) > 0 {
+				w.News = append(w.News, task.GivenBack+"this was meant for the agent that had it, which has not read it. It is for you now:\n- "+strings.Join(k.News, "\n- "))
+				k.News = nil
+			}
 			if len(noted) > 0 {
-				w.News = append(w.News, task.AboutLead+"these lines were on the list of the agent that had the task, and are on yours now. Look how they fit with the rest:\n"+strings.Join(noted, "\n"))
+				w.News = append(w.News, task.GivenBack+"these lines were on the list of the agent that had the task, and are on yours now. Look how they fit with the rest:\n"+strings.Join(noted, "\n"))
 			}
 			k.LetGo()
 			k.Wants = nil
@@ -325,6 +337,9 @@ func (env *Env) handText(t task.Task, w *task.Work, text string) string {
 		b.WriteString("\n\nThe agent that had it wrote this for you. Check it against the code before you build on it:\n" + text)
 	}
 	b.WriteString("\n\nRead first what is there: the commits of the branch, what the pull request would say, and the findings with their answers: overdrive agent work show")
+	if w.Correct != "" {
+		b.WriteString("\n" + stillWanted + w.Correct)
+	}
 	if w.Unsent() {
 		b.WriteString("\nSome answers for GitHub are not sent yet. The owner sends them; do not write them again.")
 	}
