@@ -21,9 +21,11 @@ type Planned struct {
 	Needs []int  `json:"needs,omitempty"`
 	Apart string `json:"apart,omitempty"`
 	Parts string `json:"parts,omitempty"` // what it may change, as the agent noted it
-	Saw   *Saw   `json:"saw,omitempty"`   // what the mark goes by
-	Asked bool   `json:"asked,omitempty"` // the owner wants it marked
-	Rev   int    `json:"rev,omitempty"`   // Work.Rev when its words last changed
+	// who has to say or do something first that no line brings, and what
+	Person string `json:"person,omitempty"`
+	Saw    *Saw   `json:"saw,omitempty"`   // what the mark goes by
+	Asked  bool   `json:"asked,omitempty"` // the owner wants it marked
+	Rev    int    `json:"rev,omitempty"`   // Work.Rev when its words last changed
 	// not saved: it follows from Task or Work. PlanOpen, PlanStarted or PlanDone
 	State string `json:"state,omitempty"`
 	// not saved either, for an open line: those of Needs that are not merged, and whether it can be given away
@@ -242,6 +244,14 @@ func (w *Work) Apart(id int, work string) {
 			w.News = append(w.News, fmt.Sprintf("The owner gave line %d of the list, %q, to a separate agent, which builds it at the same time. Leave that to it. When you decide something that matters to it, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell", id, w.Later[i].Text))
 		}
 	}
+}
+
+// OwnLine puts a separate agent on the list that was on no line, also when the list is full: its number is its name.
+func (w *Work) OwnLine(title, work string) int {
+	w.LastLine++
+	w.Rev++
+	w.Later = append(w.Later, Planned{ID: w.LastLine, Rev: w.Rev, Text: title, Work: work})
+	return w.LastLine
 }
 
 // Begin tells the agent what the owner started. Said again, it takes the place of what it did not hear yet.

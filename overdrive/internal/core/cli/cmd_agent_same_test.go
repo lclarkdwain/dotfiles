@@ -52,7 +52,7 @@ func TestSameFilesWithoutALead(t *testing.T) {
 			t.Errorf("%s: %+v", id, s)
 		}
 	}
-	has(t, w.says(ExitOK, "", "plan"), "Files that two of them change now:\n- the first agent (you) and the separate agent of \"Two\": ")
+	has(t, w.says(ExitOK, "", "plan"), "Files that two of them change now:\n- the first agent (you) and Builder 1: ")
 
 	// each hears it once, at the end of its own turn
 	has(t, w.hook("Stop", "last_assistant_message", "x"), task.SameFiles, `the agent of \"Two\" both change`, "two", "new", "branch is task/two")
@@ -107,7 +107,7 @@ func TestFirstAgentHearsOfSameFiles(t *testing.T) {
 	if strings.Count(n, "both change two.") != 1 {
 		t.Error(n)
 	}
-	has(t, n, `From the separate agent of "Two": Overdrive saw that it and the agent of`)
+	has(t, n, `From the separate agent of "Two" (Builder 1): Overdrive saw that it and the agent of`)
 }
 
 func TestAlike(t *testing.T) {
@@ -162,7 +162,7 @@ func TestLeadHearsOfSameFiles(t *testing.T) {
 	w.put(at, "two", "other")
 	k.says("now", "Building")
 	out := k.heard()
-	has(t, out, `From the separate agent of \"Two\": Overdrive saw that it and the agent of \"`+id+`\" both change two.`, "the branches task/two and task/three", at)
+	has(t, out, `From the separate agent of \"Two\" (Builder 1): Overdrive saw that it and the agent of \"`+id+`\" both change two.`, "the branches task/two and task/three", at)
 	if s := w.view().Report.SameFiles; len(s) != 1 || strings.Join(s[0].Tasks, " ") != "three two" {
 		t.Errorf("%+v", s)
 	}

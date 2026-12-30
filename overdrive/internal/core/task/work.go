@@ -45,6 +45,7 @@ type Work struct {
 	Said       []string   `json:"said,omitempty"`    // the owner's own messages, for the reviewer
 	Heard      []string   `json:"heard,omitempty"`   // the reviews and comments on GitHub that it knows
 	Wants      []Want     `json:"wants,omitempty"`   // separate agents it suggests
+	Line       int        `json:"line,omitempty"`    // the one it builds, of the list of the work it came from
 	Later      []Planned  `json:"later,omitempty"`   // the tasks that come after this one, in order
 	LastLine   int        `json:"last_line,omitempty"`
 	Rev        int        `json:"rev,omitempty"`        // counts the changes to the words on the list
@@ -184,8 +185,8 @@ func (w *Work) SentOn() bool {
 }
 
 // Report is what the first agent hears of this one, called title: what happened, and the decisions it does not know. ""
-// without either. first is what its own work is called.
-func (w *Work) Report(title, what, first string) string {
+// without either. first is what its own work is called, name what this agent is.
+func (w *Work) Report(title, name, what, first string) string {
 	var b strings.Builder
 	for _, d := range w.Decisions[min(w.Shared, len(w.Decisions)):] {
 		if slices.Contains(d.Told, first) {
@@ -199,7 +200,10 @@ func (w *Work) Report(title, what, first string) string {
 	if what == "" && b.Len() == 0 {
 		return ""
 	}
-	s := reported + fmt.Sprintf("%q: ", title) + cmp.Or(what, "news.")
+	if name != "" {
+		name = " (" + name + ")"
+	}
+	s := reported + fmt.Sprintf("%q%s: ", title, name) + cmp.Or(what, "news.")
 	if b.Len() > 0 {
 		s += "\nIt decided:" + b.String()
 	}

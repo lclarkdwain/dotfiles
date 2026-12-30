@@ -65,6 +65,22 @@ type chatView struct {
 	Report *task.Work `json:"report,omitempty"`
 	Asked  string     `json:"asked,omitempty"` // what the owner said first
 	Left   *leftView  `json:"left,omitempty"`
+	Name   string     `json:"name,omitempty"`  // what its agent is called, see nameOf
+	Line   string     `json:"line,omitempty"`  // the number in it
+	Board  []boardRow `json:"board,omitempty"` // of a lead
+	latest *taskView
+}
+
+// looking is what was asked of Claude Code already, so that a look at several chats asks once.
+type looking struct {
+	c        *agent.Config
+	sessions map[string][]claude.Session
+	listed   map[string]bool // whether that could be told
+	attached map[string]bool
+}
+
+func (env *Env) looking(c *agent.Config) *looking {
+	return &looking{c, map[string][]claude.Session{}, map[string]bool{}, env.attached()}
 }
 
 func chatList(env *Env, args []string) int {
@@ -82,102 +98,23 @@ func chatList(env *Env, args []string) int {
 	for _, err := range bad {
 		o.Note("warning", "%v", err)
 	}
-	sessions, listed, attached := map[string][]claude.Session{}, map[string]bool{}, env.attached()
+	l := env.looking(c)
 	views := []chatView{}
 	for _, ch := range all {
 		sig, asked := env.chats().Signal(ch.ID)
 		if !asked || ch.Away && !*away {
 			continue
 		}
-		v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Name, 60), firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Message: sig.Message, Failed: sig.Failed}
-		var noticed time.Time
-		if _, done := sessions[ch.Account]; !done {
-			if sessions[ch.Account], err = env.claudeSessions(c, ch.Account); err != nil {
-				o.Note("warning", "the Claude sessions of %s could not be listed: %v", ch.Account, err)
-			}
-			listed[ch.Account] = err == nil
-		}
-		if s := sessionOf(sessions[ch.Account], sig.Session); s != nil && s.PID > 0 {
-			v.Open = s.Kind != "background" || attached[s.ID]
-			if s.WaitingFor == claude.Asks {
-				v.State, v.Asks = string(task.Question), sig.Asking
-			} else if s.WaitingFor != "" {
-				v.State = string(task.Permission)
-			} else if s.Status == "busy" {
-				v.State = string(task.Working)
-				v.Quiet, noticed = env.quietSince(c, ch.Account, sig.Session, sig.Time, sig.Event)
-			}
-		}
-		from, _ := env.chats().Started(ch.ID)
-		for _, st := range slices.Backward(from) {
-			v.Tasks = append(v.Tasks, st.Task)
-		}
-		if i := env.projectAt(c, ch.Repo); ch.Repo != "" && i >= 0 {
-			v.Project = c.Projects[i].Path
-		}
-		if ch.Repo == "" && sig.For != "" {
-			v.For = env.projectOf(c, sig.For)
-		}
+		v := env.standing(l, ch, sig)
 		if ch.Work {
-			w, err := env.chats().Work(ch.ID)
-			if err != nil {
-				o.Note("warning", "%v", err)
-			}
-			var latest *taskView
-			left, steps, unfinished := env.leftOf(ch, w), false, false
-			for _, t := range env.openTasks(ch) {
-				if t.Merged() {
-					steps = steps || !nothingLeft.MatchString(env.steps(t))
-				} else {
-					unfinished = true
-				}
-			}
-			if t := env.workTaskOf(ch.ID); t != nil {
-				tv := env.view(c, *t, sessions)
-				latest = &tv
-			}
-			head, later, look := env.workHead(latest), env.planned(w), built(env.later(w))
-			for i := range w.Goal {
-				w.Goal[i].Vouch, w.Goal[i].Stale = w.Goal[i].Vouched(head)
-				w.Goal[i].Later = later[w.Goal[i].ID]
-				if look[w.Goal[i].ID] && !w.Goal[i].Reached() {
-					w.Goal[i].Vouch = "you"
-				}
-			}
-			w.Said = nil // for the reviewer only
-			now := workState(w, sig, v.State, listed[ch.Account], latest, latest == nil && left.Merged > 0, !unfinished && left.more())
-			if (now == task.Merged || now == yourTurn) && w.Finished != "" && len(v.Tasks) > 0 {
-				// an older task is not what its agent speaks of
-				if t, err := env.tasks().Load(v.Tasks[0]); err == nil && t.Closed == string(task.Unchanged) {
-					now = task.Done
-				}
-			}
-			if (now == task.Merged && !steps || now == yourTurn) && len(w.Awaits) > 0 { // what the owner has to do after a merge goes first
-				now = task.Awaiting
-			}
-			left.Alone = env.alone(ch, w, left.Lines)
-			now = env.leadState(ch, w, sig, now, left, steps)
-			v.Left = &left
-			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
-			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)
-			if now == task.Reviewing && latest != nil {
-				v.Quiet, noticed = latest.Quiet, latest.noticed
-			}
-		}
-		if !ch.Work && listed[ch.Account] {
-			now := sig.Stand(task.State(v.State), time.Now())
-			v.State = string(now)
-			switch now {
-			case task.Question, task.Permission:
-				v.NeedsYou = !ch.Away
-			case task.YourTurn, task.Interrupted: // until they look. An answer without words is from before they were noted
-				v.NeedsYou = !ch.Away && (now != task.YourTurn || sig.Message != "") && env.chats().Seen(ch.ID).Before(sig.Time)
-			}
-		}
-		if !v.Quiet.IsZero() { // until they look: it may just wait for something slow
-			v.NeedsYou = !ch.Away && env.chats().Seen(ch.ID).Before(noticed)
+			v.Name, v.Line = env.nameOf(ch)
 		}
 		views = append(views, v)
+	}
+	for i := range views {
+		if r := views[i].Report; r != nil && r.Lead {
+			views[i].Board = env.board(l, views[i].Chat, views)
+		}
 	}
 	slices.SortStableFunc(views, func(a, b chatView) int { return b.Used.Compare(a.Used) })
 	for _, v := range views {
@@ -191,6 +128,101 @@ func chatList(env *Env, args []string) int {
 		o.Printf("no chats\n")
 	}
 	return o.Finish(ExitOK, views)
+}
+
+// standing is how a chat or a work stands now.
+func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView {
+	v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Name, 60), firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Message: sig.Message, Failed: sig.Failed}
+	var noticed time.Time
+	c, sessions := l.c, l.sessions
+	if _, done := sessions[ch.Account]; !done {
+		all, err := env.claudeSessions(c, ch.Account)
+		if err != nil {
+			env.Out.Note("warning", "the Claude sessions of %s could not be listed: %v", ch.Account, err)
+		}
+		sessions[ch.Account], l.listed[ch.Account] = all, err == nil
+	}
+	if s := sessionOf(sessions[ch.Account], sig.Session); s != nil && s.PID > 0 {
+		v.Open = s.Kind != "background" || l.attached[s.ID]
+		if s.WaitingFor == claude.Asks {
+			v.State, v.Asks = string(task.Question), sig.Asking
+		} else if s.WaitingFor != "" {
+			v.State = string(task.Permission)
+		} else if s.Status == "busy" {
+			v.State = string(task.Working)
+			v.Quiet, noticed = env.quietSince(c, ch.Account, sig.Session, sig.Time, sig.Event)
+		}
+	}
+	from, _ := env.chats().Started(ch.ID)
+	for _, st := range slices.Backward(from) {
+		v.Tasks = append(v.Tasks, st.Task)
+	}
+	if i := env.projectAt(c, ch.Repo); ch.Repo != "" && i >= 0 {
+		v.Project = c.Projects[i].Path
+	}
+	if ch.Repo == "" && sig.For != "" {
+		v.For = env.projectOf(c, sig.For)
+	}
+	if ch.Work {
+		w, err := env.chats().Work(ch.ID)
+		if err != nil {
+			env.Out.Note("warning", "%v", err)
+		}
+		var latest *taskView
+		left, steps, unfinished := env.leftOf(ch, w), false, false
+		for _, t := range env.openTasks(ch) {
+			if t.Merged() {
+				steps = steps || !nothingLeft.MatchString(env.steps(t))
+			} else {
+				unfinished = true
+			}
+		}
+		if t := env.workTaskOf(ch.ID); t != nil {
+			tv := env.view(c, *t, sessions)
+			latest, v.latest = &tv, &tv
+		}
+		head, later, look := env.workHead(latest), env.planned(w), built(env.later(w))
+		for i := range w.Goal {
+			w.Goal[i].Vouch, w.Goal[i].Stale = w.Goal[i].Vouched(head)
+			w.Goal[i].Later = later[w.Goal[i].ID]
+			if look[w.Goal[i].ID] && !w.Goal[i].Reached() {
+				w.Goal[i].Vouch = "you"
+			}
+		}
+		w.Said = nil // for the reviewer only
+		now := workState(w, sig, v.State, l.listed[ch.Account], latest, latest == nil && left.Merged > 0, !unfinished && left.more())
+		if (now == task.Merged || now == yourTurn) && w.Finished != "" && len(v.Tasks) > 0 {
+			// an older task is not what its agent speaks of
+			if t, err := env.tasks().Load(v.Tasks[0]); err == nil && t.Closed == string(task.Unchanged) {
+				now = task.Done
+			}
+		}
+		if (now == task.Merged && !steps || now == yourTurn) && len(w.Awaits) > 0 { // what the owner has to do after a merge goes first
+			now = task.Awaiting
+		}
+		left.Alone = env.alone(ch, w, left.Lines)
+		now = env.leadState(ch, w, sig, now, left, steps)
+		v.Left = &left
+		v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
+		v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)
+		if now == task.Reviewing && latest != nil {
+			v.Quiet, noticed = latest.Quiet, latest.noticed
+		}
+	}
+	if !ch.Work && l.listed[ch.Account] {
+		now := sig.Stand(task.State(v.State), time.Now())
+		v.State = string(now)
+		switch now {
+		case task.Question, task.Permission:
+			v.NeedsYou = !ch.Away
+		case task.YourTurn, task.Interrupted: // until they look. An answer without words is from before they were noted
+			v.NeedsYou = !ch.Away && (now != task.YourTurn || sig.Message != "") && env.chats().Seen(ch.ID).Before(sig.Time)
+		}
+	}
+	if !v.Quiet.IsZero() { // until they look: it may just wait for something slow
+		v.NeedsYou = !ch.Away && env.chats().Seen(ch.ID).Before(noticed)
+	}
+	return v
 }
 
 // projectOf is the known project a folder is in, "" when there is none.

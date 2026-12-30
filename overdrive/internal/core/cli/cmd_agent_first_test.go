@@ -119,7 +119,7 @@ func TestFirstAgentHearsByItself(t *testing.T) {
 	k.quiet() // they are collected
 	k.says("ask", "Red or blue?")
 	out := k.heard()
-	has(t, out, `From the separate agent of \"Two\": it asks the owner: Red or blue?`, "- Cents, not euros (No rounding)", "- One file", "not the owner's")
+	has(t, out, `From the separate agent of \"Two\" (Builder 1): it asks the owner: Red or blue?`, "- Cents, not euros (No rounding)", "- One file", "not the owner's")
 	k.rest()
 	k.quiet()
 

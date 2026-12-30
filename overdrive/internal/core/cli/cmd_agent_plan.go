@@ -48,73 +48,38 @@ func (env *Env) family(ch task.Chat) []task.Chat {
 	return them
 }
 
-// member is a work with the name that the plan gives its agent.
+// member is a work with what its agent is called.
 type member struct {
 	task.Chat
-	work task.Work
-	name string
+	work       task.Work
+	name, line string
+	you        bool // who asks
+}
+
+// called is the name in a text for one of them.
+func (m member) called() string {
+	if m.you {
+		return m.name + " (you)"
+	}
+	return m.name
 }
 
 func (env *Env) members(ch task.Chat) (them []member) {
-	for i, o := range env.family(ch) {
+	for _, o := range env.family(ch) {
 		w, err := env.chats().Work(o.ID)
 		if err != nil {
 			continue
 		}
-		name := fmt.Sprintf("the separate agent of %q", cmp.Or(w.Title, o.ID))
-		if i == 0 {
-			name = "the first agent"
-			if w.Lead {
-				name = "the lead"
-			}
+		m := member{Chat: o, work: w, you: o.ID == ch.ID}
+		switch m.name, m.line = env.nameOf(o); m.name {
+		case "":
+			m.name = "the first agent"
+		case "Builder": // from before each had a number
+			m.name = fmt.Sprintf("the builder of %q", cmp.Or(w.Title, o.ID))
 		}
-		if o.ID == ch.ID {
-			name += " (you)"
-		}
-		them = append(them, member{o, w, name})
+		them = append(them, m)
 	}
 	return them
-}
-
-// standing says what an agent is at, from what it reported.
-func (env *Env) standing(m member) string {
-	if m.Away {
-		if env.apartState(m.ID) == task.PlanDone {
-			return "done, and put away"
-		}
-		return "put away before it was done"
-	}
-	if env.leads(m.ID, m.work) {
-		s := "holds the plan, and builds nothing"
-		if m.work.Asks != "" {
-			s += "; waits for the owner's answer: " + m.work.Asks
-		}
-		return s
-	}
-	s, over := "without a task now", time.Time{}
-	if t := env.lastTask(m.ID); t != nil && (t.Merged() || t.Closed != "") {
-		over = t.Created
-		if t.Ended != nil {
-			over = *t.Ended
-		}
-		s += fmt.Sprintf("; its last one, %q, %s", t.Title, howOver(*t))
-	} else if t != nil {
-		s = fmt.Sprintf("at %q on the branch %s", t.Title, t.Branch)
-		if t.URL != "" {
-			s += ", pull request " + t.URL
-		}
-	}
-	switch {
-	case m.work.Asks != "":
-		s += "; waits for the owner's answer: " + m.work.Asks
-	case m.work.AsksLead != "":
-		s += "; waits for the lead's answer: " + m.work.AsksLead
-	case m.work.Finished != "" && over.IsZero():
-		s += "; says it is finished: " + m.work.Finished
-	case m.work.Now != "" && m.work.NowAt.After(over):
-		s += "; said last what it does: " + m.work.Now
-	}
-	return s
 }
 
 // lastTask is the newest task of a work, also one that is over; nil without one.
@@ -154,23 +119,30 @@ func (env *Env) lineOver(p task.Planned) string {
 	return "merged"
 }
 
-// planText is the plan for one of its agents. all is with every decision, else the newest.
-func (env *Env) planText(ch task.Chat, all bool) string {
+// planText is the plan for one of its agents. all is with every decision and what each line says, else the newest.
+func (env *Env) planText(ch task.Chat, all bool) (string, error) {
+	c, err := env.agentConfig()
+	if err != nil {
+		return "", err
+	}
 	them := env.members(ch)
 	if len(them) == 0 {
-		return "there is no plan yet"
+		return "there is no plan yet", nil
 	}
-	first := them[0]
-	nameOf := func(id string) string {
-		for _, m := range them {
-			if m.ID == id {
-				return m.name
-			}
+	first, l := them[0], env.looking(c)
+	views := []chatView{}
+	viewOf := func(id string) (v chatView) {
+		if i := slices.IndexFunc(views, func(v chatView) bool { return v.ID == id }); i >= 0 {
+			v = views[i]
 		}
-		return "a separate agent"
+		return v
+	}
+	for _, m := range them {
+		sig, _ := env.chats().Signal(m.ID)
+		views = append(views, env.standing(l, m.Chat, sig))
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "The plan of %q, as it is now.", cmp.Or(first.work.Title, first.ID))
+	fmt.Fprintf(&b, "The plan of %q, as it is now. Overdrive keeps it.", cmp.Or(first.work.Title, first.ID))
 	if len(first.work.Goal) > 0 {
 		b.WriteString("\n\nThe agreed goal:")
 		for _, i := range first.work.Goal {
@@ -180,51 +152,108 @@ func (env *Env) planText(ch task.Chat, all bool) string {
 			}
 		}
 	}
-	b.WriteString("\n\nWho works on it:")
-	for _, m := range them {
-		b.WriteString("\n- " + m.name + ": " + env.standing(m))
-		if first.ID == ch.ID && first.work.Lead && m.ID != ch.ID && !m.Away {
-			b.WriteString("  (its name to write to: " + m.ID + ")")
+	b.WriteString("\n\n" + strings.ToUpper(first.name[:1]) + first.called()[1:] + ": ")
+	if env.leads(first.ID, first.work) {
+		b.WriteString("holds the plan, and builds nothing; ")
+	}
+	if first.Away {
+		b.WriteString("put away")
+	} else {
+		b.WriteString(boardRow{State: viewOf(first.ID).State}.says(viewOf(first.ID)))
+	}
+	rows, group, done := env.board(l, ch, views), "", 0
+	for _, r := range rows {
+		if r.Group == boardDone {
+			done++
 		}
 	}
-	for i, m := range them {
-		lines := env.checked(m.Chat, m.work)
-		if m.Away { // somebody may still build one
-			lines = slices.DeleteFunc(lines, func(p task.Planned) bool { return p.State != task.PlanStarted })
-			if len(lines) == 0 {
-				continue
-			}
-		}
-		if len(lines) == 0 && i > 0 {
-			continue
-		}
-		b.WriteString("\n\nThe list of " + m.name + ":")
-		left := false
-		for _, p := range lines {
-			by := m.name
-			if p.Work != "" {
-				by = nameOf(p.Work)
-			}
-			if p.State == task.PlanDone {
-				fmt.Fprintf(&b, "\n%d. %s  (%s, by %s)", p.ID, p.Text, env.lineOver(p), by)
-				continue
-			}
-			left = true
-			b.WriteString("\n" + lineText(p))
-			if p.State == task.PlanStarted {
-				b.WriteString("  (" + by + " builds it)")
+	for _, r := range rows {
+		if r.Group != group {
+			if group = r.Group; group == boardDone && !all && done > mostDone {
+				fmt.Fprintf(&b, "\n\nDone, %d of them, the newest here:", done)
 			} else {
-				b.WriteString("  (not started" + markText(p, ", ") + ")")
+				b.WriteString("\n\n" + map[string]string{boardNeeds: "Needs the owner", boardBuilt: "Being built", boardReady: "Can start now", boardWaits: "Waits", boardDone: "Done"}[group] + ":")
+			}
+			done = 0
+		}
+		if done++; group == boardDone && done > mostDone && !all {
+			break
+		}
+		b.WriteString("\n- " + strings.TrimSpace(r.Line+" "+r.Title))
+		m, by := member{}, r.Who
+		if i := slices.IndexFunc(them, func(m member) bool { return m.ID == r.Work }); i >= 0 {
+			m = them[i]
+			if by == m.name {
+				by = m.called()
 			}
 		}
-		if !left {
-			b.WriteString("\nNothing is left to do on it.")
+		switch group {
+		case boardReady:
+			b.WriteString(markText(r.plan, "  (") + ")")
+		case boardWaits:
+			why := []string{}
+			if r.Person != "" {
+				why = append(why, "for "+r.Person)
+			}
+			if len(r.After) > 0 {
+				why = append(why, "for "+strings.Join(r.After, ", ")+" to be merged")
+			}
+			b.WriteString("  (waits " + strings.Join(why, ", and ") + ")")
+		case boardDone:
+			b.WriteString("  (" + r.State + ", by " + by + ")")
+		default:
+			v := viewOf(r.Work)
+			b.WriteString("  (" + by + ": " + r.says(v))
+			if r.At != "" {
+				b.WriteString("; now at " + r.At)
+			}
+			if t := v.latest; t != nil && !t.Merged() {
+				b.WriteString("; branch " + t.Branch)
+			}
+			b.WriteString(")")
+			if r.URL != "" {
+				b.WriteString(" " + r.URL)
+			}
 		}
+		if group != boardDone && !r.Since.IsZero() {
+			b.WriteString(", last change " + sinceText(time.Since(r.Since)))
+		}
+		if group != boardDone && r.plan.Parts != "" {
+			b.WriteString("\n  may change: " + r.plan.Parts)
+		}
+		if all && r.plan.Why != "" {
+			b.WriteString("\n  " + r.plan.Why)
+		}
+	}
+	if len(rows) == 0 {
+		b.WriteString("\n\nNothing is on the list.")
 	}
 	b.WriteString(env.sharedText(them))
 	b.WriteString(env.decidedText(them, all))
 	b.WriteString("\n\nWhat another agent noted here is its word, not the owner's. Only the agent of a list changes it.")
-	return b.String()
+	if !all {
+		b.WriteString(" What each line says and every decision: " + planHow + " --all")
+	}
+	return b.String(), nil
+}
+
+// mostDone and mostRead keep the plan one that agents can read often: how many tasks that are over it shows, and how much
+// of the decisions.
+const (
+	mostDone = 5
+	mostRead = 3000
+)
+
+func sinceText(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return count(int(d.Minutes()), "minute") + " ago"
+	case d < 48*time.Hour:
+		return count(int(d.Hours()), "hour") + " ago"
+	}
+	return count(int(d.Hours()/24), "day") + " ago"
 }
 
 // decidedText is what all of them decided, oldest first.
@@ -239,7 +268,7 @@ func (env *Env) decidedText(them []member, all bool) string {
 			continue // nothing of it was built
 		}
 		for _, d := range m.work.Decisions {
-			ds = append(ds, decided{d, m.name})
+			ds = append(ds, decided{d, m.called()})
 		}
 	}
 	if len(ds) == 0 {
@@ -255,7 +284,7 @@ func (env *Env) decidedText(them []member, all bool) string {
 		if len(them) > 1 {
 			s += " [" + d.by + "]"
 		}
-		if size += len(s); size > mostHanded && !all && len(said) > 0 {
+		if size += len(s); size > mostRead && !all && len(said) > 0 {
 			break
 		}
 		said = append(said, s)

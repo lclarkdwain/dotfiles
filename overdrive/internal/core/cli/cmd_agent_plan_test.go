@@ -23,13 +23,13 @@ func TestPlanIsShared(t *testing.T) {
 	k.says("decided", "One file")
 
 	out := w.says(ExitOK, "", "plan")
-	has(t, out, `The plan of "Coupons"`, "1. Coupons work | a test", "- the first agent (you): without a task now", `- the separate agent of "Two": at "Two" on the branch task/two`,
-		`(the separate agent of "Two" builds it)`, "2. Three | may change: The list page  (not started, after line 1)",
-		"- Cents (No rounding) [the first agent (you)]", `- One file [the separate agent of "Two"]`)
+	has(t, out, `The plan of "Coupons"`, "1. Coupons work | a test", "The first agent (you): ", "Needs the owner:\n- 1 Two  (Builder 1: ", "branch task/two)",
+		"Waits:\n- 2 Three  (waits for 1 to be merged)\n  may change: The list page",
+		"- Cents (No rounding) [the first agent (you)]", "- One file [Builder 1]")
 	if strings.Index(out, "Cents") > strings.Index(out, "One file") {
 		t.Error("not in order: ", out)
 	}
-	has(t, k.reads("plan"), "- the first agent: without", `(the separate agent of "Two" (you) builds it)`, "- Cents (No rounding) [the first agent]")
+	has(t, k.reads("plan"), "The first agent: ", "(Builder 1 (you): ", "- Cents (No rounding) [the first agent]")
 
 	// it is read fresh, and its reader changes nothing
 	k.says("ask", "Red or blue?")
@@ -53,7 +53,7 @@ func TestPlanIsShared(t *testing.T) {
 		}
 	}
 	out = w.says(ExitOK, "", "plan")
-	has(t, out, "The last one", "3 older ones", "put away before it was done")
+	has(t, out, "The last one", "3 older ones")
 	if strings.Contains(out, "Cents") || strings.Contains(out, "Dollars") {
 		t.Error(out)
 	}
@@ -110,7 +110,7 @@ func TestPlanAfterAMerge(t *testing.T) {
 		}
 	}
 	away(true)
-	has(t, k.reads("plan"), "1. Two | may change: The table", `(the separate agent of "Two" (you) builds it)`)
+	has(t, k.reads("plan"), "- 1 Two  (Builder 1 (you): ", "may change: The table")
 	away(false)
 
 	k.says("send", "--title", "Two", "--after", "nothing")
@@ -118,12 +118,10 @@ func TestPlanAfterAMerge(t *testing.T) {
 	k.hook("Stop", "last_assistant_message", "x")
 	w.do(ExitOK, "task", "merge", "two", "--yes")
 	out := w.says(ExitOK, "", "plan")
-	has(t, out, `1. Two  (merged, by the separate agent of "Two")`, `the separate agent of "Two": without a task now; its last one, "Two", was merged`, "Nothing is left to do")
+	has(t, out, "Done:\n- 1 Two  (merged, by Builder 1)")
 	if strings.Contains(out, "Building the tables") || strings.Contains(out, "says it is finished") {
 		t.Error("as if it still worked: ", out)
 	}
-	k.says("now", "Looking at something else")
-	has(t, w.says(ExitOK, "", "plan"), "Looking at something else")
 
 	// one without changes, and one that this agent built itself
 	w.says(ExitOK, "", "later", "Three", "--needs", "1")
@@ -134,7 +132,7 @@ func TestPlanAfterAMerge(t *testing.T) {
 	if err := s.Save(task.Task{ID: "three", Title: "Three", Chat: w.id, Work: true, Repo: w.api, Created: time.Now(), Step: task.Ready, Closed: string(task.Unchanged)}); err != nil {
 		t.Fatal(err)
 	}
-	has(t, w.says(ExitOK, "", "plan"), "2. Three  (ended without changes, by the first agent (you))")
+	has(t, w.says(ExitOK, "", "plan"), "- 2 Three  (ended without changes, by the first agent (you))")
 }
 
 // What a started line was fitted to can go; its parts can still be noted.

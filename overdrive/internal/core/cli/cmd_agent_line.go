@@ -265,22 +265,23 @@ func workStart(env *Env, args []string) int {
 	if env.Global.DryRun {
 		return env.Out.Finish(ExitOK, nil)
 	}
-	var want task.Want
-	title := ""
-	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
-		if want, err = w.TakeWant(shown); err == nil {
-			title = w.Title
-			w.News = append(w.News, "The owner started a separate agent for \""+want.Title+"\". Leave that to it.")
+	next := task.Chat{Repo: ch.Repo, Account: ch.Account, Work: true, From: ch.ID, Created: time.Now().Truncate(time.Second)}
+	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+		want, err := w.TakeWant(shown)
+		if err != nil {
+			return err
 		}
-		return err
+		first := "This is a piece of work of its own. The agent of another one (" + cmp.Or(w.Title, ch.ID) + ") suggested it, and the owner agreed to it as it stands here:\n\n" + want.Title + "\n\n" + want.Text
+		if err := env.chats().Begin(&next, want.Title, first, time.Now()); err != nil {
+			return err
+		}
+		w.News = append(w.News, "The owner started a separate agent for \""+want.Title+"\". Leave that to it.")
+		// each separate agent has a line, as its number is its name
+		n := w.OwnLine(want.Title, next.ID)
+		return env.chats().ChangeWork(next.ID, func(k *task.Work) error { k.Line = n; return nil })
 	})
 	if err != nil {
 		return env.taskFail(ExitRefused, err)
-	}
-	next := task.Chat{Repo: ch.Repo, Account: ch.Account, Work: true, From: ch.ID, Created: time.Now().Truncate(time.Second)}
-	first := "This is a piece of work of its own. The agent of another one (" + cmp.Or(title, ch.ID) + ") suggested it, and the owner agreed to it as it stands here:\n\n" + want.Title + "\n\n" + want.Text
-	if err := env.chats().Begin(&next, want.Title, first, time.Now()); err != nil {
-		return env.taskFail(ExitFailed, err)
 	}
 	return env.startApart(c, next)
 }

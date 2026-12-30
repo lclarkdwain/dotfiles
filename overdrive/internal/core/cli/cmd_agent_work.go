@@ -62,13 +62,13 @@ var workAbout = map[string]string{
 	"send":     "Writes the pull request's text, which the owner reads before it is sent.",
 	"after":    "Says what the owner has to do after the merge.",
 	"separate": "Suggests an agent of its own for something else. The owner starts it.",
-	"later":    "Writes on the list of later tasks, which the owner starts. --change keeps the line's number and what you do not give; --goal none takes the points away. --needs names the lines that have to be merged first, --apart says why it can be built at the same time as all the rest, and --parts what it may change, also once it is started. --forget is for what did not fit on the full list and is not needed any more.",
+	"later":    "Writes on the list of later tasks, which the owner starts. --change keeps the line's number and what you do not give; --goal none takes the points away. --needs names the lines that have to be merged first, --apart says why it can be built at the same time as all the rest, and --parts what it may change, also once it is started. --person says who has to say or do something first that no line brings; START NEXT skips such a line. --forget is for what did not fit on the full list and is not needed any more.",
 	"wait":     "Names a pull request that is not yours and that you wait for. You are told when it is merged or closed.",
 	"title":    "Changes what the whole work is called.",
 	"role":     "Prints your instructions.",
 	"lead":     "Suggests that you lead this work: you hold the plan, and separate agents build. Say why. The owner decides.",
-	"tell":     "Writes to another agent: a lead to one of its agents, by the name in the plan, or one of them to the lead. The owner sees it.",
-	"plan":     "Prints the plan that you share with the agents that work on parts of the same thing, as it is now: the goal, who works on what, the lists and what was decided. --all also prints the oldest decisions.",
+	"tell":     "Writes to another agent: a lead to one of its agents, by the number of its line, or one of them to the lead. The owner sees it.",
+	"plan":     "Prints the plan that you share with the agents that work on parts of the same thing, as it is now: the goal, where every task stands and what was decided. --all also prints what each line says and the oldest decisions.",
 	"show":     "Prints what is agreed and noted, your task's folder and what is still to do.",
 }
 
@@ -76,14 +76,14 @@ func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
 	line, points, drop, edit := new(string), new(string), new(int), new(int)
 	every, toLead, settled := new(bool), new(bool), new(bool)
-	forget, unwait, needs, beside, parts := new(bool), new(string), new(string), new(string), new(string)
+	forget, unwait, needs, beside, parts, person := new(bool), new(string), new(string), new(string), new(string), new(string)
 	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] <<'EOF' (what should be different, and why)",
-		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead] | --drop", "lead": "WHY", "tell": "NAME | lead TEXT", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
+		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "plan": "[--all]", "title": "NAME",
-		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] | --drop NUMBER | --forget",
+		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] | --drop NUMBER | --forget",
 		"wait":     "ADDRESS --why WHY | --drop ADDRESS",
 		"separate": "--title NAME <<'EOF' (what should be different, what was decided and why)",
 	}[sub]
@@ -113,6 +113,7 @@ func workReport(env *Env, sub string, args []string) int {
 		needs = fl.String("needs", "", "the lines that have to be merged before it, or none")
 		beside = fl.String("apart", "", "why it can be built at the same time as all the rest")
 		parts = fl.String("parts", "", "the files or places that it may change")
+		person = fl.String("person", "", "who has to say or do something first, and what, or none")
 		drop = fl.Int("drop", 0, "take this line off again")
 		forget = fl.Bool("forget", false, "forget what did not fit on the full list")
 		edit = fl.Int("change", 0, "change this line; what is not given stays")
@@ -120,7 +121,7 @@ func workReport(env *Env, sub string, args []string) int {
 		toLead = fl.Bool("lead", false, "ask the lead of the whole work, not the owner")
 		settled = fl.Bool("drop", false, "the question to the owner is settled")
 	case "plan":
-		every = fl.Bool("all", false, "with every decision")
+		every = fl.Bool("all", false, "with every decision, and what each line says")
 	case "answer":
 		reply = fl.String("reply", "", "what to answer on GitHub, or none")
 	}
@@ -211,7 +212,7 @@ func workReport(env *Env, sub string, args []string) int {
 		if *edit < 0 || *drop < 0 || *edit > 0 && (*drop > 0 || text == "" && len(given) < 2) {
 			return wrong()
 		}
-		return env.workLater(ch, text, *why, *points, *needs, *beside, *parts, *drop, *edit, given, wrong)
+		return env.workLater(ch, text, *why, *points, *needs, *beside, *parts, *person, *drop, *edit, given, wrong)
 	case "wait":
 		if (text == "") != (*unwait != "") || *unwait == "" && strings.TrimSpace(*why) == "" {
 			return wrong()
@@ -259,10 +260,11 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		say = "the owner sees it in Overdrive and decides. Go on as before until they do"
 	case "tell":
-		if err := env.workTell(ch, text); err != nil {
+		who, err := env.workTell(ch, text)
+		if err != nil {
 			return env.taskFail(ExitRefused, err)
 		}
-		say = "it is told, and the owner sees it too"
+		say = "told " + who + ". The owner sees it too"
 	case "ask":
 		if *settled {
 			if text != "" || *toLead {
@@ -313,6 +315,7 @@ func workReport(env *Env, sub string, args []string) int {
 				return errors.New("not finished yet:\n- " + strings.Join(left, "\n- ") + "\nIf a point of the goal is for a later task, note that: overdrive agent work later \"A short name\" --goal NUMBER. If it cannot be done, ask the owner or suggest a change of the goal")
 			}
 			w.Finished, w.Asks, w.AsksLead, w.Stuck = text, "", "", false
+			w.Now = "" // else it shows again once news takes this back
 			return nil
 		}
 	case "separate":
@@ -373,7 +376,11 @@ func workReport(env *Env, sub string, args []string) int {
 		env.Out.Printf("%s\n", bot.Role)
 		return env.Out.Finish(ExitOK, nil)
 	case "plan":
-		env.Out.Printf("%s\n", env.planText(ch, *every))
+		text, err := env.planText(ch, *every)
+		if err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
+		env.Out.Printf("%s\n", text)
 		return env.Out.Finish(ExitOK, nil)
 	case "show":
 		if t := env.workTaskOf(ch.ID); t != nil && *finding == 0 && !*news {
@@ -1188,6 +1195,9 @@ func (env *Env) workHook(dir string, in []byte) error {
 		if err := env.lookBeside(ch, false); err != nil {
 			env.Out.Note("warning", "%v", err)
 		}
+	}
+	if err := env.numbered(id); err != nil {
+		env.Out.Note("warning", "%v", err)
 	}
 	h, tell, err := env.chats().RecordWork(id, in, commit, clean, time.Now())
 	if err != nil {

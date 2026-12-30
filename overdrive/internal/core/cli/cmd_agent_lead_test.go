@@ -169,9 +169,9 @@ func TestLeadPlansTheRest(t *testing.T) {
 
 func TestLeadAndItsAgentsWrite(t *testing.T) {
 	w, k := led(t)
-	has(t, w.says(ExitOK, "", "plan"), "its name to write to: "+k.id)
+	has(t, w.says(ExitOK, "", "plan"), "- 1 Two  (Builder 1: ")
 	has(t, w.says(ExitOK, "", "show"), "tell")
-	has(t, k.reads("plan"), "the lead: holds the plan")
+	has(t, k.reads("plan"), "Lead: holds the plan")
 	has(t, k.reads("show"), "has a lead", "ask --lead")
 
 	// what it says is not the owner's, and the question to the owner stays open
@@ -188,6 +188,9 @@ func TestLeadAndItsAgentsWrite(t *testing.T) {
 	}
 	t.Cleanup(func() { wakeLater = later })
 	w.says(ExitRefused, "", "tell", "nobody", "x")
+	if out := w.says(ExitRefused, "", "tell", "7", "x"); !strings.Contains(out, `nobody builds "7"`) || !strings.Contains(out, "1 (Two)") {
+		t.Error(out)
+	}
 	w.says(ExitRefused, "", "tell", k.id)
 	w.says(ExitOK, "", "tell", k.id, "Use", "the names of the table")
 	if woken != k.id {
@@ -219,14 +222,16 @@ func TestLeadAndItsAgentsWrite(t *testing.T) {
 	if s := state(); s != "waits for the lead" {
 		t.Error(s)
 	}
-	has(t, k.heard(), "it asks you, and waits for your answer: Which table?", "tell "+k.id)
+	has(t, k.heard(), "it asks you, and waits for your answer: Which table?", "tell 1 ")
 	if out := w.hook("Stop", "last_assistant_message", "x"); out != "" { // heard ended its turn once, and was reminded
 		t.Error("reminded twice: ", out)
 	}
 	if s := state(); s != "stopped" {
 		t.Error("nobody answers, and the owner does not see it: ", s)
 	}
-	w.says(ExitOK, "", "tell", k.id, "The new one")
+	if out := w.says(ExitOK, "", "tell", "Builder", "1", "The new one"); !strings.Contains(out, `told Builder 1 ("Two")`) {
+		t.Error(out)
+	}
 	has(t, k.hook("UserPromptSubmit", "prompt", task.NewsText), "The new one")
 	if kw, _ = k.chats.Work(k.id); kw.AsksLead != "" {
 		t.Error(kw.AsksLead)
@@ -240,7 +245,7 @@ func TestLeadAndItsAgentsWrite(t *testing.T) {
 		k.says("tell", "lead", "More")
 	}
 	ch, _ := w.chats.Load(k.id)
-	if err := w.env().workTell(ch, "lead Too much"); err == nil {
+	if _, err := w.env().workTell(ch, "lead Too much"); err == nil {
 		t.Error("no end")
 	}
 

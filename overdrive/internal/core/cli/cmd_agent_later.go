@@ -184,7 +184,7 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 		}
 	}
 	others, look := apart(l.Lines), built(lines)
-	waits := pointsOf(lines, func(p task.Planned) bool { return len(p.Waits) > 0 })
+	waits := pointsOf(lines, func(p task.Planned) bool { return len(p.Waits) > 0 || p.Person != "" })
 	for _, i := range w.Goal {
 		if !i.Reached() {
 			who, _ := i.Vouched("")
@@ -194,9 +194,9 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 	return l
 }
 
-// ready are the lines that can start: open, and what they need is merged.
+// ready are the lines that can start: open, what they need is merged, and they wait for no person.
 func ready(lines []task.Planned) []task.Planned {
-	return slices.DeleteFunc(openLines(lines), func(p task.Planned) bool { return len(p.Waits) > 0 })
+	return slices.DeleteFunc(openLines(lines), func(p task.Planned) bool { return len(p.Waits) > 0 || p.Person != "" })
 }
 
 // more says that something is left to start or to look at.
@@ -236,6 +236,9 @@ func lineText(p task.Planned) string {
 
 // markText says how an open line is marked, after the text before; "" for any other line.
 func markText(p task.Planned, before string) string {
+	if p.Person != "" && p.State == task.PlanOpen {
+		before += "waits for " + p.Person + "; "
+	}
 	switch p.Check {
 	case task.CheckWaits:
 		return before + "after " + numbers(p.Waits)
@@ -308,8 +311,11 @@ func numbersOf(s string) (n []int, err error) {
 }
 
 // workLater is the agent writing on the list. given are the flags it used: a change keeps the rest of the line.
-func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts string, drop, edit int, given map[string]bool, wrong func() int) int {
-	p := task.Planned{Text: text, Why: strings.TrimSpace(why), Parts: strings.TrimSpace(parts)}
+func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, person string, drop, edit int, given map[string]bool, wrong func() int) int {
+	p := task.Planned{Text: text, Why: strings.TrimSpace(why), Parts: strings.TrimSpace(parts), Person: strings.TrimSpace(person)}
+	if p.Person == "none" {
+		p.Person = ""
+	}
 	first, err := numbersOf(needs)
 	beside = strings.TrimSpace(beside)
 	if err != nil || len(first) > 0 && beside != "" || given["apart"] && beside == "" {
@@ -341,6 +347,9 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts st
 				if given["parts"] {
 					l.Parts = p.Parts
 				}
+				if given["person"] {
+					l.Person = p.Person
+				}
 				if marks || text != "" || given["why"] { // other words may need another mark
 					w.MarkLine(l, first, beside, over)
 				}
@@ -367,7 +376,7 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts st
 	} else {
 		env.Out.Printf("noted as line %d of what is still to do. The owner starts it\n", id)
 	}
-	if drop == 0 && !marks && (edit == 0 || text != "" || given["why"]) {
+	if drop == 0 && !marks && p.Person == "" && (edit == 0 || text != "" || given["why"]) {
 		env.Out.Printf("it is not marked. Say whether it needs other lines first or can be built at the same time as the rest: overdrive agent work later --change %d --needs 3 | --apart \"Why\"\n", id)
 	}
 	if edit > 0 && given["parts"] {
@@ -613,7 +622,7 @@ func (env *Env) beginApart(c *agent.Config, ch task.Chat, n int, anyway bool) in
 		}
 		w.Apart(n, next.ID)
 		w.Passed = 0
-		return nil
+		return env.chats().ChangeWork(next.ID, func(k *task.Work) error { k.Line = n; return nil })
 	}
 	if env.Global.DryRun {
 		w, err := env.chats().Work(ch.ID)
@@ -638,6 +647,7 @@ func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned, alone bool)
 	if p.Why != "" {
 		b.WriteString("\n" + p.Why)
 	}
+	b.WriteString(personText(p))
 	points := ""
 	for _, i := range w.Goal {
 		if slices.Contains(p.Goal, i.ID) {
@@ -682,6 +692,14 @@ func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned, alone bool)
 	return b.String()
 }
 
+// personText tells the agent of a line what the list says it waits for, as the owner started it all the same.
+func personText(p task.Planned) string {
+	if p.Person == "" {
+		return ""
+	}
+	return "\nThe list said that it waits for " + p.Person + ". The owner started it all the same, so they may know more: ask them when you need that answer."
+}
+
 // nextText is what the agent is told to do next, and the line it is, 0 for the rest of the goal. want is a line, 0 for the
 // first one.
 func (env *Env) nextText(ch task.Chat, w task.Work, want int) (int, string, error) {
@@ -693,8 +711,8 @@ func (env *Env) nextText(ch task.Chat, w task.Work, want int) (int, string, erro
 		if p.ID == want && len(p.Waits) > 0 {
 			return 0, "", fmt.Errorf("line %d comes after %s, which is not merged yet", want, numbers(p.Waits))
 		}
-		if want == 0 && len(p.Waits) == 0 || p.ID == want {
-			return p.ID, "The owner started the next task of the list:\n" + lineText(p) + "\nMake a task for it now, and do it:\n" + fmt.Sprintf(how, fmt.Sprintf(" --line %d", p.ID)) + after, nil
+		if want == 0 && len(p.Waits) == 0 && p.Person == "" || p.ID == want {
+			return p.ID, "The owner started the next task of the list:\n" + lineText(p) + personText(p) + "\nMake a task for it now, and do it:\n" + fmt.Sprintf(how, fmt.Sprintf(" --line %d", p.ID)) + after, nil
 		}
 	}
 	if want > 0 {

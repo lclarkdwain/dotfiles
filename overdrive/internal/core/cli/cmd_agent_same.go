@@ -150,7 +150,8 @@ func (env *Env) lookBeside(ch task.Chat, early bool) error {
 	for _, s := range all {
 		if first.ID != ch.ID && first.ID != s.Chat && !first.Away {
 			if _, err := env.noteShare(first.ID, t.ID, s, early, func(files []string) string {
-				return (&task.Work{}).Report(cmp.Or(w.Title, ch.ID), about(s, files, first.ID)+" The owner sees it on your page, and each of the two hears it when its turn ends.", "")
+				name, _ := env.nameOf(ch)
+				return (&task.Work{}).Report(cmp.Or(w.Title, ch.ID), name, about(s, files, first.ID)+" The owner sees it on your page, and each of the two hears it when its turn ends.", "")
 			}); err != nil {
 				return err
 			}
@@ -201,7 +202,7 @@ func (env *Env) sharedText(them []member) string {
 	var at []one
 	for _, m := range them {
 		if t := env.workTaskOf(m.ID); !m.Away && t != nil && !t.Merged() && t.Step == task.Ready {
-			at = append(at, one{m.name, t, nil})
+			at = append(at, one{m.called(), t, nil})
 		}
 	}
 	if len(at) < 2 {

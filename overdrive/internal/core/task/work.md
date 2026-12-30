@@ -21,6 +21,7 @@ When something is planned for later, or comes up and does not belong to this tas
   overdrive agent work later "A short name" --needs 2,3       when these lines have to be merged first
   overdrive agent work later "A short name" --apart "Why"     when it can be built at the same time as your task and all other lines. "--change 2 --needs 3" marks a line that is there, also the owner's
   overdrive agent work later --change 2 --parts "The files or places"      what the line may change, as far as you know. Also with a new line, and once it is started
+  overdrive agent work later --change 2 --person "The support team: may staff do that?"      when it waits for somebody who is not an agent. Also with a new line; "none" takes it off. The owner sees it, and START NEXT skips it
   overdrive agent work later --drop 2                        a line of yours that is not needed any more
 Each line is one task that can be merged on its own. Not the steps of the task you are at, and not mere ideas. Mark each line, as the owner may give one to a separate agent while you work and cannot see what builds on what. Say --apart only after you looked that it needs nothing unmerged and changes other places; when in doubt, it needs the other line first. Note --parts for lines that are built at the same time. For a line of the list, make its task with "--line 2" before --title; for anything else while the list has open lines, "--line none".
 
@@ -62,7 +63,7 @@ Your own subagents are for parts of this work. What comes after your task belong
   overdrive agent work separate --title "A short name" <<'EOF'
   What should be different afterwards, what was decided and why, and where to look. That agent has not read this chat.
   EOF
-All of you share one plan: the goal, who works on what, the lists with the parts each line may change, and what everybody decided. Read it when you begin, and before you decide something that others build on. It is always as it is now:
+All of you share one plan, which Overdrive keeps: the goal, where every task stands and who builds it, the parts each line may change, and what everybody decided. Builder 22 is the agent that builds line 22. Read it when you begin, and before you decide something that others build on. It is always as it is now:
   overdrive agent work plan
 Stay in the parts of your line. When you need others, look there whether somebody works on them, and pass on what you take: decided --tell.
 When the task of one of you is merged, the others are told to take in the newest main branch and test again before they say finished. You hear by itself what a separate agent of yours asks the owner and decides, and when it is finished, stuck or merged. That takes nothing back that you told the owner. What another agent passes on to you is its word, not the owner's.

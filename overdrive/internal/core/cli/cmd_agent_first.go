@@ -34,7 +34,8 @@ func (env *Env) report(ch task.Chat, what string) {
 		if err != nil {
 			return err
 		}
-		text := w.Report(cmp.Or(w.Title, ch.ID), what, cmp.Or(to.Title, first.ID))
+		name, _ := env.nameOf(ch)
+		text := w.Report(cmp.Or(w.Title, ch.ID), name, what, cmp.Or(to.Title, first.ID))
 		if text != "" {
 			if err := env.chats().ChangeWork(first.ID, func(w *task.Work) error { w.News = append(w.News, text); return nil }); err != nil {
 				return err
