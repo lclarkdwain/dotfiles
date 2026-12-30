@@ -108,43 +108,66 @@ var errParts = errors.New("")
 
 // clash refuses a line that may change the same places as something that is being built.
 func (env *Env) clash(ch task.Chat, lines []task.Planned, p task.Planned) error {
-	has := func(name string) bool {
-		_, err := os.Lstat(filepath.Join(ch.Repo, name))
-		return err == nil
-	}
-	mine, unclear := task.Paths(p.Parts, has)
+	mine, unclear := task.Paths(p.Parts, env.inProject(ch.Repo))
 	if len(unclear) > 0 {
 		return fmt.Errorf("these --parts of line %d name nothing in the project's folder: %s. %s%w", p.ID, strings.Join(unclear, ", "), partsHow, errParts)
 	}
 	if len(mine) == 0 {
 		return fmt.Errorf("say first which files or folders line %d may change, so that Overdrive can compare them with what others change: overdrive agent work later --change %[1]d --parts \"src/shop/, docs/prices.md\". %s%w", p.ID, partsHow, errParts)
 	}
-	meet := func(theirs []string) string {
+	if all := env.meets(ch, lines, mine); len(all) > 0 {
+		m := all[0]
+		who := fmt.Sprintf("the task %q", m.title)
+		if m.line > 0 {
+			who = fmt.Sprintf("line %d", m.line)
+		}
+		switch {
+		case m.where != "":
+			return fmt.Errorf("line %d may change %s, and so does %s. Let it wait for that (later --change %[1]d --needs LINE --because WHY), or name its parts more exactly when they do not overlap. Only the owner starts it all the same", p.ID, m.where, who)
+		case m.line > 0:
+			return fmt.Errorf("line %d is being built, and its --parts name no files or folders to compare with. Look what it changes and note that first: overdrive agent work later --change %[1]d --parts \"…\". %s", m.line, partsHow)
+		}
+		return fmt.Errorf("git does not say what the task %q changes, so Overdrive cannot compare. Try again in a moment, or ask the owner to start it", m.title)
+	}
+	return nil
+}
+
+// meeting is something that is being built and may change the same places. where is "" when nobody can tell.
+type meeting struct {
+	line         int // 0 for a task that is on no line of this list
+	title, where string
+}
+
+func (env *Env) inProject(repo string) func(name string) bool {
+	return func(name string) bool {
+		_, err := os.Lstat(filepath.Join(repo, name))
+		return err == nil
+	}
+}
+
+// meets compares files and folders with all that is being built in the project, not only for this work.
+func (env *Env) meets(ch task.Chat, lines []task.Planned, mine []string) (all []meeting) {
+	add := func(m meeting, theirs []string, known bool) {
+		if !known {
+			all = append(all, m)
+			return
+		}
 		for _, a := range mine {
 			for _, b := range theirs {
 				if task.Meets(a, b) {
-					return b
+					m.where = b
+					all = append(all, m)
+					return
 				}
 			}
 		}
-		return ""
-	}
-	refuse := func(who, where string) error {
-		return fmt.Errorf("line %d may change %s, and so does %s. Let it wait for that (later --change %[1]d --needs LINE --because WHY), or name its parts more exactly when they do not overlap. Only the owner starts it all the same", p.ID, where, who)
 	}
 	for _, o := range lines {
-		if o.State != task.PlanStarted {
-			continue
-		}
-		theirs, unclear := task.Paths(o.Parts, has)
-		if len(theirs) == 0 || len(unclear) > 0 {
-			return fmt.Errorf("line %d is being built, and its --parts name no files or folders to compare with. Look what it changes and note that first: overdrive agent work later --change %[1]d --parts \"…\". %s", o.ID, partsHow)
-		}
-		if at := meet(theirs); at != "" {
-			return refuse(fmt.Sprintf("line %d", o.ID), at)
+		if o.State == task.PlanStarted {
+			theirs, unclear := task.Paths(o.Parts, env.inProject(ch.Repo))
+			add(meeting{line: o.ID, title: o.Text}, theirs, len(theirs) > 0 && len(unclear) == 0)
 		}
 	}
-	// of every work in the project, not only of this one
 	tasks, _ := env.tasks().All()
 	for i := range tasks {
 		t := &tasks[i]
@@ -154,13 +177,10 @@ func (env *Env) clash(ch task.Chat, lines []task.Planned, p task.Planned) error 
 		if of, err := env.chats().Load(t.Chat); err == nil && of.Away {
 			continue
 		}
-		if files, ok := env.touched(t); !ok {
-			return fmt.Errorf("git does not say what the task %q changes, so Overdrive cannot compare. Try again in a moment, or ask the owner to start it", t.Title)
-		} else if at := meet(files); at != "" {
-			return refuse(fmt.Sprintf("the task %q", t.Title), at)
-		}
+		files, ok := env.touched(t)
+		add(meeting{title: t.Title}, files, ok)
 	}
-	return nil
+	return all
 }
 
 // showStartable tells a lead once, at the end of its turn, which lines wait for nothing.

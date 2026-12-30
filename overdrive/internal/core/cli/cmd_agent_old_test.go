@@ -39,7 +39,7 @@ func makeTask(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	return env.workTask(ch, cmp.Or(*title, firstWords(goal, 60)), goal, "")
+	return env.workTask(ch, cmp.Or(*title, firstWords(goal, 60)), goal, "", "", false)
 }
 
 // makes has a work whose agent is busy with a task of that title.

@@ -26,6 +26,7 @@ type Planned struct {
 	Saw    *Saw   `json:"saw,omitempty"`    // what the mark goes by
 	Asked  bool   `json:"asked,omitempty"`  // the owner wants it marked
 	Rev    int    `json:"rev,omitempty"`    // Work.Rev when its words last changed
+	Small  bool   `json:"small,omitempty"`  // its lead builds it itself, as the owner asked
 	Agreed bool   `json:"agreed,omitempty"` // the owner said yes to it
 	// not saved: it follows from Task or Work. PlanOpen, PlanStarted or PlanDone
 	State string `json:"state,omitempty"`

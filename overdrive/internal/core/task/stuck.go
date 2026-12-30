@@ -32,6 +32,11 @@ func GoOnText(failed string) string {
 	return fmt.Sprintf(afterFail, failed)
 }
 
+func isGoOn(s string) bool {
+	before, _, _ := strings.Cut(afterFail, "%")
+	return s == goOnOnce || strings.HasPrefix(s, before)
+}
+
 // mostPushes is how often Overdrive sends an agent on, even when it gets further each time.
 const mostPushes = 3
 

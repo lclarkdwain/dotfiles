@@ -35,18 +35,21 @@ type Work struct {
 	News       []string   `json:"news,omitempty"`     // what it does not know yet
 	Reported   string     `json:"reported,omitempty"` // the commit that was the newest when it last ended a turn
 	Findings   []Point    `json:"findings,omitempty"`
-	Handed     time.Time  `json:"handed,omitzero"`   // the start of the review whose findings it has
-	Reviews    int        `json:"reviews,omitempty"` // how many it started since the owner last wrote
-	Shared     int        `json:"shared,omitempty"`  // how many of its decisions the work it came from knows
-	Stuck      bool       `json:"stuck,omitempty"`   // that work was told that this one does not go on
-	Talks      bool       `json:"talks,omitempty"`   // the owner wrote the last message
-	Passed     int        `json:"passed,omitempty"`  // how many decisions it passed on to others since then
-	TakeIn     string     `json:"take_in,omitempty"` // the commit of the main branch that its task needs, as another agent's was merged
-	Said       []string   `json:"said,omitempty"`    // the owner's own messages, for the reviewer
-	Heard      []string   `json:"heard,omitempty"`   // the reviews and comments on GitHub that it knows
-	Wants      []Want     `json:"wants,omitempty"`   // separate agents it suggests
-	Line       int        `json:"line,omitempty"`    // the one it builds, of the list of the work it came from
-	Later      []Planned  `json:"later,omitempty"`   // the tasks that come after this one, in order
+	Handed     time.Time  `json:"handed,omitzero"`       // the start of the review whose findings it has
+	Reviews    int        `json:"reviews,omitempty"`     // how many it started since the owner last wrote
+	Shared     int        `json:"shared,omitempty"`      // how many of its decisions the work it came from knows
+	Stuck      bool       `json:"stuck,omitempty"`       // that work was told that this one does not go on
+	Talks      bool       `json:"talks,omitempty"`       // the owner wrote the last message
+	May        bool       `json:"may,omitempty"`         // the owner asked something, for which a lead may make one task
+	Clash      []string   `json:"clash,omitempty"`       // what that task would clash with, as the lead was told
+	ClashHeard bool       `json:"clash_heard,omitempty"` // and the owner wrote since
+	Passed     int        `json:"passed,omitempty"`      // how many decisions it passed on to others since then
+	TakeIn     string     `json:"take_in,omitempty"`     // the commit of the main branch that its task needs, as another agent's was merged
+	Said       []string   `json:"said,omitempty"`        // the owner's own messages, for the reviewer
+	Heard      []string   `json:"heard,omitempty"`       // the reviews and comments on GitHub that it knows
+	Wants      []Want     `json:"wants,omitempty"`       // separate agents it suggests
+	Line       int        `json:"line,omitempty"`        // the one it builds, of the list of the work it came from
+	Later      []Planned  `json:"later,omitempty"`       // the tasks that come after this one, in order
 	LastLine   int        `json:"last_line,omitempty"`
 	Rev        int        `json:"rev,omitempty"`        // counts the changes to the words on the list
 	Unlisted   []string   `json:"unlisted,omitempty"`   // what the agent wanted on the full list
@@ -892,6 +895,11 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 			said := strings.TrimSpace(h.Prompt)
 			ours := fromOverdrive(said)
 			w.Talks = !ours && !fromProgram(said) && w.Start == ""
+			if w.Talks {
+				w.May, w.ClashHeard = true, len(w.Clash) > 0
+			} else if ours && slices.ContainsFunc(w.News, func(s string) bool { return !isGoOn(s) }) { // sent on, it is still at what the owner wrote
+				w.May = false
+			}
 			w.Start, w.First = "", false
 			w.Leave()
 			again := ""
@@ -931,6 +939,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 		case "Stop":
 			// before the end of the turn is written: whoever adds news later sees that it has ended
 			if news(); tell != "" {
+				w.May = false
 				return nil
 			}
 			if commit != "" && commit != w.Reported {

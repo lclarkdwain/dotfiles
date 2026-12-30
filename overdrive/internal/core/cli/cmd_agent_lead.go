@@ -20,8 +20,8 @@ const mostTold = 30
 
 const (
 	leadNow   = "The owner made you the lead of this work: you hold the plan, and other agents build. Your instructions as the lead: overdrive agent work role. Read them again if you do not have them any more."
-	leadStays = "You lead this work from now on, so make no new task. What is still to do goes on the list, and each line to an agent of its own. How you work now: overdrive agent work role"
-	leadBuilt = "is part of the project, and you lead this work, so you change no files of it. Put it on the list (overdrive agent work later), for an agent that builds it"
+	leadStays = "You lead this work from now on, so make no new task. What is still to do goes on the list, and each line to an agent of its own. Only when the owner asks you in this chat to build something small, you may make a task for that. How you work now: overdrive agent work role"
+	leadBuilt = "is part of the project, and you lead this work, so you change no files of it. Put it on the list (overdrive agent work later), for an agent that builds it. When the owner asked you to build something small yourself, make a task for it first: " + smallHow
 	askLead   = "overdrive agent work ask --lead \"The question\""
 )
 

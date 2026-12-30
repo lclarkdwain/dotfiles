@@ -79,11 +79,11 @@ func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
 	line, points, drop, edit := new(string), new(string), new(int), new(int)
 	every, toLead, settled, asked := new(bool), new(bool), new(bool), new(bool)
-	still, other, because := new(bool), new(bool), new(string)
+	still, other, anyway, because := new(bool), new(bool), new(bool), new(string)
 	forget, unwait, needs, beside, parts, person := new(bool), new(string), new(string), new(string), new(string), new(string)
 	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
-		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] <<'EOF' (what should be different, and why)",
+		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] [--parts FILES [--anyway]] <<'EOF' (what should be different, and why)",
 		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT [--owner]", "build": "NUMBER --why WHY-NOW", "handover": "[--goal NUMBER,NUMBER | none] <<'EOF' (what the other agent has to know)", "object": "WHY [--still | --new]", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "plan": "[--all]", "title": "NAME",
@@ -110,6 +110,8 @@ func workReport(env *Env, sub string, args []string) int {
 	switch sub {
 	case "task":
 		line = fl.String("line", "", "the line of what is still to do that it is for, or none")
+		parts = fl.String("parts", "", "for a lead: the files or folders that it changes")
+		anyway = fl.Bool("anyway", false, "for a lead: the owner knows of the clash and wants it all the same")
 	case "wait":
 		unwait = fl.String("drop", "", "do not wait for this one any more")
 	case "handover":
@@ -209,7 +211,7 @@ func workReport(env *Env, sub string, args []string) int {
 		if name == "" {
 			return wrong()
 		}
-		return env.workTask(ch, name, text, *line)
+		return env.workTask(ch, name, text, *line, *parts, *anyway)
 	case "later":
 		if *forget {
 			if text != "" || *edit != 0 || *drop != 0 {
@@ -702,7 +704,7 @@ func (env *Env) placeOf(t *task.Task) string {
 }
 
 // workTask makes the worktree that the agent works in.
-func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
+func (env *Env) workTask(ch task.Chat, title, goal, line, parts string, anyway bool) int {
 	unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "tasks.lock"))
 	if err != nil {
 		return env.taskFail(ExitLocked, err)
@@ -728,7 +730,9 @@ func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
 	if t == nil || t.Merged() {
 		w, werr := env.chats().Work(ch.ID)
 		if werr == nil && w.Lead {
-			return env.taskFail(ExitRefused, errors.New("you lead this work, so you make no task. Put it on the list, for an agent that builds it: overdrive agent work later \"A short name\" --why \"What and why\""))
+			werr = env.maySmall(ch, w, parts, anyway)
+		} else if parts != "" || anyway {
+			werr = cmp.Or(werr, errors.New("--parts and --anyway are for a lead"))
 		}
 		n, lerr := env.lineFor(w, line)
 		if err := cmp.Or(werr, lerr); err != nil {
@@ -756,9 +760,17 @@ func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
 				called = w.Title
 				w.Title, w.Reported, w.Adopt, w.Correct = cmp.Or(w.Title, title), t.From, "", ""
 				w.GotFrom, w.GaveBack, w.HandOver = "", false, false // that was about the task before
+				if w.Lead && n == 0 {
+					n = w.OwnLine(title, "") // so that the plan has it, and what others start is compared with it
+				}
 				for i := range w.Later {
 					if w.Later[i].ID == n {
-						w.Later[i].Task, w.Later[i].Work = t.ID, ""
+						w.Later[i].Task, w.Later[i].Work, w.Later[i].Small = t.ID, "", w.Lead
+						if w.Lead {
+							w.Later[i].Parts = parts
+							w.Did(task.Change{Time: time.Now(), Line: n, What: "started", Text: w.Later[i].Text, Why: "You asked the lead to build it itself", Goal: w.Later[i].Goal})
+							w.May, w.Clash, w.ClashHeard = false, nil, false
+						}
 					}
 				}
 				return nil
@@ -779,7 +791,9 @@ func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
 	if code == ExitOK && called != "" {
 		env.Out.Printf("The owner sees the whole work as %q. If it is about something else by now, not only this task: overdrive agent work title \"A short name\"\n", called)
 	}
-	if code == ExitOK {
+	if w, err := env.chats().Work(ch.ID); code == ExitOK && err == nil && w.Lead {
+		env.Out.Printf("You build this one yourself, and only this. The others still reach you meanwhile. Once it is merged, you only lead again.\n")
+	} else if code == ExitOK {
 		env.Out.Printf("%s", env.goalFits(t))
 	}
 	return code
@@ -1206,13 +1220,17 @@ func (env *Env) workGuard(dir string, in []byte) string {
 		for _, folder := range []string{ch.Repo, treesOf(ch.Repo)} {
 			closed = append(closed, claude.Main{Folder: folder, Home: env.Roots.Home, Why: leadBuilt})
 		}
-	} else if !w.Main {
-		main := claude.Main{Folder: ch.Repo, Home: env.Roots.Home, Why: claude.Elsewhere}
-		// its worktree can be in there, as with .claude/worktrees
+	} else {
+		own := "" // its worktree can be in there, as with .claude/worktrees
 		if t := env.workTaskOf(ch.ID); t != nil && !t.Merged() {
-			main.Open = t.Worktree
+			own = t.Worktree
 		}
-		closed = append(closed, main)
+		if !w.Main {
+			closed = append(closed, claude.Main{Folder: ch.Repo, Home: env.Roots.Home, Why: claude.Elsewhere, Open: own})
+		}
+		if w.Lead {
+			closed = append(closed, claude.Main{Folder: treesOf(ch.Repo), Home: env.Roots.Home, Why: "belongs to the task of another agent, and you change only your own. Write to that agent: overdrive agent work tell", Open: own})
+		}
 	}
 	// what it handed over, wherever that folder is
 	all, _ := env.chats().Started(ch.ID)

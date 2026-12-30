@@ -129,6 +129,13 @@ func openLines(lines []task.Planned) []task.Planned {
 // agent works on them. What one has merged counts too, unless this work's own task is about the same point.
 func (env *Env) planned(w task.Work) map[int]bool {
 	lines := env.later(w)
+	if i := slices.IndexFunc(lines, func(p task.Planned) bool { return w.Lead && p.Small && p.State == task.PlanStarted && p.Work == "" }); i >= 0 {
+		points := map[int]bool{} // the rest of the goal is not for something small
+		for _, g := range w.Goal {
+			points[g.ID] = !slices.Contains(lines[i].Goal, g.ID)
+		}
+		return points
+	}
 	begun := func(p task.Planned) bool { return w.Begun != nil && w.Begun.Line == p.ID }
 	points := built(lines)
 	maps.Copy(points, pointsOf(lines, func(p task.Planned) bool {
