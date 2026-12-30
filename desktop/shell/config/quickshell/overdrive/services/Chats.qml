@@ -79,11 +79,11 @@ Singleton {
         const l = c?.left;
         return !!l && l.noted && merged(l) > 0 && !l.lines?.length && !l.goal?.length;
     }
-    // the line that START NEXT is for: the first one that waits for no other. While others build for a lead, one that was
+    // the line that START NEXT is for: the first one that waits for no other and for no person. While others build for a lead, one that was
     // found to fit beside them
     function next(c: var): var {
         const beside = c?.report?.lead && !c.left?.alone;
-        return c?.left?.lines?.find(l => l.state === "open" && (beside ? l.check === "free" : !l.waits?.length)) ?? null;
+        return c?.left?.lines?.find(l => l.state === "open" && !l.person && (beside ? l.check === "free" : !l.waits?.length)) ?? null;
     }
     // how far it is, in a few words
     function count(c: var): var {
@@ -125,7 +125,7 @@ Singleton {
         case "waits for the lead": return "It asked: " + (r.asks_lead ?? "");
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
         case "next is open": return next(c) ? "Next: " + next(c).text : c.left.goal.every(g => g.you || g.apart || g.waits) ? "The goal waits for your look" : count(c);
-        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : c.left?.lines?.length ? (c.left.lines.some(l => l.waits?.length) ? "Merged. The rest waits for another agent" : "Merged. Another agent builds the rest") : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
+        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : c.left?.lines?.length ? (c.left.lines.every(l => l.state === "open" && l.person) ? "Merged. The rest waits for " + c.left.lines[0].person : c.left.lines.some(l => l.waits?.length) ? "Merged. The rest waits for another agent" : "Merged. Another agent builds the rest") : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
         case "pull request": {
             const checks = ({ "passed": "Checks passed", "running": "Checks are running", "waiting": "A check waits for somebody", "cut off": "A check was cut off, not failed. Run it again there", "failed": "A check failed" })[hub?.ci];
             if (hub?.automatic)

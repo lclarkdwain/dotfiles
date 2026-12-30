@@ -53,7 +53,7 @@ Singleton {
         const self = workPage(c), pr = open.length === 1 && open[0].pull_request ? "#" + open[0].pull_request : "";
         if (pr && !c.away)
             self.status += (c.state === "pull request" ? " " : " · ") + pr;
-        return [...all, row.depth === 0 ? Object.assign(self, { mark: c.report?.lead ? "lead" : "work", status: (c.report?.lead ? "LEAD · " : "") + self.status }) : Object.assign(self, { under: true, status: "AGENT · " + self.status }), ...own.map(t => Object.assign(taskPage(t), { under: true, status: "TASK · " + (Tasks.merged(t) && t.state === "merged" ? "MERGED" : Tasks.say(t)) }))];
+        return [...all, row.depth === 0 ? Object.assign(self, { mark: c.report?.lead ? "lead" : "work", status: (c.report?.lead ? "LEAD · " : "") + self.status }) : Object.assign(self, { under: true, label: [c.line, self.label].filter(s => s).join("  "), status: (c.name ? "BUILDER · " : "AGENT · ") + self.status }), ...own.map(t => Object.assign(taskPage(t), { under: true, status: "TASK · " + (Tasks.merged(t) && t.state === "merged" ? "MERGED" : Tasks.say(t)) }))];
     }
     function chatPage(c: var): var {
         if (c.report)

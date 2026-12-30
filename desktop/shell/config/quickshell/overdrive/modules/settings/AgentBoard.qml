@@ -1,0 +1,126 @@
+// Where every task of a lead and its agents stands, as `overdrive agent chat` worked it out. A row with an agent opens its
+// page, any other one unfolds
+import QtQuick
+import qs.components
+import qs.services
+import qs.theme
+
+Column {
+    id: root
+    property var rows: []
+    // the lines of the list of this work, with all that they say
+    property var lines: []
+    property var goal: []
+    // nothing can be started or taken off now
+    property bool still: false
+    signal start(int line)
+    signal check(int line)
+    signal remove(int line)
+
+    property bool done: false
+    property string open: ""
+    width: parent?.width ?? 0
+    spacing: Tokens.s5
+    topPadding: Tokens.s3
+
+    // after a merge a line is not there any more, and its words are not needed
+    function details(row: var): var {
+        return row.own ? lines.find(l => l.id === row.own) ?? null : null;
+    }
+    // the second line: who has it, how it stands, and what it waits for
+    function says(row: var): string {
+        const who = Chats.find(row.work ?? ""), pr = row.pull_request ? "#" + row.pull_request : "";
+        const state = row.group === "done" ? (row.state ?? "") : who ? who.away ? "put away" : Chats.say(who) : "";
+        const marks = ({ "none": "nobody looked yet whether it fits beside the rest", "old": "looked at before something changed" });
+        return [row.who, state, state.includes(pr) ? "" : pr, row.at ? "now at " + row.at : "",
+            row.person ? "waits for " + row.person : "", row.after?.length ? "after " + row.after.join(", ") : "", row.group === "can start now" ? marks[row.check] ?? "" : ""
+        ].filter(s => s).join("  ·  ");
+    }
+
+    Repeater {
+        model: ["needs you", "being built", "can start now", "waits", "done"]
+        Column {
+            id: group
+            required property string modelData
+            readonly property var all: root.rows.filter(r => r.group === modelData)
+            readonly property bool folds: modelData === "done"
+            readonly property color tone: modelData === "needs you" ? Theme.head : modelData === "being built" ? Theme.accent : Theme.muted
+            visible: all.length > 0
+            width: root.width
+            ListRow {
+                width: parent.width
+                height: Tokens.px(22)
+                navigable: group.folds
+                enabled: group.folds
+                onClicked: root.done = !root.done
+                Txt { id: head; role: "caption"; font.bold: true; color: group.tone; text: group.modelData.toUpperCase() }
+                Rectangle { anchors.left: head.right; anchors.leftMargin: Tokens.s4; anchors.right: number.left; anchors.rightMargin: Tokens.s4; y: Tokens.px(8); height: 1; color: Qt.alpha(group.tone, 0.35) }
+                Txt { id: number; anchors.right: parent.right; role: "caption"; color: group.tone; text: group.all.length + (group.folds ? root.done ? "   FOLD" : "   SHOW" : "") }
+            }
+            Repeater {
+                model: group.folds && !root.done ? [] : group.all
+                ListRow {
+                    id: row
+                    required property var modelData
+                    readonly property var line: root.details(modelData)
+                    readonly property string key: (modelData.line ?? "") + modelData.title
+                    readonly property bool unfolded: root.open === key
+                    width: group.width
+                    height: words.height + 2 * Tokens.s3
+                    navigable: true
+                    onClicked: modelData.work && Chats.find(modelData.work) && !modelData.who?.startsWith("Lead") ? Agents.page = "chat:" + modelData.work : modelData.task ? Agents.page = "task:" + modelData.task : root.open = unfolded ? "" : key
+                    Rectangle { anchors.fill: parent; color: Qt.alpha(Theme.accent, row.hovered ? 0.05 : 0) }
+                    Txt { id: code; y: Tokens.s3 + Tokens.px(2); width: Tokens.px(38); elide: Text.ElideRight; role: "caption"; color: group.tone; text: row.modelData.line ?? "" }
+                    Column {
+                        id: words
+                        x: code.width + Tokens.s3
+                        y: Tokens.s3
+                        width: parent.width - x - end.width - Tokens.s5
+                        spacing: Tokens.s1
+                        Txt { width: parent.width; elide: Text.ElideRight; wrapMode: row.unfolded ? Text.Wrap : Text.NoWrap; font.pixelSize: Tokens.row; color: group.folds ? Theme.muted : Theme.fg; text: Redact.mask(row.modelData.title) }
+                        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: row.unfolded ? 20 : 2; elide: Text.ElideRight; role: "caption"; color: group.modelData === "needs you" ? group.tone : Theme.muted; text: Redact.mask(root.says(row.modelData)).toUpperCase() }
+                        Loader {
+                            active: row.unfolded && row.line !== null
+                            visible: active
+                            width: parent.width
+                            sourceComponent: Column {
+                                spacing: Tokens.s2
+                                topPadding: Tokens.s2
+                                Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(row.line?.why ?? "") }
+                                Txt { visible: !!row.line?.parts; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "May change: " + Redact.mask(row.line?.parts ?? "") }
+                                Txt { visible: !!row.line?.apart; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "Fits beside the rest: " + Redact.mask(row.line?.apart ?? "") }
+                                Txt { visible: !!row.line?.goal?.length; role: "caption"; text: "FOR THE GOAL: " + (row.line?.goal ?? []).map(n => root.goal.findIndex(i => i.id === n) + 1).filter(n => n > 0).map(n => "POINT " + n).join(", ") }
+                                Row {
+                                    visible: !root.still
+                                    spacing: Tokens.s5
+                                    Word { visible: row.line?.check === "waits"; text: "CHECK AGAIN"; onClicked: root.check(row.modelData.own) }
+                                    Word { visible: !!row.line?.person && row.line?.check !== "waits"; text: "START ANYWAY…"; onClicked: root.start(row.modelData.own) }
+                                    Word { text: "REMOVE"; onClicked: root.remove(row.modelData.own) }
+                                }
+                            }
+                        }
+                    }
+                    Item {
+                        id: end
+                        readonly property bool starts: group.modelData === "can start now" && !!row.modelData.own && !root.still
+                        anchors.right: parent.right
+                        y: Tokens.s3
+                        width: starts ? go.width : when.width
+                        height: Tokens.px(20)
+                        Word { id: go; visible: end.starts; text: "START…"; onClicked: root.start(row.modelData.own) }
+                        Txt { id: when; visible: !end.starts; y: Tokens.px(2); role: "caption"; text: row.modelData.since ? Agents.ago(row.modelData.since) : "" }
+                    }
+                }
+            }
+        }
+    }
+
+    component Word: ListRow {
+        id: word
+        property alias text: said.text
+        width: said.implicitWidth
+        height: Tokens.px(20)
+        navigable: true
+        Txt { id: said; anchors.verticalCenter: parent.verticalCenter; role: "caption"; font.bold: true; color: word.hovered ? Theme.bright : Theme.accent }
+    }
+}

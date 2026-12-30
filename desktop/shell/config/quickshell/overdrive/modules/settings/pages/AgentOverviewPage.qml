@@ -153,7 +153,7 @@ Page {
             anchors.verticalCenter: parent.verticalCenter
             Txt { width: parent.width; elide: Text.ElideRight; font.pixelSize: Tokens.row; font.bold: true; color: row.chat.needs_you ? Theme.bright : Theme.fg; text: Redact.mask(row.chat.title) }
             Txt { visible: text !== ""; width: parent.width; elide: Text.ElideRight; text: Redact.mask(row.chat.report ? Chats.at(row.chat) : "") }
-            Txt { width: parent.width; elide: Text.ElideRight; role: "caption"; text: row.depth > 0 ? "SEPARATE AGENT" : row.whole ? "PART OF " + Redact.mask(row.whole.title.toUpperCase()) : (row.chat?.report?.lead ? "LEADS · " : "") + Redact.mask((row.chat.report ? "" : "CHAT · ") + (row.chat.repo.split("/").pop() || row.chat.account).toUpperCase()) }
+            Txt { width: parent.width; elide: Text.ElideRight; role: "caption"; text: row.depth > 0 ? (row.chat.name || "Separate agent").toUpperCase() : row.whole ? "PART OF " + Redact.mask(row.whole.title.toUpperCase()) : (row.chat?.report?.lead ? "LEADS · " : "") + Redact.mask((row.chat.report ? "" : "CHAT · ") + (row.chat.repo.split("/").pop() || row.chat.account).toUpperCase()) }
         }
         Txt {
             id: line

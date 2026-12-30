@@ -153,12 +153,13 @@ Page {
     Row {
         visible: root.whole !== null
         spacing: Tokens.s3
-        Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: "A SEPARATE AGENT. PART OF" }
+        Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: (root.chat?.name || "A separate agent").toUpperCase() + ". PART OF" }
         Go { text: Redact.mask((root.whole?.title ?? "").toUpperCase()); onClicked: Agents.page = "chat:" + root.whole.id }
     }
 
     // it holds the plan. Until its own task is merged it still builds
     readonly property bool leads: report.lead === true
+    readonly property bool boarded: leads && !!chat?.board
     Txt { visible: root.leads; role: "caption"; text: root.unmerged.length ? "WILL LEAD THIS WORK WHEN ITS TASK IS MERGED" : "LEADS THIS WORK. SEPARATE AGENTS BUILD IT" }
 
     // ---- what is next
@@ -210,6 +211,7 @@ Page {
         case "merged":
             return steps.length ? { head: "MERGED. SOMETHING IS LEFT FOR YOU", text: stepsText() + "\nClean up when you have done that." }
                 : Chats.allDone(chat) ? { head: "ALL DONE", text: Chats.count(chat) + ".", calm: true }
+                : lines.length && lines.every(l => l.state === "open" && l.person) ? { head: "MERGED. THE REST WAITS FOR SOMEBODY", text: Chats.count(chat) + ". See for whom under STILL TO DO." }
                 : lines.length ? { head: lines.some(l => l.waits?.length) ? "MERGED. THE REST WAITS FOR ANOTHER AGENT" : "MERGED. ANOTHER AGENT BUILDS THE REST", text: Chats.count(chat) + ". Its page is under STILL TO DO.", calm: true }
                 : { head: "MERGED. NOTHING ELSE IS NOTED", text: "Say in its chat what is next, or leave it.", calm: true };
         case "pull request":
@@ -450,6 +452,7 @@ Page {
                 : root.apart?.check === "old" ? "The agent looked at this before something was merged, decided or added, so it may not be true any more" + (root.apart.apart ? ". It said: " + Redact.mask(root.apart.apart) : "") + ". Have it look again first."
                 : "Nobody has looked whether this builds on something that is not merged yet, or changes the same files as other work. Then one of the two may have to be done again. Have the agent look first."
         }
+        Txt { visible: !!root.apart?.person; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: "It waits for " + Redact.mask(root.apart?.person ?? "") + " Its agent hears that, and may ask you for the answer." }
         Repeater {
             model: root.apart === null ? [] : [
                 root.leads ? "It gets a chat, a task and a pull request of its own" : "It works at the same time as this agent, with a chat, a task and a pull request of its own",
@@ -540,11 +543,21 @@ Page {
             }
             SettingsSection {
                 visible: !root.chat?.away
-                title: "STILL TO DO"
+                title: root.boarded ? "THE BOARD" : "STILL TO DO"
                 spacing: Tokens.s4
                 headerRight: Txt { role: "caption"; text: Chats.count(root.chat).split(". ")[0].toUpperCase() }
+                AgentBoard {
+                    visible: root.boarded
+                    rows: root.chat?.board ?? []
+                    lines: root.lines
+                    goal: root.goal
+                    still: root.busy !== "" || !!root.chat?.away
+                    onStart: n => { root.contentY = -root.topMargin; root.form = "apart:" + n; }
+                    onCheck: n => root.tellIt("Asking the agent", ["vet", root.ident, String(n)])
+                    onRemove: n => root.tellIt("Removing it", ["remove", root.ident, String(n)])
+                }
                 Repeater {
-                    model: root.lines
+                    model: root.boarded ? [] : root.lines
                     Item {
                         id: line
                         required property var modelData
@@ -559,9 +572,10 @@ Page {
                             Txt { width: parent.width - lineEnd.width - Tokens.s5; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(line.modelData.text) }
                             Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(line.modelData.why ?? "") }
                             Txt { visible: line.modelData.state === "started" && !line.modelData.work; width: parent.width; wrapMode: Text.Wrap; role: "caption"; color: root.chat?.needs_you ? Theme.head : Theme.accent; text: "THIS AGENT:  " + Chats.say(root.chat ?? ({})) }
-                            Go { visible: line.builder !== null; tone: line.builder?.needs_you ? Theme.head : Theme.accent; text: "SEPARATE AGENT:  " + (line.builder ? line.builder.away ? "PUT AWAY" : Chats.say(line.builder) : "") + "   →"; onClicked: Agents.page = "chat:" + line.modelData.work }
+                            Go { visible: line.builder !== null; tone: line.builder?.needs_you ? Theme.head : Theme.accent; text: (line.builder?.name || "Separate agent").toUpperCase() + ":  " + (line.builder ? line.builder.away ? "PUT AWAY" : Chats.say(line.builder) : "") + "   →"; onClicked: Agents.page = "chat:" + line.modelData.work }
                             Txt { visible: !!line.modelData.parts; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "May change: " + Redact.mask(line.modelData.parts ?? "") }
                             Txt { visible: line.modelData.check === "waits"; width: parent.width; wrapMode: Text.Wrap; role: "caption"; text: "AFTER: " + Redact.mask((line.modelData.waits ?? []).map(n => root.lines.find(l => l.id === n)?.text ?? "").join(", ")) }
+                            Txt { visible: !!line.modelData.person && line.modelData.state === "open"; width: parent.width; wrapMode: Text.Wrap; role: "caption"; color: Theme.warn; text: "WAITS FOR " + Redact.mask(line.modelData.person ?? "") }
                             Txt { visible: line.modelData.check === "free"; role: "caption"; text: "CAN BE BUILT AT THE SAME TIME" }
                             Txt { visible: line.modelData.asked === true && line.modelData.state === "open" && (root.working || !!root.report.news?.length); role: "caption"; color: Theme.accent; text: "THE AGENT LOOKS WHETHER IT CAN BE BUILT AT THE SAME TIME" }
                             Txt { visible: !!line.modelData.goal?.length; role: "caption"; text: "FOR THE GOAL: " + (line.modelData.goal ?? []).map(n => root.goal.findIndex(i => i.id === n) + 1).filter(n => n > 0).map(n => "POINT " + n).join(", ") }
@@ -577,7 +591,7 @@ Page {
                     }
                 }
                 Txt { visible: !!root.chat?.left?.unlisted?.length; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: "The list is full. The agent also wanted to add: " + Redact.mask((root.chat?.left?.unlisted ?? []).join("; ")) + ". Remove a line to make room." }
-                Txt { visible: root.lines.length === 0; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "Nothing is planned after this. The agent notes here what comes later, and so can you." }
+                Txt { visible: root.boarded ? root.chat.board.length === 0 : root.lines.length === 0; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "Nothing is planned after this. The agent notes here what comes later, and so can you." }
                 Field {
                     id: add
                     width: parent.width
@@ -595,7 +609,7 @@ Page {
             SettingsSection {
                 id: jobs
                 property bool all: false
-                visible: root.tasks.length > 0
+                visible: root.tasks.length > 0 && (!root.boarded || root.over.length > 0)
                 title: "TASKS"
                 spacing: 0
                 headerRight: Row {
@@ -715,7 +729,7 @@ Page {
                 id: kin
                 // the chat it came from, and separate agents that no line of the list shows. The work it is a part of stands at the top
                 readonly property var them: [...(root.chat?.from && !root.whole ? [Chats.find(root.chat.from)] : []), ...Chats.works.filter(c => c.from === root.ident && !root.lines.some(l => l.work === c.id && l.state === "started"))].filter(c => c)
-                visible: them.length > 0
+                visible: them.length > 0 && !root.boarded
                 title: "BELONGS WITH"
                 spacing: Tokens.s2
                 Repeater {
@@ -734,7 +748,8 @@ Page {
                 readonly property var them: (root.report.messages ?? []).slice().reverse()
                 property bool all: false
                 function name(id) {
-                    return id === root.whole?.id ? "THE LEAD" : Redact.mask((Chats.find(id)?.title ?? "AN AGENT").toUpperCase());
+                    const c = Chats.find(id);
+                    return id === root.whole?.id ? "THE LEAD" : [c?.name, Redact.mask(c?.title ?? "an agent")].filter(s => s).join("  ").toUpperCase();
                 }
                 visible: them.length > 0
                 title: "BETWEEN THE AGENTS"
