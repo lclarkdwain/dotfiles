@@ -1,0 +1,11 @@
+[Unit]
+Description=Stop what resting agents leave running, every 10 minutes
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=10min
+OnUnitActiveSec=10min
+AccuracySec=1min
+
+[Install]
+WantedBy=graphical-session.target

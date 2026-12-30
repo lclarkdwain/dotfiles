@@ -1,0 +1,10 @@
+[Unit]
+Description=Stop what resting agents leave running
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/overdrive agent tidy
+# Claude Code may start its background service from here, which has to stay.
+KillMode=process

@@ -15,6 +15,7 @@ Page {
     readonly property var units: [
         { unit: "overdrive-update-check.timer", label: "UPDATE CHECK", description: "Counts pending updates after login and every 6 hours." },
         { unit: "overdrive-doctor.timer", label: "HEALTH CHECK", description: "Post-login system health report, notifies on problems." },
+        { unit: "overdrive-agent-tidy.timer", label: "AGENT CLEAN-UP", description: "Stops what resting agents leave running, every 10 minutes." },
         { unit: "hyprpolkitagent.service", label: "POLKIT AGENT", description: "Password prompts for admin actions.", restart: ["hyprpolkitagent.service"] },
         { unit: "ydotool.service", label: "YDOTOOL", description: "Types the latest clipboard entry (Ctrl+Shift+Alt+V)." },
         { unit: "pipewire.service", label: "PIPEWIRE", description: "Audio and screen sharing. A restart cuts sound for a moment, and calls and recordings with it.",

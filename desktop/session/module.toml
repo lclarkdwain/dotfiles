@@ -5,7 +5,7 @@ requires = ["system/core/session"]
 # hyprpaper, through `overdrive wallpaper`.
 provides = ["wallpaper@1"]
 
-user_units = ["hyprpaper.service", "hypridle.service", "hyprpolkitagent.service"]
+user_units = ["systemd-tmpfiles-clean.timer", "hyprpaper.service", "hypridle.service", "hyprpolkitagent.service"]
 
 [packages]
 repo = ["uwsm", "hyprpaper", "hypridle"]

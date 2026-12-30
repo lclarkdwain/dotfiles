@@ -7,3 +7,7 @@ cgroup so children like `systemd-inhibit` die with it. Replaces `overdrive-launc
 
 `ExecStart` is the packaged `/usr/bin/overdrive`, so the `overdrive` package must be installed
 before this module's cutover.
+
+`overdrive-agent-tidy.timer` runs `overdrive agent tidy` every 10 minutes: it stops what agents at rest left running in
+their tasks' folders, and closes those that rested for an hour. `user-tmpfiles.d/overdrive-agents.conf` clears their
+temporary files after 3 days, through systemd's own `systemd-tmpfiles-clean.timer`.
