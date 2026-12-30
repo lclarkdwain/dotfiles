@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"strings"
 	"time"
 
 	"overdrive/internal/core/task"
@@ -83,19 +84,105 @@ func (env *Env) reportTurn(ch task.Chat, h task.WorkHook, t *task.Task) error {
 	}
 	what, later := "", false
 	switch {
-	case h.Event == "StopFailure" && h.Error != "rate_limit": // after that one it goes on by itself
+	case h.Event == "StopFailure" && w.Waits == "": // else it goes on by itself
 		what = "an error cut it off (" + cmp.Or(h.Error, "unknown") + "). The owner sees that and can let it go on."
+		if !task.Hopeless(h.Error) {
+			return env.leadHelps(ch, w, what, h.Last)
+		}
 	case h.Event == "Stop" && !h.Waits() && env.wordless(ch, w, t):
 		// Claude Code may go on with the goal, and the owner may be about to write again
 		if later = w.Talks || env.goalOpen(ch); !later {
 			what = wentQuiet
 		}
 	}
+	if what == wentQuiet {
+		return env.leadHelps(ch, w, what, h.Last)
+	}
 	if err := env.reportStuck(ch, w, what); err != nil || !later || w.Stuck {
 		return err
 	}
 	sig, _ := env.chats().Signal(ch.ID)
 	return restLater(env, env.chats().Dir(ch.ID), sig.Time.Format(time.RFC3339Nano))
+}
+
+// leadHelps gives a stuck agent to its lead, which was told to go on already. Without a lead it stays with the owner.
+func (env *Env) leadHelps(ch task.Chat, w task.Work, what, said string) error {
+	lead, _, ok := env.leadOf(ch)
+	if !ok || w.Stuck {
+		return env.reportStuck(ch, w, what)
+	}
+	// first, as a lead owes nothing to one that goes on
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Stuck = true; return nil }); err != nil {
+		return err
+	}
+	if err := env.chats().ChangeWork(lead.ID, func(k *task.Work) error { k.Owes(ch.ID); return nil }); err != nil {
+		return err
+	}
+	what = strings.TrimSuffix(strings.TrimSuffix(what, " The owner sees that and can let it go on."), " The owner sees that.")
+	what += " Overdrive told it to go on already, so now it waits for you."
+	if said := []rune(strings.TrimSpace(said)); len(said) > 0 {
+		what += "\nWhat it said last: " + string(said[:min(1000, len(said))])
+	}
+	if t := env.workTaskOf(ch.ID); t != nil && !t.Merged() {
+		what += "\nIts folder, only to look: " + t.Worktree
+	}
+	what += "\nFind out what it needs and write that to it: overdrive agent work tell " + cmp.Or(env.lineOf(ch), ch.ID) + " \"What to do\". When you cannot help, ask the owner: overdrive agent work ask."
+	env.report(ch, what)
+	return nil
+}
+
+// wakeStuck lets it go on; this is a process of its own already. Swapped in tests.
+var wakeStuck = func(env *Env, id string) error { return env.wakeWork(id) }
+
+// settled forgets who a lead does not have to answer any more, as the owner helped or it went on by itself.
+func (env *Env) settled(id string) error {
+	w, err := env.chats().Work(id)
+	if err != nil || !w.Lead {
+		return err
+	}
+	for _, o := range w.Unanswered {
+		if k, err := env.chats().Work(o); err == nil && k.AsksLead == "" && !k.Stuck {
+			if err := env.chats().ChangeWork(id, func(w *task.Work) error { w.Settle(o); return nil }); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// pushable reports whether Overdrive itself sends an agent on that stopped: a lead, and one that builds for another.
+func (env *Env) pushable(ch task.Chat, w task.Work) bool {
+	_, ok := env.firstOf(ch)
+	return ok || w.Lead
+}
+
+// idle reports whether an agent that ends its turn now left something undone without a word. One that the owner talks with, or
+// that Claude Code keeps at its goal, gets a while first.
+func (env *Env) idle(id string, t *task.Task) bool {
+	ch, err := env.chats().Load(id)
+	if err != nil {
+		return false
+	}
+	w, err := env.chats().Work(id)
+	_, part := env.firstOf(ch)
+	return err == nil && part && !w.Lead && !w.Talks && !env.goalOpen(ch) && env.wordless(ch, w, t)
+}
+
+// failWait is how long an agent rests after an error before it goes on.
+const failWait = time.Minute
+
+// goSoon lets an agent go on by itself that an error cut off, once. Who hears of it otherwise is for reportTurn.
+func (env *Env) goSoon(id, failed, commit string) error {
+	ch, err := env.chats().Load(id)
+	if err != nil || task.Hopeless(failed) {
+		return err
+	}
+	return env.chats().ChangeWork(id, func(w *task.Work) error {
+		if now := time.Now(); env.pushable(ch, *w) && w.Push(commit) {
+			w.GoSoon(cmp.Or(failed, "unknown"), now.Add(failWait), now)
+		}
+		return nil
+	})
 }
 
 const wentQuiet = "it ended its turn without saying that it is finished, and without a question. The owner sees that."
@@ -138,14 +225,32 @@ func (env *Env) stillRests(id, at string) error {
 	if err != nil {
 		return err
 	}
-	if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 && (s.Status == "busy" || s.WaitingFor != "") {
-		return nil // the end of that turn looks again
+	if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 {
+		if s.Status == "busy" || s.WaitingFor != "" {
+			return nil // the end of that turn looks again
+		}
+		if s.Kind != "background" || env.attached()[s.ID] { // the owner has its chat open, and may still be reading
+			return restLater(env, env.chats().Dir(id), at)
+		}
 	}
 	w, err := env.chats().Work(id)
-	if err != nil || !env.wordless(ch, w, env.workTaskOf(id)) {
+	t := env.workTaskOf(id)
+	if err != nil || !env.wordless(ch, w, t) {
 		return err
 	}
-	return env.reportStuck(ch, w, wentQuiet)
+	pushed := false
+	if err := env.chats().ChangeWork(id, func(w *task.Work) error {
+		if pushed = env.pushable(ch, *w) && w.Push(env.headOf(t)); pushed {
+			w.News = append(w.News, task.GoOnText(""))
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if pushed {
+		return wakeStuck(env, id)
+	}
+	return env.leadHelps(ch, w, wentQuiet, sig.Message)
 }
 
 // wordless reports whether an agent rests although something is left to do and nobody is asked for anything.
@@ -153,10 +258,13 @@ func (env *Env) wordless(ch task.Chat, w task.Work, t *task.Task) bool {
 	if w.Asks != "" || w.AsksLead != "" || w.Finished != "" || w.Suggested != nil || len(w.Wants)+len(w.Awaits)+len(w.Helpers)+len(w.News) > 0 || w.Waits != "" {
 		return false
 	}
+	reviewed := t != nil && !t.Merged() && t.Review != nil && w.Handed.Before(t.Review.Started)
+	if w.Correct != "" {
+		return !reviewed
+	}
 	if t == nil {
 		all, err := env.chats().Started(ch.ID)
 		return err == nil && len(all) == 0
 	}
-	reviewed := t.Review != nil && w.Handed.Before(t.Review.Started)
 	return !t.Merged() && t.PR == 0 && !reviewed
 }

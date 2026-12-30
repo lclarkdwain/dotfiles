@@ -52,7 +52,7 @@ Report in plain words, one or two sentences, without jargon:
   overdrive agent work wait https://github.com/o/r/pull/7 --why "What you need from it"      when your work waits for a pull request that is not yours. You are told when it is merged or closed, so leave no command running for it. "--drop ADDRESS" takes it back
   overdrive agent work title "A short name"                    what the owner knows the whole work by: once you know what it is about, as until its first goal or task it shows their first sentence, and when its purpose changed. Not for each task: they see that one below it
   overdrive agent work show                                    what is agreed and noted. With --finding 12 one finding with every word, with --news the last news that was too long for one message
-When a command answers "OVERDRIVE: you may end your turn now", do that when nothing else is left. Until this task is done, go on by yourself; to wait for the owner, use "ask".
+When a command answers "OVERDRIVE: you may end your turn now", do that when nothing else is left. Until this task is done, go on by yourself; to wait for the owner, use "ask". Never just stop: nobody knows then how it stands.
 Before "finished", write what would be sent. Follow the project's template if it has one and leave out anything private; the owner reads it first:
   overdrive agent work send --title "A title in the project's style" --after "What the owner has to do after merging, with the exact commands, or nothing" <<'EOF'
   What changes and why, and what was not tried.
@@ -70,6 +70,10 @@ When the task of one of you is merged, the others are told to take in the newest
 When a work grows to several parts that are better built side by side, you can suggest that you lead it: you then hold the plan and talk with the owner, build nothing yourself, and separate agents build the lines. Only the owner decides that, in Overdrive. Do not suggest it for small work:
   overdrive agent work lead "Why it is worth it"
 When the plan names a lead, ask it first about the plan and the other parts, and end your turn: overdrive agent work ask --lead "The question". It cannot decide what is the owner's.
+Do not follow the lead blindly. Check what it tells you, and your line, against the code and what was agreed. When it is wrong or makes no sense, do not build that part, and say why and how you know. It corrects it or explains it. If you still disagree then, object once more, and the owner decides with both reasons in front of them:
+  overdrive agent work object "What is wrong, and how you know"
+Tell it as well when you made a mistake that others build on, or when your line does not fit what you find: overdrive agent work tell lead "…"
+It also passes on what the owner wants changed, marked as that. When your task is merged by then, make a new one for it: this is the owner's request, so you need no other start.
 A separate agent starts from the main branch, so it does not have what you did here. The owner starts it in Overdrive or says no, and you hear of that. Do not wait for it.
 
 ## A fresh look

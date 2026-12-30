@@ -35,7 +35,9 @@ type Message struct {
 	Time time.Time `json:"time"`
 	With string    `json:"with"` // the other work
 	Mine bool      `json:"mine,omitempty"`
-	Text string    `json:"text"`
+	// the owner asked the lead for it
+	Owner bool   `json:"owner,omitempty"`
+	Text  string `json:"text"`
 }
 
 // mostMessages is how many of them a work keeps, the newest ones.
@@ -72,7 +74,7 @@ func (w *Work) remind() string {
 		return ""
 	}
 	w.Reminded = true
-	return fmt.Sprintf("These agents asked you something and wait for the answer: %s. Answer each one: overdrive agent work tell NUMBER, or the name here, \"Your answer\". What was not agreed is the owner's to decide: overdrive agent work ask \"The question\". Then end your turn.", strings.Join(w.Unanswered, ", "))
+	return fmt.Sprintf("These agents asked you something, or stopped, and wait for you: %s. Write to each one: overdrive agent work tell NUMBER, or the name here, \"What it has to know\". What was not agreed is the owner's to decide: overdrive agent work ask \"The question\". Then end your turn.", strings.Join(w.Unanswered, ", "))
 }
 
 // answered reports whether the lead wrote what the agent has not read yet.
@@ -82,5 +84,5 @@ func (w *Work) answered() bool {
 
 // HoldsUp reports whether news that the agent has not read keeps a lead or its agent waiting.
 func (w *Work) HoldsUp() bool {
-	return len(w.News) > 0 && w.Lead && len(w.Unanswered) > 0 || w.AsksLead != "" && w.answered()
+	return len(w.News) > 0 && w.Lead && len(w.Unanswered) > 0 || (w.AsksLead != "" || w.Stuck) && w.answered() || w.correcting()
 }

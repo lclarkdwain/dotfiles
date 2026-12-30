@@ -94,6 +94,15 @@ func (k *kid) heard() string {
 	return out
 }
 
+// woken notes whether this agent is woken: the made-up Claude Code goes on only with the first one.
+func (k *kid) woken() func() bool {
+	k.t.Helper()
+	prev, yes := wakeStuck, false
+	wakeStuck = func(_ *Env, id string) error { yes = yes || id == k.id; return nil }
+	k.t.Cleanup(func() { wakeStuck = prev })
+	return func() bool { return yes }
+}
+
 func (k *kid) quiet() {
 	k.t.Helper()
 	if c := k.calls(); strings.Contains(c, "--resume abc12345-1") || k.newsOf(k.workBox.id) != "" {
@@ -139,14 +148,24 @@ func TestFirstAgentHearsByItself(t *testing.T) {
 	k.rest()
 	k.later(before)
 	k.quiet()
+	pushed := k.woken()
 	k.later(k.rests)
+	if !pushed() || !strings.Contains(k.newsOf(k.id), "Overdrive says this once") {
+		t.Error("not told to go on: ", k.newsOf(k.id))
+	}
+	k.quiet()
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	k.rest()
 	has(t, k.heard(), "ended its turn without saying")
 	k.later(k.rests)
 	k.quiet()
 	k.says("ask", "This one?") // it is not stuck any more
+	k.hook("Stop", "last_assistant_message", "x")
 	k.heard()
 
 	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	has(t, k.hook("Stop", "last_assistant_message", "x"), "Overdrive says this once")
+	k.quiet()
 	k.rest()
 	has(t, k.heard(), "ended its turn without saying")
 	k.hook("UserPromptSubmit", "prompt", task.NewsText)
@@ -161,6 +180,10 @@ func TestFirstAgentHearsByItself(t *testing.T) {
 
 	k.hook("StopFailure", "error", "rate_limit") // goes on by itself
 	k.quiet()
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	k.hook("StopFailure", "error", "server_error") // so does this, once
+	k.quiet()
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
 	k.hook("StopFailure", "error", "server_error")
 	has(t, k.heard(), "an error cut it off (server_error)")
 
@@ -231,6 +254,14 @@ func TestStuckWithAnOpenGoal(t *testing.T) {
 	k.later(k.rests)
 	k.quiet()
 	w.sessions(strings.Replace(busy, `"pid":77,"kind":"background","status":"busy"`, `"pid":77,"kind":"background","status":"idle"`, 1))
+	pushed := k.woken()
+	k.later(k.rests)
+	if !pushed() {
+		t.Error("not told to go on")
+	}
+	k.quiet()
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	k.rest()
 	k.later(k.rests)
 	has(t, k.heard(), "ended its turn without saying")
 }

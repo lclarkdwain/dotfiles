@@ -58,6 +58,9 @@ func (env *Env) mustWait(c *agent.Config, ch task.Chat, anyway bool) (string, er
 	wait := func(why task.State, until time.Time, how string) (string, error) {
 		return how, env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Wait(why, until, now); return nil })
 	}
+	if w, err := env.chats().Work(ch.ID); err == nil && w.Waits == task.Soon && w.Until.After(now) {
+		return wait(task.Soon, w.Until, "An error cut it off. It goes on by itself in a moment.")
+	}
 	until := agent.ReadLimits(env.limitsDir(), ch.Account).Full(100, now)
 	// one that hit a limit knows better than the last numbers that were seen
 	if w, err := env.chats().Work(ch.ID); err == nil && w.Waits == task.Limited && w.Until.After(until) && w.Until.After(now) {

@@ -83,7 +83,7 @@ func (env *Env) apartState(id string) string {
 	switch {
 	case ch.Away && !over:
 		return task.PlanOpen
-	case ch.Away || over && !unfinished && !left.more() && len(left.Lines) == 0:
+	case ch.Away || over && !unfinished && w.Correct == "" && !left.more() && len(left.Lines) == 0:
 		return task.PlanDone
 	}
 	return task.PlanStarted

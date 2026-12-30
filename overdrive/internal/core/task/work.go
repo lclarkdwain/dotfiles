@@ -56,6 +56,10 @@ type Work struct {
 	Messages   []Message  `json:"messages,omitempty"`   // between it and its lead or its agents, oldest first
 	Unanswered []string   `json:"unanswered,omitempty"` // the works whose agents wait for this lead
 	Reminded   bool       `json:"reminded,omitempty"`   // of those
+	Correct    string     `json:"correct,omitempty"`    // what the owner wants changed, until there is a new task for it or the agent says that it is finished
+	Objection  *Objection `json:"objection,omitempty"`  // against what the lead said
+	Pushed     int        `json:"pushed,omitempty"`     // how often Overdrive sent it on since it last said how it stands
+	PushedAt   string     `json:"pushed_at,omitempty"`  // the newest commit then
 	SameFiles  []Share    `json:"same_files,omitempty"` // what tasks beside each other both change, see Shares
 	Awaits     []Awaited  `json:"awaits,omitempty"`     // pull requests of others that it waits for
 	Begun      *Begun     `json:"begun,omitempty"`      // what START NEXT told it, until it has heard that
@@ -69,10 +73,10 @@ type Work struct {
 	Keep    int       `json:"keep,omitempty"`    // how often a turn may still not end before one of its commands says so
 	Main    bool      `json:"main,omitempty"`    // the owner lets it change the project's main folder
 	// Waits says that Overdrive starts it later: Queued until fewer others work, Limited until the plan has room again,
-	// Helped until its helpers are done
+	// Helped until its helpers are done, Soon a moment after an error
 	Waits State     `json:"waits,omitempty"`
 	Since time.Time `json:"waits_since,omitzero"`
-	Until time.Time `json:"waits_until,omitzero"` // when Limited is tried again
+	Until time.Time `json:"waits_until,omitzero"` // when Limited or Soon is tried again
 }
 
 // Awaited is a pull request of somebody else.
@@ -773,6 +777,16 @@ func (w Work) Text() string {
 			fmt.Fprintf(&b, "Finding %d has no answer yet: %s\n\n", p.ID, f)
 		}
 	}
+	if w.Correct != "" {
+		b.WriteString("The owner wants this changed, and you have not said yet that it is: " + w.Correct + "\n\n")
+	}
+	if o := w.Objection; o != nil {
+		b.WriteString("You objected to what the lead said: " + o.Why + "\n")
+		if o.Answer != "" {
+			b.WriteString("It answered: " + o.Answer + "\n")
+		}
+		b.WriteString("\n")
+	}
 	for _, a := range w.Awaits {
 		b.WriteString("You wait for the pull request " + a.URL + ", and are told when it is merged or closed: " + a.Why + "\n\n")
 	}
@@ -830,8 +844,9 @@ func (h WorkHook) Waits() bool {
 }
 
 // RecordWork writes a hook's event into the work's folder, and gives what the agent has to be told now. commit is the
-// newest one of its task, "" without a task; clean says that nothing else changed there.
-func (s Chats) RecordWork(id string, raw []byte, commit string, clean bool, now time.Time) (h WorkHook, tell string, err error) {
+// newest one of its task, "" without a task; clean says that nothing else changed there, idle that Overdrive may send it on
+// if it says nothing of how it stands.
+func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool, now time.Time) (h WorkHook, tell string, err error) {
 	if err := json.Unmarshal(raw, &h); err != nil {
 		return h, "", err
 	}
@@ -883,10 +898,10 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean bool, now 
 				}
 				w.Asks, w.Finished = "", ""
 				if !ours {
-					w.AsksLead, w.Reminded = "", false
+					w.AsksLead, w.Reminded, w.Objection = "", false, nil
 				}
 				if said != "" && !ours {
-					w.Reviews, w.Keep, w.Passed, w.Stuck = 0, 0, 0, false
+					w.Reviews, w.Keep, w.Passed, w.Stuck, w.Pushed = 0, 0, 0, false, 0
 					w.hear(said)
 				}
 			}
@@ -918,6 +933,13 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean bool, now 
 				w.Keep--
 				tell = goOnText
 				return nil
+			}
+			if idle && !h.Waits() && !w.Helped(now) && w.Push(commit) {
+				tell = GoOnText("")
+				return nil
+			}
+			if w.Lead || w.Finished != "" || w.Asks != "" || w.AsksLead != "" {
+				w.Pushed = 0
 			}
 			if !h.Waits() && !w.Helped(now) {
 				// it only answered the owner, so what it finished is as it was

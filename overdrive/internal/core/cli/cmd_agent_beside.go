@@ -36,7 +36,7 @@ func (env *Env) beside(ch task.Chat) (them []neighbour) {
 		if t := env.workTaskOf(o.ID); t != nil && !t.Merged() {
 			n.Task = t
 		}
-		if left := env.leftOf(o, w); n.Task == nil && left.Merged+left.Unchanged > 0 && len(left.Lines) == 0 && !left.more() {
+		if left := env.leftOf(o, w); n.Task == nil && w.Correct == "" && left.Merged+left.Unchanged > 0 && len(left.Lines) == 0 && !left.more() {
 			continue // it is done
 		}
 		them = append(them, n)

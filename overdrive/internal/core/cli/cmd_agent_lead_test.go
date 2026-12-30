@@ -67,6 +67,9 @@ func TestPromoteAndBack(t *testing.T) {
 	// cut off by an error, while its merged task is still there
 	w.hook("UserPromptSubmit", "prompt", "Plan the rest")
 	w.cutOff()
+	w.is("goes on soon", false)
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.cutOff()
 	w.is("stopped", true)
 	w.hook("UserPromptSubmit", "prompt", "Go on")
 	w.hook("Stop", "last_assistant_message", "x")
@@ -245,7 +248,7 @@ func TestLeadAndItsAgentsWrite(t *testing.T) {
 		k.says("tell", "lead", "More")
 	}
 	ch, _ := w.chats.Load(k.id)
-	if _, err := w.env().workTell(ch, "lead Too much"); err == nil {
+	if _, err := w.env().workTell(ch, "lead Too much", false); err == nil {
 		t.Error("no end")
 	}
 
@@ -327,6 +330,12 @@ func TestLeadIsCutOff(t *testing.T) {
 		t.Error(s, needs)
 	}
 	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.cutOff()
+	w.is("goes on soon", false)
+	if s, needs := w.stands(k.id); s != "waits for the lead" || needs {
+		t.Error(s, needs)
+	}
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "An error cut you off (server_error)")
 	w.cutOff()
 	w.is("stopped", true)
 	if s, needs := w.stands(k.id); s != "stopped" || !needs {

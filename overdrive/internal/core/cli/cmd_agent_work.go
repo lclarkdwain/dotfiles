@@ -67,7 +67,8 @@ var workAbout = map[string]string{
 	"title":    "Changes what the whole work is called.",
 	"role":     "Prints your instructions.",
 	"lead":     "Suggests that you lead this work: you hold the plan, and separate agents build. Say why. The owner decides.",
-	"tell":     "Writes to another agent: a lead to one of its agents, by the number of its line, or one of them to the lead. The owner sees it.",
+	"tell":     "Writes to another agent: a lead to one of its agents, by the number of its line, or one of them to the lead. The owner sees it. --owner passes on what the owner wants changed; an agent whose task is merged then makes a new one for it.",
+	"object":   "Says that something the lead told you is wrong, with the reason. It answers once; object again if you still disagree, and the owner decides.",
 	"plan":     "Prints the plan that you share with the agents that work on parts of the same thing, as it is now: the goal, where every task stands and what was decided. --all also prints what each line says and the oldest decisions.",
 	"show":     "Prints what is agreed and noted, your task's folder and what is still to do.",
 }
@@ -75,12 +76,12 @@ var workAbout = map[string]string{
 func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
 	line, points, drop, edit := new(string), new(string), new(int), new(int)
-	every, toLead, settled := new(bool), new(bool), new(bool)
+	every, toLead, settled, asked := new(bool), new(bool), new(bool), new(bool)
 	forget, unwait, needs, beside, parts, person := new(bool), new(string), new(string), new(string), new(string), new(string)
 	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] <<'EOF' (what should be different, and why)",
-		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
+		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT [--owner]", "object": "WHY", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "plan": "[--all]", "title": "NAME",
 		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] | --drop NUMBER | --forget",
@@ -120,6 +121,8 @@ func workReport(env *Env, sub string, args []string) int {
 	case "ask":
 		toLead = fl.Bool("lead", false, "ask the lead of the whole work, not the owner")
 		settled = fl.Bool("drop", false, "the question to the owner is settled")
+	case "tell":
+		asked = fl.Bool("owner", false, "the owner wants this changed")
 	case "plan":
 		every = fl.Bool("all", false, "with every decision, and what each line says")
 	case "answer":
@@ -260,11 +263,18 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		say = "the owner sees it in Overdrive and decides. Go on as before until they do"
 	case "tell":
-		who, err := env.workTell(ch, text)
+		who, err := env.workTell(ch, text, *asked)
 		if err != nil {
 			return env.taskFail(ExitRefused, err)
 		}
 		say = "told " + who + ". The owner sees it too"
+	case "object":
+		say, err := env.workObject(ch, text)
+		if err != nil {
+			return env.taskFail(ExitRefused, err)
+		}
+		env.Out.Printf("%s\n", say)
+		return env.Out.Finish(ExitOK, nil)
 	case "ask":
 		if *settled {
 			if text != "" || *toLead {
@@ -277,7 +287,7 @@ func workReport(env *Env, sub string, args []string) int {
 		if *toLead {
 			w, err := chats.Work(ch.ID)
 			if err == nil {
-				err = env.toLead(ch, w, text, true)
+				err = env.toLead(ch, w, text, asksIt)
 			}
 			if err != nil {
 				return env.taskFail(ExitRefused, err)
@@ -314,7 +324,7 @@ func workReport(env *Env, sub string, args []string) int {
 			if left := w.Left(head, env.planned(*w)); len(left) > 0 && !merged {
 				return errors.New("not finished yet:\n- " + strings.Join(left, "\n- ") + "\nIf a point of the goal is for a later task, note that: overdrive agent work later \"A short name\" --goal NUMBER. If it cannot be done, ask the owner or suggest a change of the goal")
 			}
-			w.Finished, w.Asks, w.AsksLead, w.Stuck = text, "", "", false
+			w.Finished, w.Asks, w.AsksLead, w.Stuck, w.Correct, w.Objection = text, "", "", false, "", nil
 			w.Now = "" // else it shows again once news takes this back
 			return nil
 		}
@@ -701,7 +711,7 @@ func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
 		if err == nil {
 			err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 				called = w.Title
-				w.Title, w.Reported, w.Adopt = cmp.Or(w.Title, title), t.From, ""
+				w.Title, w.Reported, w.Adopt, w.Correct = cmp.Or(w.Title, title), t.From, "", ""
 				for i := range w.Later {
 					if w.Later[i].ID == n {
 						w.Later[i].Task, w.Later[i].Work = t.ID, ""
@@ -1199,12 +1209,19 @@ func (env *Env) workHook(dir string, in []byte) error {
 	if err := env.numbered(id); err != nil {
 		env.Out.Note("warning", "%v", err)
 	}
-	h, tell, err := env.chats().RecordWork(id, in, commit, clean, time.Now())
+	if turnEnds(in) {
+		if err := env.settled(id); err != nil {
+			env.Out.Note("warning", "%v", err)
+		}
+	}
+	h, tell, err := env.chats().RecordWork(id, in, commit, clean, turnEnds(in) && env.idle(id, t), time.Now())
 	if err != nil {
 		return err
 	}
 	if h.Event == "StopFailure" && h.Error == "rate_limit" {
 		err = env.hitLimit(id)
+	} else if h.Event == "StopFailure" {
+		err = env.goSoon(id, h.Error, commit)
 	}
 	if h.Event == "StopFailure" || h.Event == "Stop" && tell == "" {
 		err = errors.Join(err, env.placeFree())
@@ -1313,6 +1330,8 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return agentWanted
 	case sig.Event != "Stop" && sig.Event != "StopFailure":
 		return task.Interrupted
+	case w.Correct != "" && !w.Owed() && len(w.Awaits) == 0:
+		return task.Stopped
 	case more:
 		return nextUp
 	case len(w.Awaits) > 0 && w.Finished == "" && (!open || !t.Merged() && t.PR == 0):

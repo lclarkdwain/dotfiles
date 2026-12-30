@@ -569,7 +569,7 @@ func (w *workBox) waits() <-chan string {
 			return
 		}
 		raw, _ := json.Marshal(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "abc12345-1", "prompt": wokenPrompt})
-		_, tell, err := w.chats.RecordWork(w.id, raw, "", false, time.Now())
+		_, tell, err := w.chats.RecordWork(w.id, raw, "", false, false, time.Now())
 		if err != nil {
 			tell = err.Error()
 		}
