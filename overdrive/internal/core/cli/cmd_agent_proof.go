@@ -42,7 +42,7 @@ func (env *Env) pushed(ch task.Chat, anyway bool) bool {
 
 func (env *Env) goalOpen(ch task.Chat) bool {
 	w, err := env.chats().Work(ch.ID)
-	return err == nil && len(w.Goal) > 0 && w.Finished == "" && len(w.Left(env.headOf(env.workTaskOf(ch.ID)), env.planned(w))) > 0
+	return err == nil && !env.leads(ch.ID, w) && len(w.Goal) > 0 && w.Finished == "" && len(w.Left(env.headOf(env.workTaskOf(ch.ID)), env.planned(w))) > 0
 }
 
 // headOf is the newest commit of a task, "" without one or once it is merged.

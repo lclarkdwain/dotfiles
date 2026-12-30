@@ -538,7 +538,7 @@ func taskMerge(env *Env, args []string) int {
 		} else if untested {
 			o.Note("warning", "%s had moved on, and its new work and this task's were not checked together; to have that done from now on: overdrive agent project check %s COMMAND", t.Base, agent.Short(t.Repo, env.Roots.Home))
 		}
-		env.workNews(t, "The owner merged your task into "+t.Base+". For more changes, make a new one."+thenStop+env.checkSteps(*t))
+		env.workNews(t, "The owner merged your task into "+t.Base+"."+env.afterTask(t.Chat)+env.checkSteps(*t))
 		env.mergedBeside(t)
 		env.reportOver(t, fmt.Sprintf("its task %q was merged into %s.", t.Title, t.Base), true)
 		o.Printf("merged into %s; to take it out again: overdrive agent task undo %s\n", t.Base, t.ID)

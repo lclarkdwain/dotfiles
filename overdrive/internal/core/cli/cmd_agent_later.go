@@ -29,6 +29,8 @@ type leftView struct {
 	Noted     bool           `json:"noted"` // there is a goal, or was a list
 	// what the agent wanted to add, while the list is full
 	Unlisted []string `json:"unlisted,omitempty"`
+	// it leads, and nobody builds, so a line can start without a mark
+	Alone bool `json:"alone,omitempty"`
 }
 
 type leftPoint struct {
@@ -460,6 +462,9 @@ func workBegin(env *Env, args []string) int {
 	if *separate {
 		return env.beginApart(c, ch, n, *anyway)
 	}
+	if w, err := env.chats().Work(ch.ID); err == nil && w.Lead {
+		return env.beginLed(c, ch, w, n)
+	}
 	for _, t := range env.openTasks(ch) {
 		if !t.Merged() {
 			return env.taskFail(ExitRefused, fmt.Errorf("one task at a time: %s is not merged yet", t.Title))
@@ -574,8 +579,11 @@ func (env *Env) beginApart(c *agent.Config, ch task.Chat, n int, anyway bool) in
 		return env.taskFail(ExitRefused, err)
 	}
 	next := task.Chat{Repo: ch.Repo, Account: ch.Account, Work: true, From: ch.ID, Created: time.Now().Truncate(time.Second)}
+	alone := false // nobody else builds
 	change := func(w *task.Work) error {
-		open := openLines(env.checked(ch, *w))
+		lines := env.checked(ch, *w)
+		open := openLines(lines)
+		alone = env.alone(ch, *w, lines)
 		i := slices.IndexFunc(open, func(p task.Planned) bool { return p.ID == n })
 		if i < 0 || w.Begun != nil && w.Begun.Line == n {
 			return fmt.Errorf("line %d is not open any more", n)
@@ -583,16 +591,17 @@ func (env *Env) beginApart(c *agent.Config, ch task.Chat, n int, anyway bool) in
 		switch p := open[i]; {
 		case p.Check == task.CheckWaits:
 			return fmt.Errorf("line %d comes after %s, which is not merged yet", n, numbers(p.Waits))
-		case p.Check != task.CheckFree && !anyway:
+		case p.Check != task.CheckFree && !anyway && !alone:
 			return fmt.Errorf("the work's agent has not looked lately whether line %d can be built at the same time as the rest. Have it look first: overdrive agent work vet %s %d", n, ch.ID, n)
 		}
 		if env.Global.DryRun {
 			return nil
 		}
-		if err := env.chats().Begin(&next, open[i].Text, env.apartText(ch, *w, open[i]), time.Now()); err != nil {
+		if err := env.chats().Begin(&next, open[i].Text, env.apartText(ch, *w, open[i], alone), time.Now()); err != nil {
 			return err
 		}
 		w.Apart(n, next.ID)
+		w.Passed = 0
 		return nil
 	}
 	if env.Global.DryRun {
@@ -612,9 +621,9 @@ func (env *Env) beginApart(c *agent.Config, ch task.Chat, n int, anyway bool) in
 const mostHanded = 8000
 
 // apartText is the first message of the agent that builds a line: nobody has to explain the line again.
-func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned) string {
+func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned, alone bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "This is a piece of work of its own, from the to-do list of another one (%s). The owner gave it to you, so that it is built at the same time:\n\n%s", cmp.Or(w.Title, ch.ID), p.Text)
+	fmt.Fprintf(&b, "This is a piece of work of its own, from the to-do list of another one (%s). The owner gave it to you:\n\n%s", cmp.Or(w.Title, ch.ID), p.Text)
 	if p.Why != "" {
 		b.WriteString("\n" + p.Why)
 	}
@@ -650,11 +659,14 @@ func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned) string {
 	}
 	if p.Check == task.CheckFree {
 		b.WriteString("\n\nThe agent there looked whether it can be built at the same time as the rest: " + p.Apart)
-	} else {
+	} else if !alone {
 		b.WriteString("\n\nNobody has looked lately whether it builds on something that is not merged yet, or changes the same places as other work. Look at that first, and ask the owner before you go on if it does.")
 	}
 	b.WriteString("\n\nThe agent there hears by itself of your questions and decisions, and when you are finished. When you decide something that it or others have to know at once, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell")
 	b.WriteString("\n\nThe plan there, who builds what and all that was decided, as it is at any time: " + planHow + "\nRead it when you begin, and again before you decide something that others build on.")
+	if w.Lead {
+		b.WriteString("\n\nThat work has a lead: its agent holds the plan and builds nothing. When something about the plan or another part is not clear, ask it before the owner, and end your turn: " + askLead + "\nIt answers only from what was agreed with the owner. What only they can decide, and what goes beyond this line, you ask the owner.")
+	}
 	b.WriteString("\n\nYou have not read the chat there. Look at the project first, and ask the owner when something important is still not clear.")
 	return b.String()
 }

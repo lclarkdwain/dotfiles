@@ -20,37 +20,43 @@ import (
 
 // Work is what the agent of a chat reported and what was agreed with it (ADR 0027).
 type Work struct {
-	Title     string     `json:"title,omitempty"`
-	Goal      []Item     `json:"goal,omitempty"` // as the owner accepted it
-	Suggested *Proposed  `json:"suggested,omitempty"`
-	History   []Proposed `json:"history,omitempty"` // the accepted versions, oldest first
-	Now       string     `json:"now,omitempty"`
-	NowAt     time.Time  `json:"now_at,omitzero"`
-	Decisions []Decision `json:"decisions,omitempty"`
-	Asks      string     `json:"asks,omitempty"`     // what it needs to know from the owner
-	Finished  string     `json:"finished,omitempty"` // what it says is done; both end with the owner's next message
-	Helpers   []Helper   `json:"helpers,omitempty"`
-	News      []string   `json:"news,omitempty"`     // what it does not know yet
-	Reported  string     `json:"reported,omitempty"` // the commit that was the newest when it last ended a turn
-	Findings  []Point    `json:"findings,omitempty"`
-	Handed    time.Time  `json:"handed,omitzero"`   // the start of the review whose findings it has
-	Reviews   int        `json:"reviews,omitempty"` // how many it started since the owner last wrote
-	Shared    int        `json:"shared,omitempty"`  // how many of its decisions the work it came from knows
-	Stuck     bool       `json:"stuck,omitempty"`   // that work was told that this one does not go on
-	Talks     bool       `json:"talks,omitempty"`   // the owner wrote the last message
-	Passed    int        `json:"passed,omitempty"`  // how many decisions it passed on to others since then
-	TakeIn    string     `json:"take_in,omitempty"` // the commit of the main branch that its task needs, as another agent's was merged
-	Said      []string   `json:"said,omitempty"`    // the owner's own messages, for the reviewer
-	Heard     []string   `json:"heard,omitempty"`   // the reviews and comments on GitHub that it knows
-	Wants     []Want     `json:"wants,omitempty"`   // separate agents it suggests
-	Later     []Planned  `json:"later,omitempty"`   // the tasks that come after this one, in order
-	LastLine  int        `json:"last_line,omitempty"`
-	Rev       int        `json:"rev,omitempty"`      // counts the changes to the words on the list
-	Unlisted  []string   `json:"unlisted,omitempty"` // what the agent wanted on the full list
-	Awaits    []Awaited  `json:"awaits,omitempty"`   // pull requests of others that it waits for
-	Begun     *Begun     `json:"begun,omitempty"`    // what START NEXT told it, until it has heard that
-	Start     string     `json:"start,omitempty"`    // the first message of an agent that was not started yet
-	Adopt     string     `json:"adopt,omitempty"`    // the worktree its first task goes on in
+	Title      string     `json:"title,omitempty"`
+	Goal       []Item     `json:"goal,omitempty"` // as the owner accepted it
+	Suggested  *Proposed  `json:"suggested,omitempty"`
+	History    []Proposed `json:"history,omitempty"` // the accepted versions, oldest first
+	Now        string     `json:"now,omitempty"`
+	NowAt      time.Time  `json:"now_at,omitzero"`
+	Decisions  []Decision `json:"decisions,omitempty"`
+	Asks       string     `json:"asks,omitempty"`     // what it needs to know from the owner
+	Finished   string     `json:"finished,omitempty"` // what it says is done; both end with the owner's next message
+	Helpers    []Helper   `json:"helpers,omitempty"`
+	News       []string   `json:"news,omitempty"`     // what it does not know yet
+	Reported   string     `json:"reported,omitempty"` // the commit that was the newest when it last ended a turn
+	Findings   []Point    `json:"findings,omitempty"`
+	Handed     time.Time  `json:"handed,omitzero"`   // the start of the review whose findings it has
+	Reviews    int        `json:"reviews,omitempty"` // how many it started since the owner last wrote
+	Shared     int        `json:"shared,omitempty"`  // how many of its decisions the work it came from knows
+	Stuck      bool       `json:"stuck,omitempty"`   // that work was told that this one does not go on
+	Talks      bool       `json:"talks,omitempty"`   // the owner wrote the last message
+	Passed     int        `json:"passed,omitempty"`  // how many decisions it passed on to others since then
+	TakeIn     string     `json:"take_in,omitempty"` // the commit of the main branch that its task needs, as another agent's was merged
+	Said       []string   `json:"said,omitempty"`    // the owner's own messages, for the reviewer
+	Heard      []string   `json:"heard,omitempty"`   // the reviews and comments on GitHub that it knows
+	Wants      []Want     `json:"wants,omitempty"`   // separate agents it suggests
+	Later      []Planned  `json:"later,omitempty"`   // the tasks that come after this one, in order
+	LastLine   int        `json:"last_line,omitempty"`
+	Rev        int        `json:"rev,omitempty"`        // counts the changes to the words on the list
+	Unlisted   []string   `json:"unlisted,omitempty"`   // what the agent wanted on the full list
+	Lead       bool       `json:"lead,omitempty"`       // it holds the plan, and separate agents build
+	LeadWhy    string     `json:"lead_why,omitempty"`   // why it suggests that
+	AsksLead   string     `json:"asks_lead,omitempty"`  // what it asked the lead of the whole, until it hears from it
+	Messages   []Message  `json:"messages,omitempty"`   // between it and its lead or its agents, oldest first
+	Unanswered []string   `json:"unanswered,omitempty"` // the works whose agents wait for this lead
+	Reminded   bool       `json:"reminded,omitempty"`   // of those
+	Awaits     []Awaited  `json:"awaits,omitempty"`     // pull requests of others that it waits for
+	Begun      *Begun     `json:"begun,omitempty"`      // what START NEXT told it, until it has heard that
+	Start      string     `json:"start,omitempty"`      // the first message of an agent that was not started yet
+	Adopt      string     `json:"adopt,omitempty"`      // the worktree its first task goes on in
 	// how many comments counted as answered when it took over a pull request that was there before; new works do not
 	Skipped int       `json:"skipped,omitempty"`
 	Woken   time.Time `json:"woken,omitzero"`    // when Overdrive last told it to go on
@@ -154,7 +160,7 @@ const reported = "From the separate agent of "
 
 // Owed reports whether something waits for the agent besides such news.
 func (w *Work) Owed() bool {
-	return slices.ContainsFunc(w.News, func(s string) bool { return !strings.HasPrefix(s, reported) })
+	return slices.ContainsFunc(w.News, func(s string) bool { return !strings.HasPrefix(s, reported) && !strings.HasPrefix(s, AboutLead) })
 }
 
 // BesideMerged begins the news of a merge that the agent has to take in.
@@ -163,7 +169,7 @@ const BesideMerged = "Merged beside you: "
 // leavesQuestion reports whether all that waits came from other agents, so what this one asked the owner is still open.
 func (w *Work) leavesQuestion() bool {
 	return len(w.News) > 0 && !slices.ContainsFunc(w.News, func(s string) bool {
-		return !strings.HasPrefix(s, reported) && !strings.HasPrefix(s, BesideMerged)
+		return !slices.ContainsFunc([]string{reported, BesideMerged, FromLead, AboutLead}, func(by string) bool { return strings.HasPrefix(s, by) })
 	})
 }
 
@@ -824,6 +830,9 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 	err = s.ChangeWork(id, func(w *Work) error {
 		news := func() {
 			tell = strings.Join(w.News, "\n\n")
+			if slices.ContainsFunc(w.News, func(s string) bool { return strings.HasPrefix(s, FromLead) }) {
+				w.AsksLead = ""
+			}
 			w.News, w.Unheard, w.Called, w.Begun = nil, false, false, nil
 		}
 		switch h.Event {
@@ -859,6 +868,9 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 					again = "\n\nYou had said that you are finished. This message took that back, so say it again once it holds."
 				}
 				w.Asks, w.Finished = "", ""
+				if !ours {
+					w.AsksLead, w.Reminded = "", false
+				}
 				if said != "" && !ours {
 					w.Reviews, w.Keep, w.Passed, w.Stuck = 0, 0, 0, false
 					w.hear(said)
@@ -877,10 +889,13 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 			}
 			if commit != "" && commit != w.Reported {
 				w.Reported = commit
-				if w.Finished == "" && w.Asks == "" {
+				if w.Finished == "" && w.Asks == "" && w.AsksLead == "" {
 					tell = "There are new commits, and the owner sees nothing of what they bring. Report with overdrive agent work: decided, done, check, now, and finished or ask when it fits. Then end your turn."
 					return nil
 				}
+			}
+			if tell = w.remind(); tell != "" {
+				return nil
 			}
 			if w.Keep > 0 && !w.Helped(now) && !h.Waits() {
 				w.Keep--

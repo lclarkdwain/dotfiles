@@ -67,7 +67,7 @@ Singleton {
             "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
             "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": allDone(c) ? "ALL DONE" : "MERGED", "next is open": c.left?.merged ? "MERGED, NOT ALL DONE" : "NEXT TASK IS READY", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
             "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "others wrote": "OTHERS WROTE", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT", "in merge queue": "IN THE MERGE QUEUE",
-            "agent suggested": "SUGGESTS ANOTHER AGENT", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK", "waits for somebody else": "WAITS FOR SOMEBODY ELSE"
+            "agent suggested": c.report?.lead_why ? "SUGGESTS TO LEAD" : "SUGGESTS ANOTHER AGENT", "waits for its agents": "OTHERS BUILD", "waits for the lead": "ASKED THE LEAD", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK", "waits for somebody else": "WAITS FOR SOMEBODY ELSE"
         })[c.state] ?? (c.state ?? "").toUpperCase();
     }
     // nothing of the list and the goal is left. One without either only says that nobody noted more
@@ -75,9 +75,11 @@ Singleton {
         const l = c?.left;
         return !!l && l.noted && l.merged > 0 && !l.lines?.length && !l.goal?.length;
     }
-    // the line that START NEXT is for: the first one that waits for no other
+    // the line that START NEXT is for: the first one that waits for no other. While others build for a lead, one that was
+    // found to fit beside them
     function next(c: var): var {
-        return c?.left?.lines?.find(l => l.state === "open" && !l.waits?.length) ?? null;
+        const beside = c?.report?.lead && !c.left?.alone;
+        return c?.left?.lines?.find(l => l.state === "open" && (beside ? l.check === "free" : !l.waits?.length)) ?? null;
     }
     // how far it is, in a few words
     function count(c: var): var {
@@ -108,12 +110,14 @@ Singleton {
         case "working": return (r.now || "At work") + (r.helpers?.length ? ". " + many(r.helpers.length, "helper") : "");
         case "needs permission": return "It wants to do something and asks you first";
         case "goal suggested": return r.goal?.length ? "It wants to change the goal" + (r.suggested?.why ? ": " + r.suggested.why : "") : "It suggests a goal with " + many(r.suggested?.items?.length ?? 0, "point");
-        case "agent suggested": return "It suggests a separate agent: " + (r.wants ?? []).map(w => w.title).join(", ");
+        case "agent suggested": return r.lead_why ? "It suggests to lead, and to have others build: " + r.lead_why : "It suggests a separate agent: " + (r.wants ?? []).map(w => w.title).join(", ");
         case "question": return r.asks || c.asks || "";
         case "in review": return "A fresh reviewer checks the result";
         case "waits its turn": return "Starts by itself when fewer others work";
         case "waits for its helpers": return "Goes on when its helpers are done";
         case "waits for somebody else": return "Goes on when " + r.awaits.map(a => "#" + a.url.split("/").pop()).join(" and ") + (r.awaits.length === 1 ? " is" : " are") + " merged or closed";
+        case "waits for its agents": return c.left.lines.filter(l => l.state === "started").map(l => l.text).join(", ") + (c.left.lines.filter(l => l.state === "started").length === 1 ? " is" : " are") + " being built";
+        case "waits for the lead": return "It asked: " + (r.asks_lead ?? "");
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
         case "next is open": return next(c) ? "Next: " + next(c).text : c.left.goal.every(g => g.you || g.apart || g.waits) ? "The goal waits for your look" : count(c);
         case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : c.left?.lines?.length ? (c.left.lines.some(l => l.waits?.length) ? "Merged. The rest waits for another agent" : "Merged. Another agent builds the rest") : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);

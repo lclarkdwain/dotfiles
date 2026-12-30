@@ -11,6 +11,9 @@ import (
 
 // firstOf is the work that a separate agent's one came from.
 func (env *Env) firstOf(ch task.Chat) (first task.Chat, ok bool) {
+	if lead, _, ok := env.leadOf(ch); ok {
+		return lead, true
+	}
 	first, err := env.chats().Load(ch.From)
 	return first, err == nil && first.Work && !first.Away
 }
@@ -146,7 +149,7 @@ func (env *Env) stillRests(id, at string) error {
 
 // wordless reports whether an agent rests although something is left to do and nobody is asked for anything.
 func (env *Env) wordless(ch task.Chat, w task.Work, t *task.Task) bool {
-	if w.Asks != "" || w.Finished != "" || w.Suggested != nil || len(w.Wants)+len(w.Awaits)+len(w.Helpers)+len(w.News) > 0 || w.Waits != "" {
+	if w.Asks != "" || w.AsksLead != "" || w.Finished != "" || w.Suggested != nil || len(w.Wants)+len(w.Awaits)+len(w.Helpers)+len(w.News) > 0 || w.Waits != "" {
 		return false
 	}
 	if t == nil {

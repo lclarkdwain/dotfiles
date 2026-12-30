@@ -1,0 +1,281 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"overdrive/internal/core/task"
+)
+
+// led is a work whose agent leads, with a separate agent that builds.
+func led(t *testing.T) (*workBox, *kid) {
+	t.Helper()
+	w := laterBox(t)
+	k := newKid(w)
+	w.do(ExitOK, "work", "promote", w.id)
+	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1") {
+		t.Error("not woken: ", c)
+	}
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "you lead this work now", "You build nothing yourself")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.calls()
+	return w, k
+}
+
+func (w *workBox) guards(tool map[string]any) (int, string) {
+	return w.call(map[string]any{"cwd": w.api, "tool_input": tool}, "guard", w.chats.Dir(w.id))
+}
+
+func TestPromoteAndBack(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitOK, "", "lead", "It grew to six parts")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("agent suggested", true)
+	w.do(ExitOK, "work", "promote", w.id, "--no")
+	w.do(ExitRefused, "work", "promote", w.id, "--no")
+	if v := w.view(); v.Report.Lead || v.Report.LeadWhy != "" {
+		t.Errorf("%+v", v.Report)
+	}
+	w.says(ExitRefused, "", "promote", w.id) // only the owner
+
+	// in the middle of a task it finishes that first
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "Do it", "task", "--title", "One")
+	one := filepath.Join(w.sb, "home/company/.worktrees/api/one")
+	w.commit(one, "one", "x")
+	w.says(ExitOK, "It works.", "send", "--title", "One", "--after", "nothing")
+	w.says(ExitOK, "", "finished", "All there")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.calls()
+	if out := w.do(ExitOK, "work", "promote", w.id); !strings.Contains(out, "finishes its task first") {
+		t.Error(out)
+	}
+	if c := w.calls(); strings.Contains(c, "--resume") {
+		t.Error("woken in the middle: ", c)
+	}
+	w.is("done", true) // what it said still stands
+	if code, out := w.guards(map[string]any{"file_path": filepath.Join(one, "one")}); code != ExitOK {
+		t.Error("kept out of its own task: ", out)
+	}
+	w.do(ExitOK, "task", "merge", "one", "--yes")
+	has(t, w.newsOf(w.id), "finish that first", "You lead this work from now on, so make no new task")
+
+	// then it builds nothing, also when it may change the main folder
+	w.do(ExitOK, "work", "allow", w.id)
+	for _, tool := range []map[string]any{{"file_path": filepath.Join(w.api, "a")}, {"file_path": filepath.Join(one, "one")}, {"command": "echo x > a"}, {"command": "rm " + one + "/one"}} {
+		if code, out := w.guards(tool); code != 2 || !strings.Contains(out, "you lead this work") {
+			t.Errorf("%v: %d %s", tool, code, out)
+		}
+	}
+	if code, out := w.guards(map[string]any{"command": "git log --oneline"}); code != ExitOK {
+		t.Error(out)
+	}
+	if out := w.says(ExitRefused, "Do it", "task", "--title", "Two"); !strings.Contains(out, "you make no task") {
+		t.Error(out)
+	}
+	w.says(ExitRefused, "", "finished", "x")
+	has(t, w.says(ExitOK, "", "role"), "You lead this piece of work now")
+	has(t, w.hook("SessionStart", "source", "compact"), "made you the lead")
+
+	w.do(ExitOK, "work", "promote", w.id, "--off")
+	has(t, w.newsOf(w.id), "do not lead this work any more")
+	if n := w.newsOf(w.id); strings.Contains(n, "you lead this work now") {
+		t.Error("both: ", n)
+	}
+	if out := w.says(ExitOK, "", "role"); strings.Contains(out, "You lead this piece of work now") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "Do it", "task", "--title", "Two")
+}
+
+func TestOneLeadForAWork(t *testing.T) {
+	w := laterBox(t)
+	k := newKid(w)
+	if out := w.do(ExitRefused, "work", "promote", k.id); !strings.Contains(out, "part of another work") {
+		t.Error(out)
+	}
+}
+
+func TestLeadGivesLinesAway(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitOK, "", "later", "One")
+	w.says(ExitOK, "", "later", "Two")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "promote", w.id)
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("next is open", true)
+	w.calls()
+
+	// nobody builds, so the first line needs no mark
+	if !w.view().Left.Alone {
+		t.Error("not alone")
+	}
+	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	w.do(ExitOK, "work", "begin", w.id)
+	w.sessions(string(first))
+	c := w.calls()
+	has(t, c, "The owner gave it to you:", "One", "ask --lead")
+	if strings.Contains(c, "Nobody has looked lately") {
+		t.Error(c)
+	}
+	if l := w.view().Left.Lines; l[0].Work == "" || l[0].State != task.PlanStarted || l[1].State != task.PlanOpen {
+		t.Errorf("%+v", l)
+	}
+	// the second one does, as the first is built now
+	w.is("waits for its agents", false)
+	if out := w.do(ExitRefused, "work", "begin", w.id); !strings.Contains(out, "has not looked lately") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "", "later", "--change", "2", "--apart", "Other files")
+	w.is("next is open", true)
+	w.do(ExitOK, "work", "begin", w.id, "2")
+	w.sessions(string(first))
+	w.is("waits for its agents", false)
+}
+
+func TestLeadPlansTheRest(t *testing.T) {
+	w := laterBox(t)
+	if err := w.chats.ChangeWork(w.id, func(w *task.Work) error {
+		w.Lead, w.Goal = true, []task.Item{{ID: 1, Text: "It works", Proof: "a test"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.hook("Stop", "last_assistant_message", "x")
+	w.calls()
+	w.do(ExitOK, "work", "begin", w.id, "--dry-run")
+	if n := w.newsOf(w.id); n != "" {
+		t.Error(n)
+	}
+	w.do(ExitOK, "work", "begin", w.id)
+	if c := w.calls(); !strings.Contains(c, "--resume") || strings.Contains(c, "/goal") {
+		t.Error("a lead is not kept at the goal: ", c)
+	}
+	has(t, w.newsOf(w.id), "Put what is missing on it")
+}
+
+func TestLeadAndItsAgentsWrite(t *testing.T) {
+	w, k := led(t)
+	has(t, w.says(ExitOK, "", "plan"), "its name to write to: "+k.id)
+	has(t, w.says(ExitOK, "", "show"), "tell")
+	has(t, k.reads("plan"), "the lead: holds the plan")
+	has(t, k.reads("show"), "has a lead", "ask --lead")
+
+	// what it says is not the owner's, and the question to the owner stays open
+	k.says("ask", "Red or blue?")
+	k.heard()
+	w.calls()
+	// the made-up Claude Code goes on only with the first one
+	woken, later := "", wakeLater
+	wakeLater = func(env *Env, dir string) error {
+		if woken = filepath.Base(dir); woken == k.id {
+			return nil
+		}
+		return later(env, dir)
+	}
+	t.Cleanup(func() { wakeLater = later })
+	w.says(ExitRefused, "", "tell", "nobody", "x")
+	w.says(ExitRefused, "", "tell", k.id)
+	w.says(ExitOK, "", "tell", k.id, "Use", "the names of the table")
+	if woken != k.id {
+		t.Error("not woken: ", woken)
+	}
+	out := k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	has(t, out, "The lead of the whole work writes to you: Use the names of the table", "not the owner's", "still stands: Red or blue?")
+	kw, _ := k.chats.Work(k.id)
+	if kw.Asks == "" || len(kw.Messages) != 1 || kw.Messages[0].Mine || kw.Messages[0].With != w.id {
+		t.Errorf("%+v", kw)
+	}
+	if m := w.view().Report.Messages; len(m) != 1 || !m[0].Mine || m[0].With != k.id || m[0].Text != "Use the names of the table" {
+		t.Errorf("%+v", m)
+	}
+	k.says("ask", "--drop")
+	if kw, _ = k.chats.Work(k.id); kw.Asks != "" {
+		t.Error(kw.Asks)
+	}
+
+	// it asks the lead, and waits
+	state := func() string {
+		t.Helper()
+		kw, _ := w.chats.Work(k.id)
+		ch, _ := w.chats.Load(k.id)
+		env := w.env()
+		return string(env.leadState(ch, kw, task.Stopped, leftView{}))
+	}
+	k.says("ask", "--lead", "Which table?")
+	if s := state(); s != "waits for the lead" {
+		t.Error(s)
+	}
+	has(t, k.heard(), "it asks you, and waits for your answer: Which table?", "tell "+k.id)
+	if out := w.hook("Stop", "last_assistant_message", "x"); out != "" { // heard ended its turn once, and was reminded
+		t.Error("reminded twice: ", out)
+	}
+	if s := state(); s != "stopped" {
+		t.Error("nobody answers, and the owner does not see it: ", s)
+	}
+	w.says(ExitOK, "", "tell", k.id, "The new one")
+	has(t, k.hook("UserPromptSubmit", "prompt", task.NewsText), "The new one")
+	if kw, _ = k.chats.Work(k.id); kw.AsksLead != "" {
+		t.Error(kw.AsksLead)
+	}
+
+	k.says("tell", "lead", "The table has a new name")
+	has(t, k.heard(), "it writes to you: The table has a new name")
+
+	// they do not write to each other without end
+	for range mostPassed - 2 {
+		k.says("tell", "lead", "More")
+	}
+	ch, _ := w.chats.Load(k.id)
+	if err := w.env().workTell(ch, "lead Too much"); err == nil {
+		t.Error("no end")
+	}
+
+	// a lead that is none any more leaves no question behind
+	k.hook("UserPromptSubmit", "prompt", "Go on")
+	k.says("ask", "--lead", "And now?")
+	w.do(ExitOK, "work", "promote", w.id, "--off")
+	if kw, _ = k.chats.Work(k.id); kw.Asks != "And now?" || kw.AsksLead != "" {
+		t.Errorf("%q %q", kw.Asks, kw.AsksLead)
+	}
+}
+
+func TestLeadTakesNoPlace(t *testing.T) {
+	w, k := led(t)
+	w.others(2)
+	k.says("ask", "Red or blue?")
+	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1") {
+		t.Error("it waits for a place: ", c)
+	}
+	env := w.env()
+	c, err := env.agentConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	if n := env.atWork(c, ""); n != 2 {
+		t.Errorf("%d at work", n)
+	}
+}
+
+// A lead hears of agents that a separate one started, too.
+func TestLeadHearsOfAll(t *testing.T) {
+	w, k := led(t)
+	third := task.Chat{Repo: w.api, Account: "work", Work: true, From: k.id, Created: time.Now()}
+	if err := w.chats.New(&third); err != nil {
+		t.Fatal(err)
+	}
+	if first, ok := w.env().firstOf(third); !ok || first.ID != w.id {
+		t.Errorf("%v %s", ok, first.ID)
+	}
+}
+
+func (w *workBox) env() *Env {
+	w.t.Helper()
+	env, _ := sandboxEnv(w.t, w.sb)
+	return env
+}

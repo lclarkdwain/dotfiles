@@ -155,6 +155,8 @@ func chatList(env *Env, args []string) int {
 			if (now == task.Merged && !steps || now == yourTurn) && len(w.Awaits) > 0 { // what the owner has to do after a merge goes first
 				now = task.Awaiting
 			}
+			left.Alone = env.alone(ch, w, left.Lines)
+			now = env.leadState(ch, w, now, left)
 			v.Left = &left
 			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
 			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)

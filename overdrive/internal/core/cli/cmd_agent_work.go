@@ -27,13 +27,13 @@ func agentWork(env *Env, args []string) int {
 	if len(args) > 0 && slices.Contains(claude.AgentWork, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
-	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait, "vet": workVet}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait, "vet": workVet, "promote": workPromote}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "begin", "next", "together", "allow", "hear", "unwait", "vet"})...)
+	return UnknownSub(env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "begin", "next", "together", "allow", "hear", "unwait", "vet", "promote"})...)
 }
 
 // ---- for the agent
@@ -57,7 +57,7 @@ var workAbout = map[string]string{
 	"check":    "Has Overdrive run the command of a point of the goal, or of all of them, on what is committed.",
 	"review":   "Has a reviewer who has not read this chat look at what is committed.",
 	"answer":   "Answers a finding of a reviewer or from GitHub.",
-	"ask":      "Asks the owner, when you cannot go on without them. End your turn after it.",
+	"ask":      "Asks the owner, when you cannot go on without them, or with --lead the lead of the whole work. End your turn after it. --drop takes back a question to the owner that is settled.",
 	"finished": "Says that this task is done, committed and checked.",
 	"send":     "Writes the pull request's text, which the owner reads before it is sent.",
 	"after":    "Says what the owner has to do after the merge.",
@@ -66,6 +66,8 @@ var workAbout = map[string]string{
 	"wait":     "Names a pull request that is not yours and that you wait for. You are told when it is merged or closed.",
 	"title":    "Changes what the whole work is called.",
 	"role":     "Prints your instructions.",
+	"lead":     "Suggests that you lead this work: you hold the plan, and separate agents build. Say why. The owner decides.",
+	"tell":     "Writes to another agent: a lead to one of its agents, by the name in the plan, or one of them to the lead. The owner sees it.",
 	"plan":     "Prints the plan that you share with the agents that work on parts of the same thing, as it is now: the goal, who works on what, the lists and what was decided. --all also prints the oldest decisions.",
 	"show":     "Prints what is agreed and noted, your task's folder and what is still to do.",
 }
@@ -73,12 +75,12 @@ var workAbout = map[string]string{
 func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
 	line, points, drop, edit := new(string), new(string), new(int), new(int)
-	every := new(bool)
+	every, toLead, settled := new(bool), new(bool), new(bool)
 	forget, unwait, needs, beside, parts := new(bool), new(string), new(string), new(string), new(string)
 	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] <<'EOF' (what should be different, and why)",
-		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
+		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead] | --drop", "lead": "WHY", "tell": "NAME | lead TEXT", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "plan": "[--all]", "title": "NAME",
 		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] | --drop NUMBER | --forget",
@@ -114,6 +116,9 @@ func workReport(env *Env, sub string, args []string) int {
 		drop = fl.Int("drop", 0, "take this line off again")
 		forget = fl.Bool("forget", false, "forget what did not fit on the full list")
 		edit = fl.Int("change", 0, "change this line; what is not given stays")
+	case "ask":
+		toLead = fl.Bool("lead", false, "ask the lead of the whole work, not the owner")
+		settled = fl.Bool("drop", false, "the question to the owner is settled")
 	case "plan":
 		every = fl.Bool("all", false, "with every decision")
 	case "answer":
@@ -133,7 +138,7 @@ func workReport(env *Env, sub string, args []string) int {
 	}
 	text := strings.TrimSpace(strings.Join(words, " "))
 	fromStdin := usage != "" && strings.Contains(usage, "<<")
-	if (text == "") != (fromStdin || sub == "show" || sub == "plan" || sub == "role" || sub == "review" || *drop > 0) && sub != "check" && *edit == 0 && !*forget && *unwait == "" {
+	if (text == "") != (fromStdin || sub == "show" || sub == "plan" || sub == "role" || sub == "review" || *drop > 0) && sub != "check" && *edit == 0 && !*forget && *unwait == "" && !*settled {
 		return wrong()
 	}
 	if err := env.sshWritable(); err != nil {
@@ -248,10 +253,42 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		head := env.headOf(t)
 		change = func(w *task.Work) error { return w.Mark(n, sub == "done", strings.TrimSpace(*shown), head, in) }
+	case "lead":
+		if err := env.suggestLead(ch, text); err != nil {
+			return env.taskFail(ExitRefused, err)
+		}
+		say = "the owner sees it in Overdrive and decides. Go on as before until they do"
+	case "tell":
+		if err := env.workTell(ch, text); err != nil {
+			return env.taskFail(ExitRefused, err)
+		}
+		say = "it is told, and the owner sees it too"
 	case "ask":
+		if *settled {
+			if text != "" || *toLead {
+				return wrong()
+			}
+			say = "taken back"
+			change = func(w *task.Work) error { w.Asks = ""; return nil }
+			break
+		}
+		if *toLead {
+			w, err := chats.Work(ch.ID)
+			if err == nil {
+				err = env.toLead(ch, w, text, true)
+			}
+			if err != nil {
+				return env.taskFail(ExitRefused, err)
+			}
+			env.Out.Printf("the lead is asked, and you hear its answer by yourself. %s\n", endTurn)
+			return env.Out.Finish(ExitOK, nil)
+		}
 		say = "the owner sees the question. " + endTurn
-		change = func(w *task.Work) error { w.Asks, w.Finished, w.Stuck = text, "", false; return nil }
+		change = func(w *task.Work) error { w.Asks, w.AsksLead, w.Finished, w.Stuck = text, "", "", false; return nil }
 	case "finished":
+		if w, err := chats.Work(ch.ID); err == nil && env.leads(ch.ID, w) {
+			return env.taskFail(ExitRefused, errors.New("you lead this work, so there is no task to finish. Tell the owner in the chat how it stands. "+endTurn))
+		}
 		head, merged := "", false
 		t := env.workTaskOf(ch.ID)
 		same = t != nil && env.unchanged(t)
@@ -275,7 +312,7 @@ func workReport(env *Env, sub string, args []string) int {
 			if left := w.Left(head, env.planned(*w)); len(left) > 0 && !merged {
 				return errors.New("not finished yet:\n- " + strings.Join(left, "\n- ") + "\nIf a point of the goal is for a later task, note that: overdrive agent work later \"A short name\" --goal NUMBER. If it cannot be done, ask the owner or suggest a change of the goal")
 			}
-			w.Finished, w.Asks, w.Stuck = text, "", false
+			w.Finished, w.Asks, w.AsksLead, w.Stuck = text, "", "", false
 			return nil
 		}
 	case "separate":
@@ -325,6 +362,10 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		say = "noted for: " + t.Title
 	case "role":
+		if w, err := chats.Work(ch.ID); err == nil && w.Lead {
+			env.Out.Printf("%s\n", strings.TrimSpace(task.LeadRole))
+			return env.Out.Finish(ExitOK, nil)
+		}
 		bot, err := env.workBot()
 		if err != nil {
 			return env.taskFail(ExitFailed, err)
@@ -388,6 +429,9 @@ func workReport(env *Env, sub string, args []string) int {
 	case "finished":
 		env.report(ch, "it says that it is finished: "+text)
 	case "ask":
+		if *settled {
+			break
+		}
 		env.report(ch, "it asks the owner: "+text+"\nThe owner sees that and answers it there. Do not answer in their place. Only when you agreed on it with them already, pass that on.")
 	}
 	env.Out.Printf("%s\n", say)
@@ -499,13 +543,15 @@ func (env *Env) workPlace(chat string) string {
 func (env *Env) placeNow(chat string, w task.Work) string {
 	t := env.workTaskOf(chat)
 	switch {
+	case t == nil && w.Lead:
+		return leadStays
 	case t == nil:
 		if w.Adopt != "" {
 			return "The owner wants you to go on with what is in the worktree " + w.Adopt + ". Look at its commits and files first. Before you change anything there, make it your task with overdrive agent work task, which then takes that folder."
 		}
 		return "You have no task."
 	case t.Merged():
-		return "Your task is merged. For more changes, make a new one." + thenStop + env.checkSteps(*t)
+		return "Your task is merged." + env.afterTask(chat) + env.checkSteps(*t)
 	case t.Step != task.Ready:
 		return "Your task is not set up yet: overdrive agent work task again."
 	}
@@ -617,6 +663,9 @@ func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
 	}
 	if t == nil || t.Merged() {
 		w, werr := env.chats().Work(ch.ID)
+		if werr == nil && w.Lead {
+			return env.taskFail(ExitRefused, errors.New("you lead this work, so you make no task. Put it on the list, and the owner gives it to an agent: overdrive agent work later \"A short name\" --why \"What and why\""))
+		}
 		n, lerr := env.lineFor(w, line)
 		if err := cmp.Or(werr, lerr); err != nil {
 			return env.taskFail(ExitRefused, err)
@@ -1084,7 +1133,11 @@ func (env *Env) workGuard(dir string, in []byte) string {
 	}
 	const ours = "is where Overdrive notes what was agreed. Use its commands (overdrive agent work); the owner's decisions are theirs"
 	closed := []claude.Main{{Folder: filepath.Join(env.Roots.State, "overdrive"), Home: env.Roots.Home, Why: ours}, {Folder: env.agentPath(), Home: env.Roots.Home, Why: ours}}
-	if !w.Main {
+	if env.leads(ch.ID, w) {
+		for _, folder := range []string{ch.Repo, treesOf(ch.Repo)} {
+			closed = append(closed, claude.Main{Folder: folder, Home: env.Roots.Home, Why: leadBuilt})
+		}
+	} else if !w.Main {
 		main := claude.Main{Folder: ch.Repo, Home: env.Roots.Home, Why: claude.Elsewhere}
 		// its worktree can be in there, as with .claude/worktrees
 		if t := env.workTaskOf(ch.ID); t != nil && !t.Merged() {
@@ -1139,7 +1192,10 @@ func (env *Env) workHook(dir string, in []byte) error {
 		}
 	}
 	w, _ := env.chats().Work(id)
-	if h.Event == "SessionStart" && (tell != "" || t != nil || w.Adopt != "" || w.LastLine > 0 || ch.Copy != "") {
+	if h.Event == "SessionStart" && (tell != "" || t != nil || w.Adopt != "" || w.LastLine > 0 || w.Lead || ch.Copy != "") {
+		if w.Lead {
+			tell = leadNow + "\n\n" + tell
+		}
 		if ch.Copy != "" {
 			tell = nowWork + "\n\n" + tell
 		}
@@ -1226,7 +1282,7 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 			}
 		}
 		return unheard
-	case len(w.Wants) > 0:
+	case len(w.Wants) > 0 || w.LeadWhy != "":
 		return agentWanted
 	case sig.Event != "Stop" && sig.Event != "StopFailure":
 		return task.Interrupted

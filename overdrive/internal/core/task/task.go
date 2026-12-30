@@ -432,7 +432,7 @@ const YourTurn State = "your turn"
 
 // NeedsYou reports whether the task waits for the user.
 func (s State) NeedsYou() bool {
-	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded, Unchanged, Queued, Limited, Helped, Merging, Awaiting}, s)
+	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded, Unchanged, Queued, Limited, Helped, Merging, Awaiting, AskedLead, Leading}, s)
 }
 
 // Now is a task's state. sessions is nil when Claude Code's list could not be read.

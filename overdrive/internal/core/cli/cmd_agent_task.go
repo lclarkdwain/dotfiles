@@ -1268,7 +1268,7 @@ func (env *Env) closeTask(c *agent.Config, t *task.Task, clean bool) error {
 		if clean {
 			what = "cleaned up your merged task: its folder and branch are gone"
 		}
-		env.workNews(t, "The owner "+what+". For more changes, make a new one."+thenStop)
+		env.workNews(t, "The owner "+what+"."+env.afterTask(t.Chat))
 	}
 	return nil
 }

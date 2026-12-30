@@ -66,6 +66,9 @@ func (env *Env) mustWait(c *agent.Config, ch task.Chat, anyway bool) (string, er
 	if !until.IsZero() {
 		return wait(task.Limited, until, "The plan of the account "+ch.Account+" is used up. The agent goes on by itself after "+until.Format("Mon 15:04")+".")
 	}
+	if w, err := env.chats().Work(ch.ID); err == nil && env.leads(ch.ID, w) {
+		return "", nil // it builds nothing, so it takes no place
+	}
 	if n := env.atWork(c, ch.ID); n >= c.AtOnce() {
 		return wait(task.Queued, time.Time{}, fmt.Sprintf("%s at work already. This one starts by itself when there is room.", count(n, "agent")))
 	}
@@ -90,6 +93,9 @@ func (env *Env) atWork(c *agent.Config, but string) int {
 			continue
 		}
 		w, _ := env.chats().Work(ch.ID)
+		if env.leads(ch.ID, w) {
+			continue
+		}
 		s := sessionOf(sessions(ch.Account), sig.Session)
 		if s != nil && works(*s) || sig.Time.Before(w.Woken) && time.Since(w.Woken) < startWait {
 			busy[ch.ID] = true

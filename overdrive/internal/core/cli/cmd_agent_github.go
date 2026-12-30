@@ -128,7 +128,7 @@ func (env *Env) prState(t *task.Task, state, head string) error {
 	if t.Work && state != "open" {
 		then := ""
 		if state == "merged" {
-			then = "." + thenStop
+			then = "." + env.afterTask(t.Chat)
 		}
 		env.workNews(t, "Your pull request was "+state+": "+t.URL+then+env.checkSteps(*t))
 	}

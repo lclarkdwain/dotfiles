@@ -65,7 +65,7 @@ func (env *Env) passOn(ch task.Chat, what, why string) (told []string, err error
 	if len(them) == 0 {
 		return nil, nil
 	}
-	if w.Passed >= mostPassed {
+	if most := map[bool]int{true: mostTold, false: mostPassed}[w.Lead]; w.Passed >= most {
 		return nil, fmt.Errorf("you passed on %d decisions since the owner last wrote. Note this one without --tell, and ask the owner whether the others have to know", w.Passed)
 	}
 	if why != "" {
@@ -185,7 +185,7 @@ func (env *Env) besideText(id string) string {
 		}
 	}
 	if b.Len() == 0 {
-		return ""
+		return env.leadText(ch)
 	}
-	return "\n\nOther agents work on parts of the same thing:" + b.String() + "\nThe agent that one came from hears by itself of its questions and decisions, and when it is finished or merged. The plan of all of you, who builds what and what was decided, at any time: " + planHow + "\nWhen you decide something that the others have to know, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell"
+	return env.leadText(ch) + "\n\nOther agents work on parts of the same thing:" + b.String() + "\nThe agent that one came from hears by itself of its questions and decisions, and when it is finished or merged. The plan of all of you, who builds what and what was decided, at any time: " + planHow + "\nWhen you decide something that the others have to know, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell"
 }

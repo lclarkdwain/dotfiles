@@ -64,6 +64,9 @@ func (env *Env) members(ch task.Chat) (them []member) {
 		name := fmt.Sprintf("the separate agent of %q", cmp.Or(w.Title, o.ID))
 		if i == 0 {
 			name = "the first agent"
+			if w.Lead {
+				name = "the lead"
+			}
 		}
 		if o.ID == ch.ID {
 			name += " (you)"
@@ -81,6 +84,13 @@ func (env *Env) standing(m member) string {
 		}
 		return "put away before it was done"
 	}
+	if env.leads(m.ID, m.work) {
+		s := "holds the plan, and builds nothing"
+		if m.work.Asks != "" {
+			s += "; waits for the owner's answer: " + m.work.Asks
+		}
+		return s
+	}
 	s, over := "without a task now", time.Time{}
 	if t := env.lastTask(m.ID); t != nil && (t.Merged() || t.Closed != "") {
 		over = t.Created
@@ -97,6 +107,8 @@ func (env *Env) standing(m member) string {
 	switch {
 	case m.work.Asks != "":
 		s += "; waits for the owner's answer: " + m.work.Asks
+	case m.work.AsksLead != "":
+		s += "; waits for the lead's answer: " + m.work.AsksLead
 	case m.work.Finished != "" && over.IsZero():
 		s += "; says it is finished: " + m.work.Finished
 	case m.work.Now != "" && m.work.NowAt.After(over):
@@ -171,6 +183,9 @@ func (env *Env) planText(ch task.Chat, all bool) string {
 	b.WriteString("\n\nWho works on it:")
 	for _, m := range them {
 		b.WriteString("\n- " + m.name + ": " + env.standing(m))
+		if first.ID == ch.ID && first.work.Lead && m.ID != ch.ID && !m.Away {
+			b.WriteString("  (its name to write to: " + m.ID + ")")
+		}
 	}
 	for i, m := range them {
 		lines := env.checked(m.Chat, m.work)

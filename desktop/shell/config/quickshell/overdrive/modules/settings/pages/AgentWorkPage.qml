@@ -30,6 +30,8 @@ Page {
     readonly property var lines: rest.lines ?? []
     // the line that is asked about
     readonly property var apart: form.startsWith("apart:") ? lines.find(l => l.state === "open" && l.check !== "waits" && String(l.id) === form.slice(6)) ?? null : null
+    // nobody looks whether a line fits beside others while there are none
+    readonly property bool apartFree: apart?.check === "free" || rest.alone === true
     readonly property var nextLine: Chats.next(chat)
     readonly property bool canStart: nextLine !== null || rest.goal.some(g => !g.you && !g.apart && !g.waits)
     readonly property bool told: !!report.begun
@@ -82,7 +84,7 @@ Page {
     readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "in review", "merged", "pull request"].includes(state_)
     readonly property string busy: Tasks.busy[Agents.page] ?? ""
     onBusyChanged: if (busy === "" && form === "send" && !Tasks.ended[Agents.page]?.bad) form = ""
-    // "goal": reading what it suggests; "send": what goes to GitHub; "away": what goes with the work; "main": letting it into the main folder; "clean": its merged tasks
+    // "goal": reading what it suggests; "send": what goes to GitHub; "away": what goes with the work; "lead": whether it leads; "main": letting it into the main folder; "clean": its merged tasks
     property string form: ""
     property bool menu: false
 
@@ -152,6 +154,10 @@ Page {
         Go { text: Redact.mask((root.whole?.title ?? "").toUpperCase()); onClicked: Agents.page = "chat:" + root.whole.id }
     }
 
+    // it holds the plan. Until its own task is merged it still builds
+    readonly property bool leads: report.lead === true
+    Txt { visible: root.leads; role: "caption"; text: root.unmerged.length ? "WILL LEAD THIS WORK WHEN ITS TASK IS MERGED" : "LEADS THIS WORK. SEPARATE AGENTS BUILD IT" }
+
     // ---- what is next
     readonly property var next: {
         const said = start(chat?.message), t = task;
@@ -168,11 +174,17 @@ Page {
         case "goal suggested":
             return goal.length ? { head: "IT WANTS TO CHANGE THE GOAL", text: wish?.why || "" } : { head: "IT SUGGESTS A GOAL", text: many(wish?.items?.length ?? 0, "point").toLowerCase() + ". Nothing is agreed until you accept it." + (report.asks ? "\nIt also asks: " + report.asks : "") };
         case "agent suggested":
+            if (report.lead_why)
+                return { head: "IT SUGGESTS TO LEAD THIS WORK", text: report.lead_why };
             return { head: "IT SUGGESTS ANOTHER AGENT", text: "For something that stands on its own. Read it below." };
         case "waits its turn":
             return { head: "WAITS ITS TURN", text: "Enough others work now. It starts by itself when one is done.", calm: true };
         case "waits for its helpers":
             return { head: "ITS HELPERS ARE AT WORK", text: "There is news for it. It hears of it when they are done, as they would be cut off otherwise.", calm: true };
+        case "waits for its agents":
+            return { head: "OTHERS BUILD, IT LEADS", text: Chats.line(chat) + ". It hears of them by itself. Write in its chat when you want to know or change something.", calm: true };
+        case "waits for the lead":
+            return { head: "ASKED THE LEAD", text: (report.asks_lead ?? "") + "\nIt goes on by itself with the answer. The lead comes to you when that is yours to decide.", calm: true };
         case "waits for somebody else":
             return { head: "WAITS FOR SOMEBODY ELSE", text: "For a pull request that is not its own. It goes on by itself when that is merged or closed. See NOW.", calm: true };
         case "waits for the plan":
@@ -389,35 +401,63 @@ Page {
         }
     }
 
-    // ---- another agent, for a line of the list
+    // ---- one that leads
     SettingsSection {
-        visible: root.apart !== null
+        visible: root.form === "lead" || root.form === "" && !!root.report.lead_why
         sign: Theme.head
-        title: "GIVE THIS TO A SEPARATE AGENT?"
-        Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; font.bold: true; text: Redact.mask(root.apart?.text ?? "") }
-        Txt {
-            width: parent.width
-            wrapMode: Text.Wrap
-            color: root.apart?.check === "free" ? Theme.fg : Theme.warn
-            text: root.apart?.check === "free" ? "The agent of this work looked, and it can be built at the same time: " + Redact.mask(root.apart.apart ?? "")
-                : root.apart?.check === "old" ? "The agent looked at this before something was merged, decided or added, so it may not be true any more" + (root.apart.apart ? ". It said: " + Redact.mask(root.apart.apart) : "") + ". Have it look again first."
-                : "Nobody has looked whether this builds on something that is not merged yet, or changes the same files as other work. Then one of the two may have to be done again. Have the agent look first."
-        }
+        title: root.leads ? "LET IT BUILD AGAIN?" : "LET THIS AGENT LEAD?"
+        Txt { visible: !!root.report.lead_why; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: "It says: " + Redact.mask(root.report.lead_why ?? "") }
         Repeater {
-            model: root.apart === null ? [] : [
-                "It works at the same time as this agent, with a chat, a task and a pull request of its own",
-                "It gets the words of this line and what was decided in this work so far, and asks you when that is not enough",
-                "It starts from the main branch. What this work has not merged yet is not in there",
-                "Two agents use up your plan faster"
+            model: root.leads ? [
+                "It takes the lines of the list itself again, one after another. Chat, goal, list and decisions stay",
+                "Separate agents that build something now go on with it. What they asked the lead comes to you"
+            ] : [
+                "You talk with it, and it keeps the plan. It does not change files of the project any more",
+                "Each line you start gets a new agent. They write to each other when they have to, and you see it here",
+                "You still start each line, accept goals, and merge. Chat, goal, list and decisions stay",
+                ...(root.unmerged.length ? ["It finishes " + Redact.mask(root.unmerged[0].title) + " first"] : []),
+                "It uses more of your plan, as the lead reads what the others do. For small work one agent is enough"
             ]
             Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
         }
         Row {
             topPadding: Tokens.s3
             spacing: Tokens.s4
-            Button { visible: root.apart?.check === "free"; text: "START IT"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Starting it", ["begin", root.ident, String(root.apart.id), "--separate"]) }
-            Button { visible: !!root.apart && root.apart.check !== "free"; text: "HAVE IT CHECKED"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Asking the agent", ["vet", root.ident, String(root.apart.id)]) }
-            Button { visible: !!root.apart && root.apart.check !== "free"; text: "START IT ANYWAY"; danger: true; confirm: true; enabled: root.busy === ""; onClicked: root.tellIt("Starting it", ["begin", root.ident, String(root.apart.id), "--separate", "--anyway"]) }
+            Button { visible: root.form === "lead"; text: "GO BACK"; onClicked: root.form = "" }
+            Button { text: root.leads ? "LET IT BUILD" : "LET IT LEAD"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["promote", root.ident, ...(root.leads ? ["--off"] : [])]) }
+            Button { visible: root.form === "" && !root.leads; text: "NO, THANKS"; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["promote", root.ident, "--no"]) }
+        }
+    }
+
+    // ---- another agent, for a line of the list
+    SettingsSection {
+        visible: root.apart !== null
+        sign: Theme.head
+        title: root.leads ? "START AN AGENT FOR THIS?" : "GIVE THIS TO A SEPARATE AGENT?"
+        Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; font.bold: true; text: Redact.mask(root.apart?.text ?? "") }
+        Txt {
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: root.apartFree ? Theme.fg : Theme.warn
+            text: root.rest.alone ? "Nobody else builds for this work now." : root.apart?.check === "free" ? "The agent of this work looked, and it can be built at the same time: " + Redact.mask(root.apart.apart ?? "")
+                : root.apart?.check === "old" ? "The agent looked at this before something was merged, decided or added, so it may not be true any more" + (root.apart.apart ? ". It said: " + Redact.mask(root.apart.apart) : "") + ". Have it look again first."
+                : "Nobody has looked whether this builds on something that is not merged yet, or changes the same files as other work. Then one of the two may have to be done again. Have the agent look first."
+        }
+        Repeater {
+            model: root.apart === null ? [] : [
+                root.leads ? "It gets a chat, a task and a pull request of its own" : "It works at the same time as this agent, with a chat, a task and a pull request of its own",
+                "It gets the words of this line and what was decided in this work so far, and asks you when that is not enough",
+                "It starts from the main branch. What this work has not merged yet is not in there",
+                ...(root.rest.alone ? [] : ["Two agents use up your plan faster"])
+            ]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+        }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { visible: root.apart !== null && root.apartFree; text: "START IT"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Starting it", ["begin", root.ident, String(root.apart.id), "--separate"]) }
+            Button { visible: !!root.apart && !root.apartFree; text: "HAVE IT CHECKED"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Asking the agent", ["vet", root.ident, String(root.apart.id)]) }
+            Button { visible: !!root.apart && !root.apartFree; text: "START IT ANYWAY"; danger: true; confirm: true; enabled: root.busy === ""; onClicked: root.tellIt("Starting it", ["begin", root.ident, String(root.apart.id), "--separate", "--anyway"]) }
             Button { text: "GO BACK"; onClicked: root.form = "" }
         }
     }
@@ -524,7 +564,7 @@ Page {
                             anchors.right: parent.right
                             spacing: Tokens.s4
                             Go { visible: line.modelData.check === "waits" && root.busy === "" && !root.chat?.away; text: "CHECK AGAIN"; onClicked: root.tellIt("Asking the agent", ["vet", root.ident, String(line.modelData.id)]) }
-                            Go { visible: line.modelData.state === "open" && line.modelData.check !== "waits" && root.busy === "" && root.report.begun?.line !== line.modelData.id && !root.chat?.away; text: "SEPARATE AGENT…"; onClicked: { root.contentY = -root.topMargin; root.form = "apart:" + line.modelData.id; } }
+                            Go { visible: line.modelData.state === "open" && line.modelData.check !== "waits" && root.busy === "" && root.report.begun?.line !== line.modelData.id && !root.chat?.away; text: root.leads ? "START…" : "SEPARATE AGENT…"; onClicked: { root.contentY = -root.topMargin; root.form = "apart:" + line.modelData.id; } }
                             Go { visible: root.busy === ""; text: "REMOVE"; onClicked: root.tellIt("Removing it", ["remove", root.ident, String(line.modelData.id)]) }
                         }
                     }
@@ -628,7 +668,7 @@ Page {
                 title: "NOW"
                 spacing: Tokens.s2
                 headerRight: Txt { role: "caption"; text: root.working && root.report.now_at ? Agents.ago(root.report.now_at) : root.working ? "" : "RESTING" }
-                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_ === "waits for its helpers" ? "Waits for its helpers" : root.state_ === "waits for somebody else" ? "Waits for somebody else" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
+                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_ === "waits for its helpers" ? "Waits for its helpers" : root.state_ === "waits for somebody else" ? "Waits for somebody else" : root.state_ === "waits for its agents" ? "Waits for its agents" : root.state_ === "waits for the lead" ? "Waits for the lead" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
                 Repeater {
                     model: root.working || root.state_ === "waits for its helpers" ? root.report.helpers ?? [] : []
                     Item {
@@ -676,6 +716,36 @@ Page {
                         Txt { width: parent.width; role: "caption"; text: parent.modelData.away ? "PUT AWAY" : Chats.say(parent.modelData) }
                     }
                 }
+            }
+            SettingsSection {
+                id: talk
+                // newest first
+                readonly property var them: (root.report.messages ?? []).slice().reverse()
+                property bool all: false
+                function name(id) {
+                    return id === root.whole?.id ? "THE LEAD" : Redact.mask((Chats.find(id)?.title ?? "AN AGENT").toUpperCase());
+                }
+                visible: them.length > 0
+                title: "BETWEEN THE AGENTS"
+                spacing: Tokens.s4
+                headerRight: Txt { role: "caption"; text: String(talk.them.length) }
+                Repeater {
+                    model: talk.all ? talk.them : talk.them.slice(0, 4)
+                    Column {
+                        id: wrote
+                        required property var modelData
+                        width: parent.width
+                        spacing: Tokens.s1
+                        Item {
+                            width: parent.width
+                            height: from.height
+                            Txt { id: from; width: parent.width - sentAt.width - Tokens.s4; elide: Text.ElideRight; role: "caption"; color: Theme.accent; text: (wrote.modelData.mine ? "TO " : "FROM ") + talk.name(wrote.modelData.with) }
+                            Txt { id: sentAt; anchors.right: parent.right; role: "caption"; text: Agents.ago(wrote.modelData.time) }
+                        }
+                        Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(Tasks.plain(wrote.modelData.text)) }
+                    }
+                }
+                Go { visible: talk.them.length > 4; text: talk.all ? "SHOW FEWER" : "AND " + (talk.them.length - 4) + " MORE"; onClicked: talk.all = !talk.all }
             }
             SettingsSection {
                 id: decided
@@ -861,7 +931,8 @@ Page {
             Entry { shown: !!root.task?.url; text: "Open on GitHub"; onPicked: Agents.web(root.task.account, root.task.url) }
             Entry { shown: root.canReview; text: root.review ? "Have it reviewed again" : "Have it reviewed"; onPicked: Tasks.run(Agents.page, "Starting a reviewer", ["review", root.task.id]) }
             Entry { shown: root.task !== null; text: "Show its task"; onPicked: root.openTask("") }
-            Entry { shown: !root.chat?.away && root.report.main !== true; text: "Let it change the main folder…"; onPicked: { root.contentY = -root.topMargin; root.form = "main"; } }
+            Entry { shown: !root.chat?.away && root.whole === null; text: root.leads ? "Let it build again…" : "Let it lead, others build…"; onPicked: { root.contentY = -root.topMargin; root.form = "lead"; } }
+            Entry { shown: !root.chat?.away && !root.leads && root.report.main !== true; text: "Let it change the main folder…"; onPicked: { root.contentY = -root.topMargin; root.form = "main"; } }
             Rectangle { width: parent.width; height: 1; color: Theme.line }
             Entry { shown: !root.chat?.away && !root.working && root.state_ !== "needs permission"; text: "Put the work away…"; onPicked: { root.contentY = -root.topMargin; root.form = "away"; } }
             Entry { shown: root.unmerged.length > 0 && !root.working; text: "Discard its task…"; tone: Theme.alert; onPicked: root.openTask("discard") }

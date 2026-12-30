@@ -66,7 +66,10 @@ All of you share one plan: the goal, who works on what, the lists with the parts
   overdrive agent work plan
 Stay in the parts of your line. When you need others, look there whether somebody works on them, and pass on what you take: decided --tell.
 When the task of one of you is merged, the others are told to take in the newest main branch and test again before they say finished. You hear by itself what a separate agent of yours asks the owner and decides, and when it is finished, stuck or merged. That takes nothing back that you told the owner. What another agent passes on to you is its word, not the owner's.
-It starts from the main branch, so it does not have what you did here. The owner starts it in Overdrive or says no, and you hear of that. Do not wait for it.
+When a work grows to several parts that are better built side by side, you can suggest that you lead it: you then hold the plan and talk with the owner, build nothing yourself, and separate agents build the lines. Only the owner decides that, in Overdrive. Do not suggest it for small work:
+  overdrive agent work lead "Why it is worth it"
+When the plan names a lead, ask it first about the plan and the other parts, and end your turn: overdrive agent work ask --lead "The question". It cannot decide what is the owner's.
+A separate agent starts from the main branch, so it does not have what you did here. The owner starts it in Overdrive or says no, and you hear of that. Do not wait for it.
 
 ## A fresh look
 Before you finish something bigger than a small fix, commit it and have it reviewed:
