@@ -45,12 +45,15 @@ Singleton {
         return { id: "chat:" + c.id, file: "AgentWorkPage", name: Redact.mask(c.title.toUpperCase()), label: Redact.mask(c.title), status: c.away ? "PUT AWAY" : Chats.say(c), tone: c.needs_you ? Theme.head : Chats.moves(c) ? Theme.accent : Theme.muted,
             sub: Redact.mask([c.repo.split("/").pop(), Chats.at(c)].filter(s => s).join(" / ")), words: Redact.active ? "" : c.asked ?? "" };
     }
-    // a work, and under it the task that is not finished and the one that is open here: its page lists the others. Then the
-    // works of its separate agents, whose own tasks say the same as they do
+    // a work, and under it the task that is open here, and those that are not finished when there are several: one alone says
+    // the same as its work. Then the works of its separate agents, whose own tasks do too
     function workPages(all: var, row: var): var {
-        const c = row.chat, own = (c.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work && ("task:" + t.id === page || row.depth === 0 && !t.closed && !Tasks.merged(t)));
-        const self = workPage(c);
-        return [...all, row.depth === 0 ? self : Object.assign(self, { under: true, status: "AGENT · " + self.status }), ...own.map(t => Object.assign(taskPage(t), { under: true, status: "TASK · " + (Tasks.merged(t) && t.state === "merged" ? "MERGED" : Tasks.say(t)) }))];
+        const c = row.chat, tasks = (c.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work), open = tasks.filter(t => !t.closed && !Tasks.merged(t));
+        const own = tasks.filter(t => "task:" + t.id === page || row.depth === 0 && open.length > 1 && open.includes(t));
+        const self = workPage(c), pr = open.length === 1 && open[0].pull_request ? "#" + open[0].pull_request : "";
+        if (pr && !c.away)
+            self.status += (c.state === "pull request" ? " " : " · ") + pr;
+        return [...all, row.depth === 0 ? Object.assign(self, { mark: c.report?.lead ? "lead" : "work", status: (c.report?.lead ? "LEAD · " : "") + self.status }) : Object.assign(self, { under: true, status: "AGENT · " + self.status }), ...own.map(t => Object.assign(taskPage(t), { under: true, status: "TASK · " + (Tasks.merged(t) && t.state === "merged" ? "MERGED" : Tasks.say(t)) }))];
     }
     function chatPage(c: var): var {
         if (c.report)

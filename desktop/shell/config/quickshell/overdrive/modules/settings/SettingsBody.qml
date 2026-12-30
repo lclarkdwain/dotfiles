@@ -15,7 +15,7 @@ FocusScope {
     property bool shown: true
     // the window's page groups, the current page's index, and how it is labelled. Pages that share a file have
     // an id; one with a code is drawn as a blueprint row, with its note on the right; one with a status, such as a
-    // task, has it under its label, in its tone; one with under belongs to the page above it. A group can have a tone too
+    // task, has it under its label, in its tone; one with under belongs to the page above it, and one with a mark, "work" or "lead", has a square on the line. A group can have a tone too
     property var groups: SettingsPages.groups
     property int current: Panels.settingsPage
     property string heading: "// SETTINGS"
@@ -319,6 +319,7 @@ FocusScope {
                                 tone: modelData.tone ?? Theme.muted
                                 inset: modelData.status !== undefined
                                 under: modelData.under === true
+                                mark: modelData.mark ?? ""
                                 code: modelData.code ?? ""
                                 note: modelData.note ?? ""
                                 active: root.current === pageIndex
@@ -421,6 +422,14 @@ FocusScope {
         }
     }
 
+    component Square: Rectangle {
+        property int size
+        anchors.centerIn: parent
+        width: size
+        height: size
+        color: "transparent"
+    }
+
     component NavRow: ListRow {
         id: row
         property string text
@@ -428,10 +437,12 @@ FocusScope {
         property string code: ""
         property string note: ""
         property color tone: Theme.muted
-        // under a blueprint row, in line with its text
+        // under a blueprint row, close to its margin line
         property bool inset: false
         // under a row like that, smaller and joined to it
         property bool under: false
+        // a square on that line
+        property string mark: ""
         width: parent ? parent.width : 0
         height: under ? Tokens.px(35) : sub || code ? Tokens.px(40) : Tokens.px(30)
         navigable: true
@@ -454,11 +465,23 @@ FocusScope {
             height: parent.height - y
             color: Theme.accent
         }
+        // the margin line goes on beside works and what belongs to them
+        Rectangle { visible: row.mark !== "" || row.under; x: row.edge; y: -list.spacing; width: 1; height: parent.height - y; color: Qt.alpha(Theme.muted, 0.35) }
+        Loader {
+            active: row.mark !== ""
+            sourceComponent: Item {
+                readonly property int size: Tokens.px(3) * 2 + 1
+                x: row.edge
+                y: names.y + Tokens.px(8)
+                Square { size: parent.size; border.color: row.tone }
+                Square { visible: row.mark === "lead"; size: parent.size + 2 * Tokens.s2; border.color: row.tone }
+            }
+        }
         Loader {
             active: row.under
             sourceComponent: Item {
-                Rectangle { x: Tokens.px(44); y: -Tokens.s2; width: 1; height: row.height * 0.5 + 2 * Tokens.s2; color: Qt.alpha(Theme.muted, 0.6) }
-                Rectangle { x: Tokens.px(44) - Tokens.s1; y: row.height * 0.5; width: Tokens.px(10); height: 1; color: Theme.muted }
+                Rectangle { x: Tokens.px(24); y: -Tokens.s2; width: 1; height: row.height * 0.5 + 2 * Tokens.s2; color: Qt.alpha(Theme.muted, 0.6) }
+                Rectangle { x: Tokens.px(24) - Tokens.s1; y: row.height * 0.5; width: Tokens.px(10); height: 1; color: Theme.muted }
             }
         }
         // hairlines that cross and run past each other, as SettingsSection draws them
@@ -485,7 +508,8 @@ FocusScope {
             text: row.note
         }
         Column {
-            x: row.under ? Tokens.px(60) : row.code || row.inset ? Tokens.px(40) : Tokens.s5
+            id: names
+            x: row.under || row.code ? Tokens.px(40) : row.inset ? Tokens.px(20) : Tokens.s5
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: row.code ? Tokens.s2 : 0
             width: parent.width - x - Tokens.s3 - (row.note ? noteText.width + Tokens.s4 : 0)
