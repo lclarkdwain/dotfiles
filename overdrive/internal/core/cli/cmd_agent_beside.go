@@ -165,7 +165,7 @@ func (env *Env) mergedBeside(t *task.Task) {
 				}
 			}
 		}
-		text := fmt.Sprintf("%q, which another agent built at the same time as you, was merged into %s. Take the newest %s into your branch, the way this project does it, look whether both still fit together, and test again. Only then say that you are finished.", t.Title, t.Base, main)
+		text := task.BesideMerged + fmt.Sprintf("%q, which another agent built at the same time as you, was merged into %s. Take the newest %s into your branch, the way this project does it, look whether both still fit together, and test again. Only then say that you are finished.", t.Title, t.Base, main)
 		if len(both) > 0 {
 			text += "\nBoth of you changed: " + strings.Join(both[:min(len(both), 20)], ", ")
 			if len(both) > 20 {

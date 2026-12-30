@@ -14,21 +14,34 @@ import (
 type kid struct {
 	*workBox
 	id, at string
+	rests  string // when it last ended a turn that may go on
 }
 
-func newKid(w *workBox) kid {
+func newKid(w *workBox) *kid {
 	w.t.Helper()
 	id, at := w.besides()
-	k := kid{w, id, at}
+	k := &kid{workBox: w, id: id, at: at}
 	k.hook("UserPromptSubmit", "prompt", "This is a piece of work of its own")
 	w.hook("UserPromptSubmit", "prompt", "x") // the first one takes in that it was started
 	w.hook("Stop", "last_assistant_message", "x")
 	w.hook("Stop", "last_assistant_message", "x")
 	w.calls()
+	prev, wait := restLater, restWait
+	restWait = 0
+	restLater = func(_ *Env, _, at string) error { k.rests = at; return nil }
+	w.t.Cleanup(func() { restLater, restWait = prev, wait })
 	return k
 }
 
-func (k kid) hook(event string, kv ...string) string {
+// later is what looks again after a while.
+func (k *kid) later(at string) {
+	k.t.Helper()
+	if code, out := k.call(nil, "rest", k.chats.Dir(k.id), at); code != ExitOK {
+		k.t.Error(code, out)
+	}
+}
+
+func (k *kid) hook(event string, kv ...string) string {
 	k.t.Helper()
 	h := map[string]any{"hook_event_name": event, "session_id": "def45678-1"}
 	for i := 0; i+1 < len(kv); i += 2 {
@@ -41,7 +54,7 @@ func (k kid) hook(event string, kv ...string) string {
 	return out
 }
 
-func (k kid) rest() {
+func (k *kid) rest() {
 	k.t.Helper()
 	for range 3 { // it is asked for a report first
 		if k.hook("Stop", "last_assistant_message", "x") == "" {
@@ -51,7 +64,7 @@ func (k kid) rest() {
 	k.t.Error("never at rest")
 }
 
-func (k kid) says(args ...string) {
+func (k *kid) says(args ...string) {
 	k.t.Helper()
 	k.t.Setenv("CLAUDECODE", "1")
 	k.t.Setenv("CLAUDE_CODE_SESSION_ID", "def45678-1")
@@ -64,7 +77,7 @@ func (k kid) says(args ...string) {
 }
 
 // heard is what the first agent was woken with; it is at rest again after.
-func (k kid) heard() string {
+func (k *kid) heard() string {
 	k.t.Helper()
 	if c := k.calls(); !strings.Contains(c, "--resume abc12345-1") {
 		k.t.Error("not woken: ", c)
@@ -75,7 +88,7 @@ func (k kid) heard() string {
 	return out
 }
 
-func (k kid) quiet() {
+func (k *kid) quiet() {
 	k.t.Helper()
 	if c := k.calls(); strings.Contains(c, "--resume abc12345-1") || k.newsOf(k.workBox.id) != "" {
 		k.t.Error("told of nothing: ", c, k.newsOf(k.workBox.id))
@@ -111,10 +124,21 @@ func TestFirstAgentHearsByItself(t *testing.T) {
 	if out = k.heard(); !strings.Contains(out, "- Red it is") || strings.Contains(out, "Cents") {
 		t.Error(out)
 	}
-	// while the owner talks with it, it is not stuck
+	// the owner may be about to write again, so it counts after a while
 	k.hook("UserPromptSubmit", "prompt", "Why?")
 	k.rest()
 	k.quiet()
+	before := k.rests
+	k.hook("UserPromptSubmit", "prompt", "Go on and build it")
+	k.rest()
+	k.later(before)
+	k.quiet()
+	k.later(k.rests)
+	has(t, k.heard(), "ended its turn without saying")
+	k.later(k.rests)
+	k.quiet()
+	k.says("ask", "This one?") // it is not stuck any more
+	k.heard()
 
 	k.hook("UserPromptSubmit", "prompt", task.NewsText)
 	k.rest()
@@ -180,5 +204,70 @@ func TestReportsKeepWhatStands(t *testing.T) {
 	w.hook("UserPromptSubmit", "prompt", task.NewsText)
 	if v := w.view(); v.Report.Finished != "" {
 		t.Error("still finished")
+	}
+}
+
+// With an open goal Claude Code itself may go on after the end of a turn.
+func TestStuckWithAnOpenGoal(t *testing.T) {
+	w := laterBox(t)
+	k := newKid(w)
+	if err := w.chats.ChangeWork(k.id, func(w *task.Work) error {
+		w.Goal, w.Talks = []task.Item{{ID: 1, Text: "It works", Proof: "a test"}}, false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	k.rest()
+	k.quiet()
+	s, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	busy := regexp.MustCompile(`]\s*$`).ReplaceAllString(string(s), `,{"id":"def45678","sessionId":"def45678-1","pid":77,"kind":"background","status":"busy"}]`)
+	w.sessions(busy)
+	k.later(k.rests)
+	k.quiet()
+	w.sessions(strings.Replace(busy, `"pid":77,"kind":"background","status":"busy"`, `"pid":77,"kind":"background","status":"idle"`, 1))
+	k.later(k.rests)
+	has(t, k.heard(), "ended its turn without saying")
+}
+
+// An agent that waits for the owner's answer is not sent on with its goal by news of others.
+func TestReportsDoNotPush(t *testing.T) {
+	w := laterBox(t)
+	k := newKid(w)
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "Do it", "task", "--title", "One", "--line", "none")
+	w.commit(filepath.Join(w.sb, "home/company/.worktrees/api/one"), "one", "x")
+	if err := w.chats.ChangeWork(w.id, func(w *task.Work) error {
+		w.Goal = []task.Item{{ID: 1, Text: "It works", Proof: "a test"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.says(ExitOK, "", "ask", "Which bank?")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.calls()
+	plain := func() {
+		t.Helper()
+		if c := w.calls(); !strings.Contains(c, "--resume abc12345-1") || strings.Contains(c, "/goal") {
+			t.Error("pushed on, or not woken: ", c)
+		}
+		has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "still stands: Which bank?")
+		if out := w.hook("Stop", "last_assistant_message", "x"); strings.Contains(out, "not reached yet") {
+			t.Error("kept: ", out)
+		}
+		w.is("question", true)
+	}
+	k.says("ask", "Red or blue?")
+	plain()
+	w.do(ExitOK, "task", "merge", "two", "--yes")
+	plain()
+
+	// what the owner says does
+	if err := w.chats.ChangeWork(w.id, func(k *task.Work) error { k.News = append(k.News, "The owner wants more"); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	w.do(ExitOK, "work", "go", w.id)
+	if c := w.calls(); !strings.Contains(c, "/goal ") {
+		t.Error("not sent on: ", c)
 	}
 }

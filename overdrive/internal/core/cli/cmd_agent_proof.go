@@ -25,13 +25,19 @@ const endTurn = "OVERDRIVE: you may end your turn now"
 // about the news in it, it waited for more news, also when all was done.
 const untilTold = task.Until + " since this message says \"" + endTurn + "\". Nothing else counts, also not that somebody still has to answer. Give up after 30 turns."
 
-// newsText wakes a work's agent. With an agreed goal that is not reached, Claude Code's /goal then keeps it at it; the
-// news comes with it, from the hook.
-func (env *Env) newsText(ch task.Chat) string {
-	if env.goalOpen(ch) {
+// newsText wakes a work's agent. When it is pushed on with its goal, Claude Code's /goal keeps it at it; the news comes with
+// it, from the hook.
+func (env *Env) newsText(pushed bool) string {
+	if pushed {
 		return untilTold
 	}
 	return task.NewsText + ", which comes with this message. If you do not see it, run: overdrive agent work show"
+}
+
+// pushed reports whether the agent is woken to go on with its goal, and not only to hear something.
+func (env *Env) pushed(ch task.Chat, anyway bool) bool {
+	w, err := env.chats().Work(ch.ID)
+	return err == nil && (anyway || w.SentOn()) && env.goalOpen(ch)
 }
 
 func (env *Env) goalOpen(ch task.Chat) bool {

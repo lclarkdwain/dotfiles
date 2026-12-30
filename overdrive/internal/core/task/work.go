@@ -157,6 +157,22 @@ func (w *Work) Owed() bool {
 	return slices.ContainsFunc(w.News, func(s string) bool { return !strings.HasPrefix(s, reported) })
 }
 
+// BesideMerged begins the news of a merge that the agent has to take in.
+const BesideMerged = "Merged beside you: "
+
+// leavesQuestion reports whether all that waits came from other agents, so what this one asked the owner is still open.
+func (w *Work) leavesQuestion() bool {
+	return len(w.News) > 0 && !slices.ContainsFunc(w.News, func(s string) bool {
+		return !strings.HasPrefix(s, reported) && !strings.HasPrefix(s, BesideMerged)
+	})
+}
+
+// SentOn reports whether what waits for the agent sends it on with its goal. What it only has to hear does not, nor what
+// leaves it waiting for the owner's answer.
+func (w *Work) SentOn() bool {
+	return len(w.News) == 0 || w.Owed() && (w.Asks == "" || !w.leavesQuestion())
+}
+
 // Report is what the first agent hears of this one, called title: what happened, and the decisions it does not know. ""
 // without either. first is what its own work is called.
 func (w *Work) Report(title, what, first string) string {
@@ -830,10 +846,10 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 			w.Start = ""
 			w.Leave()
 			again := ""
-			if ours && len(w.News) > 0 && !w.Owed() {
-				if w.Asks != "" {
-					again = "\n\nYour own question to the owner still stands: " + w.Asks
-				} else if w.Finished != "" {
+			if ours && w.Asks != "" && w.leavesQuestion() {
+				again = "\n\nYour own question to the owner still stands: " + w.Asks
+			} else if ours && len(w.News) > 0 && !w.Owed() {
+				if w.Finished != "" {
 					again = "\n\nYou said that you are finished, and that still stands. If you change something now, say it again afterwards."
 				}
 			} else if ours || !fromProgram(said) { // else its question and what it finished still stand

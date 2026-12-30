@@ -886,7 +886,7 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 	// going on with it from outside ends the commands it left running
 	if s.PID > 0 && env.chats().Awaits(ch.ID) && env.sameRules(c, ch) {
 		keep := 0
-		if env.goalOpen(ch) {
+		if env.pushed(ch, anyway) {
 			keep = keepTurns
 		}
 		if ok, err := env.callWork(ch, keep); ok || err != nil {
@@ -897,7 +897,7 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 			return "The agent goes on.", nil
 		}
 	}
-	return "The agent goes on.", env.goOn(ch, func() error { return env.tellWork(c, ch, s.ID, env.newsText(ch)) })
+	return "The agent goes on.", env.goOn(ch, func() error { return env.tellWork(c, ch, s.ID, env.newsText(env.pushed(ch, anyway))) })
 }
 
 // callWait is how long an agent may take to hear a call. A variable for the tests.
