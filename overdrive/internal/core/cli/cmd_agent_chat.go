@@ -196,8 +196,9 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 			}
 		}
 		w.Said = nil // for the reviewer only
-		now := workState(w, sig, v.State, l.listed[ch.Account], latest, latest == nil && left.Merged > 0, !unfinished && left.more())
-		if (now == task.Merged || now == yourTurn) && w.Finished != "" && len(v.Tasks) > 0 {
+		parked := !unfinished && left.Rest == restParked && sig.Event != "StopFailure"
+		now := workState(w, sig, v.State, l.listed[ch.Account], latest, latest == nil && left.Merged > 0 || parked, !unfinished && left.more())
+		if (now == task.Merged || now == yourTurn) && w.Finished != "" && len(v.Tasks) > 0 && (!parked || steps) {
 			// an older task is not what its agent speaks of
 			if t, err := env.tasks().Load(v.Tasks[0]); err == nil && t.Closed == string(task.Unchanged) {
 				now = task.Done

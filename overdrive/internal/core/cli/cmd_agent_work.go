@@ -1394,7 +1394,7 @@ const (
 )
 
 // workState is how a work stands. running is what its session does, "" at rest; t its latest task.
-// over says that its tasks are merged and put away, so nothing of them waits for the owner; more that no task is
+// over says that its tasks are merged and put away or that the rest is parked, so nothing of them waits for the owner; more that no task is
 // unfinished, and something is still to do.
 func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *taskView, over, more bool) task.State {
 	open := t != nil && t.Closed == ""

@@ -80,7 +80,7 @@ Singleton {
     }
     // nothing is left but what was agreed to leave for now
     function restParked(c: var): bool {
-        return merged(c?.left) > 0 && c.left.rest === "parked";
+        return c?.left?.rest === "parked";
     }
     // what a parked or dropped line says about that
     function asideText(l: var): string {

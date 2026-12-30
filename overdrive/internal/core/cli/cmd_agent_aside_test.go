@@ -134,6 +134,53 @@ func TestParkAndItsAgentComesBack(t *testing.T) {
 	}
 }
 
+// Nothing was merged yet, and all that is left is parked: nobody has to do anything.
+func TestParkBeforeAnythingIsMerged(t *testing.T) {
+	calm := func(w *workBox) {
+		t.Helper()
+		w.is("your turn", false)
+		if r := w.view().Left.Rest; r != restParked {
+			t.Error(r)
+		}
+	}
+	begin := func() *workBox {
+		w := laterBox(t)
+		w.goals(1)
+		w.says(ExitOK, "", "later", "One", "--goal", "1")
+		w.hook("Stop", "last_assistant_message", "x")
+		return w
+	}
+	w := begin()
+	w.do(ExitOK, "work", "aside", w.id, "1", "parked")
+	calm(w)
+	w.hook("StopFailure", "error", "server_error")
+	w.is("stopped", true) // an error is still told
+
+	w = begin()
+	w.hook("UserPromptSubmit", "prompt", "Leave it")
+	w.says(ExitOK, "", "later", "--park", "1", "--why", "Not now")
+	w.says(ExitOK, "", "finished", "We leave it for now")
+	w.hook("Stop", "last_assistant_message", "x")
+	calm(w)
+
+	w = begin()
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "x", "task", "--title", "One", "--line", "1")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "task", "discard", "one", "--yes")
+	w.do(ExitOK, "work", "aside", w.id, "1", "parked")
+	calm(w)
+
+	// its task had nothing to change
+	w = begin()
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "x", "task", "--title", "Look", "--line", "none")
+	w.says(ExitOK, "", "finished", "Nothing had to change")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "aside", w.id, "1", "parked")
+	calm(w)
+}
+
 // What needs a parked line waits, and one that is being built cannot be put aside.
 func TestParkAndTheOtherLines(t *testing.T) {
 	w := laterBox(t)
