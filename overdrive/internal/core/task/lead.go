@@ -84,5 +84,5 @@ func (w *Work) answered() bool {
 
 // HoldsUp reports whether news that the agent has not read keeps a lead or its agent waiting.
 func (w *Work) HoldsUp() bool {
-	return len(w.News) > 0 && w.Lead && len(w.Unanswered) > 0 || (w.AsksLead != "" || w.Stuck) && w.answered() || w.correcting()
+	return len(w.News) > 0 && w.Lead && len(w.Unanswered) > 0 || (w.AsksLead != "" || w.Stuck) && w.answered() || w.Correcting()
 }

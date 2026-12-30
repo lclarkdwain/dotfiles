@@ -222,6 +222,53 @@ func TestCorrectionGoesToWhoBuiltIt(t *testing.T) {
 	w.says(ExitRefused, "", "tell", "1", "--owner", "x")
 }
 
+// What the owner wants does not count as done by a word that the agent said before it read it.
+func TestCorrectionIsReadFirst(t *testing.T) {
+	w, k := led(t)
+	hears(t)
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	k.says("send", "--title", "Two", "--after", "nothing")
+	w.says(ExitOK, "", "tell", "1", "--owner", "Blue")
+	has(t, k.refused("finished", "All there"), "have not read yet")
+	has(t, k.hook("Stop", "last_assistant_message", "x"), "the owner wants this changed: Blue")
+	k.says("finished", "Blue")
+	w.says(ExitOK, "", "tell", "1", "--owner", "Green") // before that turn ends
+	has(t, k.hook("Stop", "last_assistant_message", "x"), "the owner wants this changed: Green")
+	if kw := k.work(); kw.Finished != "" || kw.Correct == "" {
+		t.Errorf("%q %q", kw.Finished, kw.Correct)
+	}
+	k.rest()
+	k.stand("the lead looks at it", false)
+}
+
+// Feedback on a pull request that an agent leaves without an answer.
+func TestStuckOnFeedback(t *testing.T) {
+	w, k := led(t)
+	hears(t)
+	store := w.env().tasks()
+	two, err := store.Load("two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	two.PR = 7
+	if err := store.Save(two); err != nil {
+		t.Fatal(err)
+	}
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	if k.rest(); k.work().Pushed > 0 || k.work().Stuck {
+		t.Error("it only waits for others")
+	}
+	w.chats.ChangeWork(k.id, func(w *task.Work) error {
+		w.Findings = []task.Point{{Finding: task.Finding{Text: "Typo"}, ID: 1, From: "someone"}}
+		return nil
+	})
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	has(t, k.hook("Stop", "last_assistant_message", "x"), "Overdrive says this once")
+	k.rest()
+	k.stand("the lead looks at it", false)
+	has(t, w.newsOf(w.id), "(Builder 1): it ended its turn")
+}
+
 func TestObjection(t *testing.T) {
 	w, k := led(t)
 	hears(t)
@@ -231,12 +278,13 @@ func TestObjection(t *testing.T) {
 	k.rest()
 	k.stand("waits for the lead", false)
 	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "does not agree", "The report still reads it", "tell 1 ", "the owner decides")
-	if _, err := w.env().workObject(func() task.Chat { ch, _ := w.chats.Load(k.id); return ch }(), "Again"); err == nil {
+	if _, err := w.env().workObject(func() task.Chat { ch, _ := w.chats.Load(k.id); return ch }(), "Again", false, false); err == nil {
 		t.Error("objects twice before the answer")
 	}
 	w.says(ExitOK, "", "tell", "1", "The report goes away too")
 	has(t, k.hook("UserPromptSubmit", "prompt", task.NewsText), "The report goes away too", "answers your objection")
-	has(t, k.reads("object", "Nobody agreed on that"), "the owner sees both reasons")
+	has(t, k.refused("object", "Nobody agreed on that"), "--still", "--new", "The report still reads it")
+	has(t, k.reads("object", "--still", "Nobody agreed on that"), "the owner sees both reasons")
 	k.rest()
 	k.stand("question", true)
 	has(t, k.work().Asks, "The lead said: Drop the old column", "I objected: The report still reads it", "The lead answered: The report goes away too", "I still think: Nobody agreed on that")
@@ -246,12 +294,18 @@ func TestObjection(t *testing.T) {
 		t.Errorf("%+v", o)
 	}
 
-	// what comes after an answer that it took is something new
+	// an answer in two parts is one round, and what is about something else begins a new one
+	k.refused("object", "--still", "One")
 	k.says("object", "One")
 	w.says(ExitOK, "", "tell", "1", "Two")
+	w.says(ExitOK, "", "tell", "1", "And a half")
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	if o := k.work().Objection; o == nil || o.Answer != "Two\nAnd a half" {
+		t.Errorf("%+v", o)
+	}
 	w.says(ExitOK, "", "tell", "1", "Something else")
 	k.hook("UserPromptSubmit", "prompt", task.NewsText)
-	k.says("object", "Three")
+	k.says("object", "--new", "Three")
 	if kw := k.work(); kw.Asks != "" || kw.Objection == nil || kw.Objection.To != "Something else" {
 		t.Errorf("%q %+v", kw.Asks, kw.Objection)
 	}

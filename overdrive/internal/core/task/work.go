@@ -859,6 +859,9 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 			if w.answered() {
 				w.AsksLead = ""
 			}
+			if w.Correcting() {
+				w.Finished = "" // that was about what it did before
+			}
 			w.News, w.Unheard, w.Called, w.Begun = nil, false, false, nil
 		}
 		switch h.Event {

@@ -187,7 +187,7 @@ func (env *Env) workTell(ch task.Chat, text string, asked bool) (who string, err
 	if err := env.chats().ChangeWork(to, func(k *task.Work) error {
 		text := say
 		if k.LeadSaid(what, asked) {
-			text += "\nThis answers your objection. If it convinces you, go on. If not, object once more with your reason, and the owner decides: overdrive agent work object \"Why\""
+			text += "\nThis answers your objection. If it convinces you, go on. If not, say why, and the owner decides: overdrive agent work object --still \"Why\""
 		}
 		if asked {
 			k.Reviews, k.Passed, k.Pushed = 0, 0, 0
@@ -225,8 +225,9 @@ const (
 	objects       // the same, against what it said
 )
 
-// workObject notes that an agent disagrees with its lead. The lead answers once. Then the owner decides, with both reasons.
-func (env *Env) workObject(ch task.Chat, why string) (say string, err error) {
+// workObject notes that an agent disagrees with its lead. The lead answers once. Who still disagrees then has the owner
+// decide, with both reasons; other says that it is about something else than what was answered.
+func (env *Env) workObject(ch task.Chat, why string, still, other bool) (say string, err error) {
 	w, err := env.chats().Work(ch.ID)
 	if err != nil {
 		return "", err
@@ -236,7 +237,11 @@ func (env *Env) workObject(ch task.Chat, why string) (say string, err error) {
 	}
 	if o := w.Objection; o != nil && o.Answer == "" {
 		return "", errors.New("the lead has not answered your objection yet. " + endTurn)
-	} else if o != nil {
+	} else if o != nil && still == other {
+		return "", fmt.Errorf("the lead answered what you objected to before (%s). If you still disagree with that, use --still, and the owner decides. If this is about something else, use --new", o.Why)
+	} else if o == nil && still {
+		return "", errors.New("the lead has not answered any objection of yours. Object first, without --still")
+	} else if still {
 		asks := o.ForOwner(why)
 		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 			w.Asks, w.AsksLead, w.Finished, w.Stuck, w.Keep, w.Objection = asks, "", "", false, 0, nil

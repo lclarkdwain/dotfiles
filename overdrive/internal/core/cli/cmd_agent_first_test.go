@@ -69,14 +69,25 @@ func (k *kid) says(args ...string) {
 	k.reads(args...)
 }
 
-func (k *kid) reads(args ...string) string {
+func (k *kid) reads(args ...string) string { return k.runs(ExitOK, args...) }
+
+func (k *kid) refused(args ...string) string {
+	k.t.Helper()
+	code := ExitRefused
+	if args[0] == "finished" {
+		code = ExitFailed
+	}
+	return k.runs(code, args...)
+}
+
+func (k *kid) runs(want int, args ...string) string {
 	k.t.Helper()
 	k.t.Setenv("CLAUDECODE", "1")
 	k.t.Setenv("CLAUDE_CODE_SESSION_ID", "def45678-1")
 	defer k.t.Setenv("CLAUDECODE", "")
 	defer k.t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 	var out strings.Builder
-	if code := Main(append([]string{"--root", k.sb, "agent", "work"}, args...), strings.NewReader("It works."), &out, &out); code != ExitOK {
+	if code := Main(append([]string{"--root", k.sb, "agent", "work"}, args...), strings.NewReader("It works."), &out, &out); code != want {
 		k.t.Errorf("%v: %d %s", args, code, out.String())
 	}
 	return out.String()

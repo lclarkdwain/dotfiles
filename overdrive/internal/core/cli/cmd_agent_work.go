@@ -68,7 +68,7 @@ var workAbout = map[string]string{
 	"role":     "Prints your instructions.",
 	"lead":     "Suggests that you lead this work: you hold the plan, and separate agents build. Say why. The owner decides.",
 	"tell":     "Writes to another agent: a lead to one of its agents, by the number of its line, or one of them to the lead. The owner sees it. --owner passes on what the owner wants changed; an agent whose task is merged then makes a new one for it.",
-	"object":   "Says that something the lead told you is wrong, with the reason. It answers once; object again if you still disagree, and the owner decides.",
+	"object":   "Says that something the lead told you is wrong, with the reason. It answers once. If you still disagree, use --still, and the owner decides. --new is for something else, once it answered.",
 	"plan":     "Prints the plan that you share with the agents that work on parts of the same thing, as it is now: the goal, where every task stands and what was decided. --all also prints what each line says and the oldest decisions.",
 	"show":     "Prints what is agreed and noted, your task's folder and what is still to do.",
 }
@@ -77,11 +77,12 @@ func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
 	line, points, drop, edit := new(string), new(string), new(int), new(int)
 	every, toLead, settled, asked := new(bool), new(bool), new(bool), new(bool)
+	still, other := new(bool), new(bool)
 	forget, unwait, needs, beside, parts, person := new(bool), new(string), new(string), new(string), new(string), new(string)
 	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] <<'EOF' (what should be different, and why)",
-		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT [--owner]", "object": "WHY", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
+		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT [--owner]", "object": "WHY [--still | --new]", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "plan": "[--all]", "title": "NAME",
 		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] | --drop NUMBER | --forget",
@@ -123,6 +124,9 @@ func workReport(env *Env, sub string, args []string) int {
 		settled = fl.Bool("drop", false, "the question to the owner is settled")
 	case "tell":
 		asked = fl.Bool("owner", false, "the owner wants this changed")
+	case "object":
+		still = fl.Bool("still", false, "you disagree with the lead's answer, so the owner decides")
+		other = fl.Bool("new", false, "this is about something else than what the lead answered")
 	case "plan":
 		every = fl.Bool("all", false, "with every decision, and what each line says")
 	case "answer":
@@ -269,7 +273,7 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		say = "told " + who + ". The owner sees it too"
 	case "object":
-		say, err := env.workObject(ch, text)
+		say, err := env.workObject(ch, text, *still, *other)
 		if err != nil {
 			return env.taskFail(ExitRefused, err)
 		}
@@ -323,6 +327,9 @@ func workReport(env *Env, sub string, args []string) int {
 			// once it is merged, what is left is for the task after it
 			if left := w.Left(head, env.planned(*w)); len(left) > 0 && !merged {
 				return errors.New("not finished yet:\n- " + strings.Join(left, "\n- ") + "\nIf a point of the goal is for a later task, note that: overdrive agent work later \"A short name\" --goal NUMBER. If it cannot be done, ask the owner or suggest a change of the goal")
+			}
+			if w.Correcting() {
+				return errors.New("the owner wants something changed that you have not read yet. End your turn now, and it comes. Say finished once that is done as well")
 			}
 			w.Finished, w.Asks, w.AsksLead, w.Stuck, w.Correct, w.Objection = text, "", "", false, "", nil
 			w.Now = "" // else it shows again once news takes this back

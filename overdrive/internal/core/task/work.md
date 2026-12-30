@@ -70,7 +70,7 @@ When the task of one of you is merged, the others are told to take in the newest
 When a work grows to several parts that are better built side by side, you can suggest that you lead it: you then hold the plan and talk with the owner, build nothing yourself, and separate agents build the lines. Only the owner decides that, in Overdrive. Do not suggest it for small work:
   overdrive agent work lead "Why it is worth it"
 When the plan names a lead, ask it first about the plan and the other parts, and end your turn: overdrive agent work ask --lead "The question". It cannot decide what is the owner's.
-Do not follow the lead blindly. Check what it tells you, and your line, against the code and what was agreed. When it is wrong or makes no sense, do not build that part, and say why and how you know. It corrects it or explains it. If you still disagree then, object once more, and the owner decides with both reasons in front of them:
+Do not follow the lead blindly. Check what it tells you, and your line, against the code and what was agreed. When it is wrong or makes no sense, do not build that part, and say why and how you know. It corrects it or explains it. If you still disagree then, say so with --still, and the owner decides with both reasons in front of them. After an answer that you took, --new begins something else:
   overdrive agent work object "What is wrong, and how you know"
 Tell it as well when you made a mistake that others build on, or when your line does not fit what you find: overdrive agent work tell lead "…"
 It also passes on what the owner wants changed, marked as that. When your task is merged by then, make a new one for it: this is the owner's request, so you need no other start.

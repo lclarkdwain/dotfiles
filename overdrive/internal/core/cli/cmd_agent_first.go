@@ -266,5 +266,6 @@ func (env *Env) wordless(ch task.Chat, w task.Work, t *task.Task) bool {
 		all, err := env.chats().Started(ch.ID)
 		return err == nil && len(all) == 0
 	}
-	return !t.Merged() && t.PR == 0 && !reviewed
+	// with a pull request others are at it, unless it has something to answer
+	return !t.Merged() && !reviewed && (t.PR == 0 || t.PRState != "closed" && w.Open() > 0)
 }

@@ -70,11 +70,16 @@ func (o Objection) ForOwner(why string) string {
 // reports whether that answers an objection.
 func (w *Work) LeadSaid(what string, asked bool) (answers bool) {
 	w.Stuck = false
-	if asked || w.Objection != nil && w.Objection.Answer != "" {
+	o := w.Objection
+	switch {
+	case o == nil:
+	case asked:
 		w.Objection = nil
-	}
-	if w.Objection != nil {
-		w.Objection.Answer = what
+	case o.Answer == "":
+		o.Answer = what
+		return true
+	case w.answered(): // it has not read the first part yet
+		o.Answer += "\n" + what
 		return true
 	}
 	return false
@@ -103,8 +108,8 @@ func (w *Work) OwnerSaid() string {
 	return string(said)
 }
 
-// correcting reports whether the agent was not told yet what the owner wants changed.
-func (w *Work) correcting() bool {
+// Correcting reports whether the agent was not told yet what the owner wants changed.
+func (w *Work) Correcting() bool {
 	return slices.ContainsFunc(w.News, func(s string) bool { return strings.HasPrefix(s, OwnerWants) })
 }
 
