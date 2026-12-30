@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"overdrive/internal/core/task"
 )
@@ -80,8 +81,14 @@ func (env *Env) standing(m member) string {
 		}
 		return "put away before it was done"
 	}
-	s := "without a task now"
-	if t := env.workTaskOf(m.ID); t != nil && !t.Merged() {
+	s, over := "without a task now", time.Time{}
+	if t := env.lastTask(m.ID); t != nil && (t.Merged() || t.Closed != "") {
+		over = t.Created
+		if t.Ended != nil {
+			over = *t.Ended
+		}
+		s += fmt.Sprintf("; its last one, %q, %s", t.Title, howOver(*t))
+	} else if t != nil {
 		s = fmt.Sprintf("at %q on the branch %s", t.Title, t.Branch)
 		if t.URL != "" {
 			s += ", pull request " + t.URL
@@ -90,12 +97,49 @@ func (env *Env) standing(m member) string {
 	switch {
 	case m.work.Asks != "":
 		s += "; waits for the owner's answer: " + m.work.Asks
-	case m.work.Finished != "":
+	case m.work.Finished != "" && over.IsZero():
 		s += "; says it is finished: " + m.work.Finished
-	case m.work.Now != "":
+	case m.work.Now != "" && m.work.NowAt.After(over):
 		s += "; said last what it does: " + m.work.Now
 	}
 	return s
+}
+
+// lastTask is the newest task of a work, also one that is over; nil without one.
+func (env *Env) lastTask(chat string) *task.Task {
+	all, _ := env.chats().Started(chat)
+	for _, st := range slices.Backward(all) {
+		if t, err := env.tasks().Load(st.Task); err == nil && t.Work {
+			return &t
+		}
+	}
+	return nil
+}
+
+func howOver(t task.Task) string {
+	switch {
+	case t.Merged():
+		return "was merged"
+	case t.Closed == string(task.Unchanged):
+		return "ended without changes"
+	}
+	return "was given up"
+}
+
+// lineOver says how a line ended.
+func (env *Env) lineOver(p task.Planned) string {
+	if p.Work != "" {
+		if ch, err := env.chats().Load(p.Work); err == nil {
+			if w, err := env.chats().Work(p.Work); err == nil && env.leftOf(ch, w).Merged == 0 {
+				return "ended without changes"
+			}
+		}
+		return "merged"
+	}
+	if t, err := env.tasks().Load(p.Task); err == nil && !t.Merged() {
+		return howOver(t)
+	}
+	return "merged"
 }
 
 // planText is the plan for one of its agents. all is with every decision, else the newest.
@@ -129,35 +173,37 @@ func (env *Env) planText(ch task.Chat, all bool) string {
 		b.WriteString("\n- " + m.name + ": " + env.standing(m))
 	}
 	for i, m := range them {
-		if m.Away {
-			continue
-		}
 		lines := env.checked(m.Chat, m.work)
+		if m.Away { // somebody may still build one
+			lines = slices.DeleteFunc(lines, func(p task.Planned) bool { return p.State != task.PlanStarted })
+			if len(lines) == 0 {
+				continue
+			}
+		}
 		if len(lines) == 0 && i > 0 {
 			continue
 		}
 		b.WriteString("\n\nThe list of " + m.name + ":")
-		merged := 0
+		left := false
 		for _, p := range lines {
+			by := m.name
+			if p.Work != "" {
+				by = nameOf(p.Work)
+			}
 			if p.State == task.PlanDone {
-				merged++
+				fmt.Fprintf(&b, "\n%d. %s  (%s, by %s)", p.ID, p.Text, env.lineOver(p), by)
 				continue
 			}
+			left = true
 			b.WriteString("\n" + lineText(p))
-			switch {
-			case p.State == task.PlanStarted && p.Work != "":
-				b.WriteString("  (" + nameOf(p.Work) + " builds it)")
-			case p.State == task.PlanStarted:
-				b.WriteString("  (" + m.name + " builds it)")
-			default:
+			if p.State == task.PlanStarted {
+				b.WriteString("  (" + by + " builds it)")
+			} else {
 				b.WriteString("  (not started" + markText(p, ", ") + ")")
 			}
 		}
-		if merged == len(lines) {
-			b.WriteString("\nNothing is left on it.")
-		}
-		if merged > 0 {
-			fmt.Fprintf(&b, "\nMerged already: %d", merged)
+		if !left {
+			b.WriteString("\nNothing is left to do on it.")
 		}
 	}
 	b.WriteString(env.decidedText(them, all))

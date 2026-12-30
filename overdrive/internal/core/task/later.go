@@ -194,7 +194,8 @@ func (w *Work) Replan(id int, open []Planned, change func(p *Planned)) error {
 		if p.Parts = was.Parts; !reflect.DeepEqual(p, was) {
 			return errors.New("the owner has started that line already, so only its --parts can change")
 		}
-		p.Parts = parts
+		w.Later[i].Parts = parts // the rest may not fit any more, as other lines and the goal change
+		return nil
 	}
 	if p.Text != was.Text || p.Why != was.Why || !slices.Equal(p.Goal, was.Goal) {
 		if was.Yours {
