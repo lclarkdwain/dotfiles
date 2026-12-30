@@ -67,7 +67,7 @@ Singleton {
             "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
             "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": allDone(c) ? "ALL DONE" : "MERGED", "next is open": merged(c.left) ? "MERGED, NOT ALL DONE" : "NEXT TASK IS READY", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
             "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "others wrote": "OTHERS WROTE", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT", "in merge queue": "IN THE MERGE QUEUE",
-            "agent suggested": c.report?.lead_why ? "SUGGESTS TO LEAD" : "SUGGESTS ANOTHER AGENT", "waits for its agents": "OTHERS BUILD", "waits for the lead": "ASKED THE LEAD", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK", "waits for somebody else": "WAITS FOR SOMEBODY ELSE"
+            "agent suggested": c.report?.lead_why ? "SUGGESTS TO LEAD" : "SUGGESTS ANOTHER AGENT", "waits for its agents": "OTHERS BUILD", "waits for the lead": c.report?.objection ? "DISAGREES WITH THE LEAD" : "ASKED THE LEAD", "the lead looks at it": "STOPPED, THE LEAD LOOKS", "goes on soon": "GOES ON SOON", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK", "waits for somebody else": "WAITS FOR SOMEBODY ELSE"
         })[c.state] ?? (c.state ?? "").toUpperCase();
     }
     // its own tasks that are merged, and the lines that separate agents merged
@@ -120,9 +120,11 @@ Singleton {
         case "waits its turn": return "Starts by itself when fewer others work";
         case "waits for its helpers": return "Goes on when its helpers are done";
         case "waits for somebody else": return "Goes on when " + r.awaits.map(a => "#" + a.url.split("/").pop()).join(" and ") + (r.awaits.length === 1 ? " is" : " are") + " merged or closed";
-        case "stopped": return first(r.asks_lead ? "It asked the lead and got no answer: " + r.asks_lead : c.message);
+        case "stopped": return first(r.asks_lead ? "It asked the lead and got no answer: " + r.asks_lead : c.failed ? failure(c) : c.message);
         case "waits for its agents": return c.left.lines.filter(l => l.state === "started").map(l => l.text).join(", ") + (c.left.lines.filter(l => l.state === "started").length === 1 ? " is" : " are") + " being built";
-        case "waits for the lead": return "It asked: " + (r.asks_lead ?? "");
+        case "waits for the lead": return (r.objection ? "It objects: " : "It asked: ") + (r.asks_lead ?? "");
+        case "the lead looks at it": return "It stopped. The lead helps it, or asks you";
+        case "goes on soon": return failure(c) + ". It goes on by itself in a moment";
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
         case "next is open": return next(c) ? "Next: " + next(c).text : c.left.goal.every(g => g.you || g.apart || g.waits) ? "The goal waits for your look" : count(c);
         case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : c.left?.lines?.length ? (c.left.lines.every(l => l.state === "open" && l.person) ? "Merged. The rest waits for " + c.left.lines[0].person : c.left.lines.some(l => l.waits?.length) ? "Merged. The rest waits for another agent" : "Merged. Another agent builds the rest") : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
@@ -157,7 +159,7 @@ Singleton {
         interval: 60000
         repeat: true
         running: root.inLine.length > 0
-        onTriggered: if (root.inLine.some(c => c.report.waits !== "waits for the plan" || Date.parse(c.report.waits_until) < Date.now())) Tasks.run("chat:next", "Starting", ["next"], "work")
+        onTriggered: if (root.inLine.some(c => !c.report.waits_until || Date.parse(c.report.waits_until) < Date.now())) Tasks.run("chat:next", "Starting", ["next"], "work")
     }
     // a chat that was looked at is only there
     function doing(c: var): string {
@@ -205,7 +207,7 @@ Singleton {
             const looks = c.open && Agents.showing;
             if (c.report) {
                 if (before && (before.state !== c.state || c.quiet && !before.quiet) && (c.needs_you || c.state === "your turn") && !(c.state === "next is open" && ["merged", "your turn"].includes(before.state)) && !looks && !c.away)
-                    show(c, say(c).charAt(0) + say(c).slice(1).toLowerCase());
+                    show(c, (c.report.lead && c.state === "stopped" ? "The lead stopped, so nobody helps the others" : say(c).charAt(0) + say(c).slice(1).toLowerCase()) + (c.state === "stopped" && c.failed ? ". " + failure(c) : ""));
                 continue;
             }
             // a short turn may begin and end between two looks

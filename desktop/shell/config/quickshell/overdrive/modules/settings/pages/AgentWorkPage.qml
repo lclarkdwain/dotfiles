@@ -188,7 +188,11 @@ Page {
         case "waits for its agents":
             return { head: "OTHERS BUILD, IT LEADS", text: Chats.line(chat) + ". It hears of them by itself. Write in its chat when you want to know or change something.", calm: true };
         case "waits for the lead":
-            return { head: "ASKED THE LEAD", text: (report.asks_lead ?? "") + "\nIt goes on by itself with the answer. The lead comes to you when that is yours to decide.", calm: true };
+            return { head: report.objection ? "DISAGREES WITH THE LEAD" : "ASKED THE LEAD", text: (report.asks_lead ?? "") + "\nIt goes on by itself with the answer. " + (report.objection ? "If they still disagree then, you decide." : "The lead comes to you when that is yours to decide."), calm: true };
+        case "the lead looks at it":
+            return { head: "STOPPED, THE LEAD LOOKS", text: "It did not go on when Overdrive told it to. The lead helps it, or comes to you." + (said ? "\nWhat it said last: " + said : ""), calm: true };
+        case "goes on soon":
+            return { head: "GOES ON SOON", text: Chats.failure(chat) + ". It goes on by itself in a moment.", calm: true };
         case "waits for somebody else":
             return { head: "WAITS FOR SOMEBODY ELSE", text: "For a pull request that is not its own. It goes on by itself when that is merged or closed. See NOW.", calm: true };
         case "waits for the plan":
@@ -242,7 +246,9 @@ Page {
         case "stopped":
             if (report.asks_lead)
                 return { head: "GOT NO ANSWER FROM THE LEAD", text: "It asked: " + report.asks_lead + "\nAnswer it in its chat, or tell the lead to." };
-            return { head: "STOPPED, TAKE A LOOK", text: said || "It stopped without saying why." };
+            if (leads)
+                return { head: "THE LEAD STOPPED", text: (chat?.failed ? Chats.failure(chat) + ". " : "") + "The others finish what they are at, but nobody answers them. Open its chat and tell it to go on." + (said ? "\nWhat it said last: " + said : "") };
+            return { head: "STOPPED, TAKE A LOOK", text: (chat?.failed ? Chats.failure(chat) + ". Open its chat and tell it to go on.\n" : "") + (said || (chat?.failed ? "" : "It stopped without saying why.")) };
         case "tell it to go on":
             return { head: "TELL IT TO GO ON", text: chat?.open ? "Its chat is open in a terminal, so it has not heard the latest yet. Write \"go on\" there." : "It has not heard the latest yet. Open its chat and write \"go on\"." };
         case "your turn":
@@ -311,7 +317,7 @@ Page {
                     }
                     Button { visible: root.state_ === "ready to send"; text: "LOOK AND SEND"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "send"; } }
                     Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }
-                    Button { visible: ["waits its turn", "waits for the plan"].includes(root.state_); text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
+                    Button { visible: ["waits its turn", "waits for the plan", "goes on soon"].includes(root.state_); text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
                     Button { visible: ["pull request", "approved", "in merge queue", "others wrote"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Agents.web(root.task.account, root.task.url) }
                     Button { visible: root.state_ === "next is open" && root.told && !root.chat?.open; text: "OPEN CHAT"; primary: true; onClicked: Chats.resume(root.ident) }
                     Go { visible: root.state_ === "next is open" && root.cleanUp !== ""; anchors.verticalCenter: parent.verticalCenter; text: root.cleanUp; onClicked: root.askClean() }
@@ -689,7 +695,7 @@ Page {
                 title: "NOW"
                 spacing: Tokens.s2
                 headerRight: Txt { role: "caption"; text: root.working && root.report.now_at ? Agents.ago(root.report.now_at) : root.working ? "" : "RESTING" }
-                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_ === "waits for its helpers" ? "Waits for its helpers" : root.state_ === "waits for somebody else" ? "Waits for somebody else" : root.state_ === "waits for its agents" ? "Waits for its agents" : root.state_ === "waits for the lead" ? "Waits for the lead" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
+                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_ === "waits for its helpers" ? "Waits for its helpers" : root.state_ === "waits for somebody else" ? "Waits for somebody else" : root.state_ === "waits for its agents" ? "Waits for its agents" : ["waits for the lead", "the lead looks at it"].includes(root.state_) ? "Waits for the lead" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
                 Repeater {
                     model: root.working || root.state_ === "waits for its helpers" ? root.report.helpers ?? [] : []
                     Item {
@@ -765,7 +771,7 @@ Page {
                         Item {
                             width: parent.width
                             height: from.height
-                            Txt { id: from; width: parent.width - sentAt.width - Tokens.s4; elide: Text.ElideRight; role: "caption"; color: Theme.accent; text: (wrote.modelData.mine ? "TO " : "FROM ") + talk.name(wrote.modelData.with) }
+                            Txt { id: from; width: parent.width - sentAt.width - Tokens.s4; elide: Text.ElideRight; role: "caption"; color: Theme.accent; text: (wrote.modelData.mine ? "TO " : "FROM ") + talk.name(wrote.modelData.with) + (wrote.modelData.owner ? "   YOUR REQUEST" : "") }
                             Txt { id: sentAt; anchors.right: parent.right; role: "caption"; text: Agents.ago(wrote.modelData.time) }
                         }
                         Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(Tasks.plain(wrote.modelData.text)) }
