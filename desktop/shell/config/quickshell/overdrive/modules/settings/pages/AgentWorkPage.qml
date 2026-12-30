@@ -159,13 +159,15 @@ Page {
 
     // it holds the plan. Until its own task is merged it still builds
     readonly property bool leads: report.lead === true
+    // something small that the owner asked it to build itself
+    readonly property bool small: leads && unmerged.length > 0 && lines.some(l => l.small && !l.work && l.task === unmerged[0].id)
     readonly property bool boarded: leads && !!chat?.board
     // its unfinished task can go to another agent
     readonly property bool hands: unmerged.length > 0 && !chat?.away && (leads || !!report.got_from)
     readonly property var unstarted: lines.filter(l => l.state === "open")
     // the list as it was when the form opened
     property int runRev: 0
-    Txt { visible: root.leads; role: "caption"; text: root.unmerged.length ? "WILL LEAD THIS WORK WHEN ITS TASK IS MERGED" : "LEADS THIS WORK. SEPARATE AGENTS BUILD IT" + (root.report.paused ? ". YOU PAUSED NEW STARTS" : root.report.approved ? ", AND IT STARTS THEM" : "") }
+    Txt { visible: root.leads; role: "caption"; text: root.small ? "LEADS THIS WORK, AND BUILDS SOMETHING SMALL THAT YOU ASKED FOR" : root.unmerged.length ? "WILL LEAD THIS WORK WHEN ITS TASK IS MERGED" : "LEADS THIS WORK. SEPARATE AGENTS BUILD IT" + (root.report.paused ? ". YOU PAUSED NEW STARTS" : root.report.approved ? ", AND IT STARTS THEM" : "") }
 
     // ---- what is next
     readonly property var next: {
@@ -436,7 +438,7 @@ Page {
                 "It takes the lines of the list itself again, one after another. Chat, goal, list and decisions stay",
                 "Separate agents that build something now go on with it. What they asked the lead comes to you"
             ] : [
-                "You talk with it, and it keeps the plan. It does not change files of the project any more",
+                "You talk with it, and it keeps the plan. It changes no files of the project any more, unless you ask it in the chat to build something small",
                 "Each line you start gets a new agent. They write to each other when they have to, and you see it here",
                 "You accept goals and merge as before. You start each line, or let it do that once you agree with its plan. Chat, goal, list and decisions stay",
                 ...(root.unmerged.length ? ["Its task, " + Redact.mask(root.unmerged[0].title) + ", is not merged. A fresh agent can take that over, or the lead finishes it first"] : []),
@@ -624,7 +626,7 @@ Page {
                 spacing: Tokens.s4
                 headerRight: Go { visible: root.busy === ""; text: root.report.hand_over ? "KEEP IT THERE" : root.report.got_from ? "GIVE IT BACK…" : "HAND IT OVER…"; onClicked: { if (root.report.hand_over) { root.tellIt("Telling the agent", ["hand", root.ident, "--off"]); } else { root.contentY = -root.topMargin; root.form = "hand"; } } }
                 Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(root.unmerged[0]?.title ?? "") }
-                Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.report.hand_over ? (root.report.got_from ? "You asked it to give this back. It does that at the next quiet point." : "You asked it to hand this over. It does that at the next quiet point.") : root.report.got_from ? "It goes on where the lead stopped." : "Until this is merged, it builds and leads. A fresh agent can go on with it." }
+                Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.report.hand_over ? (root.report.got_from ? "You asked it to give this back. It does that at the next quiet point." : "You asked it to hand this over. It does that at the next quiet point.") : root.report.got_from ? "It goes on where the lead stopped." : root.small ? "You asked it to build this itself. Once it is merged, it only leads again. A fresh agent can go on with it." : "Until this is merged, it builds and leads. A fresh agent can go on with it." }
             }
             SettingsSection {
                 id: starts
