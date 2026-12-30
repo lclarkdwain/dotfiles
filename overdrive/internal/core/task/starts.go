@@ -22,7 +22,7 @@ const AboutStarts = "About the list and the agents you start: "
 type Change struct {
 	Time   time.Time `json:"time"`
 	Line   int       `json:"line"`
-	What   string    `json:"what"` // started, added, changed, reordered or removed
+	What   string    `json:"what"` // started, added, changed, reordered, parked, dropped, taken up or removed
 	Text   string    `json:"text"`
 	Was    string    `json:"was,omitempty"`    // the words before
 	Waited string    `json:"waited,omitempty"` // what it waited for, when that changed

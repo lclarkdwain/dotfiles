@@ -20,9 +20,12 @@ const (
 	boardReady = "can start now"
 	boardWaits = "waits"
 	boardDone  = "done"
+	// nobody builds these
+	boardParked  = task.PlanParked
+	boardDropped = task.PlanDropped
 )
 
-var boardGroups = []string{boardNeeds, boardBuilt, boardReady, boardWaits, boardDone}
+var boardGroups = []string{boardNeeds, boardBuilt, boardReady, boardWaits, boardParked, boardDone, boardDropped}
 
 // boardRow is one task. Overdrive fills all of it in.
 type boardRow struct {
@@ -41,6 +44,7 @@ type boardRow struct {
 	Yes    bool      `json:"yes,omitempty"` // the owner has to say yes to it
 	Person string    `json:"person,omitempty"`
 	Check  string    `json:"check,omitempty"`
+	Why    string    `json:"why,omitempty"`  // it was parked or dropped
 	Since  time.Time `json:"since,omitzero"` // when it last changed
 	// on the list of the work whose board this is
 	Own  int          `json:"own,omitempty"`
@@ -258,6 +262,12 @@ func (env *Env) board(l *looking, ch task.Chat, known []chatView) []boardRow {
 				}
 			}
 			switch {
+			case p.Aside != nil:
+				if m.Away {
+					continue
+				}
+				row.Group, row.Since, row.Why = p.State, p.Aside.Time, asideText(*p.Aside)
+				rows = append(rows, row)
 			case p.State == task.PlanDone:
 				id := p.Task
 				if apart {
@@ -337,7 +347,7 @@ func (env *Env) board(l *looking, ch task.Chat, known []chatView) []boardRow {
 
 // boardSays is how a state reads for an agent; the owner's page has words of its own.
 var boardSays = map[task.State]string{
-	task.Working: "at work", task.Permission: "waits for the owner's permission", task.Question: "waits for the owner's answer",
+	task.Unfinished: "its task could not be set up", task.Starting: "is being set up", task.Working: "at work", task.Permission: "waits for the owner's permission", task.Question: "waits for the owner's answer",
 	goalSuggested: "suggests a goal to the owner", agentWanted: "suggests something to the owner", task.Done: "finished, and the owner has not merged or sent it yet",
 	task.Reviewing: "in review", task.Reviewed: "reviewed, and has to go on with what was found", task.Stopped: "stopped without saying that it is finished",
 	task.Interrupted: "cut off", task.Unknown: "nobody can tell now", unheard: "has news that it could not be told",

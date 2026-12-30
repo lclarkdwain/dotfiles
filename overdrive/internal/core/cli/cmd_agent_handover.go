@@ -227,7 +227,7 @@ func (env *Env) giveBack(ch task.Chat, text string) (string, error) {
 				}
 			}
 			w.News = append(w.News, task.GivenBack+fmt.Sprintf("you go on with the task %q yourself, as the owner wants. Finish it as you did before; until then you do not only lead. %s", t.Title, said))
-			open := slices.DeleteFunc(env.later(*k), func(p task.Planned) bool { return p.State == task.PlanDone })
+			open := slices.DeleteFunc(env.later(*k), func(p task.Planned) bool { return p.State == task.PlanDone || p.State == task.PlanDropped })
 			lines := w.TakeBack(k, open, time.Now())
 			var noted []string
 			for _, p := range open {

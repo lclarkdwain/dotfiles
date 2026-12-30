@@ -28,12 +28,23 @@ Page {
     // what is left once no task is unfinished, as cmd_agent_later.go counts it
     readonly property var rest: chat?.left ?? ({ merged: 0, lines: [], goal: [], noted: false })
     readonly property var lines: rest.lines ?? []
+    // what was agreed to leave for now, and what is not needed any more
+    readonly property var parked: Chats.parked(chat)
+    readonly property var dropped: (rest.aside ?? []).filter(l => l.state === "dropped")
+    // the line that is about to be parked or dropped: the form is "aside:NUMBER:HOW"
+    readonly property var putting: form.startsWith("aside:") ? [...lines.filter(l => l.state === "open"), ...parked].find(l => String(l.id) === form.split(":")[1]) ?? null : null
+    readonly property bool parks: form.endsWith(":parked")
+    onPuttingChanged: if (putting === null && form.startsWith("aside:")) form = ""
+    function askAside(n, how) {
+        contentY = -topMargin;
+        form = "aside:" + n + ":" + how;
+    }
     // the line that is asked about
     readonly property var apart: form.startsWith("apart:") ? lines.find(l => l.state === "open" && l.check !== "waits" && String(l.id) === form.slice(6)) ?? null : null
     // nobody looks whether a line fits beside others while there are none
     readonly property bool apartFree: apart?.check === "free" || rest.alone === true
     readonly property var nextLine: Chats.next(chat)
-    readonly property bool canStart: nextLine !== null || !(leads && lines.some(l => l.state === "started")) && rest.goal.some(g => !g.you && !g.apart && !g.waits)
+    readonly property bool canStart: nextLine !== null || !(leads && lines.some(l => l.state === "started")) && rest.goal.some(g => !g.you && !g.apart && !g.waits && !g.dropped)
     readonly property bool told: !!report.begun
     // what the owner still has to do for tasks that are merged; cleaning up says that it is done
     readonly property var steps: over.filter(t => !Tasks.nothing(t.after_merging ?? ""))
@@ -41,7 +52,7 @@ Page {
         return steps.map(t => (Tasks.doubt(t) ? "Ask the agent before you do this. " + Tasks.doubt(t) + ", so it may be out of date:\n" : "") + (steps.length > 1 ? t.title + ": " : "") + Tasks.plain(t.after_merging)).join("\n");
     }
     // the open points of the goal and lines of the list, by name
-    readonly property var openNames: [...lines.map(l => l.text), ...rest.goal.map(g => goal.find(i => i.id === g.id)?.text ?? "")].filter(s => s)
+    readonly property var openNames: [...lines.map(l => l.text), ...parked.map(l => l.text + " (parked)"), ...rest.goal.filter(g => !g.dropped).map(g => goal.find(i => i.id === g.id)?.text ?? "")].filter(s => s)
     readonly property var detail: task ? Tasks.details[task.id] ?? null : null
     readonly property var files: detail?.files ?? []
     readonly property var loose: detail?.uncommitted ?? []
@@ -64,6 +75,8 @@ Page {
             "failed": { tag: "FAILED", tone: Theme.alert, text: "Overdrive ran: " + i.run + (i.passed?.text ? "\n" + i.passed.text : "") },
             "not met": { tag: "NOT MET", tone: Theme.alert, text: "The reviewer: " + (i.judged?.text ?? "") }
         }[now] ?? { tag: "OPEN", tone: Theme.dim, text: i.you ? "You will check: " + i.proof : "Proof: " + i.proof };
+        if (i.aside && ["open", "failed", "not met", "you"].includes(now))
+            return { tag: i.aside.toUpperCase(), tone: Theme.muted, text: how.text, counts: false };
         if (i.later && ["open", "failed", "not met"].includes(now))
             return { tag: "PLANNED FOR LATER", tone: Theme.muted, text: how.text, counts: false };
         const counts = how.tag !== "OPEN" && !i.stale && !["you", "failed", "not met"].includes(now);
@@ -90,6 +103,7 @@ Page {
     // "goal": reading what it suggests; "send": what goes to GitHub; "away": what goes with the work; "lead": whether it leads; "main": letting it into the main folder; "clean": its merged tasks
     property string form: ""
     property bool menu: false
+    property bool showDropped: false
 
     loading: busy !== "" || task !== null && detail === null
     toast: Tasks.ended[Agents.page]?.text ?? Chats.error
@@ -226,7 +240,8 @@ Page {
         case "merged":
             return steps.length ? { head: "MERGED. SOMETHING IS LEFT FOR YOU", text: stepsText() + "\nClean up when you have done that." }
                 : Chats.allDone(chat) ? { head: "ALL DONE", text: Chats.count(chat) + ".", calm: true }
-                : lines.length && lines.every(l => l.state === "open" && l.person) ? { head: "MERGED. THE REST WAITS FOR SOMEBODY", text: Chats.count(chat) + ". See for whom under STILL TO DO." }
+                : Chats.restParked(chat) ? { head: "MERGED. THE REST IS PARKED", text: Chats.parkedLine(chat) + "\n" + Chats.count(chat) + ". Nothing needs you.", calm: true }
+                : lines.length && lines.every(l => l.state === "open" && l.person) ? { head: "MERGED. THE REST WAITS FOR SOMEBODY", text: Chats.count(chat) + ". See for whom under STILL TO DO.", calm: true }
                 : lines.length ? { head: lines.some(l => l.waits?.length) ? "MERGED. THE REST WAITS FOR ANOTHER AGENT" : "MERGED. ANOTHER AGENT BUILDS THE REST", text: Chats.count(chat) + ". Its page is under STILL TO DO.", calm: true }
                 : { head: "MERGED. NOTHING ELSE IS NOTED", text: "Say in its chat what is next, or leave it.", calm: true };
         case "pull request":
@@ -263,7 +278,7 @@ Page {
         case "tell it to go on":
             return { head: "TELL IT TO GO ON", text: chat?.open ? "Its chat is open in a terminal, so it has not heard the latest yet. Write \"go on\" there." : "It has not heard the latest yet. Open its chat and write \"go on\"." };
         case "your turn":
-            return { head: Chats.allDone(chat) && unmerged.length === 0 ? "ALL DONE" : "YOUR TURN", text: said, calm: true };
+            return { head: Chats.allDone(chat) && unmerged.length === 0 ? "ALL DONE" : Chats.restParked(chat) && unmerged.length === 0 ? "THE REST IS PARKED" : "YOUR TURN", text: Chats.restParked(chat) && unmerged.length === 0 ? Chats.parkedLine(chat) + (said ? "\n" + said : "") : said, calm: true };
         case "can't tell":
             return { head: "CAN'T TELL", text: "Claude Code did not say how it is doing.", calm: true };
         }
@@ -285,11 +300,11 @@ Page {
             Rectangle { x: Tokens.px(60); y: 3; width: parent.width * 0.4; height: 1; color: Qt.alpha(band.tone, 0.2) }
             Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: Qt.alpha(band.tone, 0.25) }
             Rectangle { y: -Tokens.s4; width: 1; height: parent.height + Tokens.s5; color: Qt.alpha(band.tone, 0.8) }
-            Txt { x: Tokens.s6; y: Tokens.s5; role: "label"; font.pixelSize: Tokens.row; color: band.tone; text: root.next.head }
+            Txt { id: headline; x: Tokens.s6; y: Tokens.s5; width: says.width; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; role: "label"; font.pixelSize: Tokens.row; color: band.tone; text: root.next.head }
             Txt {
                 id: says
                 x: Tokens.s6
-                y: Tokens.px(34)
+                y: Math.max(Tokens.px(34), headline.y + headline.height + Tokens.s2)
                 width: parent.width - buttons.width - Tokens.px(48)
                 wrapMode: Text.Wrap
                 maximumLineCount: 7
@@ -516,6 +531,32 @@ Page {
         }
     }
 
+    // ---- leaving a line for now, or for good
+    SettingsSection {
+        id: putAside
+        visible: root.putting !== null
+        sign: Theme.head
+        title: root.parks ? "PARK THIS TASK?" : "DROP THIS TASK?"
+        onVisibleChanged: { why.text = ""; until.text = ""; }
+        function send() {
+            root.tellIt(root.parks ? "Parking it" : "Dropping it", ["aside", root.ident, String(root.putting.id), root.parks ? "parked" : "dropped", ...(why.text.trim() ? ["--why=" + why.text.trim()] : []), ...(root.parks && until.text.trim() ? ["--until=" + until.text.trim()] : [])]);
+        }
+        Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; font.bold: true; text: Redact.mask(root.putting?.text ?? "") }
+        Repeater {
+            model: root.putting === null ? [] : root.parks ? ["It stays in sight, and nobody starts it until you take it back", "It holds nothing up, and the page does not ask you for it"]
+                : ["For what is not needed any more, or was a mistake", "It stays in sight, folded away, and you can take it back", ...(root.putting.goal?.length ? ["What it covers of the goal does not have to be reached any more, unless another task covers it too"] : [])]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+        }
+        Field { id: why; width: parent.width; secret: true; hint: "Why? The agent reads it too. You can leave it empty"; onAccepted: putAside.send() }
+        Field { id: until; visible: root.parks; width: parent.width; secret: true; hint: "When to look at it again? For example: after a week of use"; onAccepted: putAside.send() }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: "GO BACK"; onClicked: root.form = "" }
+            Button { text: root.parks ? "PARK IT" : "DROP IT"; primary: true; enabled: root.busy === ""; onClicked: putAside.send() }
+        }
+    }
+
     // ---- another agent, for a line of the list
     SettingsSection {
         visible: root.apart !== null
@@ -676,12 +717,13 @@ Page {
                 AgentBoard {
                     visible: root.boarded
                     rows: root.chat?.board ?? []
-                    lines: root.lines
+                    lines: [...root.lines, ...(root.rest.aside ?? [])]
                     goal: root.goal
                     still: root.busy !== "" || !!root.chat?.away
                     onStart: n => { root.contentY = -root.topMargin; root.form = "apart:" + n; }
                     onCheck: n => root.tellIt("Asking the agent", ["vet", root.ident, String(n)])
-                    onRemove: n => root.tellIt("Removing it", ["remove", root.ident, String(n)])
+                    onAside: (n, how) => root.askAside(n, how)
+                    onBack: n => root.tellIt("Putting it back", ["aside", root.ident, String(n), "back"])
                     onAgree: (n, rev) => root.tellIt("Telling the lead", ["agree", root.ident, String(n), "--shown=" + rev])
                 }
                 Repeater {
@@ -714,12 +756,18 @@ Page {
                             spacing: Tokens.s4
                             Go { visible: line.modelData.check === "waits" && root.busy === "" && !root.chat?.away; text: "CHECK AGAIN"; onClicked: root.tellIt("Asking the agent", ["vet", root.ident, String(line.modelData.id)]) }
                             Go { visible: line.modelData.state === "open" && line.modelData.check !== "waits" && root.busy === "" && root.report.begun?.line !== line.modelData.id && !root.chat?.away; text: root.leads ? "START…" : "SEPARATE AGENT…"; onClicked: { root.contentY = -root.topMargin; root.form = "apart:" + line.modelData.id; } }
-                            Go { visible: root.busy === ""; text: "REMOVE"; onClicked: root.tellIt("Removing it", ["remove", root.ident, String(line.modelData.id)]) }
+                            Go { visible: line.modelData.state === "open" && root.busy === ""; text: "PARK…"; onClicked: root.askAside(line.modelData.id, "parked") }
+                            Go { visible: line.modelData.state === "open" && root.busy === ""; text: "DROP…"; onClicked: root.askAside(line.modelData.id, "dropped") }
+                            Go { visible: line.modelData.state !== "open" && root.busy === ""; text: "REMOVE"; onClicked: root.tellIt("Removing it", ["remove", root.ident, String(line.modelData.id)]) }
                         }
                     }
                 }
-                Txt { visible: !!root.chat?.left?.unlisted?.length; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: "The list is full. The agent also wanted to add: " + Redact.mask((root.chat?.left?.unlisted ?? []).join("; ")) + ". Remove a line to make room." }
-                Txt { visible: root.boarded ? root.chat.board.length === 0 : root.lines.length === 0; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "Nothing is planned after this. The agent notes here what comes later, and so can you." }
+                Txt { visible: !root.boarded && root.parked.length > 0; role: "caption"; font.bold: true; text: "PARKED, NOBODY STARTS THESE FOR NOW" }
+                Repeater { model: root.boarded ? [] : root.parked; AsideLine {} }
+                Go { visible: !root.boarded && root.dropped.length > 0; tone: Theme.muted; text: "DROPPED: " + root.dropped.length + (root.showDropped ? "   FOLD" : "   SHOW"); onClicked: root.showDropped = !root.showDropped }
+                Repeater { model: !root.boarded && root.showDropped ? root.dropped : []; AsideLine {} }
+                Txt { visible: !!root.chat?.left?.unlisted?.length; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: "The list is full. The agent also wanted to add: " + Redact.mask((root.chat?.left?.unlisted ?? []).join("; ")) + ". Drop or park a line to make room." }
+                Txt { visible: root.boarded ? root.chat.board.length === 0 : root.lines.length + root.parked.length === 0; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "Nothing is planned after this. The agent notes here what comes later, and so can you." }
                 Field {
                     id: add
                     width: parent.width
@@ -1094,6 +1142,27 @@ Page {
         }
     }
 
+    // a parked or dropped line of the list
+    component AsideLine: Item {
+        id: asideLine
+        required property var modelData
+        width: parent.width
+        height: asideWords.height
+        Column {
+            id: asideWords
+            width: parent.width - asideEnd.width - Tokens.s5
+            spacing: Tokens.s1
+            Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; color: Theme.muted; text: Redact.mask(asideLine.modelData.text) }
+            Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(Chats.asideText(asideLine.modelData)) }
+        }
+        Row {
+            id: asideEnd
+            anchors.right: parent.right
+            spacing: Tokens.s4
+            Go { visible: root.busy === ""; text: "TAKE IT BACK"; onClicked: root.tellIt("Putting it back", ["aside", root.ident, String(asideLine.modelData.id), "back"]) }
+            Go { visible: root.busy === "" && asideLine.modelData.state === "parked"; text: "DROP…"; onClicked: root.askAside(asideLine.modelData.id, "dropped") }
+        }
+    }
     component Entry: ListRow {
         id: entry
         property string text

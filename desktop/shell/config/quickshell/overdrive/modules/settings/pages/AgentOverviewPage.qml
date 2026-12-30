@@ -12,9 +12,9 @@ Page {
     readonly property var working: works.filter(c => !c.needs_you && ["working", "in review", "starting", "news from github", "can't tell"].includes(c.state))
     readonly property var waiting: works.filter(c => ["pull request", "in merge queue", "waits its turn", "waits for the plan", "waits for its helpers", "waits for somebody else", "waits for its agents", "waits for the lead", "the lead looks at it", "goes on soon"].includes(c.state))
     readonly property var needing: Chats.needing
-    readonly property var resting: works.filter(c => c.state === "your turn")
+    readonly property var resting: works.filter(c => c.state === "your turn" || c.state === "merged" && !c.needs_you && Chats.restParked(c))
     // merged ones with nothing left to do, and what was put away today
-    readonly property var done: Chats.list.filter(c => c.report && (c.away ? new Date(c.used).toDateString() === new Date().toDateString() : c.state === "merged" && !c.needs_you))
+    readonly property var done: Chats.list.filter(c => c.report && (c.away ? new Date(c.used).toDateString() === new Date().toDateString() : c.state === "merged" && !c.needs_you && !Chats.restParked(c)))
     // the works that belong together stand together, where the most urgent of them belongs
     readonly property var shown: {
         const lists = [needing, working, waiting, resting, done], all = [...new Set([].concat(...lists))], families = [];

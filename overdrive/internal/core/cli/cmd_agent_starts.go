@@ -88,7 +88,7 @@ func (env *Env) mayBuild(ch task.Chat, w task.Work, lines []task.Planned, n int)
 	}
 	i := slices.IndexFunc(openLines(lines), func(p task.Planned) bool { return p.ID == n })
 	if i < 0 || w.Begun != nil && w.Begun.Line == n {
-		return p, fmt.Errorf("line %d is not open any more", n)
+		return p, notOpen(lines, n)
 	}
 	switch p = openLines(lines)[i]; {
 	case p.Ask:

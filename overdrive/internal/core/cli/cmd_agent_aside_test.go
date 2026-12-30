@@ -1,0 +1,258 @@
+package cli
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"overdrive/internal/core/task"
+)
+
+// goals gives the work an accepted goal of these points, all of them open.
+func (w *workBox) goals(n int) {
+	w.t.Helper()
+	if err := w.chats.ChangeWork(w.id, func(k *task.Work) error {
+		k.Goal = nil
+		for i := range n {
+			k.Goal = append(k.Goal, task.Item{ID: i + 1, Text: "Point " + strconv.Itoa(i+1), Proof: "a test"})
+		}
+		return nil
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *workBox) asideOf(id int) *task.Aside {
+	w.t.Helper()
+	for _, p := range w.view().Left.Aside {
+		if p.ID == id {
+			return p.Aside
+		}
+	}
+	return nil
+}
+
+func TestParkHoldsNothingUp(t *testing.T) {
+	w := laterBox(t)
+	w.goals(2)
+	w.says(ExitOK, "", "later", "Two", "--goal", "2")
+	w.do(ExitOK, "work", "add", w.id, "The", "owner's")
+	w.says(ExitOK, "", "done", "1", "--shown", "a test")
+	w.built("One", "one", "none")
+	w.do(ExitOK, "task", "merge", "one", "--yes")
+	w.is("next is open", true)
+
+	w.says(ExitUsage, "", "later", "--park", "1") // without a reason
+	w.says(ExitUsage, "", "later", "--park", "1", "--why", "x", "--goal", "2")
+	w.says(ExitUsage, "", "later", "--drop", "1", "--why", "x", "--until", "y")
+	w.says(ExitUsage, "", "later", "Three", "--until", "y")
+	w.says(ExitFailed, "", "later", "--park", "7", "--why", "x")
+	w.says(ExitOK, "", "later", "--park", "1", "--why", "We use it first", "--until", "after a week")
+	w.is("next is open", true) // the owner's line is still there
+	w.says(ExitOK, "", "later", "--park", "2", "--why", "Not now")
+	w.is("merged", false)
+	if a := w.asideOf(1); a == nil || !a.Agent || a.Why != "We use it first" || a.Until != "after a week" {
+		t.Errorf("%+v", a)
+	}
+	v := w.view()
+	if len(v.Left.Lines) != 0 || len(v.Left.Goal) != 1 || !v.Left.Goal[0].Waits || v.Report.Goal[1].Aside != task.PlanParked || !v.Report.Goal[1].Later {
+		t.Errorf("%+v %+v", v.Left, v.Report.Goal)
+	}
+	w.do(ExitRefused, "work", "begin", w.id)
+	has(t, w.do(ExitRefused, "work", "begin", w.id, "1"), "parked by its agent: We use it first")
+	has(t, w.says(ExitOK, "", "show"), "Parked, so nobody starts these for now", "Look at it again: after a week")
+	has(t, w.do(ExitOK, "chat", "away", w.id, "--dry-run"), "parked: Two")
+
+	w.do(ExitOK, "work", "aside", w.id, "1", "back")
+	w.is("next is open", true)
+	w.do(ExitRefused, "work", "aside", w.id, "1", "back")
+	w.do(ExitOK, "work", "begin", w.id, "1")
+}
+
+// What needs a parked line waits, and one that is being built cannot be put aside.
+func TestParkAndTheOtherLines(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitOK, "", "later", "First")
+	w.says(ExitOK, "", "later", "Second", "--needs", "1")
+	w.do(ExitOK, "work", "aside", w.id, "1", "parked", "--why", "Later", "--until", "spring")
+	if a := w.asideOf(1); a == nil || a.Agent || a.Until != "spring" {
+		t.Errorf("%+v", a)
+	}
+	if l := w.view().Left.Lines; len(l) != 1 || !slices.Equal(l[0].Waits, []int{1}) {
+		t.Errorf("%+v", l)
+	}
+	w.says(ExitFailed, "", "later", "First") // it is there, parked
+	w.do(ExitOK, "work", "aside", w.id, "1", "dropped")
+	if l := w.view().Left.Lines; len(l[0].Waits) != 0 || l[0].Check != task.CheckOld {
+		t.Errorf("a dropped line is never merged: %+v", l)
+	}
+	w.says(ExitOK, "", "later", "--back", "1")
+	w.built("First", "first", "1")
+	for _, how := range []string{"parked", "dropped"} {
+		has(t, w.do(ExitRefused, "work", "aside", w.id, "1", how), "being built")
+	}
+	w.do(ExitUsage, "work", "aside", w.id, "1", "done")
+}
+
+func TestDropAndTheGoal(t *testing.T) {
+	w := laterBox(t)
+	w.goals(3)
+	w.says(ExitOK, "", "done", "1", "--shown", "a test")
+	w.says(ExitOK, "", "later", "Two", "--goal", "2")
+	w.says(ExitOK, "", "later", "Three", "--goal", "3")
+	w.do(ExitOK, "work", "add", w.id, "Mine")
+	w.built("One", "one", "none")
+	w.do(ExitOK, "task", "merge", "one", "--yes")
+
+	has(t, w.says(ExitFailed, "", "later", "--drop", "3", "--why", "x"), "only they drop it")
+	w.do(ExitOK, "work", "aside", w.id, "3", "dropped")
+	// the agent cannot make the goal smaller
+	has(t, w.says(ExitOK, "", "later", "--drop", "1", "--why", "A mistake"), "nothing covers these points of the goal any more: 2")
+	if g := w.view().Report.Goal[1]; g.Later || g.Aside != "" {
+		t.Errorf("%+v", g)
+	}
+	// the owner can
+	w.do(ExitOK, "work", "aside", w.id, "1", "back")
+	w.do(ExitOK, "work", "aside", w.id, "1", "dropped", "--why", "Not needed")
+	if g := w.view().Report.Goal[1]; !g.Later || g.Aside != task.PlanDropped {
+		t.Errorf("%+v", g)
+	}
+	w.is("next is open", true) // line 2
+	w.do(ExitOK, "work", "aside", w.id, "2", "dropped")
+	w.is("merged", false)
+	if l := w.view().Left; len(l.Aside) != 3 || len(l.Lines) != 0 || l.Goal[0].Waits || !l.Goal[0].Dropped {
+		t.Errorf("%+v", l)
+	}
+	w.do(ExitRefused, "work", "begin", w.id)
+	has(t, w.says(ExitOK, "", "show"), "Dropped, so do not add them again unless the owner asks: 1. Two; 2. Three; 3. Mine")
+}
+
+// A lead starts nothing that was put aside, and the owner sees why the list changed that they approved.
+func TestParkByALead(t *testing.T) {
+	w := starting(t, "One", "Two")
+	w.says(ExitOK, "", "later", "--change", "1", "--parts", "./src/")
+	w.says(ExitOK, "", "later", "--park", "1", "--why", "The owner wants to wait")
+	has(t, w.says(ExitRefused, "", "build", "1", "--why", "x"), "parked by its agent")
+	if c := w.read(w.id).Changes; len(c) == 0 || c[len(c)-1].What != "parked" || c[len(c)-1].Why != "The owner wants to wait" {
+		t.Errorf("%+v", c)
+	}
+	w.says(ExitUsage, "", "later", "--drop", "2")
+	w.says(ExitOK, "", "later", "--drop", "2", "--why", "A mistake")
+	rows, _ := w.rows()
+	if rows["1"].Group != boardParked || rows["2"].Group != boardDropped || rows["2"].Why != "dropped by its agent: A mistake" {
+		t.Errorf("%+v", rows)
+	}
+	has(t, w.says(ExitOK, "", "plan"), "Parked, so nobody starts these for now", "Dropped", "A mistake")
+	w.do(ExitOK, "work", "aside", w.id, "1", "back")
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), `is on the list again`)
+}
+
+// ---- every place that shows a state knows all of them
+
+// statesIn reads the constants of type State from the source, so that a new one cannot be forgotten here.
+func statesIn(t *testing.T, dir string) (all []string) {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatal(dir, err)
+	}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			v, ok := n.(*ast.ValueSpec)
+			if !ok || v.Type == nil || len(v.Values) != 1 {
+				return true
+			}
+			of, _ := v.Type.(*ast.Ident)
+			if s, ok := v.Type.(*ast.SelectorExpr); ok {
+				of = s.Sel
+			}
+			if lit, ok := v.Values[0].(*ast.BasicLit); ok && of != nil && of.Name == "State" && lit.Kind == token.STRING {
+				s, _ := strconv.Unquote(lit.Value)
+				all = append(all, s)
+			}
+			return true
+		})
+	}
+	return all
+}
+
+func between(t *testing.T, file, from, to string) string {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, ok := strings.Cut(string(b), from)
+	part, _, end := strings.Cut(rest, to)
+	if !ok || !end {
+		t.Fatalf("%s: no part from %q to %q", file, from, to)
+	}
+	return part
+}
+
+func TestStatesAreShownEverywhere(t *testing.T) {
+	const shell = "../../../../desktop/shell/config/quickshell/overdrive/"
+	const page, overview = shell + "modules/settings/pages/AgentWorkPage.qml", shell + "modules/settings/pages/AgentOverviewPage.qml"
+	const chats, board = shell + "services/Chats.qml", shell + "modules/settings/AgentBoard.qml"
+	missing := func(place, text string, all []string) {
+		t.Helper()
+		for _, s := range all {
+			if !strings.Contains(text, strconv.Quote(s)) {
+				t.Errorf("%s does not know %q", place, s)
+			}
+		}
+	}
+
+	// how a work stands. These are only ever a task's
+	ofTasks := []task.State{task.Gone, task.Finished, task.Discarded, task.Unchanged}
+	states := slices.DeleteFunc(append(statesIn(t, "../task"), statesIn(t, ".")...), func(s string) bool { return slices.Contains(ofTasks, task.State(s)) })
+	if len(states) < 30 {
+		t.Fatal("found only ", states)
+	}
+	// the bar, the launcher, the notifications and the lists all take their words from say and line
+	missing("the short words", between(t, chats, "function say(", "\n    }\n"), states)
+	missing("the line below", between(t, chats, "function line(", "\n    }\n"), states)
+	missing("the work's page", between(t, page, "readonly property var next: {", "\n    }\n"), states)
+	calm := slices.DeleteFunc(slices.Clone(states), func(s string) bool { return task.State(s).NeedsYou() && s != string(yourTurn) && s != string(hearing) })
+	missing("the overview", between(t, overview, "readonly property var working:", "\n\n"), calm)
+	for _, s := range states {
+		if boardSays[task.State(s)] == "" {
+			t.Errorf("the plan and the board have no words for %q", s)
+		}
+	}
+
+	// how a line of a list stands
+	groups := between(t, board, "\n    Repeater {", "\n        Column {")
+	missing("the lead's board", groups, boardGroups)
+	for _, g := range boardGroups {
+		if planGroups[g] == "" {
+			t.Errorf("the plan has no heading for %q", g)
+		}
+	}
+	aside := []string{task.PlanParked, task.PlanDropped}
+	missing("the list on the page", between(t, page, "    // what was agreed to leave", "function askAside")+between(t, chats, "function parked(", "\n    }\n"), aside)
+	for _, s := range aside {
+		if !slices.Contains(boardGroups, s) || !slices.Contains(task.PlanStates, s) {
+			t.Errorf("%q is no group of the board", s)
+		}
+		if !strings.Contains(between(t, "../task/work.md", "## What comes after", "\n## "), s) || !strings.Contains(between(t, "../task/lead.md", "## The plan", "\n## "), s) {
+			t.Errorf("the instructions do not speak of %q", s)
+		}
+	}
+	if len(task.PlanStates) != 5 {
+		t.Error("a new state of a line: show it on the page, the board and in the plan, and add it here")
+	}
+}

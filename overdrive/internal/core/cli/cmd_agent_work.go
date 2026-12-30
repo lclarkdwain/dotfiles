@@ -27,13 +27,13 @@ func agentWork(env *Env, args []string) int {
 	if len(args) > 0 && slices.Contains(claude.AgentWork, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
-	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait, "vet": workVet, "promote": workPromote, "run": workRun, "agree": workAgree, "most": workMost, "hand": workHand}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "aside": workPut, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait, "vet": workVet, "promote": workPromote, "run": workRun, "agree": workAgree, "most": workMost, "hand": workHand}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "begin", "next", "together", "allow", "hear", "unwait", "vet", "promote", "run", "agree", "most", "hand"})...)
+	return UnknownSub(env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "aside", "begin", "next", "together", "allow", "hear", "unwait", "vet", "promote", "run", "agree", "most", "hand"})...)
 }
 
 // ---- for the agent
@@ -78,6 +78,7 @@ var workAbout = map[string]string{
 func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
 	line, points, drop, edit := new(string), new(string), new(int), new(int)
+	park, back, until := new(int), new(int), new(string)
 	every, toLead, settled, asked := new(bool), new(bool), new(bool), new(bool)
 	still, other, anyway, because := new(bool), new(bool), new(bool), new(string)
 	forget, unwait, needs, beside, parts, person := new(bool), new(string), new(string), new(string), new(string), new(string)
@@ -87,7 +88,7 @@ func workReport(env *Env, sub string, args []string) int {
 		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT [--owner]", "build": "NUMBER --why WHY-NOW", "handover": "[--goal NUMBER,NUMBER | none] <<'EOF' (what the other agent has to know)", "object": "WHY [--still | --new]", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "plan": "[--all]", "title": "NAME",
-		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] [--because WHY] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] [--because WHY] | --drop NUMBER [--because WHY] | --forget",
+		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] [--because WHY] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] [--because WHY] | --park NUMBER --why WHY [--until WHEN] | --drop NUMBER --why WHY | --back NUMBER | --forget",
 		"wait":     "ADDRESS --why WHY | --drop ADDRESS",
 		"separate": "--title NAME <<'EOF' (what should be different, what was decided and why)",
 	}[sub]
@@ -123,7 +124,10 @@ func workReport(env *Env, sub string, args []string) int {
 		parts = fl.String("parts", "", "the files or places that it may change")
 		because = fl.String("because", "", "why you change a list that the owner approved")
 		person = fl.String("person", "", "who has to say or do something first, and what, or none")
-		drop = fl.Int("drop", 0, "take this line off again")
+		drop = fl.Int("drop", 0, "this line is not needed, or was a mistake")
+		park = fl.Int("park", 0, "leave this line for now, as you agreed with the owner")
+		back = fl.Int("back", 0, "put a parked or dropped line on the list again")
+		until = fl.String("until", "", "when to look at a parked line again")
 		forget = fl.Bool("forget", false, "forget what did not fit on the full list")
 		edit = fl.Int("change", 0, "change this line; what is not given stays")
 	case "ask":
@@ -153,7 +157,7 @@ func workReport(env *Env, sub string, args []string) int {
 	}
 	text := strings.TrimSpace(strings.Join(words, " "))
 	fromStdin := usage != "" && strings.Contains(usage, "<<")
-	if (text == "") != (fromStdin || sub == "show" || sub == "plan" || sub == "role" || sub == "review" || *drop > 0) && sub != "check" && *edit == 0 && !*forget && *unwait == "" && !*settled {
+	if (text == "") != (fromStdin || sub == "show" || sub == "plan" || sub == "role" || sub == "review" || *drop > 0 || *park > 0 || *back > 0) && sub != "check" && *edit == 0 && !*forget && *unwait == "" && !*settled {
 		return wrong()
 	}
 	if err := env.sshWritable(); err != nil {
@@ -223,10 +227,24 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		given := map[string]bool{}
 		fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
-		if *edit < 0 || *drop < 0 || *edit > 0 && (*drop > 0 || text == "" && len(given) < 2) {
+		for how, n := range map[string]int{task.PlanDropped: *drop, task.PlanParked: *park, asideBack: *back} {
+			if n == 0 {
+				continue
+			}
+			for f := range given { // one thing at a time
+				if !slices.Contains([]string{"why", "because"}, f) && f != map[string]string{task.PlanDropped: "drop", task.PlanParked: "park", asideBack: "back"}[how] && (f != "until" || how != task.PlanParked) {
+					return wrong()
+				}
+			}
+			if n < 0 || text != "" {
+				return wrong()
+			}
+			return env.workAside(ch, n, how, *why, *until, *because)
+		}
+		if given["until"] || *edit < 0 || *edit > 0 && text == "" && len(given) < 2 {
 			return wrong()
 		}
-		return env.workLater(ch, text, *why, *points, *needs, *beside, *parts, *person, *because, *drop, *edit, given, wrong)
+		return env.workLater(ch, text, *why, *points, *needs, *beside, *parts, *person, *because, *edit, given, wrong)
 	case "wait":
 		if (text == "") != (*unwait != "") || *unwait == "" && strings.TrimSpace(*why) == "" {
 			return wrong()

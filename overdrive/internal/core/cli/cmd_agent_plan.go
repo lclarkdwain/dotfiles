@@ -10,6 +10,11 @@ import (
 	"overdrive/internal/core/task"
 )
 
+// planGroups are the headings of the plan.
+var planGroups = map[string]string{
+	boardNeeds: "Needs the owner", boardBuilt: "Being built", boardReady: "Can start now", boardWaits: "Waits", boardParked: "Parked, so nobody starts these for now", boardDone: "Done", boardDropped: "Dropped",
+}
+
 // ---- the plan of a work and its separate agents, which each of them reads fresh
 
 // planHow is how an agent reads it.
@@ -172,7 +177,7 @@ func (env *Env) planText(ch task.Chat, all bool) (string, error) {
 			if group = r.Group; group == boardDone && !all && done > mostDone {
 				fmt.Fprintf(&b, "\n\nDone, %d of them, the newest here:", done)
 			} else {
-				b.WriteString("\n\n" + map[string]string{boardNeeds: "Needs the owner", boardBuilt: "Being built", boardReady: "Can start now", boardWaits: "Waits", boardDone: "Done"}[group] + ":")
+				b.WriteString("\n\n" + planGroups[group] + ":")
 			}
 			done = 0
 		}
@@ -207,6 +212,8 @@ func (env *Env) planText(ch task.Chat, all bool) (string, error) {
 				why = append(why, "for "+strings.Join(r.After, ", ")+" to be merged")
 			}
 			b.WriteString("  (waits " + strings.Join(why, ", and ") + ")")
+		case boardParked, boardDropped:
+			b.WriteString("  (" + r.Why + ")")
 		case boardDone:
 			b.WriteString("  (" + r.State + ", by " + by + ")")
 		default:

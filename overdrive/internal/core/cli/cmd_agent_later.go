@@ -27,6 +27,7 @@ type leftView struct {
 	Others    int            `json:"others,omitempty"` // lines that separate agents merged
 	Lines     []task.Planned `json:"lines"`            // open or started
 	Goal      []leftPoint    `json:"goal"`             // points that nobody stands for
+	Aside     []task.Planned `json:"aside"`            // parked or dropped, so not in Lines
 	Noted     bool           `json:"noted"`            // there is a goal, or was a list
 	// what the agent wanted to add, while the list is full
 	Unlisted []string `json:"unlisted,omitempty"`
@@ -43,6 +44,8 @@ type leftPoint struct {
 	Apart bool `json:"apart,omitempty"`
 	// the line that covers it waits for another one
 	Waits bool `json:"waits,omitempty"`
+	// the owner dropped the line that covered it, and no other does
+	Dropped bool `json:"dropped,omitempty"`
 }
 
 // later is the list, with how each line stands.
@@ -50,6 +53,10 @@ func (env *Env) later(w task.Work) []task.Planned {
 	all := slices.Clone(w.Later)
 	for i := range all {
 		all[i].State = task.PlanOpen
+		if all[i].Aside != nil {
+			all[i].State = all[i].Aside.How
+			continue
+		}
 		if all[i].Work != "" {
 			all[i].State = env.apartState(all[i].Work)
 			continue
@@ -111,22 +118,45 @@ func apart(lines []task.Planned) map[int]bool {
 // about, and no other line covers them.
 func built(lines []task.Planned) map[int]bool {
 	points := pointsOf(lines, func(p task.Planned) bool { return p.Work != "" && p.State == task.PlanDone })
-	for n := range pointsOf(lines, func(p task.Planned) bool { return p.State != task.PlanDone }) {
+	for n := range pointsOf(lines, func(p task.Planned) bool { return p.State != task.PlanDone && p.State != task.PlanDropped }) {
 		delete(points, n)
 	}
 	return points
 }
 
-func (env *Env) laterLeft(w task.Work) []task.Planned {
-	return slices.DeleteFunc(env.later(w), func(p task.Planned) bool { return p.State == task.PlanDone })
+// droppedPoints are the points of the goal that the owner gave up with a line, and that no other line covers. What the agent
+// drops leaves its points open: only the owner makes the goal smaller.
+func droppedPoints(lines []task.Planned) map[int]bool {
+	points := pointsOf(lines, func(p task.Planned) bool { return p.State == task.PlanDropped && !p.Aside.Agent })
+	for n := range pointsOf(lines, func(p task.Planned) bool { return p.State != task.PlanDropped }) {
+		delete(points, n)
+	}
+	return points
+}
+
+func parked(p task.Planned) bool { return p.State == task.PlanParked }
+
+// toDo are the lines that are open or being built.
+func toDo(lines []task.Planned) []task.Planned {
+	return slices.DeleteFunc(slices.Clone(lines), func(p task.Planned) bool { return p.State != task.PlanOpen && p.State != task.PlanStarted })
+}
+
+func (env *Env) laterLeft(w task.Work) []task.Planned { return toDo(env.later(w)) }
+
+// notOpen says why a line cannot start.
+func notOpen(lines []task.Planned, n int) error {
+	if i := slices.IndexFunc(lines, func(p task.Planned) bool { return p.ID == n && p.Aside != nil }); i >= 0 {
+		return fmt.Errorf("line %d was %s. Put it on the list again first", n, asideText(*lines[i].Aside))
+	}
+	return fmt.Errorf("line %d is not open any more", n)
 }
 
 func openLines(lines []task.Planned) []task.Planned {
 	return slices.DeleteFunc(slices.Clone(lines), func(p task.Planned) bool { return p.State != task.PlanOpen })
 }
 
-// planned are the points of the goal that hold up nothing now: a task covers them that has not started, or a separate
-// agent works on them. What one has merged counts too, unless this work's own task is about the same point.
+// planned are the points of the goal that hold up nothing now: a task covers them that has not started or is parked, a
+// separate agent works on them, or the owner dropped them. What one has merged counts too, unless this work's own task is about the same point.
 func (env *Env) planned(w task.Work) map[int]bool {
 	lines := env.later(w)
 	if i := smallLine(w, lines); i >= 0 {
@@ -139,8 +169,9 @@ func (env *Env) planned(w task.Work) map[int]bool {
 	begun := func(p task.Planned) bool { return w.Begun != nil && w.Begun.Line == p.ID }
 	points := built(lines)
 	maps.Copy(points, pointsOf(lines, func(p task.Planned) bool {
-		return p.State == task.PlanOpen && !begun(p) || p.Work != "" && p.State == task.PlanStarted
+		return p.State == task.PlanOpen && !begun(p) || parked(p) || p.Work != "" && p.State == task.PlanStarted
 	}))
+	maps.Copy(points, droppedPoints(lines))
 	return points
 }
 
@@ -170,7 +201,7 @@ func (env *Env) overOf(ch task.Chat, lines []task.Planned) (n int) {
 func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 	lines := env.checked(ch, w)
 	// never null: the shell reads it
-	l := leftView{Lines: slices.DeleteFunc(append([]task.Planned{}, lines...), func(p task.Planned) bool { return p.State == task.PlanDone }), Goal: []leftPoint{}, Noted: len(w.Goal) > 0 || w.LastLine > 0}
+	l := leftView{Lines: append([]task.Planned{}, toDo(lines)...), Goal: []leftPoint{}, Aside: slices.DeleteFunc(append([]task.Planned{}, lines...), func(p task.Planned) bool { return p.Aside == nil }), Noted: len(w.Goal) > 0 || w.LastLine > 0}
 	if task.Full(l.Lines) {
 		l.Unlisted = w.Unlisted
 	}
@@ -190,12 +221,14 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 			}
 		}
 	}
-	others, look := apart(l.Lines), built(lines)
-	waits := pointsOf(lines, func(p task.Planned) bool { return len(p.Waits) > 0 || p.Person != "" && p.State == task.PlanOpen })
+	others, look, dropped := apart(l.Lines), built(lines), droppedPoints(lines)
+	waits := pointsOf(lines, func(p task.Planned) bool {
+		return len(p.Waits) > 0 || p.Person != "" && p.State == task.PlanOpen || parked(p)
+	})
 	for _, i := range w.Goal {
 		if !i.Reached() {
 			who, _ := i.Vouched("")
-			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you" || look[i.ID], others[i.ID], waits[i.ID]})
+			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you" || look[i.ID], others[i.ID], waits[i.ID], dropped[i.ID]})
 		}
 	}
 	return l
@@ -208,7 +241,7 @@ func ready(lines []task.Planned) []task.Planned {
 
 // more says that something is left to start or to look at.
 func (l leftView) more() bool {
-	return len(ready(l.Lines)) > 0 || l.begun && slices.ContainsFunc(l.Goal, func(g leftPoint) bool { return !g.Apart && !g.Waits })
+	return len(ready(l.Lines)) > 0 || l.begun && slices.ContainsFunc(l.Goal, func(g leftPoint) bool { return !g.Apart && !g.Waits && !g.Dropped })
 }
 
 // text says what is still open, one line for each.
@@ -216,7 +249,15 @@ func (l leftView) text(w task.Work) (lines []string) {
 	for _, p := range l.Lines {
 		lines = append(lines, "still to do: "+p.Text)
 	}
+	for _, p := range l.Aside {
+		if parked(p) {
+			lines = append(lines, "parked: "+p.Text)
+		}
+	}
 	for _, g := range l.Goal {
+		if g.Dropped {
+			continue
+		}
 		i := slices.IndexFunc(w.Goal, func(i task.Item) bool { return i.ID == g.ID })
 		lines = append(lines, fmt.Sprintf("point %d of the goal is open: %s", g.ID, w.Goal[i].Text))
 	}
@@ -262,10 +303,49 @@ func markText(p task.Planned, before string) string {
 	return ""
 }
 
+// asideText says that a line is parked or dropped, by whom and why.
+func asideText(a task.Aside) string {
+	s := a.How + " by "
+	if a.Agent {
+		s += "its agent"
+	} else {
+		s += "the owner"
+	}
+	if a.Why != "" {
+		s += ": " + a.Why
+	}
+	if a.Until != "" {
+		s += ". Look at it again: " + a.Until
+	}
+	return s
+}
+
+// asideList is what is parked or dropped, for the agent, the dropped ones only by name.
+func asideList(lines []task.Planned) string {
+	var b strings.Builder
+	var dropped []string
+	for _, p := range lines {
+		if parked(p) {
+			b.WriteString("\n" + lineText(p) + "  (" + asideText(*p.Aside) + ")")
+		} else {
+			dropped = append(dropped, fmt.Sprintf("%d. %s", p.ID, p.Text))
+		}
+	}
+	s := ""
+	if b.Len() > 0 {
+		s = "\n\nParked, so nobody starts these for now:" + b.String()
+	}
+	if len(dropped) > 0 {
+		s += "\n\nDropped, so do not add them again unless the owner asks: " + strings.Join(dropped, "; ")
+	}
+	return s
+}
+
 // listText is the list for the agent, "" without one.
 func (env *Env) listText(ch task.Chat, w task.Work) string {
 	var b strings.Builder
-	left := env.leftOf(ch, w).Lines
+	all := env.leftOf(ch, w)
+	left, aside := all.Lines, asideList(all.Aside)
 	for _, p := range left {
 		b.WriteString("\n" + lineText(p))
 		if p.Yours {
@@ -281,7 +361,7 @@ func (env *Env) listText(ch task.Chat, w task.Work) string {
 		}
 	}
 	if b.Len() == 0 {
-		return ""
+		return aside
 	}
 	if len(w.Unlisted) > 0 && !task.Full(left) {
 		b.WriteString("\nThe list was full and has room again. Add these if they are still needed: " + strings.Join(w.Unlisted, "; ") + ". If not: overdrive agent work later --forget")
@@ -290,7 +370,7 @@ func (env *Env) listText(ch task.Chat, w task.Work) string {
 	if w.Starts() {
 		who = "you start (overdrive agent work build NUMBER --why \"Why now\")"
 	}
-	return "\n\nStill to do in later tasks, which " + who + ":" + b.String()
+	return "\n\nStill to do in later tasks, which " + who + ":" + b.String() + aside
 }
 
 func numbers(lines []int) string {
@@ -325,7 +405,7 @@ func numbersOf(s string) (n []int, err error) {
 }
 
 // workLater is the agent writing on the list. given are the flags it used: a change keeps the rest of the line.
-func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, person, because string, drop, edit int, given map[string]bool, wrong func() int) int {
+func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, person, because string, edit int, given map[string]bool, wrong func() int) int {
 	p := task.Planned{Text: text, Why: strings.TrimSpace(why), Parts: strings.TrimSpace(parts), Person: strings.TrimSpace(person)}
 	if p.Person == "none" {
 		p.Person = ""
@@ -339,20 +419,9 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 		return wrong()
 	}
 	marks := given["needs"] || given["apart"]
-	id, full, asks, starts := drop, false, false, false
+	id, full, asks, starts := 0, false, false, false
 	because = strings.TrimSpace(because)
-	// what a lead does with a list that the owner approved shows on their page
-	did := func(w *task.Work, c task.Change) error {
-		if !w.Lead || !w.Approved {
-			return nil
-		}
-		if because == "" {
-			return errors.New("the owner approved this list, so say why you change it: --because \"Why\". They see that")
-		}
-		c.Time, c.Why = time.Now(), because
-		w.Did(c)
-		return nil
-	}
+	did := func(w *task.Work, c task.Change) error { return didLead(w, c, because) }
 	wordsOf := func(w *task.Work, id int) (p task.Planned) {
 		lines := env.checked(ch, *w)
 		if i := slices.IndexFunc(lines, func(p task.Planned) bool { return p.ID == id }); i >= 0 {
@@ -361,16 +430,6 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 		return p
 	}
 	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
-		if drop > 0 {
-			if slices.ContainsFunc(env.laterLeft(*w), func(p task.Planned) bool { return p.ID == drop && p.Work != "" && p.State == task.PlanStarted }) {
-				return errors.New("a separate agent builds that line, so only the owner takes it off")
-			}
-			text := wordsOf(w, drop).Text
-			if err := w.Unplan(drop, false); err != nil {
-				return err
-			}
-			return did(w, task.Change{Line: drop, What: "removed", Text: text})
-		}
 		if edit > 0 {
 			id = edit
 			over, was := env.overOf(ch, env.later(*w)), wordsOf(w, edit)
@@ -441,9 +500,7 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	if drop > 0 {
-		env.Out.Printf("line %d is off the list\n", id)
-	} else if edit > 0 {
+	if edit > 0 {
 		env.Out.Printf("line %d is changed\n", id)
 		if asks {
 			env.Out.Printf("it serves no point of the agreed goal, so the owner has to say yes to it as it is now\n")
@@ -455,13 +512,79 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 	} else {
 		env.Out.Printf("noted as line %d of what is still to do. The owner starts it\n", id)
 	}
-	if drop == 0 && !marks && p.Person == "" && (edit == 0 || text != "" || given["why"]) {
+	if !marks && p.Person == "" && (edit == 0 || text != "" || given["why"]) {
 		env.Out.Printf("it is not marked. Say whether it needs other lines first or can be built at the same time as the rest: overdrive agent work later --change %d --needs 3 | --apart \"Why\"\n", id)
 	}
 	if edit > 0 && given["parts"] {
 		env.Out.Printf("an agent that builds it already sees that in the plan. When it matters now, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell\n")
 	}
 	return env.Out.Finish(ExitOK, nil)
+}
+
+// didLead notes what a lead does with a list that the owner approved, as that shows on their page.
+func didLead(w *task.Work, c task.Change, because string) error {
+	if !w.Lead || !w.Approved {
+		return nil
+	}
+	if because == "" {
+		return errors.New("the owner approved this list, so say why you change it: --because \"Why\". They see that")
+	}
+	c.Time, c.Why = time.Now(), because
+	w.Did(c)
+	return nil
+}
+
+// asideBack is what takes a line up again, besides the states that put it aside.
+const asideBack = "back"
+
+// workAside is the agent parking or dropping a line, or taking it up again.
+func (env *Env) workAside(ch task.Chat, n int, how, why, until, because string) int {
+	why, until = strings.TrimSpace(why), strings.TrimSpace(until)
+	because = cmp.Or(strings.TrimSpace(because), why)
+	if how != asideBack && why == "" {
+		return env.taskFail(ExitUsage, errors.New("say why, as the owner sees that: --why \"What you agreed\""))
+	}
+	var open []string
+	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+		text, before := "", env.planned(*w)
+		if i := slices.IndexFunc(w.Later, func(p task.Planned) bool { return p.ID == n }); i >= 0 {
+			text = w.Later[i].Text
+		}
+		if err := env.putAside(w, n, how, task.Aside{Why: why, Until: until, Agent: true}); err != nil {
+			return err
+		}
+		after := env.planned(*w)
+		for _, g := range w.Goal {
+			if before[g.ID] && !after[g.ID] && !g.Reached() {
+				open = append(open, strconv.Itoa(g.ID))
+			}
+		}
+		what := how
+		if how == asideBack {
+			what = "taken up"
+		}
+		return didLead(w, task.Change{Line: n, What: what, Text: text}, because)
+	})
+	if err != nil {
+		return env.taskFail(ExitFailed, err)
+	}
+	if how == asideBack {
+		env.Out.Printf("line %d is on the list again\n", n)
+	} else {
+		env.Out.Printf("line %d is %s. The owner sees that and why, and can take it back\n", n, how)
+	}
+	if how == task.PlanDropped && len(open) > 0 {
+		env.Out.Printf("nothing covers these points of the goal any more: %s. If they are not wanted, suggest the goal without them: overdrive agent work goal --why \"Why\"\n", strings.Join(open, ", "))
+	}
+	return env.Out.Finish(ExitOK, nil)
+}
+
+func (env *Env) putAside(w *task.Work, n int, how string, a task.Aside) error {
+	if how == asideBack {
+		return w.TakeUp(n, env.laterLeft(*w))
+	}
+	a.How, a.Time = how, time.Now()
+	return w.PutAside(n, a, env.later(*w))
 }
 
 // lineFor finds the line that a new task is for, 0 for none.
@@ -525,6 +648,37 @@ func workRemove(env *Env, args []string) int {
 			w.News = append(w.News, task.AboutStarts+fmt.Sprintf("The owner took line %d off the list: %s\nDo not add it again unless they ask for it.", n, w.Later[i].Text))
 		}
 		return w.Unplan(n, true)
+	})
+}
+
+// workPut is the owner parking or dropping a line, or taking it up again.
+func workPut(env *Env, args []string) int {
+	fl := env.Flags("agent work aside")
+	why := fl.String("why", "", "the reason")
+	until := fl.String("until", "", "when to look at a parked one again")
+	args, code, ok := parseMixed(fl, args)
+	if !ok {
+		return code
+	}
+	n := 0
+	if len(args) == 3 {
+		n, _ = strconv.Atoi(args[1])
+	}
+	if n < 1 || !slices.Contains([]string{task.PlanParked, task.PlanDropped, asideBack}, args[2]) {
+		return env.agentUsage("work aside WORK LINE parked [--why WHY] [--until WHEN] | dropped [--why WHY] | back")
+	}
+	return env.changeList(args[0], func(w *task.Work) error {
+		if err := env.putAside(w, n, args[2], task.Aside{Why: strings.TrimSpace(*why), Until: strings.TrimSpace(*until)}); err != nil {
+			return err
+		}
+		if i := slices.IndexFunc(w.Later, func(p task.Planned) bool { return p.ID == n }); w.Starts() {
+			said := "is on the list again"
+			if a := w.Later[i].Aside; a != nil {
+				said = "was " + asideText(*a)
+			}
+			w.News = append(w.News, task.AboutStarts+fmt.Sprintf("Line %d, %q, %s", n, w.Later[i].Text, said))
+		}
+		return nil
 	})
 }
 
@@ -649,10 +803,11 @@ func workVet(env *Env, args []string) int {
 		return env.taskFail(ExitRefused, errors.New("this work is put away; open its chat first"))
 	}
 	ask := func(w *task.Work) error {
-		open := openLines(env.later(*w))
+		lines := env.later(*w)
+		open := openLines(lines)
 		i := slices.IndexFunc(open, func(p task.Planned) bool { return p.ID == n })
 		if i < 0 {
-			return fmt.Errorf("line %d is not open any more", n)
+			return notOpen(lines, n)
 		}
 		text := fmt.Sprintf("The owner wants to know whether line %[1]d of the list, %[2]q, can be given to a separate agent now. That one starts from the main branch and works at the same time.\n"+
 			"Look in the project: does it build on something that is not merged yet, or change the same places as your task, another line or what a separate agent builds? Then note it with one of these:\n"+
@@ -700,7 +855,7 @@ func (env *Env) beginApart(c *agent.Config, ch task.Chat, n int, anyway bool) in
 		alone = env.alone(ch, *w, lines)
 		i := slices.IndexFunc(open, func(p task.Planned) bool { return p.ID == n })
 		if i < 0 || w.Begun != nil && w.Begun.Line == n {
-			return fmt.Errorf("line %d is not open any more", n)
+			return notOpen(lines, n)
 		}
 		switch p := open[i]; {
 		case p.Check == task.CheckWaits:
@@ -804,8 +959,8 @@ func (env *Env) nextText(ch task.Chat, w task.Work, want int) (int, string, erro
 	// an agent that ran before there was a list does not know of it
 	const after = "\nWhen it is done, say finished and end your turn: the owner starts the task after it. What comes up for later goes on their list: overdrive agent work later \"A short name\" --why \"Why\""
 	const how = "overdrive agent work task%s --title \"A short name\" <<'EOF'\nWhat should be different afterwards, and what was decided and why.\nEOF"
-	open := openLines(env.checked(ch, w))
-	for _, p := range open {
+	lines := env.checked(ch, w)
+	for _, p := range openLines(lines) {
 		if p.ID == want && len(p.Waits) > 0 {
 			return 0, "", fmt.Errorf("line %d comes after %s, which is not merged yet", want, numbers(p.Waits))
 		}
@@ -814,11 +969,11 @@ func (env *Env) nextText(ch task.Chat, w task.Work, want int) (int, string, erro
 		}
 	}
 	if want > 0 {
-		return 0, "", fmt.Errorf("line %d is not open any more", want)
+		return 0, "", notOpen(lines, want)
 	}
 	var points []string
 	for _, g := range env.leftOf(ch, w).Goal {
-		if !g.You && !g.Apart && !g.Waits {
+		if !g.You && !g.Apart && !g.Waits && !g.Dropped {
 			i := slices.IndexFunc(w.Goal, func(i task.Item) bool { return i.ID == g.ID })
 			points = append(points, w.Goal[i].Line())
 		}

@@ -182,10 +182,17 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 			tv := env.view(c, *t, sessions)
 			latest, v.latest = &tv, &tv
 		}
-		head, later, look := env.workHead(latest), env.planned(w), built(env.later(w))
+		lines := env.later(w)
+		head, later, look := env.workHead(latest), env.planned(w), built(lines)
+		dropped, paused := droppedPoints(lines), pointsOf(lines, parked)
 		for i := range w.Goal {
 			w.Goal[i].Vouch, w.Goal[i].Stale = w.Goal[i].Vouched(head)
 			w.Goal[i].Later = later[w.Goal[i].ID]
+			if dropped[w.Goal[i].ID] {
+				w.Goal[i].Aside = task.PlanDropped
+			} else if paused[w.Goal[i].ID] && !slices.ContainsFunc(left.Lines, func(p task.Planned) bool { return slices.Contains(p.Goal, w.Goal[i].ID) }) {
+				w.Goal[i].Aside = task.PlanParked
+			}
 			if look[w.Goal[i].ID] && !w.Goal[i].Reached() {
 				w.Goal[i].Vouch = "you"
 			}

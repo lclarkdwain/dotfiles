@@ -22,7 +22,10 @@ When something is planned for later, or comes up and does not belong to this tas
   overdrive agent work later "A short name" --apart "Why"     when it can be built at the same time as your task and all other lines. "--change 2 --needs 3" marks a line that is there, also the owner's
   overdrive agent work later --change 2 --parts "The files or places"      what the line may change, as far as you know. Also with a new line, and once it is started
   overdrive agent work later --change 2 --person "The support team: may staff do that?"      when it waits for somebody who is not an agent. Also with a new line; "none" takes it off. The owner sees it, and START NEXT skips it
-  overdrive agent work later --drop 2                        a line of yours that is not needed any more
+  overdrive agent work later --park 2 --why "What you agreed" --until "After a week of use"      when you agreed with the owner to leave it for now. Nobody starts it, and it holds nothing up. Leave out --until when nobody knows
+  overdrive agent work later --drop 2 --why "Why"            when it is not needed any more, or was a mistake. It stays in sight, folded away. The owner drops their own lines
+  overdrive agent work later --back 2                        puts a parked or dropped line on the list again
+When you agree in the chat to leave, skip or give up something on the list, note it at once with one of these. Else the page goes on asking the owner to start it. What cannot be done yet waits: --needs or --person.
 Each line is one task that can be merged on its own. Not the steps of the task you are at, and not mere ideas. Mark each line, as the owner may give one to a separate agent while you work and cannot see what builds on what. Say --apart only after you looked that it needs nothing unmerged and changes other places; when in doubt, it needs the other line first. Note --parts for lines that are built at the same time. For a line of the list, make its task with "--line 2" before --title; for anything else while the list has open lines, "--line none".
 
 ## A goal, when it helps

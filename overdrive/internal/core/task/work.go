@@ -311,6 +311,7 @@ type Item struct {
 	Vouch string `json:"vouch,omitempty"`
 	Stale bool   `json:"stale,omitempty"`
 	Later bool   `json:"later,omitempty"` // a planned task that has not started covers it
+	Aside string `json:"aside,omitempty"` // every task that covers it is parked or dropped: PlanParked or PlanDropped
 }
 
 // Proof is what somebody found out about an item, on one commit.

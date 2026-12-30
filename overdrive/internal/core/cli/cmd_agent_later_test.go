@@ -49,7 +49,8 @@ func TestLaterFromTaskToTask(t *testing.T) {
 	w.do(ExitOK, "work", "add", w.id, "Three,", "please")
 	w.do(ExitRefused, "work", "add", w.id, "two")
 	w.do(ExitUsage, "work", "add", w.id)
-	w.says(ExitFailed, "", "later", "--drop", "2") // the owner's
+	w.says(ExitUsage, "", "later", "--drop", "2")
+	w.says(ExitFailed, "", "later", "--drop", "2", "--why", "x") // the owner's
 	w.says(ExitRefused, "", "remove", w.id, "1")
 	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "1. Two | It comes after  (not marked)\n2. Three, please  (the owner wrote this)") {
 		t.Error(out)
@@ -447,7 +448,7 @@ func TestLineInASeparateAgent(t *testing.T) {
 	}
 	w.do(ExitRefused, "work", "begin", w.id, "1", "--separate") // pressed again
 	w.says(ExitFailed, "", "later", "--change", "1", "Other")
-	w.says(ExitFailed, "", "later", "--drop", "1")
+	w.says(ExitFailed, "", "later", "--drop", "1", "--why", "x")
 	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "goal: 1  (a separate agent builds this") {
 		t.Error(out)
 	}

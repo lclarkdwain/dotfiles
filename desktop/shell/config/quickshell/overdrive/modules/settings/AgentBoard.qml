@@ -15,10 +15,12 @@ Column {
     property bool still: false
     signal start(int line)
     signal check(int line)
-    signal remove(int line)
+    signal aside(int line, string how)
+    signal back(int line)
     signal agree(int line, int rev)
 
-    property bool done: false
+    // the groups that are folded and shown
+    property var shown: []
     property string open: ""
     width: parent?.width ?? 0
     spacing: Tokens.s5
@@ -35,17 +37,19 @@ Column {
         const state = task ? Tasks.say(task) : row.group === "done" ? (row.state ?? "") : who ? who.away ? "put away" : Chats.say(who) : "";
         const marks = ({ "none": "nobody looked yet whether it fits beside the rest", "old": "looked at before something changed" });
         return [row.yes ? "goes beyond the goal, so it needs your yes" : "", row.who, state, state.includes(pr) ? "" : pr, row.at ? "now at " + row.at : "",
-            row.person ? "waits for " + row.person : "", row.after?.length ? "after " + row.after.join(", ") : "", row.group === "can start now" ? marks[row.check] ?? "" : ""
+            row.person ? "waits for " + row.person : "", row.after?.length ? "after " + row.after.join(", ") : "", row.group === "can start now" ? marks[row.check] ?? "" : "", ["parked", "dropped"].includes(row.group) ? row.why : ""
         ].filter(s => s).join("  ·  ");
     }
 
     Repeater {
-        model: ["needs you", "being built", "can start now", "waits", "done"]
+        model: ["needs you", "being built", "can start now", "waits", "parked", "done", "dropped"]
         Column {
             id: group
             required property string modelData
             readonly property var all: root.rows.filter(r => r.group === modelData)
-            readonly property bool folds: modelData === "done"
+            readonly property bool folds: ["done", "dropped"].includes(modelData)
+            readonly property bool folded: folds && !root.shown.includes(modelData)
+            readonly property bool aside: ["parked", "dropped"].includes(modelData)
             readonly property color tone: modelData === "needs you" ? Theme.head : modelData === "being built" ? Theme.accent : Theme.muted
             visible: all.length > 0
             width: root.width
@@ -54,13 +58,13 @@ Column {
                 height: Tokens.px(22)
                 navigable: group.folds
                 enabled: group.folds
-                onClicked: root.done = !root.done
+                onClicked: root.shown = group.folded ? [...root.shown, group.modelData] : root.shown.filter(g => g !== group.modelData)
                 Txt { id: head; role: "caption"; font.bold: true; color: group.tone; text: group.modelData.toUpperCase() }
                 Rectangle { anchors.left: head.right; anchors.leftMargin: Tokens.s4; anchors.right: number.left; anchors.rightMargin: Tokens.s4; y: Tokens.px(8); height: 1; color: Qt.alpha(group.tone, 0.35) }
-                Txt { id: number; anchors.right: parent.right; role: "caption"; color: group.tone; text: group.all.length + (group.folds ? root.done ? "   FOLD" : "   SHOW" : "") }
+                Txt { id: number; anchors.right: parent.right; role: "caption"; color: group.tone; text: group.all.length + (group.folds ? group.folded ? "   SHOW" : "   FOLD" : "") }
             }
             Repeater {
-                model: group.folds && !root.done ? [] : group.all
+                model: group.folded ? [] : group.all
                 ListRow {
                     id: row
                     required property var modelData
@@ -98,7 +102,9 @@ Column {
                                     Word { visible: row.modelData.yes === true; text: "YES, BUILD IT"; onClicked: root.agree(row.modelData.own, row.line?.rev ?? 0) }
                                     Word { visible: row.line?.check === "waits" && !row.modelData.yes; text: "CHECK AGAIN"; onClicked: root.check(row.modelData.own) }
                                     Word { visible: !!row.line?.person && row.line?.check !== "waits" && !row.modelData.yes; text: "START ANYWAY…"; onClicked: root.start(row.modelData.own) }
-                                    Word { text: "REMOVE"; onClicked: root.remove(row.modelData.own) }
+                                    Word { visible: !group.aside; text: "PARK…"; onClicked: root.aside(row.modelData.own, "parked") }
+                                    Word { visible: group.modelData !== "dropped"; text: "DROP…"; onClicked: root.aside(row.modelData.own, "dropped") }
+                                    Word { visible: group.aside; text: "TAKE IT BACK"; onClicked: root.back(row.modelData.own) }
                                 }
                             }
                         }

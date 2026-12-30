@@ -64,8 +64,9 @@ Singleton {
         if (c.quiet)
             return c.state === "in review" ? "ITS REVIEWER IS QUIET" : "QUIET, TAKE A LOOK";
         return ({
+            "starting": "STARTING", "can't tell": "CAN'T TELL", "tell it to go on": "TELL IT TO GO ON",
             "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
-            "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": allDone(c) ? "ALL DONE" : "MERGED", "next is open": merged(c.left) ? "MERGED, NOT ALL DONE" : "NEXT TASK IS READY", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
+            "interrupted": "CUT OFF, CONTINUE?", "your turn": restParked(c) ? "THE REST IS PARKED" : "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": allDone(c) ? "ALL DONE" : restParked(c) ? "THE REST IS PARKED" : "MERGED", "next is open": merged(c.left) ? "MERGED, NOT ALL DONE" : "NEXT TASK IS READY", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
             "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "others wrote": "OTHERS WROTE", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT", "in merge queue": "IN THE MERGE QUEUE",
             "agent suggested": c.report?.lead_why ? "SUGGESTS TO LEAD" : "SUGGESTS ANOTHER AGENT", "a line needs your yes": "A LINE NEEDS YOUR YES", "waits for its agents": "OTHERS BUILD", "waits for the lead": c.report?.objection ? "DISAGREES WITH THE LEAD" : "ASKED THE LEAD", "the lead looks at it": "STOPPED, THE LEAD LOOKS", "goes on soon": "GOES ON SOON", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK", "waits for somebody else": "WAITS FOR SOMEBODY ELSE"
         })[c.state] ?? (c.state ?? "").toUpperCase();
@@ -74,10 +75,23 @@ Singleton {
     function merged(left: var): int {
         return (left?.merged ?? 0) + (left?.others ?? 0);
     }
+    function parked(c: var): var {
+        return (c?.left?.aside ?? []).filter(l => l.state === "parked");
+    }
+    // nothing is left but what was agreed to leave for now
+    function restParked(c: var): bool {
+        const l = c?.left;
+        return !!l && merged(l) > 0 && parked(c).length > 0 && !l.lines?.length && l.goal.every(g => g.dropped || g.waits);
+    }
+    // what a parked or dropped line says about that
+    function asideText(l: var): string {
+        const a = l?.aside ?? ({});
+        return (a.agent ? "The agent noted this, as you agreed" : "You did this") + (a.why ? ": " + a.why : "") + (a.until ? ". Look at it again: " + a.until : "");
+    }
     // nothing of the list and the goal is left. One without either only says that nobody noted more
     function allDone(c: var): bool {
         const l = c?.left;
-        return !!l && l.noted && merged(l) > 0 && !l.lines?.length && !l.goal?.length;
+        return !!l && l.noted && merged(l) > 0 && !l.lines?.length && !parked(c).length && (l.goal ?? []).every(g => g.dropped);
     }
     // the line that START NEXT is for: the first one that waits for no other and for no person. While others build for a lead, one that was
     // found to fit beside them
@@ -87,9 +101,9 @@ Singleton {
     }
     // how far it is, in a few words
     function count(c: var): var {
-        const l = c?.left, open = l?.goal?.length ?? 0, many = l?.lines?.length ?? 0, n = root.merged(l), all = c?.report?.goal?.length ?? 0;
-        const merged = n + (n === 1 ? " task merged" : " tasks merged"), todo = many ? ", " + many + " to do" : "";
-        return merged + todo + (all ? ". " + (all - open) + " of " + all + " points of the goal are reached" : "");
+        const l = c?.left, open = (l?.goal ?? []).filter(g => !g.dropped).length, gone = (l?.goal ?? []).length - open, many = l?.lines?.length ?? 0, n = root.merged(l), all = c?.report?.goal?.length ?? 0;
+        const merged = n + (n === 1 ? " task merged" : " tasks merged"), todo = (many ? ", " + many + " to do" : "") + (parked(c).length ? ", " + parked(c).length + " parked" : "");
+        return merged + todo + (all ? ". " + (all - open - gone) + " of " + (all - gone) + " points of the goal are reached" + (gone ? ", " + gone + " dropped" : "") : "");
     }
     // the task a work is at, "" when that says no more than its title
     function at(c: var): string {
@@ -127,8 +141,9 @@ Singleton {
         case "the lead looks at it": return "It stopped. The lead helps it, or asks you";
         case "goes on soon": return failure(c) + ". It goes on by itself in a moment";
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
-        case "next is open": return next(c) ? "Next: " + next(c).text : c.left.goal.every(g => g.you || g.apart || g.waits) ? "The goal waits for your look" : count(c);
-        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : c.left?.lines?.length ? (c.left.lines.every(l => l.state === "open" && l.person) ? "Merged. The rest waits for " + c.left.lines[0].person : c.left.lines.some(l => l.waits?.length) ? "Merged. The rest waits for another agent" : "Merged. Another agent builds the rest") : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
+        case "next is open": return next(c) ? "Next: " + next(c).text : c.left.goal.every(g => g.you || g.apart || g.waits || g.dropped) ? "The goal waits for your look" : count(c);
+        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : restParked(c) ? parkedLine(c) : c.left?.lines?.length ? (c.left.lines.every(l => l.state === "open" && l.person) ? "Merged. The rest waits for " + c.left.lines[0].person : c.left.lines.some(l => l.waits?.length) ? "Merged. The rest waits for another agent" : "Merged. Another agent builds the rest") : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
+        case "your turn": return restParked(c) ? parkedLine(c) : first(r.finished || c.message);
         case "pull request": {
             const checks = ({ "passed": "Checks passed", "running": "Checks are running", "waiting": "A check waits for somebody", "cut off": "A check was cut off, not failed. Run it again there", "failed": "A check failed" })[hub?.ci];
             if (hub?.automatic)
@@ -144,14 +159,20 @@ Singleton {
         case "tell it to go on": return "It has not heard the latest yet. Write \"go on\" in its chat";
         case "interrupted": return "It was cut off. Tell it to go on";
         case "starting": return "It is being set up";
+        case "reviewed": return "The review is there. The agent has not read it yet";
+        case "done": case "can't tell": return first(r.finished || c.message);
         case "not started": return first(t?.problem) || "Its task could not start";
         }
         return first(r.finished || c.message);
     }
+    function parkedLine(c: var): string {
+        const l = parked(c), until = l.find(p => p.aside?.until)?.aside.until;
+        return "Parked: " + l.map(p => p.text).join(", ") + (until ? ". Look again: " + until : "");
+    }
     // who stands for a point of the goal, for the small squares: { tone, fill }
     function square(i: var): var {
         const good = ["proven", "reviewer", "seen"].includes(i.vouch);
-        return i.stale ? { tone: Theme.muted, fill: false } : good ? { tone: Theme.accent, fill: true } : ["failed", "not met"].includes(i.vouch) ? { tone: Theme.alert, fill: false }
+        return i.aside && !good ? { tone: Theme.dim, fill: false } : i.stale ? { tone: Theme.muted, fill: false } : good ? { tone: Theme.accent, fill: true } : ["failed", "not met"].includes(i.vouch) ? { tone: Theme.alert, fill: false }
             : ["agent", "you"].includes(i.vouch) ? { tone: Theme.warn, fill: false } : { tone: Theme.dim, fill: false };
     }
     // those that Overdrive starts by itself. A hook says when a place is free; this covers the rest, such as the end of a limit

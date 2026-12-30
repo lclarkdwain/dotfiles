@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Planned is a task that comes later. Its ID is never used again.
@@ -29,13 +30,24 @@ type Planned struct {
 	Small  bool   `json:"small,omitempty"`  // its lead builds it itself, as the owner asked
 	Made   bool   `json:"made,omitempty"`   // only for that task, so it goes with it
 	Agreed bool   `json:"agreed,omitempty"` // the owner said yes to it
-	// not saved: it follows from Task or Work. PlanOpen, PlanStarted or PlanDone
+	// it was parked or dropped
+	Aside *Aside `json:"aside,omitempty"`
+	// not saved: it follows from Aside, Task or Work
 	State string `json:"state,omitempty"`
 	// not saved either, for an open line: those of Needs that are not merged, and whether it can be given away
 	Waits []int  `json:"waits,omitempty"`
 	Check string `json:"check,omitempty"`
 	// nor this: it goes beyond what the owner agreed to, so they have to say yes
 	Ask bool `json:"ask,omitempty"`
+}
+
+// Aside is why a line is not built, and who said so.
+type Aside struct {
+	How   string    `json:"how"` // PlanParked or PlanDropped
+	Why   string    `json:"why,omitempty"`
+	Until string    `json:"until,omitempty"` // when to look at a parked one again
+	Agent bool      `json:"agent,omitempty"` // the agent did it, as agreed in the chat; else the owner
+	Time  time.Time `json:"time"`
 }
 
 // Saw is how the work stood when a line was marked. Once that changed, somebody has to look again.
@@ -73,7 +85,7 @@ func (w *Work) Checked(all []Planned, over int) {
 		gone := false
 		for _, n := range p.Needs {
 			at := slices.IndexFunc(all, func(o Planned) bool { return o.ID == n })
-			if at < 0 {
+			if at < 0 || all[at].State == PlanDropped {
 				gone = true
 			} else if all[at].State != PlanDone {
 				p.Waits = append(p.Waits, n)
@@ -81,7 +93,7 @@ func (w *Work) Checked(all []Planned, over int) {
 		}
 		// a marked line was compared with the others when it was marked, so only an unmarked one is news to this one
 		news := func(o Planned) bool {
-			return o.ID != p.ID && o.State != PlanDone && !o.Marked() && p.Saw != nil && o.Rev > p.Saw.Rev
+			return o.ID != p.ID && o.State != PlanDone && o.State != PlanDropped && !o.Marked() && p.Saw != nil && o.Rev > p.Saw.Rev
 		}
 		switch {
 		case len(p.Waits) > 0:
@@ -121,7 +133,12 @@ const (
 	PlanOpen    = "open"
 	PlanStarted = "started"
 	PlanDone    = "done"
+	PlanParked  = "parked"  // left for now
+	PlanDropped = "dropped" // not needed, or a mistake
 )
+
+// PlanStates are all of them.
+var PlanStates = []string{PlanOpen, PlanStarted, PlanDone, PlanParked, PlanDropped}
 
 // Begun is what the owner started from the list. Line is 0 when it is the rest of the goal.
 type Begun struct {
@@ -158,6 +175,11 @@ func (w *Work) Plan(p Planned, open []Planned) (id int, err error) {
 func (w *Work) fits(p Planned, open []Planned) error {
 	if slices.ContainsFunc(open, func(o Planned) bool { return o.ID != p.ID && strings.EqualFold(o.Text, p.Text) }) {
 		return fmt.Errorf("%q is on the list already", p.Text)
+	}
+	if i := slices.IndexFunc(w.Later, func(o Planned) bool {
+		return o.ID != p.ID && o.Aside != nil && o.Aside.How == PlanParked && strings.EqualFold(o.Text, p.Text)
+	}); i >= 0 {
+		return fmt.Errorf("%q is parked as line %d, so take that one back", p.Text, w.Later[i].ID)
 	}
 	for _, n := range p.Goal {
 		if !slices.ContainsFunc(w.Goal, func(i Item) bool { return i.ID == n }) {
@@ -234,6 +256,50 @@ func (w *Work) Unplan(id int, owner bool) error {
 	if w.Begun != nil && w.Begun.Line == id {
 		w.unbegin()
 	}
+	return nil
+}
+
+// PutAside parks or drops a line that nobody builds. lines is the whole list, with its states.
+func (w *Work) PutAside(id int, a Aside, lines []Planned) error {
+	i := slices.IndexFunc(w.Later, func(p Planned) bool { return p.ID == id })
+	at := slices.IndexFunc(lines, func(p Planned) bool { return p.ID == id })
+	switch {
+	case i < 0 || at < 0:
+		return fmt.Errorf("the list has no line %d", id)
+	case lines[at].State == PlanStarted:
+		return fmt.Errorf("line %d is being built. Discard its task first, or let it finish", id)
+	case lines[at].State == PlanDone:
+		return fmt.Errorf("line %d is done", id)
+	case a.How == PlanDropped && a.Agent && w.Later[i].Yours:
+		return errors.New("the owner wrote that line, so only they drop it, on this work's page. You can park it once you agreed on that")
+	}
+	w.Later[i].Aside = &a
+	if w.Begun != nil && w.Begun.Line == id {
+		w.unbegin()
+	}
+	return nil
+}
+
+// TakeUp puts a parked or dropped line on the list again. open are the lines that are still to do.
+func (w *Work) TakeUp(id int, open []Planned) error {
+	i := slices.IndexFunc(w.Later, func(p Planned) bool { return p.ID == id })
+	if i < 0 || w.Later[i].Aside == nil {
+		return fmt.Errorf("no parked or dropped line %d", id)
+	}
+	p := w.Later[i]
+	p.Aside = nil
+	// the goal and the list went on without it
+	p.Goal = slices.DeleteFunc(slices.Clone(p.Goal), func(n int) bool { return !slices.ContainsFunc(w.Goal, func(i Item) bool { return i.ID == n }) })
+	p.Needs = slices.DeleteFunc(slices.Clone(p.Needs), func(n int) bool { return !slices.ContainsFunc(w.Later, func(o Planned) bool { return o.ID == n }) })
+	if Full(open) {
+		return ErrFull
+	}
+	if err := w.fits(p, open); err != nil {
+		return err
+	}
+	w.Rev++
+	p.Rev, p.Saw = w.Rev, nil
+	w.Later[i] = p
 	return nil
 }
 
