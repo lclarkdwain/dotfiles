@@ -168,6 +168,22 @@ func (env *Env) meets(ch task.Chat, lines []task.Planned, mine []string) (all []
 			add(meeting{line: o.ID, title: o.Text}, theirs, len(theirs) > 0 && len(unclear) == 0)
 		}
 	}
+	// what others noted for theirs, as they may not have changed it yet
+	chats, _ := env.chats().All()
+	for _, o := range chats {
+		if o.ID == ch.ID || o.Repo != ch.Repo || !o.Work || o.Away {
+			continue
+		}
+		w, err := env.chats().Work(o.ID)
+		if err != nil {
+			continue
+		}
+		for _, p := range env.later(w) {
+			if theirs, _ := task.Paths(p.Parts, env.inProject(ch.Repo)); p.State == task.PlanStarted {
+				add(meeting{title: p.Text}, theirs, true)
+			}
+		}
+	}
 	tasks, _ := env.tasks().All()
 	for i := range tasks {
 		t := &tasks[i]

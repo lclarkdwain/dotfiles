@@ -596,7 +596,7 @@ func (env *Env) workTaskOf(chat string) *task.Task {
 func (env *Env) workPlace(chat string) string {
 	w, _ := env.chats().Work(chat)
 	place := env.placeNow(chat, w)
-	if w.Main {
+	if w.Main && !env.leads(chat, w) && smallLine(w, env.later(w)) < 0 {
 		place += "\nThe owner lets you change the project's main folder too."
 	}
 	return place + env.besideText(chat) + env.listText(task.Chat{ID: chat}, w)
@@ -730,7 +730,7 @@ func (env *Env) workTask(ch task.Chat, title, goal, line, parts string, anyway b
 	if t == nil || t.Merged() {
 		w, werr := env.chats().Work(ch.ID)
 		if werr == nil && w.Lead {
-			werr = env.maySmall(ch, w, parts, anyway)
+			werr = env.maySmall(ch, w, title, parts, anyway)
 		} else if parts != "" || anyway {
 			werr = cmp.Or(werr, errors.New("--parts and --anyway are for a lead"))
 		}
@@ -760,12 +760,14 @@ func (env *Env) workTask(ch task.Chat, title, goal, line, parts string, anyway b
 				called = w.Title
 				w.Title, w.Reported, w.Adopt, w.Correct = cmp.Or(w.Title, title), t.From, "", ""
 				w.GotFrom, w.GaveBack, w.HandOver = "", false, false // that was about the task before
-				if w.Lead && n == 0 {
+				made := w.Lead && n == 0
+				if made {
 					n = w.OwnLine(title, "") // so that the plan has it, and what others start is compared with it
 				}
 				for i := range w.Later {
 					if w.Later[i].ID == n {
 						w.Later[i].Task, w.Later[i].Work, w.Later[i].Small = t.ID, "", w.Lead
+						w.Later[i].Made = w.Later[i].Made || made
 						if w.Lead {
 							w.Later[i].Parts = parts
 							w.Did(task.Change{Time: time.Now(), Line: n, What: "started", Text: w.Later[i].Text, Why: "You asked the lead to build it itself", Goal: w.Later[i].Goal})
@@ -1225,7 +1227,7 @@ func (env *Env) workGuard(dir string, in []byte) string {
 		if t := env.workTaskOf(ch.ID); t != nil && !t.Merged() {
 			own = t.Worktree
 		}
-		if !w.Main {
+		if !w.Main || smallLine(w, env.later(w)) >= 0 {
 			closed = append(closed, claude.Main{Folder: ch.Repo, Home: env.Roots.Home, Why: claude.Elsewhere, Open: own})
 		}
 		if w.Lead {

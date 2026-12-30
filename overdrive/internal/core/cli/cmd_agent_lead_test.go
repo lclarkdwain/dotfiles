@@ -85,7 +85,7 @@ func TestPromoteAndBack(t *testing.T) {
 	if code, out := w.guards(map[string]any{"command": "git log --oneline"}); code != ExitOK {
 		t.Error(out)
 	}
-	if out := w.says(ExitRefused, "Do it", "task", "--title", "Two"); !strings.Contains(out, "which files or folders you will change") {
+	if out := w.says(ExitRefused, "Do it", "task", "--title", "Two"); !strings.Contains(out, "you make no task") {
 		t.Error(out)
 	}
 	w.says(ExitRefused, "", "finished", "x")

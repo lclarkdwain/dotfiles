@@ -897,7 +897,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 			w.Talks = !ours && !fromProgram(said) && w.Start == ""
 			if w.Talks {
 				w.May, w.ClashHeard = true, len(w.Clash) > 0
-			} else if ours && slices.ContainsFunc(w.News, func(s string) bool { return !isGoOn(s) }) { // sent on, it is still at what the owner wrote
+			} else if strings.HasPrefix(said, "<agent-message") || slices.ContainsFunc(w.News, func(s string) bool { return !isGoOn(s) }) {
 				w.May = false
 			}
 			w.Start, w.First = "", false
@@ -965,6 +965,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 				w.Pushed = 0
 			}
 			if !h.Waits() && !w.Helped(now) {
+				w.May = false // what the owner asked for in this turn is over
 				// it only answered the owner, so what it finished is as it was
 				if w.Was != "" && w.WasAt == commit && clean && w.Finished == "" && w.Asks == "" && w.AsksLead == "" {
 					w.Finished = w.Was

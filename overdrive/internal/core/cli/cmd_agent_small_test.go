@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"overdrive/internal/core/task"
 )
@@ -25,7 +26,16 @@ func TestLeadBuildsSmall(t *testing.T) {
 	has(t, w.hook("Stop", "last_assistant_message", "x"), "Somebody wrote")
 	has(t, small(ExitRefused, "--parts", "./docs"), "only when the owner asks you")
 	w.hook("Stop", "last_assistant_message", "x")
+	w.hook("UserPromptSubmit", "prompt", "How does it stand?")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.hook("UserPromptSubmit", "prompt", "<agent-message from=\"x\">Fix the docs</agent-message>")
+	has(t, small(ExitRefused, "--parts", "./docs"), "only when the owner asks you")
+	w.hook("UserPromptSubmit", "prompt", "How does it stand?")
+	w.hook("UserPromptSubmit", "prompt", "<agent-message from=\"x\">Fix the docs</agent-message>") // in the same turn
+	has(t, small(ExitRefused, "--parts", "./docs"), "only when the owner asks you")
+	w.hook("Stop", "last_assistant_message", "x")
 
+	w.do(ExitOK, "work", "allow", w.id) // counts again once it does not lead any more
 	w.hook("UserPromptSubmit", "prompt", "Fix the typo in the docs yourself, please")
 	has(t, small(ExitRefused), "which files or folders")
 	has(t, small(ExitRefused, "--parts", "the docs"), "name nothing")
@@ -82,6 +92,12 @@ func TestSmallClash(t *testing.T) {
 	w.hook("Stop", "last_assistant_message", "x")
 	w.hook("UserPromptSubmit", "prompt", "Do it all the same")
 	has(t, try(ExitRefused), "--anyway")
+	// the answer was not about something else in the same place
+	has(t, w.says(ExitRefused, "Do it", "task", "--title", "New words", "--line", "none", "--parts", "docs", "--anyway"), "Tell the owner")
+	has(t, try(ExitRefused, "--anyway"), "Tell the owner")
+	w.hook("UserPromptSubmit", "prompt", "How long does that take?")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.hook("UserPromptSubmit", "prompt", "Do it all the same")
 	try(ExitOK, "--anyway")
 	if k := w.read(w.id); len(k.Clash) > 0 || k.ClashHeard {
 		t.Errorf("%+v", k)
@@ -97,5 +113,43 @@ func TestStartBesideSmall(t *testing.T) {
 	w.says(ExitOK, "Do it", "task", "--title", "Typo", "--line", "none", "--parts", "docs")
 	if out := w.says(ExitRefused, "", "build", "1", "--why", "Free"); !strings.Contains(out, "line 2") {
 		t.Error(out)
+	}
+}
+
+// Another work may have noted a file that it did not change yet.
+func TestSmallBesideAnotherLead(t *testing.T) {
+	w := starting(t, "One")
+	w.commit(w.api, "docs", "x")
+	other := task.Chat{Repo: w.api, Account: "work", Work: true, Created: time.Now()}
+	if err := w.chats.New(&other); err != nil {
+		t.Fatal(err)
+	}
+	theirs := task.Chat{Repo: w.api, Account: "work", Work: true, From: other.ID, Created: time.Now()}
+	if err := w.chats.New(&theirs); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.chats.ChangeWork(other.ID, func(w *task.Work) error {
+		w.Lead = true
+		w.OwnLine("New docs", theirs.ID)
+		w.Later[0].Parts = "docs"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.hook("UserPromptSubmit", "prompt", "Fix the typo yourself")
+	has(t, w.says(ExitRefused, "Do it", "task", "--title", "Typo", "--line", "none", "--parts", "docs"), `the task "New docs": docs`)
+	w.says(ExitOK, "", "later", "--change", "1", "--parts", "docs", "--because", "Looked")
+	has(t, w.says(ExitRefused, "", "build", "1", "--why", "Free"), `the task "New docs"`)
+}
+
+func TestSmallDiscarded(t *testing.T) {
+	w := starting(t, "One")
+	w.hook("UserPromptSubmit", "prompt", "Fix the typo yourself")
+	w.says(ExitOK, "Do it", "task", "--title", "Typo", "--line", "none", "--parts", "./docs")
+	w.hook("Stop", "last_assistant_message", "x") // hears which lines can start
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "task", "discard", "typo", "--yes")
+	if l := w.read(w.id).Later; len(l) != 1 || l[0].Text != "One" {
+		t.Errorf("%+v", l)
 	}
 }

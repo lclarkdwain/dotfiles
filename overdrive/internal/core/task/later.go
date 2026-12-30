@@ -27,6 +27,7 @@ type Planned struct {
 	Asked  bool   `json:"asked,omitempty"`  // the owner wants it marked
 	Rev    int    `json:"rev,omitempty"`    // Work.Rev when its words last changed
 	Small  bool   `json:"small,omitempty"`  // its lead builds it itself, as the owner asked
+	Made   bool   `json:"made,omitempty"`   // only for that task, so it goes with it
 	Agreed bool   `json:"agreed,omitempty"` // the owner said yes to it
 	// not saved: it follows from Task or Work. PlanOpen, PlanStarted or PlanDone
 	State string `json:"state,omitempty"`
@@ -292,4 +293,5 @@ func (w *Work) Forget(id string, commits []string) {
 			i.Done, i.Shown, i.In = false, "", ""
 		}
 	}
+	w.Later = slices.DeleteFunc(w.Later, func(p Planned) bool { return p.Made && p.Task == id })
 }
