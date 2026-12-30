@@ -834,6 +834,9 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean bool, now 
 	err = s.ChangeWork(id, func(w *Work) error {
 		news := func() {
 			tell = strings.Join(w.News, "\n\n")
+			if w.Owed() {
+				w.Was, w.WasAt = "", "" // it may not be finished any more
+			}
 			if w.answered() {
 				w.AsksLead = ""
 			}

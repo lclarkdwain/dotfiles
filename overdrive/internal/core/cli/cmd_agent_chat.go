@@ -572,9 +572,10 @@ func (env *Env) cleanMerged(c *agent.Config, tasks []task.Task) (done int, err e
 	for _, o := range slices.Backward(tasks) { // the newest last, as its agent hears of that one only
 		unlock, terr := env.waitTask(o.ID)
 		if terr != nil {
-			err = errors.Join(err, fmt.Errorf("%s: something else is changing it right now", o.Title))
+			err = errors.Join(err, fmt.Errorf("%s: %w", o.Title, terr))
 			continue
 		}
+		env.doing(o.ID, stepSays["finish"])
 		t, terr := env.tasks().Load(o.ID)
 		if terr == nil && t.Closed == "" {
 			env.refreshPR(&t)

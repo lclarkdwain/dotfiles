@@ -514,7 +514,7 @@ type taskView struct {
 	// a work's open pull request, and what it does not have yet
 	GitHub *task.GitHub `json:"github,omitempty"`
 	Update *prUpdate    `json:"update,omitempty"`
-	Doing  *task.Doing  `json:"doing,omitempty"` // a step that runs, unless its agent is at work
+	Doing  *task.Doing  `json:"doing,omitempty"` // a step that runs, also while its agent is at work
 }
 
 // sessionsOf lists the sessions of the accounts these tasks use; nil for one that cannot be told.
@@ -621,9 +621,7 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 	if t.Work && t.PR > 0 {
 		v.GitHub, v.Update = env.tasks().GitHub(t.ID), env.updateOf(&t)
 	}
-	if v.State != task.Working && v.State != task.Permission {
-		v.Doing = env.tasks().Doing(t.ID)
-	}
+	v.Doing = env.tasks().Doing(t.ID)
 	if t.Closed == "" {
 		v.Looked = lookedAt(v.Review)
 	}

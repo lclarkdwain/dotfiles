@@ -83,7 +83,9 @@ Page {
     }
     readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "in review", "merged", "pull request"].includes(state_)
     readonly property string own: Tasks.busy[Agents.page] ?? ""
-    readonly property string busy: own || Tasks.doing(task)
+    // of any of its tasks. While its agent works that shows beside it, as STOP has to stay
+    readonly property string underway: Tasks.doing((chat?.tasks ?? []).map(id => Tasks.find(id)).find(t => t?.doing) ?? null)
+    readonly property string busy: own || (working || state_ === "needs permission" ? "" : underway)
     onOwnChanged: if (own === "" && form === "send" && !Tasks.ended[Agents.page]?.bad) form = ""
     // "goal": reading what it suggests; "send": what goes to GitHub; "away": what goes with the work; "lead": whether it leads; "main": letting it into the main folder; "clean": its merged tasks
     property string form: ""
@@ -274,7 +276,7 @@ Page {
                 maximumLineCount: 7
                 font.pixelSize: Tokens.row
                 color: Theme.bright
-                text: root.busy ? root.busy + "…" : Redact.mask(root.next.text)
+                text: root.busy ? root.busy + "…" : [root.underway && root.underway + "…", Redact.mask(root.next.text)].filter(s => s).join("\n")
             }
             Row {
                 id: buttons

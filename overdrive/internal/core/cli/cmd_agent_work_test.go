@@ -964,6 +964,13 @@ func TestFinishedOutlivesAnAnswer(t *testing.T) {
 	if f := w.view().Report.Finished; f != "All there" {
 		t.Error(f)
 	}
+	// what came meanwhile may need work
+	turn(func() {
+		w.chats.ChangeWork(w.id, func(w *task.Work) error { w.News = append(w.News, task.BesideMerged+"another"); return nil })
+		w.hook("Stop", "last_assistant_message", "Good")
+	})
+	w.is("stopped", true)
+	w.says(ExitOK, "", "finished", "All there")
 	turn(func() { w.says(ExitOK, "", "ask", "Red or blue?") })
 	w.is("question", true)
 	w.says(ExitOK, "", "finished", "All there")
@@ -995,6 +1002,13 @@ func TestTaskSaysWhatRuns(t *testing.T) {
 	if out := w.do(ExitLocked, "task", "merge", "one", "--yes"); !strings.Contains(out, "Merging it") {
 		t.Error(out)
 	}
+	// also while its agent answers the owner, or has the goal checked
+	w.hook("UserPromptSubmit", "prompt", "I am merging it")
+	w.is("working", false)
+	if d := w.taskBox.view("one").Doing; d == nil || d.What != "Merging it" {
+		t.Error(d)
+	}
+	w.hook("Stop", "last_assistant_message", "Good")
 	unlock()
 	w.do(ExitOK, "task", "merge", "one", "--yes")
 	if w.taskBox.view("one").Doing != nil {
@@ -1002,5 +1016,30 @@ func TestTaskSaysWhatRuns(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(w.dir("one"), "doing.json")); err == nil {
 		t.Error("its note stays")
+	}
+	if unlock, err = w.store().Lock("one"); err != nil {
+		t.Fatal(err)
+	}
+	w.store().Note("one", "Merging it")
+	if out := w.do(ExitFailed, "work", "clean", w.id, "--yes"); !strings.Contains(out, "Merging it") {
+		t.Error(out)
+	}
+	unlock()
+}
+
+// The agent's checks show while they run, although it is at work.
+func TestTaskSaysItsAgentChecks(t *testing.T) {
+	w := newWorkBox(t)
+	w.says(ExitOK, "What", "task", "--title", "One")
+	seen := filepath.Join(w.sb, "seen")
+	w.chats.ChangeWork(w.id, func(k *task.Work) error {
+		k.Goal = []task.Item{{ID: 1, Text: "x", Proof: "y", Run: "cat '" + w.dir("one") + "/doing.json' >'" + seen + "'"}}
+		return nil
+	})
+	w.commit(w.taskBox.view("one").Worktree, "one", "1")
+	w.hook("UserPromptSubmit", "prompt", "Check it")
+	w.says(ExitOK, "", "check")
+	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "has the goal checked") {
+		t.Errorf("%s", b)
 	}
 }
