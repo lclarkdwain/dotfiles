@@ -46,6 +46,18 @@ type boardRow struct {
 	plan task.Planned // the zero one without a line
 }
 
+// numberIn is the number that a separate agent has on the list of the work it came from, 0 without one. It keeps that when
+// the line is taken off, but not when it was put away and its line went to somebody else.
+func numberIn(up, w task.Work, id string) int {
+	if i := slices.IndexFunc(up.Later, func(p task.Planned) bool { return p.Work == id }); i >= 0 {
+		return up.Later[i].ID
+	}
+	if slices.ContainsFunc(up.Later, func(p task.Planned) bool { return p.ID == w.Line }) {
+		return 0
+	}
+	return w.Line
+}
+
 // lineOf is the number of the line that a separate agent builds, "" when it has none.
 func (env *Env) lineOf(ch task.Chat) string {
 	path := ""
@@ -55,13 +67,8 @@ func (env *Env) lineOf(ch task.Chat) string {
 			return path
 		}
 		w, _ := env.chats().Work(ch.ID)
-		n := w.Line
-		if n == 0 { // from before that was noted
-			up, _ := env.chats().Work(from.ID)
-			if i := slices.IndexFunc(up.Later, func(p task.Planned) bool { return p.Work == ch.ID }); i >= 0 {
-				n = up.Later[i].ID
-			}
-		}
+		up, _ := env.chats().Work(from.ID)
+		n := numberIn(up, w, ch.ID)
 		if n == 0 {
 			return ""
 		}
@@ -70,7 +77,8 @@ func (env *Env) lineOf(ch task.Chat) string {
 	return path
 }
 
-// numbered puts a separate agent on the list of the work it came from, when it was started before each had a line.
+// numbered puts a separate agent on the list of the work it came from, when it has no number there: it was
+// started before each had one, or its line went to somebody else.
 func (env *Env) numbered(id string) error {
 	ch, err := env.chats().Load(id)
 	if err != nil || ch.From == "" || ch.Away {
@@ -84,12 +92,11 @@ func (env *Env) numbered(id string) error {
 	if err != nil {
 		return err
 	}
-	n := w.Line
+	n := 0
 	if err := env.chats().ChangeWork(from.ID, func(up *task.Work) error {
-		if i := slices.IndexFunc(up.Later, func(p task.Planned) bool { return p.Work == id }); n > 0 || i >= 0 {
-			return nil // it is the one above that has none
+		if numberIn(*up, w, id) == 0 { // else it is the one above that has none
+			n = up.OwnLine(cmp.Or(w.Title, id), id)
 		}
-		n = up.OwnLine(cmp.Or(w.Title, id), id)
 		return nil
 	}); err != nil || n == 0 {
 		return err
@@ -113,15 +120,21 @@ func (env *Env) nameOf(ch task.Chat) (name, line string) {
 	return "Builder " + line, line
 }
 
-// named finds an agent by its number, its name or its id.
+// named finds an agent by its number, its name or its id. A number that fits two finds none.
 func named(them []member, to string) (found member, ok bool) {
 	to = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(to, "Builder"), "builder"))
 	for _, m := range them {
-		if to != "" && (m.ID == to || m.line == to && !m.Away) {
+		if m.ID == to {
 			return m, true
+		} else if to == "" || m.line != to || m.Away {
+			continue
 		}
+		if ok {
+			return member{}, false
+		}
+		found, ok = m, true
 	}
-	return found, false
+	return found, ok
 }
 
 // board is what the owner and the agents see of a work and all its separate agents. known are views that are there already.

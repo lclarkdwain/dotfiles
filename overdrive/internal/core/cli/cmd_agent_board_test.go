@@ -266,3 +266,52 @@ func TestBoardOfTwoOwnTasks(t *testing.T) {
 		t.Errorf("%v: %+v\n%+v", order, a, b)
 	}
 }
+
+// A number belongs to one agent, also when an old one comes back whose line another one has now.
+func TestNumberOfAnAgentThatComesBack(t *testing.T) {
+	w, k := led(t)
+	// put away, its line stays its own until somebody else gets it
+	w.do(ExitOK, "chat", "away", k.id)
+	w.do(ExitOK, "chat", "open", k.id)
+	env := w.env()
+	name := func(id string) string {
+		t.Helper()
+		ch, err := w.chats.Load(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, _ := env.nameOf(ch)
+		return n
+	}
+	if n := name(k.id); n != "Builder 1" {
+		t.Error(n)
+	}
+
+	w.do(ExitOK, "chat", "away", k.id)
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
+	next := w.view().Left.Lines[0].Work
+	if next == k.id || next == "" {
+		t.Fatal("not started again: ", next)
+	}
+	w.do(ExitOK, "chat", "open", k.id)
+	if a, b := name(k.id), name(next); a != "Builder 2" || b != "Builder 1" {
+		t.Error(a, b)
+	}
+	all, _ := w.rows() // fails on a number that is there twice
+	if all["1"].Work != next || all["2"].Work != k.id {
+		t.Errorf("%+v", all)
+	}
+	later := wakeLater
+	wakeLater = func(*Env, string) error { return nil }
+	t.Cleanup(func() { wakeLater = later })
+	w.says(ExitOK, "", "tell", "1", "Use the table")
+	if n := w.newsOf(next); !strings.Contains(n, "Use the table") {
+		t.Error("the one that builds it did not hear: ", n)
+	}
+	if n := w.newsOf(k.id); strings.Contains(n, "Use the table") {
+		t.Error("the old one did: ", n)
+	}
+	if _, ok := named([]member{{line: "1"}, {line: "1"}}, "1"); ok {
+		t.Error("a number that fits two")
+	}
+}

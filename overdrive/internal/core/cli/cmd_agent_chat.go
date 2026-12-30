@@ -350,6 +350,10 @@ func chatOpen(env *Env, args []string) int {
 		if err := env.chats().Save(ch); err != nil {
 			return env.taskFail(ExitFailed, err)
 		}
+		// its line may be with another agent now, and nobody may write to that one by its number
+		if err := env.numbered(ch.ID); err != nil {
+			return env.taskFail(ExitFailed, err)
+		}
 	}
 	if err := env.chats().See(ch.ID, time.Now()); err != nil {
 		return env.taskFail(ExitFailed, err)
