@@ -58,7 +58,7 @@ func (w *Work) Take(from *Work, points []int, now time.Time) {
 func (w *Work) TakeBack(from *Work, open []Planned, now time.Time) (lines map[int]int) {
 	had := slices.Clone(w.Goal)
 	var first []Item
-	if len(from.History) > 0 {
+	if len(from.History) > 0 && from.History[0].ID == "" { // from Take; one that the owner accepted has an ID
 		first = from.History[0].Items
 	}
 	last := 0

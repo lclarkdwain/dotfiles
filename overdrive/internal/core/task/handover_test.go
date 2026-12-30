@@ -26,3 +26,25 @@ func TestTakeBackGoal(t *testing.T) {
 		t.Errorf("%+v", l)
 	}
 }
+
+// A task can go along without points, and the owner agrees to a goal with the new agent then.
+func TestTakeBackNewGoal(t *testing.T) {
+	for name, had := range map[string][]Item{"no goal": nil, "none of it": {{ID: 1, Text: "It works", Proof: "x"}}} {
+		lead, kid := &Work{Goal: had}, &Work{}
+		kid.Take(lead, nil, time.Now())
+		if err := kid.Suggest("- It rounds | a test", "", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := kid.Accept(kid.Suggested.ID, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		lead.TakeBack(kid, []Planned{{ID: 1, Text: "x", Goal: []int{kid.Goal[0].ID}}}, time.Now())
+		n := len(had) + 1
+		if len(lead.Goal) != n || lead.Goal[n-1].Text != "It rounds" || lead.Goal[n-1].ID != n {
+			t.Fatalf("%s: %+v", name, lead.Goal)
+		}
+		if g := lead.Later[0].Goal; len(g) != 1 || g[0] != n {
+			t.Errorf("%s: %v", name, g)
+		}
+	}
+}
