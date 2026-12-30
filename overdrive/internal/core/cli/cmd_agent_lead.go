@@ -73,14 +73,16 @@ func (env *Env) leadState(ch task.Chat, w task.Work, sig task.ChatSignal, now ta
 	}
 	building := slices.ContainsFunc(left.Lines, func(p task.Planned) bool { return p.State == task.PlanStarted })
 	canStart := left.Alone || slices.ContainsFunc(ready(left.Lines), func(p task.Planned) bool { return p.Check == task.CheckFree })
+	if now == nextUp && (canStart || !building) || steps && (now == nextUp || now == task.Merged) {
+		return now // the owner has something to do there
+	}
 	switch now {
-	case nextUp:
-		if building && !canStart && !steps {
-			return task.Leading
-		}
-	case task.Stopped, task.Done, yourTurn:
+	case nextUp, task.Stopped, task.Done, yourTurn, task.Merged, task.Awaiting:
 		if sig.Event == "StopFailure" {
 			return task.Stopped // an error cut it off, and nobody else keeps the others going
+		}
+		if now == task.Merged || now == task.Awaiting {
+			return now
 		}
 		if building {
 			return task.Leading
@@ -98,6 +100,9 @@ func (env *Env) willAnswer(ch task.Chat) bool {
 		return false
 	}
 	sig, _ := env.chats().Signal(lead.ID)
+	if w.Unheard {
+		return false
+	}
 	if sig.Event == "StopFailure" {
 		return w.Waits != "" // it goes on by itself, as after a limit of the plan
 	}

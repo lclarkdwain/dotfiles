@@ -64,6 +64,14 @@ func TestPromoteAndBack(t *testing.T) {
 	w.do(ExitOK, "task", "merge", "one", "--yes")
 	has(t, w.newsOf(w.id), "finish that first", "You lead this work from now on, so make no new task")
 
+	// cut off by an error, while its merged task is still there
+	w.hook("UserPromptSubmit", "prompt", "Plan the rest")
+	w.cutOff()
+	w.is("stopped", true)
+	w.hook("UserPromptSubmit", "prompt", "Go on")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("merged", false)
+
 	// then it builds nothing, also when it may change the main folder
 	w.do(ExitOK, "work", "allow", w.id)
 	for _, tool := range []map[string]any{{"file_path": filepath.Join(w.api, "a")}, {"file_path": filepath.Join(one, "one")}, {"command": "echo x > a"}, {"command": "rm " + one + "/one"}} {
@@ -297,6 +305,13 @@ func (w *workBox) stands(id string) (state string, needs bool) {
 	return "", false
 }
 
+func (w *workBox) cutOff() {
+	w.t.Helper()
+	w.hook("StopFailure", "error", "server_error")
+	s, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	w.sessions(strings.ReplaceAll(string(s), `"busy"`, `"idle"`))
+}
+
 func TestLeadIsCutOff(t *testing.T) {
 	w, k := led(t)
 	w.is("waits for its agents", false)
@@ -307,9 +322,7 @@ func TestLeadIsCutOff(t *testing.T) {
 		t.Error(s, needs)
 	}
 	w.hook("UserPromptSubmit", "prompt", task.NewsText)
-	w.hook("StopFailure", "error", "server_error")
-	s, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
-	w.sessions(strings.ReplaceAll(string(s), `"busy"`, `"idle"`))
+	w.cutOff()
 	w.is("stopped", true)
 	if s, needs := w.stands(k.id); s != "stopped" || !needs {
 		t.Error(s, needs)
@@ -383,5 +396,54 @@ func TestMergeDoesNotPushWhoAskedTheLead(t *testing.T) {
 	}
 	if w.News = append(w.News, task.FromLead+"This one"); !w.SentOn() {
 		t.Error("it has its answer")
+	}
+}
+
+// A lead that had a task of its own is cut off as visibly as one that never had.
+func TestLeadIsCutOffAfterItsOwnTask(t *testing.T) {
+	w, _ := led(t)
+	ch, _ := w.chats.Load(w.id)
+	k, _ := w.chats.Work(w.id)
+	left := leftView{Lines: []task.Planned{{ID: 1, State: task.PlanStarted}, {ID: 2, State: task.PlanOpen, Check: task.CheckNone}}}
+	for _, c := range []struct {
+		event string
+		now   task.State
+		steps bool
+		want  task.State
+	}{
+		{"StopFailure", task.Merged, false, task.Stopped},
+		{"StopFailure", task.Merged, true, task.Merged},
+		{"StopFailure", task.Awaiting, false, task.Stopped},
+		{"StopFailure", nextUp, false, task.Stopped},
+		{"StopFailure", nextUp, true, nextUp},
+		{"Stop", task.Merged, false, task.Merged},
+		{"Stop", task.Awaiting, false, task.Awaiting},
+	} {
+		if s := w.env().leadState(ch, k, task.ChatSignal{Event: c.event}, c.now, left, c.steps); s != c.want {
+			t.Errorf("%+v: %s", c, s)
+		}
+	}
+}
+
+func TestLeadCannotBeWoken(t *testing.T) {
+	for name, silence := range map[string]func(w *workBox){
+		"open in a terminal": func(w *workBox) { w.inTerminal(true) },
+		"no session":         func(w *workBox) { w.sessions(`[]`) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, k := led(t)
+			silence(w)
+			k.says("ask", "--lead", "Which table?")
+			k.hook("Stop", "last_assistant_message", "x")
+			k.hook("Stop", "last_assistant_message", "x")
+			w.is("tell it to go on", true)
+			if s, needs := w.stands(k.id); s != "stopped" || !needs {
+				t.Error(s, needs)
+			}
+			has(t, w.hook("UserPromptSubmit", "prompt", "go on"), "it asks you, and waits for your answer: Which table?")
+			if s, _ := w.stands(k.id); s != "waits for the lead" {
+				t.Error(s)
+			}
+		})
 	}
 }

@@ -79,3 +79,8 @@ func (w *Work) remind() string {
 func (w *Work) answered() bool {
 	return slices.ContainsFunc(w.News, func(s string) bool { return strings.HasPrefix(s, FromLead) })
 }
+
+// HoldsUp reports whether news that the agent has not read keeps a lead or its agent waiting.
+func (w *Work) HoldsUp() bool {
+	return len(w.News) > 0 && w.Lead && len(w.Unanswered) > 0 || w.AsksLead != "" && w.answered()
+}

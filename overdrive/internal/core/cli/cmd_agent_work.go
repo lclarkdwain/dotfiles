@@ -911,7 +911,11 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 	}
 	switch {
 	case s == nil:
-		return alone("The agent hears of it when you open its chat and write to it.")
+		return "The agent hears of it when you open its chat and write to it.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+			w.Leave()
+			w.Unheard = w.Unheard || w.HoldsUp()
+			return nil
+		})
 	case s.PID > 0 && sig.Event != "Stop" && sig.Event != "StopFailure" && (s.Status == "busy" || s.WaitingFor != ""):
 		return alone("The agent hears of it as soon as it is done with what it does now.")
 	case s.PID > 0 && (s.Kind != "background" || env.attached()[s.ID]):
@@ -925,7 +929,7 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 		}
 		return "Its chat is open in a terminal. Say there that it can go on.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 			w.Leave()
-			w.Woken, w.Unheard = time.Time{}, w.Owed()
+			w.Woken, w.Unheard = time.Time{}, w.Owed() || w.HoldsUp()
 			return nil
 		})
 	case s.PID > 0 && w.Helped(time.Now()):
