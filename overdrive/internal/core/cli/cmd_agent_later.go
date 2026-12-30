@@ -194,9 +194,9 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 	return l
 }
 
-// ready are the lines that can start: open, what they need is merged, and they wait for no person.
+// ready are the lines that can start: open, what they need is merged, they wait for no person and need no yes.
 func ready(lines []task.Planned) []task.Planned {
-	return slices.DeleteFunc(openLines(lines), func(p task.Planned) bool { return len(p.Waits) > 0 || p.Person != "" })
+	return slices.DeleteFunc(openLines(lines), func(p task.Planned) bool { return len(p.Waits) > 0 || p.Person != "" || p.Ask })
 }
 
 // more says that something is left to start or to look at.
@@ -236,6 +236,9 @@ func lineText(p task.Planned) string {
 
 // markText says how an open line is marked, after the text before; "" for any other line.
 func markText(p task.Planned, before string) string {
+	if p.Ask {
+		before += "waits for the owner's yes; "
+	}
 	if p.Person != "" && p.State == task.PlanOpen {
 		before += "waits for " + p.Person + "; "
 	}
@@ -276,7 +279,11 @@ func (env *Env) listText(ch task.Chat, w task.Work) string {
 	if len(w.Unlisted) > 0 && !task.Full(left) {
 		b.WriteString("\nThe list was full and has room again. Add these if they are still needed: " + strings.Join(w.Unlisted, "; ") + ". If not: overdrive agent work later --forget")
 	}
-	return "\n\nStill to do in later tasks, which the owner starts:" + b.String()
+	who := "the owner starts"
+	if w.Starts() {
+		who = "you start (overdrive agent work build NUMBER --why \"Why now\")"
+	}
+	return "\n\nStill to do in later tasks, which " + who + ":" + b.String()
 }
 
 func numbers(lines []int) string {
@@ -311,7 +318,7 @@ func numbersOf(s string) (n []int, err error) {
 }
 
 // workLater is the agent writing on the list. given are the flags it used: a change keeps the rest of the line.
-func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, person string, drop, edit int, given map[string]bool, wrong func() int) int {
+func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, person, because string, drop, edit int, given map[string]bool, wrong func() int) int {
 	p := task.Planned{Text: text, Why: strings.TrimSpace(why), Parts: strings.TrimSpace(parts), Person: strings.TrimSpace(person)}
 	if p.Person == "none" {
 		p.Person = ""
@@ -325,18 +332,41 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 		return wrong()
 	}
 	marks := given["needs"] || given["apart"]
-	id, full := drop, false
+	id, full, asks, starts := drop, false, false, false
+	because = strings.TrimSpace(because)
+	// what a lead does with a list that the owner approved shows on their page
+	did := func(w *task.Work, line int, what, now, was string) error {
+		if !w.Lead || !w.Approved {
+			return nil
+		}
+		if because == "" {
+			return errors.New("the owner approved this list, so say why you change it: --because \"Why\". They see that")
+		}
+		w.Did(task.Change{Time: time.Now(), Line: line, What: what, Text: now, Was: was, Why: because})
+		return nil
+	}
+	wordsOf := func(w *task.Work, id int) (p task.Planned) {
+		lines := env.checked(ch, *w)
+		if i := slices.IndexFunc(lines, func(p task.Planned) bool { return p.ID == id }); i >= 0 {
+			p = lines[i]
+		}
+		return p
+	}
 	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
 		if drop > 0 {
 			if slices.ContainsFunc(env.laterLeft(*w), func(p task.Planned) bool { return p.ID == drop && p.Work != "" && p.State == task.PlanStarted }) {
 				return errors.New("a separate agent builds that line, so only the owner takes it off")
 			}
-			return w.Unplan(drop, false)
+			text := wordsOf(w, drop).Text
+			if err := w.Unplan(drop, false); err != nil {
+				return err
+			}
+			return did(w, drop, "removed", text, "")
 		}
 		if edit > 0 {
 			id = edit
-			over := env.overOf(ch, env.later(*w))
-			return w.Replan(edit, env.laterLeft(*w), func(l *task.Planned) {
+			over, was := env.overOf(ch, env.later(*w)), wordsOf(w, edit)
+			err := w.Replan(edit, env.laterLeft(*w), func(l *task.Planned) {
 				l.Text = cmp.Or(p.Text, l.Text)
 				if given["why"] {
 					l.Why = p.Why
@@ -354,6 +384,28 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 					w.MarkLine(l, first, beside, over)
 				}
 			})
+			now := wordsOf(w, edit)
+			if err != nil {
+				return err
+			}
+			asks = now.Ask
+			// what it does not wait for any more can be started, so that shows too
+			free := was.Person != "" && now.Person == "" || slices.ContainsFunc(was.Waits, func(n int) bool { return !slices.Contains(now.Waits, n) })
+			if now.Text == was.Text && now.Why == was.Why && slices.Equal(now.Goal, was.Goal) {
+				if free {
+					before := was.Person
+					if len(was.Waits) > 0 {
+						before = strings.TrimSpace(before + " " + numbers(was.Waits))
+					}
+					return did(w, edit, "waits for less", now.Text, before)
+				}
+				return nil
+			}
+			before := was.Text
+			if was.Why != "" {
+				before += ": " + was.Why
+			}
+			return did(w, edit, "changed", now.Text, before)
 		}
 		w.MarkLine(&p, first, beside, env.overOf(ch, env.later(*w)))
 		if id, err = w.Plan(p, env.laterLeft(*w)); errors.Is(err, task.ErrFull) {
@@ -361,7 +413,14 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 			w.Unlist(p.Text)
 			return nil
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		starts = w.Starts()
+		if lines := env.checked(ch, *w); len(lines) > 0 {
+			asks = lines[len(lines)-1].Ask
+		}
+		return did(w, id, "added", p.Text, "")
 	})
 	if full {
 		err = fmt.Errorf("%w, so this one is not. The owner sees that it did not fit. Drop or join lines of yours that are not needed any more, then add it again. If you joined it with another line: overdrive agent work later --forget", task.ErrFull)
@@ -373,6 +432,13 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 		env.Out.Printf("line %d is off the list\n", id)
 	} else if edit > 0 {
 		env.Out.Printf("line %d is changed\n", id)
+		if asks {
+			env.Out.Printf("it serves no point of the agreed goal, so the owner has to say yes to it as it is now\n")
+		}
+	} else if asks {
+		env.Out.Printf("noted as line %d. It serves no point of the agreed goal, so the owner has to say yes first; they see it now. If it does serve one: overdrive agent work later --change %d --goal NUMBER --because \"Why\"\n", id, id)
+	} else if starts {
+		env.Out.Printf("noted as line %d. You can start it once it waits for nothing: overdrive agent work build %d --why \"Why now\"\n", id, id)
 	} else {
 		env.Out.Printf("noted as line %d of what is still to do. The owner starts it\n", id)
 	}
@@ -420,7 +486,10 @@ func workAdd(env *Env, args []string) int {
 		return env.agentUsage("work add WORK TEXT")
 	}
 	return env.changeList(args[0], func(w *task.Work) error {
-		_, err := w.Plan(task.Planned{Text: text, Yours: true}, env.laterLeft(*w))
+		n, err := w.Plan(task.Planned{Text: text, Yours: true}, env.laterLeft(*w))
+		if err == nil && w.Starts() {
+			w.News = append(w.News, fmt.Sprintf("The owner put line %d on the list: %s\nLook in the project what it may change and what it needs (later --change %[1]d --parts … --needs … or --apart …), and start it when it can. When it is not clear what they want, ask them.", n, text))
+		}
 		return err
 	})
 }
@@ -437,7 +506,13 @@ func workRemove(env *Env, args []string) int {
 	if n < 1 {
 		return env.agentUsage("work remove WORK LINE")
 	}
-	return env.changeList(args[0], func(w *task.Work) error { return w.Unplan(n, true) })
+	return env.changeList(args[0], func(w *task.Work) error {
+		i := slices.IndexFunc(w.Later, func(p task.Planned) bool { return p.ID == n })
+		if i >= 0 && w.Starts() {
+			w.News = append(w.News, fmt.Sprintf("The owner took line %d off the list: %s\nDo not add it again unless they ask for it.", n, w.Later[i].Text))
+		}
+		return w.Unplan(n, true)
+	})
 }
 
 func (env *Env) changeList(id string, change func(w *task.Work) error) int {
@@ -448,8 +523,14 @@ func (env *Env) changeList(id string, change func(w *task.Work) error) int {
 	if env.Global.DryRun {
 		return env.Out.Finish(ExitOK, nil)
 	}
-	if err := env.chats().ChangeWork(ch.ID, change); err != nil {
+	starts := false
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { starts = w.Starts(); return change(w) }); err != nil {
 		return env.taskFail(ExitRefused, err)
+	}
+	if starts {
+		if err := wakeLater(env, env.chats().Dir(ch.ID)); err != nil {
+			env.Out.Note("warning", "the lead hears of it with your next message: %v", err)
+		}
 	}
 	return env.Out.Finish(ExitOK, map[string]string{"said": "Noted"})
 }
@@ -617,12 +698,12 @@ func (env *Env) beginApart(c *agent.Config, ch task.Chat, n int, anyway bool) in
 		if env.Global.DryRun {
 			return nil
 		}
-		if err := env.chats().Begin(&next, open[i].Text, env.apartText(ch, *w, open[i], alone), time.Now()); err != nil {
+		if err := env.chats().Begin(&next, open[i].Text, env.apartText(ch, *w, open[i], alone, true), time.Now()); err != nil {
 			return err
 		}
-		w.Apart(n, next.ID)
-		w.Passed = 0
-		return env.chats().ChangeWork(next.ID, func(k *task.Work) error { k.Line = n; return nil })
+		w.Apart(n, next.ID, true)
+		w.Passed, w.Started = 0, 0
+		return env.chats().ChangeWork(next.ID, func(k *task.Work) error { k.Line, k.First = n, true; return nil })
 	}
 	if env.Global.DryRun {
 		w, err := env.chats().Work(ch.ID)
@@ -641,9 +722,13 @@ func (env *Env) beginApart(c *agent.Config, ch task.Chat, n int, anyway bool) in
 const mostHanded = 8000
 
 // apartText is the first message of the agent that builds a line: nobody has to explain the line again.
-func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned, alone bool) string {
+func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned, alone, byOwner bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "This is a piece of work of its own, from the to-do list of another one (%s). The owner gave it to you:\n\n%s", cmp.Or(w.Title, ch.ID), p.Text)
+	who := "The owner gave it to you:"
+	if !byOwner {
+		who = "Its lead gave it to you, as the owner lets it do for what they agreed to:"
+	}
+	fmt.Fprintf(&b, "This is a piece of work of its own, from the to-do list of another one (%s). %s\n\n%s", cmp.Or(w.Title, ch.ID), who, p.Text)
 	if p.Why != "" {
 		b.WriteString("\n" + p.Why)
 	}

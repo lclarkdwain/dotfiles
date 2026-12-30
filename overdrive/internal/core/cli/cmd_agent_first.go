@@ -65,7 +65,24 @@ func (env *Env) reportOver(t *task.Task, what string, merged bool) {
 	if err != nil || !t.Work {
 		return
 	}
+	if merged {
+		defer func() {
+			if env.closable(ch) {
+				if err := closeLater(env, env.chats().Dir(ch.ID)); err != nil {
+					env.Out.Note("warning", "%v", err)
+				}
+			}
+		}()
+	}
 	if first, ok := env.firstOf(ch); ok && merged {
+		if err := env.chats().ChangeWork(first.ID, func(w *task.Work) error { // the owner merged it, so they are there
+			if w.Lead {
+				w.Passed, w.Started = 0, 0
+			}
+			return nil
+		}); err != nil {
+			env.Out.Note("warning", "%v", err)
+		}
 		if own := env.workTaskOf(first.ID); own != nil && !own.Merged() && own.Base == t.Base {
 			return
 		}

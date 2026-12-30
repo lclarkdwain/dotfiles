@@ -274,7 +274,7 @@ func TestLeadTakesNoPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.hook("UserPromptSubmit", "prompt", task.NewsText)
-	if n := env.atWork(c, ""); n != 2 {
+	if n := len(env.atWork(c, "")); n != 2 {
 		t.Errorf("%d at work", n)
 	}
 }

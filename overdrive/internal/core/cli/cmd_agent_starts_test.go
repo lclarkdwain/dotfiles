@@ -1,0 +1,206 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"overdrive/internal/core/task"
+)
+
+// starting is a lead that may start agents, with a goal of one point and these lines for it.
+func starting(t *testing.T, lines ...string) *workBox {
+	t.Helper()
+	w := laterBox(t)
+	if err := w.chats.ChangeWork(w.id, func(w *task.Work) error {
+		w.Lead, w.Goal = true, []task.Item{{ID: 1, Text: "It works", Proof: "a test"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range lines {
+		w.says(ExitOK, "", "later", l, "--goal", "1")
+	}
+	w.do(ExitOK, "work", "run", w.id, "--shown", w.rev())
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "You start the agents")
+	return w
+}
+
+func (w *workBox) rev() string { return strconv.Itoa(w.read(w.id).Rev) }
+
+func (w *workBox) read(id string) task.Work {
+	w.t.Helper()
+	k, err := w.chats.Work(id)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return k
+}
+
+// builds starts a line, and leaves the lead's session as it was.
+func (w *workBox) builds(n, why string) string {
+	w.t.Helper()
+	was, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	out := w.says(ExitOK, "", "build", n, "--why", why)
+	w.sessions(string(was))
+	return out
+}
+
+func TestLeadStartsAgents(t *testing.T) {
+	w := starting(t, "One", "Two", "Three", "Four")
+	w.says(ExitUsage, "", "build", "1")
+	w.says(ExitUsage, "", "build", "--why", "x")
+	has(t, w.says(ExitRefused, "", "build", "1", "--why", "x"), "which files or folders line 1 may change")
+	w.says(ExitOK, "", "later", "--change", "1", "--parts", "src/shop/")
+	w.says(ExitOK, "", "later", "--change", "2", "--parts", "src/shop/a.go")
+	w.says(ExitOK, "", "later", "--change", "3", "--parts", "docs/", "--needs", "1")
+	w.says(ExitOK, "", "later", "--change", "4", "--parts", "docs/", "--person", "the support team")
+	w.calls()
+	has(t, w.builds("1", "Nothing else is built"), "Builder 1 gets line 1")
+	has(t, w.calls(), "Its lead gave it to you", "One")
+	if n := w.newsOf(w.id); strings.Contains(n, "The owner gave") {
+		t.Error(n)
+	}
+	k := w.read(w.id)
+	if l := k.Changes[len(k.Changes)-1]; l.What != "started" || l.Line != 1 || l.Why != "Nothing else is built" {
+		t.Errorf("%+v", l)
+	}
+	has(t, w.says(ExitRefused, "", "build", "1", "--why", "x"), "not open any more")
+	has(t, w.says(ExitRefused, "", "build", "2", "--why", "x"), "and so does line 1")
+	has(t, w.says(ExitRefused, "", "build", "3", "--why", "x"), "comes after line 1")
+	has(t, w.says(ExitRefused, "", "build", "4", "--why", "x"), "waits for the support team")
+	// what makes a line wait goes only with a reason, which the owner sees
+	has(t, w.says(ExitFailed, "", "later", "--change", "4", "--person", "none"), "--because")
+	w.says(ExitOK, "", "later", "--change", "4", "--person", "none", "--because", "They said yes")
+	w.builds("4", "Other files")
+
+	// news may matter for the next start
+	if err := w.chats.ChangeWork(w.id, func(w *task.Work) error { w.News = append(w.News, "x"); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	has(t, w.says(ExitRefused, "", "build", "2", "--why", "x"), "have not heard yet")
+}
+
+func TestOnlyWithinWhatIsAgreed(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitOK, "", "later", "One", "--parts", "a/")
+	w.do(ExitRefused, "work", "run", w.id, "--shown", w.rev()) // it does not lead
+	has(t, w.says(ExitRefused, "", "build", "1", "--why", "x"), "only the lead")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "promote", w.id)
+	has(t, w.says(ExitRefused, "", "build", "1", "--why", "x"), "the owner starts the agents")
+	w.says(ExitRefused, "", "run", w.id, "--shown", w.rev())
+	w.says(ExitRefused, "", "agree", w.id, "1", "--shown", w.rev())
+	w.says(ExitRefused, "", "most", w.id, "3")
+	has(t, w.do(ExitRefused, "work", "run", w.id), "changed since you read it")
+	w.do(ExitOK, "work", "run", w.id, "--shown", w.rev())
+	w.do(ExitRefused, "work", "run", w.id)
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+
+	// without a goal every new line needs a yes
+	has(t, w.says(ExitFailed, "", "later", "Beyond", "--parts", "b/"), "--because")
+	has(t, w.says(ExitOK, "", "later", "Beyond", "--parts", "b/", "--because", "It came up"), "has to say yes")
+	has(t, w.says(ExitRefused, "", "build", "2", "--why", "x"), "the owner has to say yes")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is(string(task.LineAsks), true)
+	w.do(ExitUsage, "work", "agree", w.id, "2")
+	w.do(ExitRefused, "work", "agree", w.id, "2", "--shown", "1")
+	w.do(ExitOK, "work", "agree", w.id, "2", "--shown", w.rev())
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "said yes to line 2")
+	w.builds("2", "Other files")
+
+	// a pause holds from this moment
+	w.do(ExitOK, "work", "run", w.id, "--off")
+	has(t, w.says(ExitRefused, "", "build", "1", "--why", "x"), "paused")
+	w.do(ExitRefused, "work", "run", w.id, "--off")
+	w.do(ExitOK, "work", "run", w.id)
+	if n := w.newsOf(w.id); strings.Contains(n, "paused new starts") {
+		t.Error("both: ", n)
+	}
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.builds("1", "Other files")
+	w.do(ExitOK, "work", "promote", w.id, "--off")
+	if k := w.read(w.id); k.Approved || k.Paused {
+		t.Errorf("%+v", k)
+	}
+}
+
+func TestLeadHearsWhatCanStart(t *testing.T) {
+	w := starting(t, "One", "Two")
+	w.says(ExitOK, "", "later", "--change", "1", "--parts", "a/")
+	w.says(ExitOK, "", "later", "--change", "2", "--parts", "b/", "--needs", "1")
+	out := w.hook("Stop", "last_assistant_message", "x")
+	has(t, out, "you can start them", "1. One")
+	if strings.Contains(out, "2. Two") {
+		t.Error(out)
+	}
+	if out := w.hook("Stop", "last_assistant_message", "x"); strings.Contains(out, "you can start them") {
+		t.Error("told twice: ", out)
+	}
+}
+
+func TestLimitOfALead(t *testing.T) {
+	w := starting(t, "One", "Two")
+	w.says(ExitOK, "", "later", "--change", "1", "--parts", "a/")
+	w.says(ExitOK, "", "later", "--change", "2", "--parts", "b/")
+	w.do(ExitUsage, "work", "most", w.id, "0")
+	w.do(ExitOK, "work", "most", w.id, "1")
+	w.do(ExitOK, "work", "together", "5")
+	w.says(ExitOK, "", "build", "1", "--why", "x")
+	w.calls()
+	w.says(ExitOK, "", "build", "2", "--why", "Other files")
+	second := w.read(w.id).Later[1].Work
+	if k := w.read(second); k.Waits != task.Queued || k.First {
+		t.Errorf("%+v %s", k, w.calls())
+	}
+	w.do(ExitOK, "work", "most", w.id, "all")
+	w.do(ExitOK, "work", "next")
+	if k := w.read(second); k.Waits != "" {
+		t.Errorf("%+v", k)
+	}
+}
+
+// The session of an agent whose task is merged is closed, and what is written to it opens it again.
+func TestDoneAgentIsClosed(t *testing.T) {
+	w, k := led(t)
+	closed := 0
+	prev := closeLater
+	closeLater = func(env *Env, dir string) error { closed++; return nil }
+	t.Cleanup(func() { closeLater = prev })
+	k.says("finished", "All there")
+	k.hook("Stop", "last_assistant_message", "x")
+	k.hook("Stop", "last_assistant_message", "x")
+	if closed > 0 {
+		t.Error("closed before the merge")
+	}
+	list := func(status string) {
+		s, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+		if at := strings.Index(string(s), `,{"id":"def45678"`); at > 0 {
+			s = s[:at]
+		}
+		w.sessions(strings.TrimSuffix(strings.TrimSpace(string(s)), "]") + `,{"id":"def45678",` + status + `"sessionId":"def45678-1","kind":"background","status":"idle"}]`)
+	}
+	w.do(ExitOK, "task", "merge", "two", "--yes")
+	if closed == 0 {
+		t.Error("not closed")
+	}
+	list(`"pid":77,`) // the made-up Claude Code forgot it
+	w.calls()
+	_ = w.env().closeDone(k.id) // that one knows only the first session
+	if c := w.calls(); !strings.Contains(c, "stop def45678") {
+		t.Error(c)
+	}
+	list("") // as Claude Code lists a closed one
+	before, needs := w.stands(k.id)
+	if needs || before == "stopped" || before == "can't tell" {
+		t.Error(before)
+	}
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.says(ExitRefused, "", "tell", "1", "--owner", "Say what the table is called")
+	if c := w.calls(); !strings.Contains(c, "--resume def45678-1") {
+		t.Error("not opened again: ", c)
+	}
+}

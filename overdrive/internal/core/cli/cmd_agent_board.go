@@ -38,6 +38,7 @@ type boardRow struct {
 	Other  bool      `json:"other,omitempty"` // State is that of Task, as its agent is at another one
 	At     string    `json:"at,omitempty"`    // what the agent works on now, when that is another line or task
 	After  []string  `json:"after,omitempty"`
+	Yes    bool      `json:"yes,omitempty"` // the owner has to say yes to it
 	Person string    `json:"person,omitempty"`
 	Check  string    `json:"check,omitempty"`
 	Since  time.Time `json:"since,omitzero"` // when it last changed
@@ -275,6 +276,9 @@ func (env *Env) board(l *looking, ch task.Chat, known []chatView) []boardRow {
 			case p.State == task.PlanStarted:
 				rows = append(rows, own(row, who, p.Task))
 			case m.Away:
+			case p.Ask:
+				row.Group, row.Yes, row.Person = boardNeeds, true, p.Person
+				rows = append(rows, row)
 			case p.Person != "" || len(p.Waits) > 0:
 				row.Group, row.Person = boardWaits, p.Person
 				for _, n := range p.Waits {
@@ -338,7 +342,7 @@ var boardSays = map[task.State]string{
 	mayMerge: "approved, and the owner can merge it", othersWrote: "the owner decides about a comment on GitHub", task.Merging: "in the merge queue",
 	task.Declined: "its pull request was closed without merging", task.Merged: "merged, and the owner has something left to do", nextUp: "merged, and more is on its list",
 	yourTurn: "at rest", task.Leading: "others build", task.Queued: "waits until fewer others work", task.Limited: "waits for the limit of the plan to end", task.Helped: "its helpers work",
-	task.Awaiting: "waits for a pull request of somebody else", task.AskedLead: "waits for the lead's answer",
+	task.Awaiting: "waits for a pull request of somebody else", task.LineAsks: "has a line that needs the owner's yes", task.AskedLead: "waits for the lead's answer",
 	task.Soon: "cut off by an error, and goes on by itself in a moment", task.LeadLooks: "stopped, and waits for the lead",
 }
 

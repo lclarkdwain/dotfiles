@@ -20,8 +20,8 @@ const mostTold = 30
 
 const (
 	leadNow   = "The owner made you the lead of this work: you hold the plan, and other agents build. Your instructions as the lead: overdrive agent work role. Read them again if you do not have them any more."
-	leadStays = "You lead this work from now on, so make no new task. What is still to do goes on the list, and the owner gives each line to an agent. How you work now: overdrive agent work role"
-	leadBuilt = "is part of the project, and you lead this work, so you change no files of it. Put it on the list (overdrive agent work later), and the owner gives it to an agent that builds it"
+	leadStays = "You lead this work from now on, so make no new task. What is still to do goes on the list, and each line to an agent of its own. How you work now: overdrive agent work role"
+	leadBuilt = "is part of the project, and you lead this work, so you change no files of it. Put it on the list (overdrive agent work later), for an agent that builds it"
 	askLead   = "overdrive agent work ask --lead \"The question\""
 )
 
@@ -76,7 +76,17 @@ func (env *Env) leadState(ch task.Chat, w task.Work, sig task.ChatSignal, now ta
 	}
 	building := slices.ContainsFunc(left.Lines, func(p task.Planned) bool { return p.State == task.PlanStarted })
 	canStart := left.Alone || slices.ContainsFunc(ready(left.Lines), func(p task.Planned) bool { return p.Check == task.CheckFree })
-	if now == nextUp && (canStart || !building) || steps && (now == nextUp || now == task.Merged) {
+	if w.Starts() && building {
+		canStart = false // it does that itself
+	}
+	if steps && (now == nextUp || now == task.Merged) {
+		return now
+	}
+	asks := slices.ContainsFunc(left.Lines, func(p task.Planned) bool { return p.Ask })
+	if asks && sig.Event != "StopFailure" && slices.Contains([]task.State{nextUp, task.Stopped, task.Done, yourTurn, task.Merged, task.Awaiting}, now) {
+		return task.LineAsks
+	}
+	if now == nextUp && (canStart || !building) {
 		return now // the owner has something to do there
 	}
 	switch now {
@@ -366,11 +376,11 @@ func workPromote(env *Env, args []string) int {
 			return nil
 		case *off:
 			news = task.AboutLead + "you do not lead this work any more. You build again yourself, one task at a time, with the instructions you had before: overdrive agent work role. The agents that build a part of it now go on with that. Do not start a task by yourself."
-			w.Unanswered, w.Reminded = nil, false
+			w.Unanswered, w.Reminded, w.Approved, w.Paused, w.Most = nil, false, false, false, 0
 		case w.Begun != nil:
 			return errors.New("it was just told to start a task; wait until it has made that")
 		default:
-			news = task.AboutLead + "you lead this work now.\n\n" + strings.TrimSpace(task.LeadRole)
+			news = task.AboutLead + "you lead this work now.\n\n" + strings.TrimSpace(task.LeadRole) + "\n\n" + startsText(task.Work{})
 			if building {
 				news += fmt.Sprintf("\n\nYour own task %q is not merged yet, so finish that first.", t.Title)
 			}
@@ -444,7 +454,7 @@ func (env *Env) beginLed(c *agent.Config, ch task.Chat, w task.Work, n int) int 
 	if len(ready(env.checked(ch, w))) > 0 {
 		return env.taskFail(ExitRefused, errors.New("the lead has not looked lately whether the open lines can be built at the same time as what others build now. Have it look at one: overdrive agent work vet "+ch.ID+" LINE"))
 	}
-	const text = "The owner wants to go on with what is left of the goal, and nothing on the list can start. Put what is missing on it, one line for each task, with --needs or --apart and --parts. The owner starts it then."
+	const text = "The owner wants to go on with what is left of the goal, and nothing on the list can start. Put what is missing on it, one line for each task, with --needs or --apart and --parts."
 	if env.Global.DryRun {
 		return env.Out.Finish(ExitOK, nil)
 	}
@@ -452,7 +462,7 @@ func (env *Env) beginLed(c *agent.Config, ch task.Chat, w task.Work, n int) int 
 		if !slices.Contains(w.News, text) {
 			w.News = append(w.News, text)
 		}
-		w.Passed = 0
+		w.Passed, w.Started = 0, 0
 		return nil
 	}); err != nil {
 		return env.taskFail(ExitRefused, err)

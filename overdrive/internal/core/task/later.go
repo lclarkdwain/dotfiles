@@ -23,14 +23,17 @@ type Planned struct {
 	Parts string `json:"parts,omitempty"` // what it may change, as the agent noted it
 	// who has to say or do something first that no line brings, and what
 	Person string `json:"person,omitempty"`
-	Saw    *Saw   `json:"saw,omitempty"`   // what the mark goes by
-	Asked  bool   `json:"asked,omitempty"` // the owner wants it marked
-	Rev    int    `json:"rev,omitempty"`   // Work.Rev when its words last changed
+	Saw    *Saw   `json:"saw,omitempty"`    // what the mark goes by
+	Asked  bool   `json:"asked,omitempty"`  // the owner wants it marked
+	Rev    int    `json:"rev,omitempty"`    // Work.Rev when its words last changed
+	Agreed bool   `json:"agreed,omitempty"` // the owner said yes to it
 	// not saved: it follows from Task or Work. PlanOpen, PlanStarted or PlanDone
 	State string `json:"state,omitempty"`
 	// not saved either, for an open line: those of Needs that are not merged, and whether it can be given away
 	Waits []int  `json:"waits,omitempty"`
 	Check string `json:"check,omitempty"`
+	// nor this: it goes beyond what the owner agreed to, so they have to say yes
+	Ask bool `json:"ask,omitempty"`
 }
 
 // Saw is how the work stood when a line was marked. Once that changed, somebody has to look again.
@@ -64,6 +67,7 @@ func (w *Work) Checked(all []Planned, over int) {
 		if p.State != PlanOpen {
 			continue
 		}
+		p.Ask = w.Lead && w.Approved && !w.agreed(*p)
 		gone := false
 		for _, n := range p.Needs {
 			at := slices.IndexFunc(all, func(o Planned) bool { return o.ID == n })
@@ -205,6 +209,7 @@ func (w *Work) Replan(id int, open []Planned, change func(p *Planned)) error {
 		}
 		w.Rev++
 		p.Rev = w.Rev
+		p.Agreed = false // the owner said yes to other words
 	}
 	if err := w.fits(p, open); err != nil {
 		return err
@@ -231,8 +236,8 @@ func (w *Work) Unplan(id int, owner bool) error {
 }
 
 // Apart gives an open line to a separate agent's work. What was found out here about its points does not count for what
-// that one builds.
-func (w *Work) Apart(id int, work string) {
+// that one builds. byOwner: else the agent did it itself.
+func (w *Work) Apart(id int, work string, byOwner bool) {
 	for i := range w.Later {
 		if w.Later[i].ID == id {
 			w.Later[i].Task, w.Later[i].Work = "", work
@@ -240,6 +245,9 @@ func (w *Work) Apart(id int, work string) {
 				if g := &w.Goal[n]; slices.Contains(w.Later[i].Goal, g.ID) && !g.Reached() {
 					g.Done, g.Shown, g.In, g.Passed, g.Judged, g.Seen = false, "", "", nil, nil, nil
 				}
+			}
+			if !byOwner {
+				continue
 			}
 			w.News = append(w.News, fmt.Sprintf("The owner gave line %d of the list, %q, to a separate agent, which builds it at the same time. Leave that to it. When you decide something that matters to it, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell", id, w.Later[i].Text))
 		}

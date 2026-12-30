@@ -52,6 +52,13 @@ type Work struct {
 	Unlisted   []string   `json:"unlisted,omitempty"`   // what the agent wanted on the full list
 	Lead       bool       `json:"lead,omitempty"`       // it holds the plan, and separate agents build
 	LeadWhy    string     `json:"lead_why,omitempty"`   // why it suggests that
+	Approved   bool       `json:"approved,omitempty"`   // the owner lets this lead start agents by itself
+	Paused     bool       `json:"paused,omitempty"`     // but not now
+	Most       int        `json:"most,omitempty"`       // how many of its agents may work at the same time; 0 is only the limit for all
+	Started    int        `json:"started,omitempty"`    // how many it started since the owner last did something here
+	Changes    []Change   `json:"changes,omitempty"`    // what it did with the list, oldest first
+	Startable  string     `json:"startable,omitempty"`  // the lines it was last told that it can start
+	First      bool       `json:"first,omitempty"`      // the owner started it, so it goes before others in the line
 	AsksLead   string     `json:"asks_lead,omitempty"`  // what it asked the lead of the whole, until it hears from it
 	Messages   []Message  `json:"messages,omitempty"`   // between it and its lead or its agents, oldest first
 	Unanswered []string   `json:"unanswered,omitempty"` // the works whose agents wait for this lead
@@ -265,7 +272,7 @@ func (w *Work) hear(said string) {
 // Go notes that the agent is told to go on now.
 func (w *Work) Go(now time.Time) {
 	w.Leave()
-	w.Woken, w.Unheard, w.Keep = now, false, 0
+	w.Woken, w.Unheard, w.Keep, w.First = now, false, 0, false
 }
 
 // Begin makes the work of an agent that Overdrive starts itself, with the first message it gets.
@@ -904,7 +911,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 					w.AsksLead, w.Reminded, w.Objection = "", false, nil
 				}
 				if said != "" && !ours {
-					w.Reviews, w.Keep, w.Passed, w.Stuck, w.Pushed = 0, 0, 0, false, 0
+					w.Reviews, w.Keep, w.Passed, w.Stuck, w.Pushed, w.Started = 0, 0, 0, false, 0, 0
 					w.hear(said)
 				}
 			}

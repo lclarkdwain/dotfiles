@@ -19,7 +19,7 @@ var reportRE = regexp.MustCompile("(?ms)^overdrive agent work [^|;&`$()\n]*<<'EO
 var apart = []string{"env", "setsid", "nohup", "systemd-run", "hyprctl", "uwsm", "script", "ssh", "at", "batch", "unshare", "bwrap", "tmux", "screen", "wezterm", "kitty", "foot"}
 
 // AgentWork are the commands of overdrive agent work that are for the agent. The others are the owner's.
-var AgentWork = []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "object", "finished", "send", "after", "separate", "later", "wait", "title", "role", "show", "plan", "lead", "tell"}
+var AgentWork = []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "object", "finished", "send", "after", "separate", "later", "wait", "title", "role", "show", "plan", "lead", "tell", "build"}
 
 // ownersWord reports whether these words after "overdrive" ask for something only the owner decides.
 func ownersWord(words []string) bool {

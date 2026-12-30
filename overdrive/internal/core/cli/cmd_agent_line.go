@@ -72,15 +72,27 @@ func (env *Env) mustWait(c *agent.Config, ch task.Chat, anyway bool) (string, er
 	if w, err := env.chats().Work(ch.ID); err == nil && env.leads(ch.ID, w) {
 		return "", nil // it builds nothing, so it takes no place
 	}
-	if n := env.atWork(c, ch.ID); n >= c.AtOnce() {
+	busy := env.atWork(c, ch.ID)
+	if lead, w, ok := env.leadOf(ch); ok && w.Most > 0 {
+		n := 0
+		for _, o := range env.family(lead) {
+			if busy[o.ID] {
+				n++
+			}
+		}
+		if n >= w.Most {
+			return wait(task.Queued, time.Time{}, fmt.Sprintf("%s of this lead at work already, and you let it have %d. This one starts by itself when there is room.", count(n, "agent"), w.Most))
+		}
+	}
+	if n := len(busy); n >= c.AtOnce() {
 		return wait(task.Queued, time.Time{}, fmt.Sprintf("%s at work already. This one starts by itself when there is room.", count(n, "agent")))
 	}
 	return "", nil
 }
 
-// atWork is how many works and tasks have an agent or a reviewer at work, without the work but. What cannot be told
+// atWork are the works and tasks that have an agent or a reviewer at work, without the work but. What cannot be told
 // does not count.
-func (env *Env) atWork(c *agent.Config, but string) int {
+func (env *Env) atWork(c *agent.Config, but string) map[string]bool {
 	known, busy := map[string][]claude.Session{}, map[string]bool{}
 	sessions := func(account string) []claude.Session {
 		if _, done := known[account]; !done {
@@ -117,22 +129,24 @@ func (env *Env) atWork(c *agent.Config, but string) int {
 		}
 	}
 	delete(busy, but)
-	return len(busy)
+	return busy
 }
 
-// waiting are the works in the line, first come first.
+// waiting are the works in the line: what the owner started, then first come first.
 func (env *Env) waiting() []task.Chat {
 	all, _ := env.chats().All()
-	since := map[string]time.Time{}
+	since, first := map[string]time.Time{}, map[string]int{}
 	all = slices.DeleteFunc(all, func(ch task.Chat) bool {
 		if !ch.Work || ch.Away {
 			return true
 		}
 		w, err := env.chats().Work(ch.ID)
-		since[ch.ID] = w.Since
+		if since[ch.ID] = w.Since; !w.First {
+			first[ch.ID] = 1
+		}
 		return err != nil || w.Waits == ""
 	})
-	slices.SortFunc(all, func(a, b task.Chat) int { return since[a.ID].Compare(since[b.ID]) })
+	slices.SortFunc(all, func(a, b task.Chat) int { return cmp.Or(first[a.ID]-first[b.ID], since[a.ID].Compare(since[b.ID])) })
 	return all
 }
 
@@ -281,7 +295,7 @@ func workStart(env *Env, args []string) int {
 		w.News = append(w.News, "The owner started a separate agent for \""+want.Title+"\". Leave that to it.")
 		// each separate agent has a line, as its number is its name
 		n := w.OwnLine(want.Title, next.ID)
-		return env.chats().ChangeWork(next.ID, func(k *task.Work) error { k.Line = n; return nil })
+		return env.chats().ChangeWork(next.ID, func(k *task.Work) error { k.Line, k.First = n, true; return nil })
 	})
 	if err != nil {
 		return env.taskFail(ExitRefused, err)

@@ -187,6 +187,10 @@ func (env *Env) planText(ch task.Chat, all bool) (string, error) {
 				by = m.called()
 			}
 		}
+		if r.Yes {
+			b.WriteString("  (nobody starts it before the owner says yes, as it serves no point of the goal)")
+			continue
+		}
 		kind := group
 		if group == boardWaits && r.Work != "" {
 			kind = "" // it has an agent, so that is what counts
