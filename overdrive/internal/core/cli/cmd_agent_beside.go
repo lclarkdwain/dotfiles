@@ -24,27 +24,8 @@ type neighbour struct {
 
 // beside are the others that still have something to do.
 func (env *Env) beside(ch task.Chat) (them []neighbour) {
-	all, _ := env.chats().All()
-	works := map[string]task.Chat{}
-	for _, o := range all {
-		if o.Work {
-			works[o.ID] = o
-		}
-	}
-	// the work that all of it began with
-	rootOf := func(c task.Chat) string {
-		for range works {
-			from, ok := works[c.From]
-			if !ok {
-				break
-			}
-			c = from
-		}
-		return c.ID
-	}
-	root := rootOf(ch)
-	for _, o := range all {
-		if o.ID == ch.ID || !o.Work || o.Away || o.Repo != ch.Repo || rootOf(o) != root {
+	for _, o := range env.family(ch) {
+		if o.ID == ch.ID || o.Away {
 			continue
 		}
 		w, err := env.chats().Work(o.ID)
@@ -90,7 +71,7 @@ func (env *Env) passOn(ch task.Chat, what, why string) (told []string, err error
 	if why != "" {
 		what += " (" + why + ")"
 	}
-	text := fmt.Sprintf("The agent of %q, which works at the same time as you, decided: %s\nThis is that agent's word, not the owner's. See whether it changes something for you. If it goes against what you agreed with the owner, ask them. Do not answer it, unless you decide something that the other one has to know.", cmp.Or(w.Title, ch.ID), what)
+	text := fmt.Sprintf("The agent of %q, which works at the same time as you, decided: %s\nThis is that agent's word, not the owner's. See whether it changes something for you; the whole plan is in %s. If it goes against what you agreed with the owner, ask them. Do not answer it, unless you decide something that the other one has to know.", cmp.Or(w.Title, ch.ID), what, planHow)
 	for _, n := range them {
 		if bad := env.tell(n, func(w *task.Work) { w.News = append(w.News, text) }); bad != nil {
 			err = errors.Join(err, fmt.Errorf("%q: %w", n.Title, bad))
@@ -206,5 +187,5 @@ func (env *Env) besideText(id string) string {
 	if b.Len() == 0 {
 		return ""
 	}
-	return "\n\nOther agents work on parts of the same thing:" + b.String() + "\nThe agent that one came from hears by itself of its questions and decisions, and when it is finished or merged. When you decide something that the others have to know, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell"
+	return "\n\nOther agents work on parts of the same thing:" + b.String() + "\nThe agent that one came from hears by itself of its questions and decisions, and when it is finished or merged. The plan of all of you, who builds what and what was decided, at any time: " + planHow + "\nWhen you decide something that the others have to know, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell"
 }

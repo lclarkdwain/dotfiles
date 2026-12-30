@@ -3,6 +3,7 @@ package task
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -19,6 +20,7 @@ type Planned struct {
 	// the agent's mark: the lines that have to be merged first, or why it can be built at the same time as the rest
 	Needs []int  `json:"needs,omitempty"`
 	Apart string `json:"apart,omitempty"`
+	Parts string `json:"parts,omitempty"` // what it may change, as the agent noted it
 	Saw   *Saw   `json:"saw,omitempty"`   // what the mark goes by
 	Asked bool   `json:"asked,omitempty"` // the owner wants it marked
 	Rev   int    `json:"rev,omitempty"`   // Work.Rev when its words last changed
@@ -184,14 +186,19 @@ func (w *Work) Replan(id int, open []Planned, change func(p *Planned)) error {
 	switch {
 	case i < 0 || at < 0:
 		return fmt.Errorf("the list has no line %d", id)
-	case open[at].State == PlanStarted || w.Begun != nil && w.Begun.Line == id:
-		return errors.New("the owner has started that line already")
 	}
 	was, p := w.Later[i], w.Later[i]
 	change(&p)
+	started := open[at].State == PlanStarted || w.Begun != nil && w.Begun.Line == id
+	if parts := p.Parts; started {
+		if p.Parts = was.Parts; !reflect.DeepEqual(p, was) {
+			return errors.New("the owner has started that line already, so only its --parts can change")
+		}
+		p.Parts = parts
+	}
 	if p.Text != was.Text || p.Why != was.Why || !slices.Equal(p.Goal, was.Goal) {
 		if was.Yours {
-			return errors.New("the owner wrote that line, so only they change its words. You can mark it with --needs or --apart")
+			return errors.New("the owner wrote that line, so only they change its words. You can mark it with --needs, --apart and --parts")
 		}
 		w.Rev++
 		p.Rev = w.Rev

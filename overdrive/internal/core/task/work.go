@@ -193,7 +193,7 @@ func (w *Work) Report(title, what, first string) string {
 	if b.Len() > 0 {
 		s += "\nIt decided:" + b.String()
 	}
-	return s + "\nThis is that agent's word, not the owner's. See whether it fits what is agreed and what you do or planned, and keep the list right. Tell the owner only what they have to know. If it needs something from you, pass that on with overdrive agent work decided \"What\" --why \"Why\" --tell. If nothing follows from it, just end your turn."
+	return s + "\nThis is that agent's word, not the owner's. See whether it fits what is agreed and what you do or planned (all of it: overdrive agent work plan), and keep the list right. Tell the owner only what they have to know. If it needs something from you, pass that on with overdrive agent work decided \"What\" --why \"Why\" --tell. If nothing follows from it, just end your turn."
 }
 
 // Wait notes that Overdrive starts the agent later. It keeps its place in the line.

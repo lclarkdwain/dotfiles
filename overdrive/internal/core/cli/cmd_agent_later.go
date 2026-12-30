@@ -215,7 +215,25 @@ func lineText(p task.Planned) string {
 		}
 		s += " | goal: " + strings.Join(n, ",")
 	}
+	if p.Parts != "" {
+		s += " | may change: " + p.Parts
+	}
 	return s
+}
+
+// markText says how an open line is marked, after the text before; "" for any other line.
+func markText(p task.Planned, before string) string {
+	switch p.Check {
+	case task.CheckWaits:
+		return before + "after " + numbers(p.Waits)
+	case task.CheckFree:
+		return before + "can be built at the same time: " + p.Apart
+	case task.CheckOld:
+		return before + "marked before something was merged, decided or added"
+	case task.CheckNone:
+		return before + "not marked"
+	}
+	return ""
 }
 
 // listText is the list for the agent, "" without one.
@@ -232,15 +250,8 @@ func (env *Env) listText(ch task.Chat, w task.Work) string {
 		} else if p.State == task.PlanStarted {
 			b.WriteString("  (started)")
 		}
-		switch p.Check {
-		case task.CheckWaits:
-			b.WriteString("  (after " + numbers(p.Waits) + ")")
-		case task.CheckFree:
-			b.WriteString("  (can be built at the same time: " + p.Apart + ")")
-		case task.CheckOld:
-			b.WriteString("  (marked before something was merged, decided or added)")
-		case task.CheckNone:
-			b.WriteString("  (not marked)")
+		if s := markText(p, ""); s != "" {
+			b.WriteString("  (" + s + ")")
 		}
 	}
 	if b.Len() == 0 {
@@ -284,8 +295,8 @@ func numbersOf(s string) (n []int, err error) {
 }
 
 // workLater is the agent writing on the list. given are the flags it used: a change keeps the rest of the line.
-func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside string, drop, edit int, given map[string]bool, wrong func() int) int {
-	p := task.Planned{Text: text, Why: strings.TrimSpace(why)}
+func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts string, drop, edit int, given map[string]bool, wrong func() int) int {
+	p := task.Planned{Text: text, Why: strings.TrimSpace(why), Parts: strings.TrimSpace(parts)}
 	first, err := numbersOf(needs)
 	beside = strings.TrimSpace(beside)
 	if err != nil || len(first) > 0 && beside != "" || given["apart"] && beside == "" {
@@ -313,6 +324,9 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside string, d
 				}
 				if given["goal"] {
 					l.Goal = p.Goal
+				}
+				if given["parts"] {
+					l.Parts = p.Parts
 				}
 				if marks || text != "" || given["why"] { // other words may need another mark
 					w.MarkLine(l, first, beside, over)
@@ -342,6 +356,9 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside string, d
 	}
 	if drop == 0 && !marks && (edit == 0 || text != "" || given["why"]) {
 		env.Out.Printf("it is not marked. Say whether it needs other lines first or can be built at the same time as the rest: overdrive agent work later --change %d --needs 3 | --apart \"Why\"\n", id)
+	}
+	if edit > 0 && given["parts"] {
+		env.Out.Printf("an agent that builds it already sees that in the plan. When it matters now, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell\n")
 	}
 	return env.Out.Finish(ExitOK, nil)
 }
@@ -522,7 +539,7 @@ func workVet(env *Env, args []string) int {
 			"Look in the project: does it build on something that is not merged yet, or change the same places as your task, another line or what a separate agent builds? Then note it with one of these:\n"+
 			"overdrive agent work later --change %[1]d --needs 3        the lines that have to be merged first\n"+
 			"overdrive agent work later --change %[1]d --apart \"Why\"    it can be built at the same time as all the rest\n"+
-			"If it waits for something that is not on the list, put that there first. Do not start on the line. Then go on where you were, or end your turn.", n, open[i].Text)
+			"Note too what it may change, when you can tell: --parts \"The files or places\". If it waits for something that is not on the list, put that there first. Do not start on the line. Then go on where you were, or end your turn.", n, open[i].Text)
 		if !slices.Contains(w.News, text) {
 			w.News = append(w.News, text)
 		}
@@ -625,6 +642,9 @@ func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned) string {
 		slices.Reverse(said)
 		b.WriteString("\n\nWhat was decided there so far. Not all of it is about your part:" + strings.Join(said, ""))
 	}
+	if p.Parts != "" {
+		b.WriteString("\n\nThe agent there noted what you may change: " + p.Parts + ". When you need other places, look in the plan whether somebody else works there, and pass on what you take with --tell, as below.")
+	}
 	if t := env.workTaskOf(ch.ID); t != nil && !t.Merged() {
 		fmt.Fprintf(&b, "\n\nIts agent works on %q at the same time, on the branch %s, which you do not have. Look at that branch when you may need the same places, and keep your changes there small.", t.Title, t.Branch)
 	}
@@ -634,6 +654,7 @@ func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned) string {
 		b.WriteString("\n\nNobody has looked lately whether it builds on something that is not merged yet, or changes the same places as other work. Look at that first, and ask the owner before you go on if it does.")
 	}
 	b.WriteString("\n\nThe agent there hears by itself of your questions and decisions, and when you are finished. When you decide something that it or others have to know at once, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell")
+	b.WriteString("\n\nThe plan there, who builds what and all that was decided, as it is at any time: " + planHow + "\nRead it when you begin, and again before you decide something that others build on.")
 	b.WriteString("\n\nYou have not read the chat there. Look at the project first, and ask the owner when something important is still not clear.")
 	return b.String()
 }

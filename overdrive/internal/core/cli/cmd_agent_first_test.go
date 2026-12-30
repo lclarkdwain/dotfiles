@@ -66,6 +66,11 @@ func (k *kid) rest() {
 
 func (k *kid) says(args ...string) {
 	k.t.Helper()
+	k.reads(args...)
+}
+
+func (k *kid) reads(args ...string) string {
+	k.t.Helper()
 	k.t.Setenv("CLAUDECODE", "1")
 	k.t.Setenv("CLAUDE_CODE_SESSION_ID", "def45678-1")
 	defer k.t.Setenv("CLAUDECODE", "")
@@ -74,6 +79,7 @@ func (k *kid) says(args ...string) {
 	if code := Main(append([]string{"--root", k.sb, "agent", "work"}, args...), strings.NewReader("It works."), &out, &out); code != ExitOK {
 		k.t.Errorf("%v: %d %s", args, code, out.String())
 	}
+	return out.String()
 }
 
 // heard is what the first agent was woken with; it is at rest again after.
