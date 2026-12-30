@@ -34,9 +34,10 @@ func (env *Env) stopLeft(all []caller.Left) {
 	caller.StopLeft(env.Roots.SysPath("proc"), all, 5*time.Second)
 }
 
-// rested reports whether a turn ended with that event at least that long ago.
-func rested(event string, since time.Time, least time.Duration) bool {
-	return (event == "Stop" || event == "StopFailure") && time.Since(since) >= least
+// rested reports whether the last word of a session is at least that old. Whether it works since then, only Claude Code's
+// list can tell: a turn that the owner stops or interrupts ends without a word.
+func rested(since time.Time, least time.Duration) bool {
+	return !since.IsZero() && time.Since(since) >= least
 }
 
 type tidied struct {
@@ -119,7 +120,7 @@ func agentTidy(env *Env, args []string) int {
 // left stops what was left in a task's folder once its agent rests, unless somebody else is at work there.
 func (d *tidying) left(t *task.Task) error {
 	sig, _ := d.chats().Signal(t.Chat)
-	if !rested(sig.Event, sig.Time, leftRest) {
+	if !rested(sig.Time, leftRest) {
 		return nil
 	}
 	left := slices.DeleteFunc(d.leftRunning(t), func(l caller.Left) bool { return l.Shown })
@@ -161,8 +162,14 @@ func (d *tidying) atRest(s *claude.Session) bool {
 }
 
 func (d *tidying) reviewer(t *task.Task) error {
-	sig, _ := d.tasks().ReviewSignal(t.ID)
-	if t.Review == nil || t.Review.Session == "" || t.Closed != "" || !rested(sig.Event, sig.Time, closeRest) {
+	if t.Review == nil || t.Review.Session == "" || t.Closed != "" {
+		return nil
+	}
+	since := t.Review.Started
+	if sig, _ := d.tasks().ReviewSignal(t.ID); sig.Time.After(since) {
+		since = sig.Time
+	}
+	if !rested(since, closeRest) {
 		return nil
 	}
 	all, err := d.sessions(t.Account)
@@ -183,7 +190,7 @@ func (d *tidying) reviewer(t *task.Task) error {
 // chat closes the session of a chat. Its owner or its news start it again with all that was said.
 func (d *tidying) chat(ch task.Chat) error {
 	sig, _ := d.chats().Signal(ch.ID)
-	if !rested(sig.Event, sig.Time, closeRest) {
+	if !rested(sig.Time, closeRest) {
 		return nil
 	}
 	all, err := d.sessions(ch.Account)

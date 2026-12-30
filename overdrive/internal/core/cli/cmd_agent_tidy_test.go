@@ -110,7 +110,7 @@ func TestLeftoversOfAnAgentAtRest(t *testing.T) {
 		}
 	}
 	w.restedFor(w.id, 2*time.Hour)
-	tidy("nothing to tidy up") // its last word was not the end of a turn
+	tidy("nothing to tidy up") // it works for that long already
 	w.hook("Stop", "last_assistant_message", "x")
 	tidy("nothing to tidy up")
 	w.restedFor(w.id, 40*time.Minute)
@@ -131,6 +131,36 @@ func TestLeftoversOfAnAgentAtRest(t *testing.T) {
 		t.Error("still runs")
 	}
 	tidy("nothing to tidy up")
+}
+
+// The owner's STOP and Escape end a turn without a word from its hooks.
+func TestLeftoversOfAnInterruptedAgent(t *testing.T) {
+	for how, now := range map[string][2]string{
+		"stopped":     {`"pid":`, `"was":`},
+		"interrupted": {`"busy"`, `"idle"`},
+	} {
+		t.Run(how, func(t *testing.T) {
+			w, folder := withTask(t)
+			daemon := leaves(t, folder, byAgent, "")
+			w.hook("UserPromptSubmit", "prompt", "go on")
+			raw, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+			list := strings.Replace(string(raw), now[0], now[1], 1)
+			if list == string(raw) {
+				t.Fatal("the list has no ", now[0], list)
+			}
+			w.sessions(list)
+			w.restedFor(w.id, 20*time.Minute)
+			w.do(ExitOK, "tidy")
+			if !alive(daemon) {
+				t.Fatal("stopped too early")
+			}
+			w.restedFor(w.id, 40*time.Minute)
+			w.do(ExitOK, "tidy")
+			if alive(daemon) {
+				t.Error("still runs")
+			}
+		})
+	}
 }
 
 func TestLeftoversOfAnEndedTask(t *testing.T) {
@@ -193,7 +223,12 @@ func TestTidyClosesTheResting(t *testing.T) {
 		"works":            {rest: 2 * time.Hour, session: [2]string{`"idle"`, `"busy"`}},
 		"asks something":   {rest: 2 * time.Hour, session: [2]string{`"status":"idle"`, `"status":"idle","waitingFor":"input needed"`}},
 		"in its own shell": {rest: 2 * time.Hour, session: [2]string{`"background"`, `"interactive"`}},
-		"in a terminal":    {rest: 2 * time.Hour, change: func(w *workBox) { w.inTerminal(true) }},
+		"interrupted": {rest: 61 * time.Minute, closed: true, change: func(w *workBox) {
+			was, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+			w.hook("UserPromptSubmit", "prompt", "go on")
+			w.sessions(string(was))
+		}},
+		"in a terminal": {rest: 2 * time.Hour, change: func(w *workBox) { w.inTerminal(true) }},
 		"has a helper": {rest: 2 * time.Hour, change: func(w *workBox) {
 			if err := w.chats.ChangeWork(w.id, func(k *task.Work) error {
 				k.Helpers = []task.Helper{{Since: time.Now()}}
@@ -258,7 +293,7 @@ func TestTidyClosesReviewers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k.Review = &task.Review{Session: "def67890", Started: time.Now()}
+	k.Review = &task.Review{Session: "def67890", Started: time.Now().Add(-3 * time.Hour)}
 	if err := task.Store(filepath.Dir(w.dir("one"))).Save(k); err != nil {
 		t.Fatal(err)
 	}
@@ -278,6 +313,13 @@ func TestTidyClosesReviewers(t *testing.T) {
 	w.do(ExitOK, "tidy")
 	if out := w.calls(); !strings.Contains(out, "stop def67890") {
 		t.Error("not closed: ", out)
+	}
+	for _, f := range files { // interrupted before it said anything
+		os.Remove(f)
+	}
+	w.do(ExitOK, "tidy")
+	if out := w.calls(); !strings.Contains(out, "stop def67890") {
+		t.Error("an interrupted one is not closed: ", out)
 	}
 }
 
