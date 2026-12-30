@@ -146,6 +146,9 @@ func chatList(env *Env, args []string) int {
 			}
 			w.Said = nil // for the reviewer only
 			now := workState(w, sig, v.State, listed[ch.Account], latest, latest == nil && left.Merged > 0, !unfinished && left.more())
+			if now == task.Merged && !steps && len(w.Awaits) > 0 { // what the owner has to do after a merge goes first
+				now = task.Awaiting
+			}
 			if (now == task.Merged || now == yourTurn) && w.Finished != "" && len(v.Tasks) > 0 {
 				// an older task is not what its agent speaks of
 				if t, err := env.tasks().Load(v.Tasks[0]); err == nil && t.Closed == string(task.Unchanged) {

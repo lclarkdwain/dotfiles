@@ -116,7 +116,7 @@ Singleton {
     // a hook runs while its session still counts as busy
     Timer { id: settle; interval: 3000; onTriggered: root.load(false) }
     Timer { interval: Agents.open && Agents.showing ? 10000 : 30000; repeat: true; running: root.moving; onTriggered: root.load(false) }
-    Timer { interval: 600000; repeat: true; triggeredOnStart: true; running: root.open.some(t => t.pull_request_state === "open"); onTriggered: root.load(true) }
+    Timer { interval: 600000; repeat: true; triggeredOnStart: true; running: root.open.some(t => t.pull_request_state === "open") || Chats.works.some(c => !c.away && c.report.awaits?.length); onTriggered: root.load(true) }
     Component.onCompleted: load(false)
 
     // ---- one task's changes, by id

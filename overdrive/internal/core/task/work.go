@@ -41,6 +41,7 @@ type Work struct {
 	Later     []Planned  `json:"later,omitempty"`   // the tasks that come after this one, in order
 	LastLine  int        `json:"last_line,omitempty"`
 	Unlisted  []string   `json:"unlisted,omitempty"` // what the agent wanted on the full list
+	Awaits    []Awaited  `json:"awaits,omitempty"`   // pull requests of others that it waits for
 	Begun     *Begun     `json:"begun,omitempty"`    // what START NEXT told it, until it has heard that
 	Start     string     `json:"start,omitempty"`    // the first message of an agent that was not started yet
 	Adopt     string     `json:"adopt,omitempty"`    // the worktree its first task goes on in
@@ -56,6 +57,57 @@ type Work struct {
 	Waits State     `json:"waits,omitempty"`
 	Since time.Time `json:"waits_since,omitzero"`
 	Until time.Time `json:"waits_until,omitzero"` // when Limited is tried again
+}
+
+// Awaited is a pull request of somebody else.
+type Awaited struct {
+	URL   string    `json:"url"`
+	Title string    `json:"title"` // somebody else's words, for the owner's page only
+	Why   string    `json:"why"`
+	Since time.Time `json:"since"`
+}
+
+// mostAwaits keeps the questions to GitHub few.
+const mostAwaits = 5
+
+// WaitFor notes a pull request to wait for. Said again, it takes the place of what was noted.
+func (w *Work) WaitFor(a Awaited) error {
+	if i := w.awaits(a.URL); i >= 0 {
+		w.Awaits[i] = a
+		return nil
+	}
+	if len(w.Awaits) == mostAwaits {
+		return fmt.Errorf("you wait for %d pull requests already", mostAwaits)
+	}
+	w.Awaits = append(w.Awaits, a)
+	return nil
+}
+
+func (w *Work) awaits(url string) int {
+	return slices.IndexFunc(w.Awaits, func(a Awaited) bool { return a.URL == url })
+}
+
+func (w *Work) Unwait(url string) error {
+	i := w.awaits(url)
+	if i < 0 {
+		return fmt.Errorf("nothing waits for %s", url)
+	}
+	w.Awaits = slices.Delete(w.Awaits, i, i+1)
+	return nil
+}
+
+// Over tells the agent that a pull request it waits for was merged or closed.
+func (w *Work) Over(url, state string) error {
+	i := w.awaits(url)
+	if i < 0 {
+		return fmt.Errorf("nothing waits for %s", url)
+	}
+	s := "The pull request you wait for was merged: " + url + "\nYou noted: " + w.Awaits[i].Why + "\nTake in the newest main branch where you need it, and go on."
+	if state != "merged" {
+		s = "The pull request you wait for was closed without being merged: " + url + "\nYou noted: " + w.Awaits[i].Why + "\nSee whether another one took its place or your work can go on without it. If not, ask the owner."
+	}
+	w.News = append(w.News, s)
+	return w.Unwait(url)
 }
 
 // Want is a piece of work that an agent suggests to give to another one. ID stands for its exact words.
@@ -651,6 +703,9 @@ func (w Work) Text() string {
 			f.Text = p.Short(1000)
 			fmt.Fprintf(&b, "Finding %d has no answer yet: %s\n\n", p.ID, f)
 		}
+	}
+	for _, a := range w.Awaits {
+		b.WriteString("You wait for the pull request " + a.URL + ", and are told when it is merged or closed: " + a.Why + "\n\n")
 	}
 	for _, o := range w.Wants {
 		b.WriteString("You suggested a separate agent, and the owner has not answered yet: " + o.Title + "\n\n")

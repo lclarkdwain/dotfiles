@@ -1,0 +1,96 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestWaitForSomebodyElse(t *testing.T) {
+	const url = "https://github.com/acme/shop/pull/7"
+	w := laterBox(t)
+	stands := func(state string) {
+		os.WriteFile(filepath.Join(w.bin, "pr.json"), []byte(`{"data":{"repository":{"pullRequest":{"state":"`+state+`","title":"evil title"}}}}`), 0o644)
+	}
+	look := func() string { return w.do(ExitOK, "task", "list", "--pr") }
+	stands("OPEN")
+	w.says(ExitUsage, "", "wait", url)
+	w.says(ExitUsage, "", "wait")
+	w.says(ExitUsage, "", "wait", "7", "--why", "x")
+	w.says(ExitUsage, "", "wait", url, "--drop", url)
+	w.says(ExitFailed, "", "wait", "--drop", url)
+	if out := w.says(ExitOK, "", "wait", url+"/files", "--why", "It brings the new table"); !strings.Contains(out, endTurn) {
+		t.Error(out)
+	}
+	if c := w.calls(); !strings.Contains(c, `owner:"acme",name:"shop"`) || !strings.Contains(c, "number:7") {
+		t.Error(c)
+	}
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "You wait for the pull request "+url+",") || strings.Contains(strings.SplitN(out, "{", 2)[0], "evil") {
+		t.Error(out)
+	}
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("waits for somebody else", false)
+	look()
+	if c := w.calls(); strings.Contains(c, "--resume") {
+		t.Error("woken while it is open: ", c)
+	}
+
+	// what cannot be read right now is asked again
+	os.WriteFile(filepath.Join(w.bin, "pr.json"), []byte(`{"data":{"repository":null}}`), 0o644)
+	look()
+	w.is("waits for somebody else", false)
+
+	stands("MERGED")
+	look()
+	if c := w.calls(); !strings.Contains(c, "--resume") {
+		t.Error("not woken: ", c)
+	}
+	out := w.hook("UserPromptSubmit", "prompt", "Overdrive has news for you")
+	if !strings.Contains(out, "was merged: "+url) || !strings.Contains(out, "It brings the new table") || strings.Contains(out, "evil") {
+		t.Error(out)
+	}
+	if out := w.says(ExitOK, "", "wait", url, "--why", "again"); !strings.Contains(out, "merged already") || len(w.view().Report.Awaits) != 0 {
+		t.Error(out)
+	}
+	w.calls()
+	look()
+	if c := w.calls(); strings.Contains(c, "graphql") {
+		t.Error("still asked: ", c)
+	}
+
+	// closed, and taken off by the owner
+	stands("OPEN")
+	w.says(ExitOK, "", "wait", url, "--why", "x")
+	stands("CLOSED")
+	w.hook("Stop", "last_assistant_message", "x")
+	look()
+	if out := w.hook("UserPromptSubmit", "prompt", "x"); !strings.Contains(out, "closed without being merged") {
+		t.Error(out)
+	}
+	stands("OPEN")
+	w.says(ExitOK, "", "wait", url, "--why", "x")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.says(ExitRefused, "", "unwait", w.id, url)
+	w.calls()
+	w.do(ExitOK, "work", "unwait", w.id, url)
+	if c := w.calls(); !strings.Contains(c, "--resume") {
+		t.Error("not told: ", c)
+	}
+	if out := w.hook("UserPromptSubmit", "prompt", "x"); !strings.Contains(out, "does not want you to wait") {
+		t.Error(out)
+	}
+	w.do(ExitRefused, "work", "unwait", w.id, url)
+
+	// after a merge
+	w.built("One", "one", "none")
+	w.do(ExitOK, "task", "merge", "one", "--yes")
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "", "wait", url, "--why", "x")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("waits for somebody else", false)
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "", "after", "Restart the shop")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("merged", true)
+}

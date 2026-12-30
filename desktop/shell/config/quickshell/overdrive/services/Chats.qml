@@ -46,7 +46,7 @@ Singleton {
             "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
             "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": allDone(c) ? "ALL DONE" : "MERGED", "next is open": c.left?.merged ? "MERGED, NOT ALL DONE" : "NEXT TASK IS READY", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
             "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "others wrote": "OTHERS WROTE", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT", "in merge queue": "IN THE MERGE QUEUE",
-            "agent suggested": "SUGGESTS ANOTHER AGENT", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK"
+            "agent suggested": "SUGGESTS ANOTHER AGENT", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK", "waits for somebody else": "WAITS FOR SOMEBODY ELSE"
         })[c.state] ?? (c.state ?? "").toUpperCase();
     }
     // nothing of the list and the goal is left. One without either only says that nobody noted more
@@ -88,6 +88,7 @@ Singleton {
         case "in review": return "A fresh reviewer checks the result";
         case "waits its turn": return "Starts by itself when fewer others work";
         case "waits for its helpers": return "Goes on when its helpers are done";
+        case "waits for somebody else": return "Goes on when " + r.awaits.map(a => "#" + a.url.split("/").pop()).join(" and ") + (r.awaits.length === 1 ? " is" : " are") + " merged or closed";
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
         case "next is open": return c.left.lines?.some(l => l.state === "open") ? "Next: " + c.left.lines.find(l => l.state === "open").text : c.left.goal.every(g => g.you || g.apart) ? "The goal waits for your look" : count(c);
         case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : c.left?.lines?.length ? "Merged. Another agent builds the rest" : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);

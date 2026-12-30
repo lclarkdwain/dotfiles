@@ -419,6 +419,8 @@ const (
 	Queued  State = "waits its turn"
 	Limited State = "waits for the plan"
 	Helped  State = "waits for its helpers"
+	// Awaiting waits for a pull request of somebody else, see Work.Awaits
+	Awaiting State = "waits for somebody else"
 	// Merging waits in GitHub's merge queue, so nobody has to do anything
 	Merging State = "in merge queue"
 )
@@ -428,7 +430,7 @@ const YourTurn State = "your turn"
 
 // NeedsYou reports whether the task waits for the user.
 func (s State) NeedsYou() bool {
-	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded, Unchanged, Queued, Limited, Helped, Merging}, s)
+	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded, Unchanged, Queued, Limited, Helped, Merging, Awaiting}, s)
 }
 
 // Now is a task's state. sessions is nil when Claude Code's list could not be read.

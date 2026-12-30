@@ -164,6 +164,8 @@ Page {
             return { head: "WAITS ITS TURN", text: "Enough others work now. It starts by itself when one is done.", calm: true };
         case "waits for its helpers":
             return { head: "ITS HELPERS ARE AT WORK", text: "There is news for it. It hears of it when they are done, as they would be cut off otherwise.", calm: true };
+        case "waits for somebody else":
+            return { head: "WAITS FOR SOMEBODY ELSE", text: "For a pull request that is not its own. It goes on by itself when that is merged or closed. See NOW.", calm: true };
         case "waits for the plan":
             return { head: "WAITS FOR THE PLAN", text: "The plan of this account is used up. It goes on by itself after " + Chats.until(chat) + ".", calm: true };
         case "question":
@@ -600,7 +602,7 @@ Page {
                 title: "NOW"
                 spacing: Tokens.s2
                 headerRight: Txt { role: "caption"; text: root.working && root.report.now_at ? Agents.ago(root.report.now_at) : root.working ? "" : "RESTING" }
-                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_ === "waits for its helpers" ? "Waits for its helpers" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
+                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_ === "waits for its helpers" ? "Waits for its helpers" : root.state_ === "waits for somebody else" ? "Waits for somebody else" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
                 Repeater {
                     model: root.working || root.state_ === "waits for its helpers" ? root.report.helpers ?? [] : []
                     Item {
@@ -609,6 +611,24 @@ Page {
                         height: Tokens.px(22)
                         Txt { width: parent.width - since.width - Tokens.s4; anchors.verticalCenter: parent.verticalCenter; text: "› Helper: " + modelData.kind }
                         Txt { id: since; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(modelData.since) }
+                    }
+                }
+                Repeater {
+                    model: root.report.awaits ?? []
+                    Column {
+                        id: awaited
+                        required property var modelData
+                        width: parent.width
+                        topPadding: Tokens.s3
+                        spacing: Tokens.s1
+                        Txt { role: "caption"; text: "WAITS FOR #" + awaited.modelData.url.split("/").pop() }
+                        Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(awaited.modelData.title) }
+                        Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(awaited.modelData.why) }
+                        Row {
+                            spacing: Tokens.s4
+                            Go { text: "OPEN IT"; onClicked: Agents.web(root.chat.account, awaited.modelData.url) }
+                            Go { visible: root.busy === ""; text: "DO NOT WAIT"; onClicked: root.tellIt("Telling the agent", ["unwait", root.ident, awaited.modelData.url]) }
+                        }
                     }
                 }
                 Txt { visible: root.report.main === true; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: "It may change the project's main folder" }

@@ -24,17 +24,17 @@ import (
 // agentWork is a piece of work (ADR 0027). Its agent reports and suggests with some of these, in its own session; the
 // owner decides with the others, which refuse there.
 func agentWork(env *Env, args []string) int {
-	agents := []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "after", "separate", "later", "title", "role", "show"}
+	agents := []string{"goal", "task", "now", "decided", "done", "open", "check", "review", "answer", "ask", "finished", "send", "after", "separate", "later", "wait", "title", "role", "show"}
 	if len(args) > 0 && slices.Contains(agents, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
-	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "begin", "next", "together", "allow", "hear")...)
+	return UnknownSub(env, "agent work", args, append(agents, "accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "begin", "next", "together", "allow", "hear", "unwait")...)
 }
 
 // ---- for the agent
@@ -64,6 +64,7 @@ var workAbout = map[string]string{
 	"after":    "Says what the owner has to do after the merge.",
 	"separate": "Suggests an agent of its own for something else. The owner starts it.",
 	"later":    "Writes on the list of later tasks, which the owner starts. --change keeps the line's number and what you do not give; --goal none takes the points away. --forget is for what did not fit on the full list and is not needed any more.",
+	"wait":     "Names a pull request that is not yours and that you wait for. You are told when it is merged or closed.",
 	"title":    "Changes what the whole work is called.",
 	"role":     "Prints your instructions.",
 	"show":     "Prints what is agreed and noted, your task's folder and what is still to do.",
@@ -72,7 +73,7 @@ var workAbout = map[string]string{
 func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
 	line, points, drop, edit := new(string), new(string), new(int), new(int)
-	forget := new(bool)
+	forget, unwait := new(bool), new(string)
 	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] <<'EOF' (what should be different, and why)",
@@ -80,6 +81,7 @@ func workReport(env *Env, sub string, args []string) int {
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "title": "NAME",
 		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] | --drop NUMBER | --forget",
+		"wait":     "ADDRESS --why WHY | --drop ADDRESS",
 		"separate": "--title NAME <<'EOF' (what should be different, what was decided and why)",
 	}[sub]
 	fl.Usage = func() { env.agentUsage("work " + sub + " " + usage + "\n" + workAbout[sub]) }
@@ -89,7 +91,7 @@ func workReport(env *Env, sub string, args []string) int {
 		title = fl.String("title", "", "a short name")
 	}
 	switch sub {
-	case "goal", "decided", "answer", "later":
+	case "goal", "decided", "answer", "later", "wait":
 		why = fl.String("why", "", "the reason")
 	case "done":
 		shown = fl.String("shown", "", "what showed it")
@@ -101,6 +103,8 @@ func workReport(env *Env, sub string, args []string) int {
 	switch sub {
 	case "task":
 		line = fl.String("line", "", "the line of what is still to do that it is for, or none")
+	case "wait":
+		unwait = fl.String("drop", "", "do not wait for this one any more")
 	case "later":
 		points = fl.String("goal", "", "the points of the goal that this later task covers")
 		drop = fl.Int("drop", 0, "take this line off again")
@@ -120,7 +124,7 @@ func workReport(env *Env, sub string, args []string) int {
 	}
 	text := strings.TrimSpace(strings.Join(words, " "))
 	fromStdin := usage != "" && strings.Contains(usage, "<<")
-	if (text == "") != (fromStdin || sub == "show" || sub == "role" || sub == "review" || *drop > 0) && sub != "check" && *edit == 0 && !*forget {
+	if (text == "") != (fromStdin || sub == "show" || sub == "role" || sub == "review" || *drop > 0) && sub != "check" && *edit == 0 && !*forget && *unwait == "" {
 		return wrong()
 	}
 	if err := env.sshWritable(); err != nil {
@@ -194,6 +198,11 @@ func workReport(env *Env, sub string, args []string) int {
 			return wrong()
 		}
 		return env.workLater(ch, text, *why, *points, *drop, *edit, given, wrong)
+	case "wait":
+		if (text == "") != (*unwait != "") || *unwait == "" && strings.TrimSpace(*why) == "" {
+			return wrong()
+		}
+		return env.workWait(ch, text, strings.TrimSpace(*why), *unwait)
 	case "title":
 		say = "the work is called that now"
 		change = func(w *task.Work) error { w.Title = task.FirstLine(text); return nil }
@@ -1189,6 +1198,8 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return task.Interrupted
 	case more:
 		return nextUp
+	case len(w.Awaits) > 0 && (!open || !t.Merged() && t.PR == 0 && w.Finished == ""):
+		return task.Awaiting
 	case open && t.Merged():
 		return task.Merged
 	case open && t.PR > 0 && t.PRState == "closed":
