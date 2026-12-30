@@ -139,9 +139,6 @@ func (w *Work) Plan(p Planned, open []Planned) (id int, err error) {
 	w.LastLine++
 	w.Rev++
 	p.ID, p.Rev = w.LastLine, w.Rev
-	if p.Saw != nil {
-		p.Saw.Rev = w.Rev
-	}
 	w.Later = append(w.Later, p)
 	w.listed(p.Text)
 	return p.ID, nil
@@ -197,9 +194,7 @@ func (w *Work) Replan(id int, open []Planned, change func(p *Planned)) error {
 			return errors.New("the owner wrote that line, so only they change its words. You can mark it with --needs or --apart")
 		}
 		w.Rev++
-		if p.Rev = w.Rev; p.Saw != nil {
-			p.Saw.Rev = w.Rev
-		}
+		p.Rev = w.Rev
 	}
 	if err := w.fits(p, open); err != nil {
 		return err

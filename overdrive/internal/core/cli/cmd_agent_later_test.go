@@ -769,3 +769,43 @@ func TestLinesSayWhatTheyNeed(t *testing.T) {
 	w.do(ExitOK, "work", "remove", w.id, "3")
 	check(2, "old")
 }
+
+// A point of the goal does not start before the line that covers it can.
+func TestGoalWaitsWithItsLine(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitOK, "- Fast | a test | run: test -f fast", "goal", "--title", "Speed")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+	w.hook("UserPromptSubmit", "prompt", "/goal x")
+	w.says(ExitOK, "", "later", "Table")
+	w.says(ExitOK, "", "later", "Fast list", "--needs", "1", "--goal", "1")
+	w.built("Other", "other", "none")
+	w.do(ExitOK, "task", "merge", "other", "--yes")
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "", "later", "--change", "1", "--apart", "Alone")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("next is open", true)
+	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+	w.sessions(string(first))
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.hook("Stop", "last_assistant_message", "x")
+	if v := w.view(); v.State == "next is open" || len(v.Left.Goal) != 1 || !v.Left.Goal[0].Waits {
+		t.Errorf("%s %+v", v.State, v.Left)
+	}
+	w.do(ExitRefused, "work", "begin", w.id)
+}
+
+func TestMarkStaysOldWithOtherPoints(t *testing.T) {
+	w := laterBox(t)
+	w.says(ExitOK, "- Fast | a test | run: test -f fast", "goal", "--title", "Speed")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+	w.hook("UserPromptSubmit", "prompt", "/goal x")
+	w.says(ExitOK, "", "later", "One", "--apart", "Alone")
+	w.do(ExitOK, "work", "add", w.id, "Mine")
+	w.says(ExitOK, "", "later", "--change", "1", "--goal", "1")
+	if p := w.view().Left.Lines[0]; p.Check != "old" {
+		t.Error(p.Check)
+	}
+}

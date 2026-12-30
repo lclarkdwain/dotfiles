@@ -36,6 +36,8 @@ type leftPoint struct {
 	You bool `json:"you,omitempty"` // it waits for the owner's look only
 	// a separate agent builds what it is about
 	Apart bool `json:"apart,omitempty"`
+	// the line that covers it waits for another one
+	Waits bool `json:"waits,omitempty"`
 }
 
 // later is the list, with how each line stands.
@@ -169,10 +171,11 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 		}
 	}
 	others, look := apart(l.Lines), built(lines)
+	waits := pointsOf(lines, func(p task.Planned) bool { return len(p.Waits) > 0 })
 	for _, i := range w.Goal {
 		if !i.Reached() {
 			who, _ := i.Vouched("")
-			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you" || look[i.ID], others[i.ID]})
+			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you" || look[i.ID], others[i.ID], waits[i.ID]})
 		}
 	}
 	return l
@@ -185,7 +188,7 @@ func ready(lines []task.Planned) []task.Planned {
 
 // more says that something is left to start or to look at.
 func (l leftView) more() bool {
-	return len(ready(l.Lines)) > 0 || l.Merged > 0 && slices.ContainsFunc(l.Goal, func(g leftPoint) bool { return !g.Apart })
+	return len(ready(l.Lines)) > 0 || l.Merged > 0 && slices.ContainsFunc(l.Goal, func(g leftPoint) bool { return !g.Apart && !g.Waits })
 }
 
 // text says what is still open, one line for each.
@@ -654,7 +657,7 @@ func (env *Env) nextText(ch task.Chat, w task.Work, want int) (int, string, erro
 	}
 	var points []string
 	for _, g := range env.leftOf(ch, w).Goal {
-		if !g.You && !g.Apart {
+		if !g.You && !g.Apart && !g.Waits {
 			i := slices.IndexFunc(w.Goal, func(i task.Item) bool { return i.ID == g.ID })
 			points = append(points, w.Goal[i].Line())
 		}

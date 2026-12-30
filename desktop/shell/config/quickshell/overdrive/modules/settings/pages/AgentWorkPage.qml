@@ -31,7 +31,7 @@ Page {
     // the line that is asked about
     readonly property var apart: form.startsWith("apart:") ? lines.find(l => l.state === "open" && l.check !== "waits" && String(l.id) === form.slice(6)) ?? null : null
     readonly property var nextLine: Chats.next(chat)
-    readonly property bool canStart: nextLine !== null || rest.goal.some(g => !g.you && !g.apart)
+    readonly property bool canStart: nextLine !== null || rest.goal.some(g => !g.you && !g.apart && !g.waits)
     readonly property bool told: !!report.begun
     // what the owner still has to do for tasks that are merged; cleaning up says that it is done
     readonly property var steps: over.filter(t => !Tasks.nothing(t.after_merging ?? ""))
