@@ -160,6 +160,8 @@ Page {
     // it holds the plan. Until its own task is merged it still builds
     readonly property bool leads: report.lead === true
     readonly property bool boarded: leads && !!chat?.board
+    // its unfinished task can go to another agent
+    readonly property bool hands: unmerged.length > 0 && !chat?.away && (leads || !!report.got_from)
     readonly property var unstarted: lines.filter(l => l.state === "open")
     // the list as it was when the form opened
     property int runRev: 0
@@ -437,7 +439,7 @@ Page {
                 "You talk with it, and it keeps the plan. It does not change files of the project any more",
                 "Each line you start gets a new agent. They write to each other when they have to, and you see it here",
                 "You accept goals and merge as before. You start each line, or let it do that once you agree with its plan. Chat, goal, list and decisions stay",
-                ...(root.unmerged.length ? ["It finishes " + Redact.mask(root.unmerged[0].title) + " first"] : []),
+                ...(root.unmerged.length ? ["Its task, " + Redact.mask(root.unmerged[0].title) + ", is not merged. A fresh agent can take that over, or the lead finishes it first"] : []),
                 "It uses more of your plan, as the lead reads what the others do. For small work one agent is enough"
             ]
             Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
@@ -446,8 +448,32 @@ Page {
             topPadding: Tokens.s3
             spacing: Tokens.s4
             Button { visible: root.form === "lead"; text: "GO BACK"; onClicked: root.form = "" }
-            Button { text: root.leads ? "LET IT BUILD" : "LET IT LEAD"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["promote", root.ident, ...(root.leads ? ["--off"] : [])]) }
+            Button { visible: !root.leads && root.unmerged.length > 0; text: "LEAD, AND HAND ITS TASK OVER"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["promote", root.ident, "--hand"]) }
+            Button { text: root.leads ? "LET IT BUILD" : root.unmerged.length ? "FINISH ITS TASK FIRST" : "LET IT LEAD"; primary: root.leads || root.unmerged.length === 0; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["promote", root.ident, ...(root.leads ? ["--off"] : [])]) }
             Button { visible: root.form === "" && !root.leads; text: "NO, THANKS"; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["promote", root.ident, "--no"]) }
+        }
+    }
+
+    // ---- its unfinished task goes to another agent
+    SettingsSection {
+        visible: root.form === "hand" && root.hands
+        sign: Theme.head
+        title: root.report.got_from ? "GIVE THIS TASK BACK TO THE LEAD?" : "HAND ITS TASK TO A FRESH AGENT?"
+        Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; font.bold: true; text: Redact.mask(root.unmerged[0]?.title ?? "") }
+        Repeater {
+            model: root.form !== "hand" ? [] : [
+                "It first brings the task to a quiet point: all committed, no review running, every finding answered. Then it writes down what the other one has to know",
+                (root.report.got_from ? "The lead" : "A fresh agent") + " goes on in the same folder, on the same branch and pull request, with the findings, the answers and what is not sent yet",
+                "In the same step this one cannot change the folder any more. Nothing is sent or merged by that",
+                ...(root.report.got_from ? ["This agent is put away then. Until the task is merged, the lead builds and leads"] : ["You can have it given back later, on the new agent's page", "It uses some of your plan, as the new agent has to read its way in. What the lead does not write down can get lost, but it can be asked"])
+            ]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+        }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: "GO BACK"; onClicked: root.form = "" }
+            Button { text: root.report.got_from ? "GIVE IT BACK" : "HAND IT OVER"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["hand", root.ident]) }
         }
     }
 
@@ -590,6 +616,15 @@ Page {
                 title: "WHAT YOU ASKED FOR"
                 Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(root.chat?.asked ?? "") }
                 Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.wish ? "A goal is suggested." : "There is no goal. Ask for one in the chat when you want to agree on what counts as done." }
+            }
+            SettingsSection {
+                visible: root.hands
+                title: root.report.got_from ? "TAKEN OVER FROM THE LEAD" : "ITS OWN TASK"
+                sign: root.report.hand_over ? Theme.warn : Theme.accent
+                spacing: Tokens.s4
+                headerRight: Go { visible: root.busy === ""; text: root.report.hand_over ? "KEEP IT THERE" : root.report.got_from ? "GIVE IT BACK…" : "HAND IT OVER…"; onClicked: { if (root.report.hand_over) { root.tellIt("Telling the agent", ["hand", root.ident, "--off"]); } else { root.contentY = -root.topMargin; root.form = "hand"; } } }
+                Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(root.unmerged[0]?.title ?? "") }
+                Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.report.hand_over ? (root.report.got_from ? "You asked it to give this back. It does that at the next quiet point." : "You asked it to hand this over. It does that at the next quiet point.") : root.report.got_from ? "It goes on where the lead stopped." : "Until this is merged, it builds and leads. A fresh agent can go on with it." }
             }
             SettingsSection {
                 id: starts
