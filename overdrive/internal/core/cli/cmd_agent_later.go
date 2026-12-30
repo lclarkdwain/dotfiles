@@ -24,13 +24,16 @@ type leftView struct {
 	Merged int `json:"merged"` // its tasks that are merged, also those cleaned up
 	// its tasks that ended without changes
 	Unchanged int            `json:"unchanged,omitempty"`
-	Lines     []task.Planned `json:"lines"` // open or started
-	Goal      []leftPoint    `json:"goal"`  // points that nobody stands for
-	Noted     bool           `json:"noted"` // there is a goal, or was a list
+	Others    int            `json:"others,omitempty"` // lines that separate agents merged
+	Lines     []task.Planned `json:"lines"`            // open or started
+	Goal      []leftPoint    `json:"goal"`             // points that nobody stands for
+	Noted     bool           `json:"noted"`            // there is a goal, or was a list
 	// what the agent wanted to add, while the list is full
 	Unlisted []string `json:"unlisted,omitempty"`
 	// it leads, and nobody builds, so a line can start without a mark
 	Alone bool `json:"alone,omitempty"`
+	// something of it is over, here or by a separate agent
+	begun bool
 }
 
 type leftPoint struct {
@@ -172,6 +175,14 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 			l.Unchanged++
 		}
 	}
+	l.begun = l.Merged > 0
+	for _, p := range lines {
+		if p.Work != "" && p.State == task.PlanDone {
+			if l.begun = true; env.lineOver(p) == "merged" {
+				l.Others++
+			}
+		}
+	}
 	others, look := apart(l.Lines), built(lines)
 	waits := pointsOf(lines, func(p task.Planned) bool { return len(p.Waits) > 0 })
 	for _, i := range w.Goal {
@@ -190,7 +201,7 @@ func ready(lines []task.Planned) []task.Planned {
 
 // more says that something is left to start or to look at.
 func (l leftView) more() bool {
-	return len(ready(l.Lines)) > 0 || l.Merged > 0 && slices.ContainsFunc(l.Goal, func(g leftPoint) bool { return !g.Apart && !g.Waits })
+	return len(ready(l.Lines)) > 0 || l.begun && slices.ContainsFunc(l.Goal, func(g leftPoint) bool { return !g.Apart && !g.Waits })
 }
 
 // text says what is still open, one line for each.

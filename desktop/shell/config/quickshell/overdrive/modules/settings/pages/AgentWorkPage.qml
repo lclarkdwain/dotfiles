@@ -33,7 +33,7 @@ Page {
     // nobody looks whether a line fits beside others while there are none
     readonly property bool apartFree: apart?.check === "free" || rest.alone === true
     readonly property var nextLine: Chats.next(chat)
-    readonly property bool canStart: nextLine !== null || rest.goal.some(g => !g.you && !g.apart && !g.waits)
+    readonly property bool canStart: nextLine !== null || !(leads && lines.some(l => l.state === "started")) && rest.goal.some(g => !g.you && !g.apart && !g.waits)
     readonly property bool told: !!report.begun
     // what the owner still has to do for tasks that are merged; cleaning up says that it is done
     readonly property var steps: over.filter(t => !Tasks.nothing(t.after_merging ?? ""))
@@ -200,7 +200,9 @@ Page {
         case "reviewed":
             return { head: "THE REVIEW IS THERE", text: chat?.open ? "The agent has not read it yet. Tell it in its chat to go on." : "The agent has not read it yet. Open its chat and tell it to go on." };
         case "next is open":
-            return { head: told ? "TOLD, OPEN ITS CHAT" : nextLine ? (idle ? "NOTHING TO CHANGE. NEXT: " : rest.merged ? "MERGED. NEXT: " : "NEXT: ") + Redact.mask(nextLine.text).toUpperCase() : canStart ? "MERGED, BUT THE GOAL IS NOT REACHED" : "MERGED. THE GOAL WAITS FOR YOUR LOOK",
+            if (leads && !canStart && steps.length)
+                return { head: "MERGED. SOMETHING IS LEFT FOR YOU", text: stepsText() + "\nClean up when you have done that. " + (lines.some(l => l.state === "started") ? "Others still build." : "") };
+            return { head: told ? "TOLD, OPEN ITS CHAT" : nextLine ? (idle ? "NOTHING TO CHANGE. NEXT: " : Chats.merged(rest) ? "MERGED. NEXT: " : "NEXT: ") + Redact.mask(nextLine.text).toUpperCase() : canStart ? "MERGED, BUT THE GOAL IS NOT REACHED" : "MERGED. THE GOAL WAITS FOR YOUR LOOK",
                 text: (idle ? idle.title + " needed no changes: " + start(idle.reason) + "\n" : "") + (told ? "The agent could not be reached. Open its chat and write \"go on\".\n" : nextLine?.why ? nextLine.why + "\n" : "") + Chats.count(chat) + "." + (steps.length ? "\nWhat you still have to do: " + stepsText() : "") };
         case "merged":
             return steps.length ? { head: "MERGED. SOMETHING IS LEFT FOR YOU", text: stepsText() + "\nClean up when you have done that." }
@@ -233,6 +235,8 @@ Page {
         case "interrupted":
             return { head: "CUT OFF", text: "It was in the middle of something. Open its chat and tell it to go on." };
         case "stopped":
+            if (report.asks_lead)
+                return { head: "GOT NO ANSWER FROM THE LEAD", text: "It asked: " + report.asks_lead + "\nAnswer it in its chat, or tell the lead to." };
             return { head: "STOPPED, TAKE A LOOK", text: said || "It stopped without saying why." };
         case "tell it to go on":
             return { head: "TELL IT TO GO ON", text: chat?.open ? "Its chat is open in a terminal, so it has not heard the latest yet. Write \"go on\" there." : "It has not heard the latest yet. Open its chat and write \"go on\"." };

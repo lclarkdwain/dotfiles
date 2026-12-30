@@ -59,22 +59,29 @@ func (env *Env) alone(ch task.Chat, w task.Work, lines []task.Planned) bool {
 		!slices.ContainsFunc(env.beside(ch), func(n neighbour) bool { return n.Task != nil })
 }
 
-// leadState is how a work stands that leads, or that waits for its lead. now is how it would stand otherwise.
-func (env *Env) leadState(ch task.Chat, w task.Work, now task.State, left leftView) task.State {
+// leadState is how a work stands that leads, or that waits for its lead. now is how it would stand otherwise; steps says
+// that the owner still has to do something after a merge, which goes first.
+func (env *Env) leadState(ch task.Chat, w task.Work, sig task.ChatSignal, now task.State, left leftView, steps bool) task.State {
 	if !env.leads(ch.ID, w) {
-		if w.AsksLead != "" && (now == task.Stopped || now == yourTurn) && env.willAnswer(ch) {
+		if w.AsksLead == "" || steps || !slices.Contains([]task.State{task.Stopped, yourTurn, task.Merged, nextUp}, now) {
+			return now
+		}
+		if sig.Event != "StopFailure" && env.willAnswer(ch) {
 			return task.AskedLead
 		}
-		return now
+		return task.Stopped // nobody answers it
 	}
 	building := slices.ContainsFunc(left.Lines, func(p task.Planned) bool { return p.State == task.PlanStarted })
 	canStart := left.Alone || slices.ContainsFunc(ready(left.Lines), func(p task.Planned) bool { return p.Check == task.CheckFree })
 	switch now {
 	case nextUp:
-		if building && !canStart {
+		if building && !canStart && !steps {
 			return task.Leading
 		}
 	case task.Stopped, task.Done, yourTurn:
+		if sig.Event == "StopFailure" {
+			return task.Stopped // an error cut it off, and nobody else keeps the others going
+		}
 		if building {
 			return task.Leading
 		}
@@ -91,6 +98,9 @@ func (env *Env) willAnswer(ch task.Chat) bool {
 		return false
 	}
 	sig, _ := env.chats().Signal(lead.ID)
+	if sig.Event == "StopFailure" {
+		return w.Waits != "" // it goes on by itself, as after a limit of the plan
+	}
 	return !w.Reminded || w.Asks != "" || sig.Event != "Stop"
 }
 
@@ -113,8 +123,11 @@ func (env *Env) workTell(ch task.Chat, text string) error {
 		return env.toLead(ch, w, what, false)
 	}
 	them := env.beside(ch)
-	i := slices.IndexFunc(them, func(n neighbour) bool { return n.ID == to })
-	if i < 0 {
+	known := slices.ContainsFunc(them, func(n neighbour) bool { return n.ID == to })
+	if asked, err := env.chats().Load(to); !known && err == nil { // one that is done can ask too
+		known = !asked.Away && slices.Contains(w.Unanswered, to)
+	}
+	if !known {
 		names := []string{}
 		for _, n := range them {
 			names = append(names, n.ID+" ("+n.Title+")")

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,7 +205,7 @@ func TestLeadAndItsAgentsWrite(t *testing.T) {
 		kw, _ := w.chats.Work(k.id)
 		ch, _ := w.chats.Load(k.id)
 		env := w.env()
-		return string(env.leadState(ch, kw, task.Stopped, leftView{}))
+		return string(env.leadState(ch, kw, task.ChatSignal{Event: "Stop"}, task.Stopped, leftView{}, false))
 	}
 	k.says("ask", "--lead", "Which table?")
 	if s := state(); s != "waits for the lead" {
@@ -278,4 +279,109 @@ func (w *workBox) env() *Env {
 	w.t.Helper()
 	env, _ := sandboxEnv(w.t, w.sb)
 	return env
+}
+
+// stands is how a separate agent's work is shown.
+func (w *workBox) stands(id string) (state string, needs bool) {
+	w.t.Helper()
+	var env struct{ Data []chatView }
+	if err := json.Unmarshal([]byte(w.do(ExitOK, "chat", "list", "--json")), &env); err != nil {
+		w.t.Fatal(err)
+	}
+	for _, v := range env.Data {
+		if v.ID == id {
+			return v.State, v.NeedsYou
+		}
+	}
+	w.t.Fatal("not listed: ", id)
+	return "", false
+}
+
+func TestLeadIsCutOff(t *testing.T) {
+	w, k := led(t)
+	w.is("waits for its agents", false)
+	k.says("ask", "--lead", "Which table?")
+	k.hook("Stop", "last_assistant_message", "x")
+	k.hook("Stop", "last_assistant_message", "x")
+	if s, needs := w.stands(k.id); s != "waits for the lead" || needs {
+		t.Error(s, needs)
+	}
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.hook("StopFailure", "error", "server_error")
+	s, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	w.sessions(strings.ReplaceAll(string(s), `"busy"`, `"idle"`))
+	w.is("stopped", true)
+	if s, needs := w.stands(k.id); s != "stopped" || !needs {
+		t.Error(s, needs)
+	}
+}
+
+func TestLeadAtTheEnd(t *testing.T) {
+	w, k := led(t)
+	goal := func(points ...int) {
+		t.Helper()
+		if err := w.chats.ChangeWork(w.id, func(w *task.Work) error {
+			w.Goal = nil
+			for _, n := range points {
+				w.Goal = append(w.Goal, task.Item{ID: n, Text: "Point", Proof: "a test"})
+			}
+			w.Later[0].Goal = []int{1}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	goal(1)
+	w.is("waits for its agents", false)
+	w.do(ExitOK, "task", "merge", "two", "--yes")
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("next is open", true) // the owner looks at the point
+	if l := w.view().Left; l.Others != 1 || len(l.Goal) != 1 || !l.Goal[0].You {
+		t.Errorf("%+v", l)
+	}
+	goal(1, 2)
+	w.is("next is open", true) // one that no line covers
+	if l := w.view().Left; l.Goal[1].You {
+		t.Errorf("%+v", l)
+	}
+	w.do(ExitOK, "work", "begin", w.id)
+	has(t, w.newsOf(w.id), "Put what is missing on it")
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.hook("Stop", "last_assistant_message", "x")
+
+	// one that is done asks: it gets its answer, and the owner sees that it waits
+	k.hook("UserPromptSubmit", "prompt", "One more thing")
+	k.says("ask", "--lead", "Is that still right?")
+	k.hook("Stop", "last_assistant_message", "x")
+	if s, needs := w.stands(k.id); s != "waits for the lead" || needs {
+		t.Error(s, needs)
+	}
+	later := wakeLater
+	wakeLater = func(*Env, string) error { return nil }
+	t.Cleanup(func() { wakeLater = later })
+	w.says(ExitOK, "", "tell", k.id, "Yes")
+	w.says(ExitRefused, "", "tell", k.id, "And do more") // it asked nothing
+}
+
+func TestStepsGoBeforeTheLead(t *testing.T) {
+	w, _ := led(t)
+	ch, _ := w.chats.Load(w.id)
+	k, _ := w.chats.Work(w.id)
+	left := leftView{Lines: []task.Planned{{ID: 1, State: task.PlanStarted}, {ID: 2, State: task.PlanOpen, Check: task.CheckNone}}}
+	for steps, want := range map[bool]task.State{true: nextUp, false: task.Leading} {
+		if s := w.env().leadState(ch, k, task.ChatSignal{Event: "Stop"}, nextUp, left, steps); s != want {
+			t.Errorf("%v: %s", steps, s)
+		}
+	}
+}
+
+func TestMergeDoesNotPushWhoAskedTheLead(t *testing.T) {
+	w := task.Work{AsksLead: "Which?", News: []string{task.BesideMerged + "x"}}
+	if w.SentOn() {
+		t.Error("goes ahead on a guess")
+	}
+	if w.News = append(w.News, task.FromLead+"This one"); !w.SentOn() {
+		t.Error("it has its answer")
+	}
 }

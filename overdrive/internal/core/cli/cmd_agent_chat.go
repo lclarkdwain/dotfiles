@@ -156,7 +156,7 @@ func chatList(env *Env, args []string) int {
 				now = task.Awaiting
 			}
 			left.Alone = env.alone(ch, w, left.Lines)
-			now = env.leadState(ch, w, now, left)
+			now = env.leadState(ch, w, sig, now, left, steps)
 			v.Left = &left
 			v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
 			v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)

@@ -176,7 +176,8 @@ func (w *Work) leavesQuestion() bool {
 // SentOn reports whether what waits for the agent sends it on with its goal. What it only has to hear does not, nor what
 // leaves it waiting for the owner's answer.
 func (w *Work) SentOn() bool {
-	return len(w.News) == 0 || w.Owed() && (w.Asks == "" || !w.leavesQuestion())
+	waits := w.Asks != "" || w.AsksLead != "" && !w.answered()
+	return len(w.News) == 0 || w.Owed() && (!waits || !w.leavesQuestion())
 }
 
 // Report is what the first agent hears of this one, called title: what happened, and the decisions it does not know. ""
@@ -830,7 +831,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 	err = s.ChangeWork(id, func(w *Work) error {
 		news := func() {
 			tell = strings.Join(w.News, "\n\n")
-			if slices.ContainsFunc(w.News, func(s string) bool { return strings.HasPrefix(s, FromLead) }) {
+			if w.answered() {
 				w.AsksLead = ""
 			}
 			w.News, w.Unheard, w.Called, w.Begun = nil, false, false, nil
@@ -875,6 +876,9 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 					w.Reviews, w.Keep, w.Passed, w.Stuck = 0, 0, 0, false
 					w.hear(said)
 				}
+			}
+			if ours && w.AsksLead != "" && !w.answered() {
+				again += "\n\nThe lead has not answered yet what you asked: " + w.AsksLead
 			}
 			news()
 			tell = strings.TrimSpace(tell + again)

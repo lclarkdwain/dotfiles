@@ -74,3 +74,8 @@ func (w *Work) remind() string {
 	w.Reminded = true
 	return fmt.Sprintf("These agents asked you something and wait for the answer: %s. Answer each one: overdrive agent work tell NAME \"Your answer\". What was not agreed is the owner's to decide: overdrive agent work ask \"The question\". Then end your turn.", strings.Join(w.Unanswered, ", "))
 }
+
+// answered reports whether the lead wrote what the agent has not read yet.
+func (w *Work) answered() bool {
+	return slices.ContainsFunc(w.News, func(s string) bool { return strings.HasPrefix(s, FromLead) })
+}
