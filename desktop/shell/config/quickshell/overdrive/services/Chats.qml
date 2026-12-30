@@ -80,8 +80,7 @@ Singleton {
     }
     // nothing is left but what was agreed to leave for now
     function restParked(c: var): bool {
-        const l = c?.left;
-        return !!l && merged(l) > 0 && parked(c).length > 0 && !l.lines?.length && l.goal.every(g => g.dropped || g.waits);
+        return merged(c?.left) > 0 && c.left.rest === "parked";
     }
     // what a parked or dropped line says about that
     function asideText(l: var): string {
@@ -91,7 +90,7 @@ Singleton {
     // nothing of the list and the goal is left. One without either only says that nobody noted more
     function allDone(c: var): bool {
         const l = c?.left;
-        return !!l && l.noted && merged(l) > 0 && !l.lines?.length && !parked(c).length && (l.goal ?? []).every(g => g.dropped);
+        return !!l && l.noted && merged(l) > 0 && !l.lines?.length && !parked(c).length && !l.goal?.length;
     }
     // the line that START NEXT is for: the first one that waits for no other and for no person. While others build for a lead, one that was
     // found to fit beside them
@@ -101,9 +100,9 @@ Singleton {
     }
     // how far it is, in a few words
     function count(c: var): var {
-        const l = c?.left, open = (l?.goal ?? []).filter(g => !g.dropped).length, gone = (l?.goal ?? []).length - open, many = l?.lines?.length ?? 0, n = root.merged(l), all = c?.report?.goal?.length ?? 0;
+        const l = c?.left, open = l?.goal?.length ?? 0, many = l?.lines?.length ?? 0, n = root.merged(l), all = c?.report?.goal?.length ?? 0;
         const merged = n + (n === 1 ? " task merged" : " tasks merged"), todo = (many ? ", " + many + " to do" : "") + (parked(c).length ? ", " + parked(c).length + " parked" : "");
-        return merged + todo + (all ? ". " + (all - open - gone) + " of " + (all - gone) + " points of the goal are reached" + (gone ? ", " + gone + " dropped" : "") : "");
+        return merged + todo + (all ? ". " + (all - open) + " of " + all + " points of the goal are reached" : "");
     }
     // the task a work is at, "" when that says no more than its title
     function at(c: var): string {
@@ -141,8 +140,8 @@ Singleton {
         case "the lead looks at it": return "It stopped. The lead helps it, or asks you";
         case "goes on soon": return failure(c) + ". It goes on by itself in a moment";
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
-        case "next is open": return next(c) ? "Next: " + next(c).text : c.left.goal.every(g => g.you || g.apart || g.waits || g.dropped) ? "The goal waits for your look" : count(c);
-        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : restParked(c) ? parkedLine(c) : c.left?.lines?.length ? (c.left.lines.every(l => l.state === "open" && l.person) ? "Merged. The rest waits for " + c.left.lines[0].person : c.left.lines.some(l => l.waits?.length) ? "Merged. The rest waits for another agent" : "Merged. Another agent builds the rest") : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
+        case "next is open": return next(c) ? "Next: " + next(c).text : c.left.goal.every(g => g.you || g.apart || g.waits) ? "The goal waits for your look" : count(c);
+        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : restLine(c)) : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
         case "your turn": return restParked(c) ? parkedLine(c) : first(r.finished || c.message);
         case "pull request": {
             const checks = ({ "passed": "Checks passed", "running": "Checks are running", "waiting": "A check waits for somebody", "cut off": "A check was cut off, not failed. Run it again there", "failed": "A check failed" })[hub?.ci];
@@ -165,14 +164,24 @@ Singleton {
         }
         return first(r.finished || c.message);
     }
+    // merged, and why nothing of the rest can start
+    function restLine(c: var): string {
+        switch (c.left?.rest ?? "") {
+        case "parked": return parkedLine(c);
+        case "person": return "Merged. The rest waits for " + c.left.lines[0].person;
+        case "building": return "Merged. " + (c.left.lines.some(l => l.waits?.length) ? "The rest waits for another agent" : "Another agent builds the rest");
+        case "waits": return "Merged. The rest waits, see for what on its page";
+        }
+        return "Merged. Nothing else is noted";
+    }
     function parkedLine(c: var): string {
-        const l = parked(c), until = l.find(p => p.aside?.until)?.aside.until;
-        return "Parked: " + l.map(p => p.text).join(", ") + (until ? ". Look again: " + until : "");
+        const l = parked(c), behind = c.left.lines?.length ?? 0, until = l.find(p => p.aside?.until)?.aside.until;
+        return "Parked: " + l.map(p => p.text).join(", ") + (behind ? ". " + behind + (behind === 1 ? " other task waits" : " other tasks wait") + " for that" : "") + (until ? ". Look again: " + until : "");
     }
     // who stands for a point of the goal, for the small squares: { tone, fill }
     function square(i: var): var {
         const good = ["proven", "reviewer", "seen"].includes(i.vouch);
-        return i.aside && !good ? { tone: Theme.dim, fill: false } : i.stale ? { tone: Theme.muted, fill: false } : good ? { tone: Theme.accent, fill: true } : ["failed", "not met"].includes(i.vouch) ? { tone: Theme.alert, fill: false }
+        return i.parked && !good ? { tone: Theme.dim, fill: false } : i.stale ? { tone: Theme.muted, fill: false } : good ? { tone: Theme.accent, fill: true } : ["failed", "not met"].includes(i.vouch) ? { tone: Theme.alert, fill: false }
             : ["agent", "you"].includes(i.vouch) ? { tone: Theme.warn, fill: false } : { tone: Theme.dim, fill: false };
     }
     // those that Overdrive starts by itself. A hook says when a place is free; this covers the rest, such as the end of a limit

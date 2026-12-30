@@ -61,18 +61,77 @@ func TestParkHoldsNothingUp(t *testing.T) {
 		t.Errorf("%+v", a)
 	}
 	v := w.view()
-	if len(v.Left.Lines) != 0 || len(v.Left.Goal) != 1 || !v.Left.Goal[0].Waits || v.Report.Goal[1].Aside != task.PlanParked || !v.Report.Goal[1].Later {
+	if len(v.Left.Lines) != 0 || len(v.Left.Goal) != 1 || !v.Left.Goal[0].Waits || !v.Report.Goal[1].Parked || v.Left.Rest != restParked || !v.Report.Goal[1].Later {
 		t.Errorf("%+v %+v", v.Left, v.Report.Goal)
 	}
 	w.do(ExitRefused, "work", "begin", w.id)
-	has(t, w.do(ExitRefused, "work", "begin", w.id, "1"), "parked by its agent: We use it first")
 	has(t, w.says(ExitOK, "", "show"), "Parked, so nobody starts these for now", "Look at it again: after a week")
 	has(t, w.do(ExitOK, "chat", "away", w.id, "--dry-run"), "parked: Two")
 
 	w.do(ExitOK, "work", "aside", w.id, "1", "back")
 	w.is("next is open", true)
 	w.do(ExitRefused, "work", "aside", w.id, "1", "back")
+	w.do(ExitOK, "work", "aside", w.id, "1", "parked")
+	// the owner starts it all the same
+	w.do(ExitOK, "work", "begin", w.id, "1", "--dry-run")
+	if w.line(1) != "" {
+		t.Error("a dry run took it back")
+	}
 	w.do(ExitOK, "work", "begin", w.id, "1")
+	if s := w.line(1); s != "open" || w.asideOf(1) != nil {
+		t.Error(s)
+	}
+}
+
+// Why nothing can start is the same everywhere: the page and the lists read it from here.
+func TestParkIsWhatTheRestWaitsFor(t *testing.T) {
+	line := func(id int, state, person string, waits ...int) task.Planned {
+		return task.Planned{ID: id, State: state, Person: person, Waits: waits}
+	}
+	aside := []task.Planned{line(1, task.PlanParked, ""), line(2, task.PlanDropped, "")}
+	for _, c := range []struct {
+		want         string
+		lines, aside []task.Planned
+		goal         []leftPoint
+	}{
+		{want: ""},
+		{want: restParked, aside: aside},
+		{want: restParked, aside: aside, goal: []leftPoint{{ID: 1, Waits: true}}},
+		{want: "", aside: aside, goal: []leftPoint{{ID: 1}}},
+		{want: "", aside: aside[1:]},
+		{want: "", aside: aside, lines: []task.Planned{line(3, task.PlanOpen, "")}},
+		{want: restParked, aside: aside, lines: []task.Planned{line(4, task.PlanOpen, "", 3), line(3, task.PlanOpen, "", 1)}},
+		{want: restPerson, aside: aside, lines: []task.Planned{line(3, task.PlanOpen, "them")}},
+		{want: restWaits, aside: aside, lines: []task.Planned{line(3, task.PlanOpen, "them"), line(4, task.PlanOpen, "", 1)}},
+		{want: restBuilding, aside: aside, lines: []task.Planned{line(3, task.PlanStarted, ""), line(4, task.PlanOpen, "", 3)}},
+	} {
+		l := leftView{Merged: 1, begun: true, Lines: c.lines, Aside: c.aside, Goal: c.goal}
+		if got := l.rest(); got != c.want {
+			t.Errorf("%+v: %q, want %q", l, got, c.want)
+		}
+	}
+}
+
+// A line whose separate agent was put away can be parked. It is being built again once that chat is opened.
+func TestParkAndItsAgentComesBack(t *testing.T) {
+	w, _ := led(t)
+	id := w.read(w.id).Later[0].Work
+	w.do(ExitOK, "chat", "away", id, "--yes")
+	w.do(ExitOK, "work", "aside", w.id, "1", "parked")
+	if rows, _ := w.rows(); rows["1"].Group != boardParked {
+		t.Errorf("%+v", rows)
+	}
+	ch, err := w.chats.Load(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch.Away = false
+	if err := w.chats.Save(ch); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := w.rows(); rows["1"].Group == boardParked || rows["1"].Who == "" {
+		t.Errorf("%+v", rows)
+	}
 }
 
 // What needs a parked line waits, and one that is being built cannot be put aside.
@@ -114,22 +173,25 @@ func TestDropAndTheGoal(t *testing.T) {
 	w.do(ExitOK, "work", "aside", w.id, "3", "dropped")
 	// the agent cannot make the goal smaller
 	has(t, w.says(ExitOK, "", "later", "--drop", "1", "--why", "A mistake"), "nothing covers these points of the goal any more: 2")
-	if g := w.view().Report.Goal[1]; g.Later || g.Aside != "" {
+	if g := w.view().Report.Goal[1]; g.Later || g.Parked {
 		t.Errorf("%+v", g)
 	}
-	// the owner can
+	// neither does it get smaller by itself when the owner drops one: the agent has to suggest that
 	w.do(ExitOK, "work", "aside", w.id, "1", "back")
 	w.do(ExitOK, "work", "aside", w.id, "1", "dropped", "--why", "Not needed")
-	if g := w.view().Report.Goal[1]; !g.Later || g.Aside != task.PlanDropped {
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "The owner dropped line 1", "with this reason: Not needed", "points of the goal any more: 2.", "Suggest the goal without them")
+	w.hook("Stop", "last_assistant_message", "x")
+	if g := w.view().Report.Goal[1]; g.Later {
 		t.Errorf("%+v", g)
 	}
 	w.is("next is open", true) // line 2
 	w.do(ExitOK, "work", "aside", w.id, "2", "dropped")
-	w.is("merged", false)
-	if l := w.view().Left; len(l.Aside) != 3 || len(l.Lines) != 0 || l.Goal[0].Waits || !l.Goal[0].Dropped {
+	if l := w.view().Left; len(l.Aside) != 3 || len(l.Lines) != 0 || len(l.Goal) != 2 {
 		t.Errorf("%+v", l)
 	}
-	w.do(ExitRefused, "work", "begin", w.id)
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "points of the goal any more: 3.") // it was woken
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("next is open", true) // the goal is not reached
 	has(t, w.says(ExitOK, "", "show"), "Dropped, so do not add them again unless the owner asks: 1. Two; 2. Three; 3. Mine")
 }
 
@@ -242,6 +304,8 @@ func TestStatesAreShownEverywhere(t *testing.T) {
 			t.Errorf("the plan has no heading for %q", g)
 		}
 	}
+	missing("the page, on why nothing can start", between(t, page, "case \"merged\":", "case \"pull request\":")+between(t, chats, "function restParked(", "\n    }\n"), restWhys)
+	missing("the lists, on why nothing can start", between(t, chats, "function restLine(", "\n    }\n"), restWhys)
 	aside := []string{task.PlanParked, task.PlanDropped}
 	missing("the list on the page", between(t, page, "    // what was agreed to leave", "function askAside")+between(t, chats, "function parked(", "\n    }\n"), aside)
 	for _, s := range aside {

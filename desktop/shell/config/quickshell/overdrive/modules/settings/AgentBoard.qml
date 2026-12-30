@@ -101,7 +101,8 @@ Column {
                                     spacing: Tokens.s5
                                     Word { visible: row.modelData.yes === true; text: "YES, BUILD IT"; onClicked: root.agree(row.modelData.own, row.line?.rev ?? 0) }
                                     Word { visible: row.line?.check === "waits" && !row.modelData.yes; text: "CHECK AGAIN"; onClicked: root.check(row.modelData.own) }
-                                    Word { visible: !!row.line?.person && row.line?.check !== "waits" && !row.modelData.yes; text: "START ANYWAY…"; onClicked: root.start(row.modelData.own) }
+                                    Word { visible: !group.aside && !!row.line?.person && row.line?.check !== "waits" && !row.modelData.yes; text: "START ANYWAY…"; onClicked: root.start(row.modelData.own) }
+                                    Word { visible: group.modelData === "parked" && row.line?.check !== "waits"; text: "START…"; onClicked: root.start(row.modelData.own) }
                                     Word { visible: !group.aside; text: "PARK…"; onClicked: root.aside(row.modelData.own, "parked") }
                                     Word { visible: group.modelData !== "dropped"; text: "DROP…"; onClicked: root.aside(row.modelData.own, "dropped") }
                                     Word { visible: group.aside; text: "TAKE IT BACK"; onClicked: root.back(row.modelData.own) }

@@ -308,10 +308,10 @@ type Item struct {
 	Judged *Proof `json:"judged,omitempty"` // the reviewer's
 	Seen   *Proof `json:"seen,omitempty"`   // the owner's
 	// for the page only, by Vouched
-	Vouch string `json:"vouch,omitempty"`
-	Stale bool   `json:"stale,omitempty"`
-	Later bool   `json:"later,omitempty"` // a planned task that has not started covers it
-	Aside string `json:"aside,omitempty"` // every task that covers it is parked or dropped: PlanParked or PlanDropped
+	Vouch  string `json:"vouch,omitempty"`
+	Stale  bool   `json:"stale,omitempty"`
+	Later  bool   `json:"later,omitempty"`  // a planned task that has not started covers it
+	Parked bool   `json:"parked,omitempty"` // every task that covers it is parked
 }
 
 // Proof is what somebody found out about an item, on one commit.

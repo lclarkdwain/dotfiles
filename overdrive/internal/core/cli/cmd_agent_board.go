@@ -262,7 +262,7 @@ func (env *Env) board(l *looking, ch task.Chat, known []chatView) []boardRow {
 				}
 			}
 			switch {
-			case p.Aside != nil:
+			case parked(p) || p.State == task.PlanDropped:
 				if m.Away {
 					continue
 				}
