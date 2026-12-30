@@ -36,23 +36,34 @@ func TestConfinedAgents(t *testing.T) {
 	w := newWorkBox(t)
 	w.says(ExitOK, "Do it", "task", "--title", "One")
 	all := limits(t)
-	const want = "4000000 overdrive-agent-4000000.scope"
+	const chat, review = "4000000 overdrive-agent-chat.api-work.4000000.scope", "4000000 overdrive-agent-review.one.4000000.scope"
 	for _, c := range []struct {
 		event string
 		args  []string
-		is    bool
+		want  string
 	}{
-		{"UserPromptSubmit", []string{"work", w.chats.Dir(w.id)}, true},
-		{"SessionStart", []string{"work", w.chats.Dir(w.id)}, true},
-		{"Stop", []string{"work", w.chats.Dir(w.id)}, false},
-		{"UserPromptSubmit", []string{"chat", w.chats.Dir(w.id)}, true},
-		{"UserPromptSubmit", []string{"signal", w.dir("one"), "reviewer"}, true},
+		{"UserPromptSubmit", []string{"work", w.chats.Dir(w.id)}, chat},
+		{"SessionStart", []string{"work", w.chats.Dir(w.id)}, chat},
+		{"Stop", []string{"work", w.chats.Dir(w.id)}, ""},
+		{"UserPromptSubmit", []string{"chat", w.chats.Dir(w.id)}, chat},
+		{"UserPromptSubmit", []string{"signal", w.dir("one"), "reviewer"}, review},
 	} {
 		*all = nil
 		w.call(map[string]any{"hook_event_name": c.event, "session_id": "abc12345-1", "prompt": "x"}, c.args...)
-		if got := strings.Join(*all, ","); (got == want) != c.is || !c.is && got != "" {
-			t.Errorf("%s %v: %q", c.event, c.args, got)
+		if got := strings.Join(*all, ","); got != c.want {
+			t.Errorf("%s %v: %q, want %q", c.event, c.args, got, c.want)
 		}
+	}
+}
+
+// A session that has a scope keeps it, as what it started is in there.
+func TestConfinedOnce(t *testing.T) {
+	w := newWorkBox(t)
+	all := limits(t)
+	os.WriteFile(filepath.Join(callers, "4000000", "cgroup"), []byte("0::/x/overdrive-agent-chat.old.4000000.scope\n"), 0o644)
+	w.call(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "abc12345-1", "prompt": "x"}, "work", w.chats.Dir(w.id))
+	if got := strings.Join(*all, ","); got != "4000000 overdrive-agent-chat.old.4000000.scope" {
+		t.Error(got)
 	}
 }
 

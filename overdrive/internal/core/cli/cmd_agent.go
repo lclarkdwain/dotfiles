@@ -30,14 +30,14 @@ func cmdAgent(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
 		"list": agentList, "which": agentWhich, "run": agentRun, "open": agentOpen,
 		"account": agentAccount, "folder": agentFolder, "project": agentProject, "worktree": agentWorktree, "settings": agentSettings,
-		"task": agentTask, "chat": agentChat, "work": agentWork, "hook": agentHook, "limits": agentLimits, "tidy": agentTidy,
+		"task": agentTask, "chat": agentChat, "work": agentWork, "hook": agentHook, "limits": agentLimits, "tidy": agentTidy, "usage": agentUsed,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent", args, "list", "which", "run", "open", "account", "folder", "project", "worktree", "task", "chat", "work", "settings", "limits", "tidy")
+	return UnknownSub(env, "agent", args, "list", "which", "run", "open", "account", "folder", "project", "worktree", "task", "chat", "work", "settings", "limits", "tidy", "usage")
 }
 
 func (env *Env) agentPath() string {

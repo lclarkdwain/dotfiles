@@ -82,6 +82,20 @@ Page {
                 }
             }
         }
+        SettingRow {
+            id: use
+            readonly property var now: AgentUsage.now
+            readonly property int part: now?.limit ? Math.round(100 * now.memory / now.limit) : 0
+            visible: now !== null
+            label: "MEMORY OF ALL AGENTS"
+            description: !now?.agents.length ? "No agent runs now" : AgentUsage.gb(now.memory) + (now.limit ? " of " + AgentUsage.gb(now.limit) + ". When it is full, one of their programs is ended, and your apps stay" : ". No limit is set. Run overdrive update") + "\nCPU: " + now.cpu + "% of the computer"
+            Row {
+                visible: !!use.now?.limit
+                spacing: Tokens.s4
+                Meter { width: Tokens.px(180); height: Tokens.px(8); anchors.verticalCenter: parent.verticalCenter; count: 20; stretch: true; value: use.part; hot: use.part >= 85 }
+                Txt { width: Tokens.px(34); horizontalAlignment: Text.AlignRight; role: "caption"; color: use.part >= 85 ? Theme.warn : Theme.fg; text: use.part + "%" }
+            }
+        }
         Repeater {
             model: Agents.accounts.filter(a => Agents.limits(a).text !== "")
             SettingRow {
@@ -155,18 +169,22 @@ Page {
             Txt { visible: text !== ""; width: parent.width; elide: Text.ElideRight; text: Redact.mask(row.chat.report ? Chats.at(row.chat) : "") }
             Txt { width: parent.width; elide: Text.ElideRight; role: "caption"; text: row.depth > 0 ? (row.chat.name || "Separate agent").toUpperCase() : row.whole ? "PART OF " + Redact.mask(row.whole.title.toUpperCase()) : (row.chat?.report?.lead ? "LEADS · " : "") + Redact.mask((row.chat.report ? "" : "CHAT · ") + (row.chat.repo.split("/").pop() || row.chat.account).toUpperCase()) }
         }
-        Txt {
+        Column {
             id: line
             anchors.left: names.right
             anchors.leftMargin: Tokens.s5
             anchors.right: points.left
             anchors.rightMargin: Tokens.s5
             anchors.verticalCenter: parent.verticalCenter
-            wrapMode: Text.Wrap
-            maximumLineCount: row.tight ? 3 : 2
-            elide: Text.ElideRight
-            color: row.chat.needs_you ? Theme.fg : Theme.muted
-            text: Redact.mask(Chats.line(row.chat))
+            Txt {
+                width: parent.width
+                wrapMode: Text.Wrap
+                maximumLineCount: row.tight ? 3 : 2
+                elide: Text.ElideRight
+                color: row.chat.needs_you ? Theme.fg : Theme.muted
+                text: Redact.mask(Chats.line(row.chat))
+            }
+            Txt { visible: text !== ""; width: parent.width; elide: Text.ElideRight; role: "caption"; text: AgentUsage.of(row.chat.id) }
         }
         Row {
             id: points

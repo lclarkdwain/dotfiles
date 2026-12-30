@@ -1502,7 +1502,7 @@ func (env *Env) dropWorktree(t *task.Task) error {
 func agentHook(env *Env, args []string) int {
 	in, err := io.ReadAll(io.LimitReader(env.Stdin, 16<<20))
 	if len(args) > 1 && slices.Contains([]string{"signal", "chat", "work"}, args[0]) && turnBegins(in) {
-		env.confineSession()
+		env.confineSession(args[0], filepath.Base(filepath.Clean(args[1])))
 	}
 	switch {
 	case (len(args) == 1 || len(args) == 2 && filepath.IsAbs(args[1])) && args[0] == "guard":

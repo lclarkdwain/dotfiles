@@ -818,6 +818,7 @@ Page {
                 spacing: Tokens.s2
                 headerRight: Txt { role: "caption"; text: root.working && root.report.now_at ? Agents.ago(root.report.now_at) : root.working ? "" : "RESTING" }
                 Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_ === "waits for its helpers" ? "Waits for its helpers" : root.state_ === "waits for somebody else" ? "Waits for somebody else" : root.state_ === "waits for its agents" ? "Waits for its agents" : ["waits for the lead", "the lead looks at it"].includes(root.state_) ? "Waits for the lead" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
+                Txt { visible: text !== ""; role: "caption"; text: AgentUsage.of(root.ident) }
                 Repeater {
                     model: root.working || root.state_ === "waits for its helpers" ? root.report.helpers ?? [] : []
                     Item {
