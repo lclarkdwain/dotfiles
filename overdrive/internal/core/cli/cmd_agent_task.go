@@ -84,17 +84,53 @@ func (env *Env) changeTask(args []string, usage string, change func(t *task.Task
 	if t.Closed != "" && !strings.HasPrefix(usage, "task undo") {
 		return env.taskFail(ExitRefused, fmt.Errorf("the task %s is %s", t.ID, t.Closed))
 	}
+	env.doing(t.ID, stepSays[strings.Fields(usage)[1]])
 	if code, err := change(&t); err != nil {
 		return env.taskFail(code, err)
 	}
 	return env.Out.Finish(ExitOK, t)
 }
 
+// stepSays is what the owner reads while a change to a task runs.
+var stepSays = map[string]string{
+	"merge": "Merging it", "undo": "Taking the merge back", "review": "Starting or stopping its reviewer", "pr": "Sending it",
+	"finish": "Cleaning it up", "discard": "Discarding it",
+}
+
+// doing shows what runs for a task that is locked, also to a shell that did not start it.
+func (env *Env) doing(id, what string) {
+	if env.Global.DryRun {
+		return
+	}
+	if err := env.tasks().Note(id, what); err != nil {
+		env.Out.Note("warning", "%v", err)
+	}
+}
+
+// lockWait is how long a change waits for a look at GitHub to end.
+var lockWait = 20 * time.Second
+
+// waitTask locks a task. It does not wait for a step that says what it is, as that can take minutes.
+func (env *Env) waitTask(id string) (unlock func(), err error) {
+	for until := time.Now().Add(lockWait); ; time.Sleep(50 * time.Millisecond) {
+		unlock, err := env.tasks().Lock(id)
+		if !errors.Is(err, fsops.ErrLocked) {
+			return unlock, err
+		}
+		if d := env.tasks().Doing(id); d != nil {
+			return nil, fmt.Errorf("%w for this task since %s: %s. Try again when that is done", fsops.ErrLocked, d.Since.Local().Format("15:04"), d.What)
+		}
+		if env.Ctx.Err() != nil || time.Now().After(until) {
+			return nil, err
+		}
+	}
+}
+
 // lockTask reads a task that nothing else changes until unlock; without unlock, code says what went wrong.
 func (env *Env) lockTask(id string) (t task.Task, unlock func(), code int) {
-	unlock, err := env.tasks().Lock(id)
+	unlock, err := env.waitTask(id)
 	if errors.Is(err, fsops.ErrLocked) {
-		return t, nil, env.taskFail(ExitLocked, fmt.Errorf("something else is changing the task %s right now", id))
+		return t, nil, env.taskFail(ExitLocked, err)
 	}
 	if err == nil {
 		if t, err = env.tasks().Load(id); err == nil {
@@ -478,6 +514,7 @@ type taskView struct {
 	// a work's open pull request, and what it does not have yet
 	GitHub *task.GitHub `json:"github,omitempty"`
 	Update *prUpdate    `json:"update,omitempty"`
+	Doing  *task.Doing  `json:"doing,omitempty"` // a step that runs, unless its agent is at work
 }
 
 // sessionsOf lists the sessions of the accounts these tasks use; nil for one that cannot be told.
@@ -583,6 +620,9 @@ func (env *Env) view(c *agent.Config, t task.Task, sessions map[string][]claude.
 	}
 	if t.Work && t.PR > 0 {
 		v.GitHub, v.Update = env.tasks().GitHub(t.ID), env.updateOf(&t)
+	}
+	if v.State != task.Working && v.State != task.Permission {
+		v.Doing = env.tasks().Doing(t.ID)
 	}
 	if t.Closed == "" {
 		v.Looked = lookedAt(v.Review)

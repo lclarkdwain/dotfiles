@@ -569,7 +569,7 @@ func (w *workBox) waits() <-chan string {
 			return
 		}
 		raw, _ := json.Marshal(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "abc12345-1", "prompt": wokenPrompt})
-		_, tell, err := w.chats.RecordWork(w.id, raw, "", time.Now())
+		_, tell, err := w.chats.RecordWork(w.id, raw, "", false, time.Now())
 		if err != nil {
 			tell = err.Error()
 		}
@@ -939,5 +939,68 @@ func TestAgentKeepsOffTheNotes(t *testing.T) {
 	}
 	if guard("Bash", map[string]string{"command": "cat " + notes}) != 0 || guard("Edit", map[string]string{"file_path": filepath.Join(w.api, "a")}) != 0 {
 		t.Error("too much is closed")
+	}
+}
+
+// An answer to the owner that changes nothing leaves what was finished as it was.
+func TestFinishedOutlivesAnAnswer(t *testing.T) {
+	w := newWorkBox(t)
+	w.says(ExitOK, "What", "task", "--title", "One")
+	at := w.taskBox.view("one").Worktree
+	w.commit(at, "one", "1")
+	w.says(ExitOK, "", "finished", "All there")
+	w.hook("Stop", "last_assistant_message", "Done")
+	w.is("done", true)
+	turn := func(change func()) {
+		w.hook("UserPromptSubmit", "prompt", "I am merging it")
+		if v := w.view(); v.Report.Finished != "" {
+			t.Error("the owner may want something else: ", v.Report.Finished)
+		}
+		change()
+		w.hook("Stop", "last_assistant_message", "Good")
+	}
+	turn(func() {})
+	w.is("done", true)
+	if f := w.view().Report.Finished; f != "All there" {
+		t.Error(f)
+	}
+	turn(func() { w.says(ExitOK, "", "ask", "Red or blue?") })
+	w.is("question", true)
+	w.says(ExitOK, "", "finished", "All there")
+	turn(func() { os.WriteFile(filepath.Join(at, "two"), nil, 0o644) })
+	w.is("stopped", true)
+	os.Remove(filepath.Join(at, "two"))
+	w.says(ExitOK, "", "finished", "All there")
+	turn(func() { w.commit(at, "two", "2") })
+	w.hook("Stop", "last_assistant_message", "Good")
+	w.is("stopped", true)
+}
+
+// While something runs for a task, whoever looks at it sees that.
+func TestTaskSaysWhatRuns(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(ExitOK, "project", "merge", w.api, "on")
+	w.says(ExitOK, "What", "task", "--title", "One")
+	w.commit(w.taskBox.view("one").Worktree, "one", "1")
+	w.says(ExitOK, "", "finished", "All there")
+	w.hook("Stop", "last_assistant_message", "Done")
+	unlock, err := w.store().Lock("one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.store().Note("one", "Merging it")
+	if d := w.taskBox.view("one").Doing; d == nil || d.What != "Merging it" {
+		t.Error(d)
+	}
+	if out := w.do(ExitLocked, "task", "merge", "one", "--yes"); !strings.Contains(out, "Merging it") {
+		t.Error(out)
+	}
+	unlock()
+	w.do(ExitOK, "task", "merge", "one", "--yes")
+	if w.taskBox.view("one").Doing != nil {
+		t.Error("it is done")
+	}
+	if _, err := os.Stat(filepath.Join(w.dir("one"), "doing.json")); err == nil {
+		t.Error("its note stays")
 	}
 }

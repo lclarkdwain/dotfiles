@@ -133,6 +133,7 @@ func (env *Env) workCheck(ch task.Chat, n int) int {
 		return code
 	}
 	defer unlock()
+	env.doing(t.ID, "Its agent has the goal checked")
 	w, err := env.chats().Work(ch.ID)
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
@@ -243,6 +244,7 @@ func (env *Env) workReview(ch task.Chat) int {
 		return code
 	}
 	defer unlock()
+	env.doing(t.ID, "Starting its reviewer")
 	w, err := env.chats().Work(ch.ID)
 	if err != nil {
 		return env.taskFail(ExitFailed, err)

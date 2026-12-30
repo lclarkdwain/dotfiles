@@ -82,8 +82,9 @@ Page {
         return all;
     }
     readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "in review", "merged", "pull request"].includes(state_)
-    readonly property string busy: Tasks.busy[Agents.page] ?? ""
-    onBusyChanged: if (busy === "" && form === "send" && !Tasks.ended[Agents.page]?.bad) form = ""
+    readonly property string own: Tasks.busy[Agents.page] ?? ""
+    readonly property string busy: own || Tasks.doing(task)
+    onOwnChanged: if (own === "" && form === "send" && !Tasks.ended[Agents.page]?.bad) form = ""
     // "goal": reading what it suggests; "send": what goes to GitHub; "away": what goes with the work; "lead": whether it leads; "main": letting it into the main folder; "clean": its merged tasks
     property string form: ""
     property bool menu: false

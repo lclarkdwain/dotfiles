@@ -193,7 +193,54 @@ func (s Store) Lock(id string) (unlock func(), err error) {
 	if _, err := s.Load(id); err != nil {
 		return nil, err // locking would make its folder
 	}
-	return fsops.Lock(filepath.Join(s.Dir(id), "lock"))
+	open, err := fsops.Lock(filepath.Join(s.Dir(id), "lock"))
+	if err != nil {
+		return nil, err
+	}
+	s.done(id) // of one that was cut off
+	return func() { s.done(id); open() }, nil
+}
+
+// Doing is a step that keeps a task's lock for longer.
+type Doing struct {
+	What  string    `json:"what"`
+	Since time.Time `json:"since"`
+}
+
+func (s Store) doing(id string) string { return filepath.Join(s.Dir(id), "doing.json") }
+
+// Note says what the holder of the lock does, until it unlocks.
+func (s Store) Note(id, what string) error {
+	b, err := json.Marshal(Doing{what, time.Now()})
+	if err == nil {
+		err = fsops.WriteFile(s.doing(id), b, 0o600)
+	}
+	return errors.Join(err, s.changed())
+}
+
+func (s Store) done(id string) {
+	if os.Remove(s.doing(id)) == nil {
+		_ = s.changed()
+	}
+}
+
+// Doing is what runs for a task now, nil when nothing said so.
+func (s Store) Doing(id string) *Doing {
+	b, err := os.ReadFile(s.doing(id))
+	if err != nil {
+		return nil
+	}
+	if unlock, err := fsops.Lock(filepath.Join(s.Dir(id), "lock")); !errors.Is(err, fsops.ErrLocked) {
+		if err == nil {
+			unlock() // it was cut off
+		}
+		return nil
+	}
+	var d Doing
+	if json.Unmarshal(b, &d) != nil {
+		return nil
+	}
+	return &d
 }
 
 var idRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)

@@ -29,6 +29,8 @@ type Work struct {
 	Decisions  []Decision `json:"decisions,omitempty"`
 	Asks       string     `json:"asks,omitempty"`     // what it needs to know from the owner
 	Finished   string     `json:"finished,omitempty"` // what it says is done; both end with the owner's next message
+	Was        string     `json:"was,omitempty"`      // Finished before the owner's message, until the turn it began ends
+	WasAt      string     `json:"was_at,omitempty"`   // the newest commit then
 	Helpers    []Helper   `json:"helpers,omitempty"`
 	News       []string   `json:"news,omitempty"`     // what it does not know yet
 	Reported   string     `json:"reported,omitempty"` // the commit that was the newest when it last ended a turn
@@ -824,8 +826,8 @@ func (h WorkHook) Waits() bool {
 }
 
 // RecordWork writes a hook's event into the work's folder, and gives what the agent has to be told now. commit is the
-// newest one of its task, "" without a task.
-func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (h WorkHook, tell string, err error) {
+// newest one of its task, "" without a task; clean says that nothing else changed there.
+func (s Chats) RecordWork(id string, raw []byte, commit string, clean bool, now time.Time) (h WorkHook, tell string, err error) {
 	if err := json.Unmarshal(raw, &h); err != nil {
 		return h, "", err
 	}
@@ -869,6 +871,9 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 				} else if ours && w.Finished != "" {
 					again = "\n\nYou had said that you are finished. This message took that back, so say it again once it holds."
 				}
+				if !ours && w.Finished != "" && commit != "" {
+					w.Was, w.WasAt = w.Finished, commit
+				}
 				w.Asks, w.Finished = "", ""
 				if !ours {
 					w.AsksLead, w.Reminded = "", false
@@ -906,6 +911,13 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 				w.Keep--
 				tell = goOnText
 				return nil
+			}
+			if !h.Waits() && !w.Helped(now) {
+				// it only answered the owner, so what it finished is as it was
+				if w.Was != "" && w.WasAt == commit && clean && w.Finished == "" && w.Asks == "" && w.AsksLead == "" {
+					w.Finished = w.Was
+				}
+				w.Was, w.WasAt = "", ""
 			}
 		}
 		return s.record(id, h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, "", now)

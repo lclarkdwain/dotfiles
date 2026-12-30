@@ -570,7 +570,7 @@ func chatAway(env *Env, args []string) int {
 // cleanMerged cleans up those of a work's tasks that are merged, each on its own: err tells of all that have to stay.
 func (env *Env) cleanMerged(c *agent.Config, tasks []task.Task) (done int, err error) {
 	for _, o := range slices.Backward(tasks) { // the newest last, as its agent hears of that one only
-		unlock, terr := env.tasks().Lock(o.ID)
+		unlock, terr := env.waitTask(o.ID)
 		if terr != nil {
 			err = errors.Join(err, fmt.Errorf("%s: something else is changing it right now", o.Title))
 			continue

@@ -240,8 +240,26 @@ func TestTaskAccountAndRetry(t *testing.T) {
 	if s := b.state("do-it"); s != "starting" {
 		t.Error(s)
 	}
-	b.do(ExitLocked, "task", "retry", "do-it")
+	b.store().Note("do-it", "Merging it")
+	if out := b.do(ExitLocked, "task", "retry", "do-it"); !strings.Contains(out, "Merging it") {
+		t.Error(out)
+	}
 	unlock()
+	if b.store().Doing("do-it") != nil {
+		t.Error("it still says what runs")
+	}
+	// cut off, it left its note
+	b.store().Note("do-it", "Merging it")
+	if b.store().Doing("do-it") != nil {
+		t.Error("nothing runs any more")
+	}
+	// a look at GitHub says nothing, and the next change waits for it
+	look, err := b.store().Lock("do-it")
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(200*time.Millisecond, look)
+	b.do(ExitFailed, "task", "retry", "do-it")
 	b.do(ExitFailed, "task", "chat", "no-such")
 	if _, err := os.Stat(b.dir("no-such")); err == nil {
 		t.Error("asking for a task made one")

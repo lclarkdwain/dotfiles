@@ -13,7 +13,7 @@ Page {
     readonly property string state_: task?.state ?? ""
     readonly property bool closed: !!task?.closed
     readonly property var detail: Tasks.details[ident] ?? null
-    readonly property string busy: Tasks.busy[ident] ?? ""
+    readonly property string busy: Tasks.busy[ident] || Tasks.doing(task)
     readonly property var files: detail?.files ?? []
     // "hash subject", newest first
     readonly property var commits: detail?.commits ?? []
@@ -49,7 +49,7 @@ Page {
     readonly property bool started: task !== null && !["starting", "not started"].includes(state_)
     readonly property bool talking: ["working", "in review", "needs permission", "starting", "can't tell"].includes(state_)
     readonly property bool hasPR: (task?.pull_request ?? 0) > 0 && state_ !== "pull request closed"
-    readonly property bool canPropose: started && !closed && !talking && state_ !== "question" && !hasPR && (detail?.pending ?? (detail?.commits.length ?? 0) > 0) && loose.length === 0
+    readonly property bool canPropose: started && !task.doing && !closed && !talking && state_ !== "question" && !hasPR && (detail?.pending ?? (detail?.commits.length ?? 0) > 0) && loose.length === 0
     // the project lets a task into its main branch without a pull request
     readonly property bool canMerge: canPropose && task.merge === true
     // how it goes there: as the project is set, until another way is picked for this merge. "" with a program that does not know it yet
@@ -82,7 +82,7 @@ Page {
     readonly property bool mergeOff: canPropose && !canMerge && !!task.project
     readonly property var review: closed ? null : task?.review ?? null
     readonly property var findings: review?.findings ?? []
-    readonly property bool canReview: started && !closed && !talking && state_ !== "question" && detail?.pending === true && loose.length === 0
+    readonly property bool canReview: started && !task.doing && !closed && !talking && state_ !== "question" && detail?.pending === true && loose.length === 0
     // what its agent says has to be done then
     readonly property string merging: (task?.after_merging ?? "").trim()
     readonly property string base: (task?.base ?? "").toUpperCase()

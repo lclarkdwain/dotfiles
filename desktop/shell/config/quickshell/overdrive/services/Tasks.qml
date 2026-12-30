@@ -15,7 +15,7 @@ Singleton {
     property string error: ""
     readonly property var open: list.filter(t => !t.closed)
     // no signal tells how these end when a session dies or a question is answered
-    readonly property bool moving: open.some(t => ["starting", "working", "in review", "needs permission", "can't tell"].includes(t.state))
+    readonly property bool moving: open.some(t => ["starting", "working", "in review", "needs permission", "can't tell"].includes(t.state) || t.doing)
 
     function find(id: string): var {
         return list.find(t => t.id === id) ?? null;
@@ -70,6 +70,10 @@ Singleton {
         }).join("\n");
     }
     // of an agent at work, or a reviewer, from which nothing came for long
+    // what runs for it that this shell did not start, or does not know of any more
+    function doing(t: var): string {
+        return t?.doing ? t.doing.what + ", since " + Qt.formatTime(new Date(t.doing.since), "HH:mm") : "";
+    }
     function silence(quiet: string): string {
         return "Nothing came from it for " + Agents.ago(quiet).toLowerCase() + ". It may be stuck, or wait for something slow";
     }

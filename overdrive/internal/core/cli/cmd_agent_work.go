@@ -483,7 +483,7 @@ func (env *Env) endUnchanged(ch task.Chat, why string) (*task.Task, error) {
 	if found == nil {
 		return nil, errors.New("it is gone")
 	}
-	unlock, err := env.tasks().Lock(found.ID)
+	unlock, err := env.waitTask(found.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -707,7 +707,7 @@ func (env *Env) workTask(ch task.Chat, title, goal, line string) int {
 			return env.taskFail(ExitFailed, err)
 		}
 	}
-	done, err := env.tasks().Lock(t.ID)
+	done, err := env.waitTask(t.ID)
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
@@ -1169,11 +1169,15 @@ func (env *Env) workGuard(dir string, in []byte) string {
 
 // workHook records an event, and answers with what the agent has to know.
 func (env *Env) workHook(dir string, in []byte) error {
-	id, commit := filepath.Base(dir), ""
+	id, commit, clean := filepath.Base(dir), "", false
 	t := env.workTaskOf(id)
 	if t != nil && !t.Merged() {
 		if out, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
 			commit = strings.TrimSpace(out)
+		}
+		if turnEnds(in) && t.Step == task.Ready {
+			head, left, err := env.stands(t, "normal")
+			clean = err == nil && left == "" && head == commit
 		}
 		// while it is looked at, there is nothing to report yet
 		if w, err := env.chats().Work(id); err == nil && t.Review != nil && t.Review.Commit == commit && w.Handed.Before(t.Review.Started) {
@@ -1185,7 +1189,7 @@ func (env *Env) workHook(dir string, in []byte) error {
 			env.Out.Note("warning", "%v", err)
 		}
 	}
-	h, tell, err := env.chats().RecordWork(id, in, commit, time.Now())
+	h, tell, err := env.chats().RecordWork(id, in, commit, clean, time.Now())
 	if err != nil {
 		return err
 	}

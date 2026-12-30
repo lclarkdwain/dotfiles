@@ -62,7 +62,7 @@ func TestProgramsAreNotTheOwner(t *testing.T) {
 	says := func(prompt string) Work {
 		t.Helper()
 		raw, _ := json.Marshal(map[string]string{"hook_event_name": "UserPromptSubmit", "session_id": "1", "prompt": prompt})
-		if _, _, err := s.RecordWork(c.ID, raw, "", time.Now()); err != nil {
+		if _, _, err := s.RecordWork(c.ID, raw, "", false, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		w, err := s.Work(c.ID)
