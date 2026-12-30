@@ -787,14 +787,22 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 			said := strings.TrimSpace(h.Prompt)
 			w.Start = ""
 			w.Leave()
+			again := ""
 			if ours := fromOverdrive(said); ours || !fromProgram(said) { // else its question and what it finished still stand
+				if ours && w.Asks != "" { // the owner did not write this, so they answered nothing
+					again = "\n\nYou also asked the owner: " + w.Asks + "\nThey have not answered, and do not see the question any more. Ask it again if you still need to know."
+				} else if ours && w.Finished != "" {
+					again = "\n\nYou had said that you are finished. This message took that back, so say it again once it holds."
+				}
 				w.Asks, w.Finished = "", ""
 				if said != "" && !ours {
 					w.Reviews, w.Keep = 0, 0
 					w.hear(said)
 				}
 			}
-			if news(); tell != "" && strings.HasPrefix(h.Prompt, "/goal ") || strings.HasPrefix(h.Prompt, Until) {
+			news()
+			tell = strings.TrimSpace(tell + again)
+			if tell != "" && strings.HasPrefix(h.Prompt, "/goal ") || strings.HasPrefix(h.Prompt, Until) {
 				// the command itself says nothing of it
 				tell = NewsText + ":\n\n" + cmp.Or(tell, "Go on where you were. What is agreed: overdrive agent work show")
 			}

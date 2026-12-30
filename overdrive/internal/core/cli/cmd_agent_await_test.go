@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"overdrive/internal/core/task"
 )
 
 func TestWaitForSomebodyElse(t *testing.T) {
@@ -58,6 +60,23 @@ func TestWaitForSomebodyElse(t *testing.T) {
 	look()
 	if c := w.calls(); strings.Contains(c, "graphql") {
 		t.Error("still asked: ", c)
+	}
+
+	// a question or a report before that is not lost
+	for _, c := range [][3]string{{"ask", "Red or blue?", "You also asked the owner: Red or blue?"}, {"finished", "All there", "say it again"}} {
+		stands("OPEN")
+		w.says(ExitOK, "", "wait", url, "--why", "x")
+		w.says(ExitOK, "", c[0], c[1])
+		w.hook("Stop", "last_assistant_message", "x")
+		stands("MERGED")
+		look()
+		if out := w.hook("UserPromptSubmit", "prompt", task.NewsText); !strings.Contains(out, "was merged") || !strings.Contains(out, c[2]) {
+			t.Error(out)
+		}
+	}
+	w.says(ExitOK, "", "ask", "Red or blue?")
+	if out := w.hook("UserPromptSubmit", "prompt", "Red"); strings.Contains(out, "You also asked") {
+		t.Error("the owner answered that: ", out)
 	}
 
 	// closed, and taken off by the owner
