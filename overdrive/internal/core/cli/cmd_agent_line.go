@@ -73,8 +73,17 @@ func (env *Env) mustWait(c *agent.Config, ch task.Chat, anyway bool) (string, er
 		return "", nil // it builds nothing, so it takes no place
 	}
 	if k, err := env.chats().Work(ch.ID); err == nil && k.Start != "" && !k.First {
-		if _, w, _ := env.leadOf(ch); w.Paused { // also when it does not lead any more
-			return wait(task.Queued, time.Time{}, "You paused new starts, so this one waits until you let the lead go on.")
+		// also when the lead does not lead any more, or was put away: only the owner ends a pause
+		if all := env.family(ch); len(all) > 0 && all[0].ID != ch.ID {
+			w, err := env.chats().Work(all[0].ID)
+			if err != nil {
+				return "", err
+			}
+			if w.Paused && all[0].Away {
+				return wait(task.Queued, time.Time{}, "You paused new starts and put the lead away, so this one waits. Start it on its page, or open the lead's chat and let it go on.")
+			} else if w.Paused {
+				return wait(task.Queued, time.Time{}, "You paused new starts, so this one waits until you let the lead go on.")
+			}
 		}
 	}
 	busy := env.atWork(c, ch.ID)

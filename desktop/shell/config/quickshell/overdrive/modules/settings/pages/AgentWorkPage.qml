@@ -190,7 +190,7 @@ Page {
             return { head: "IT SUGGESTS ANOTHER AGENT", text: "For something that stands on its own. Read it below." };
         case "waits its turn":
             if (report.start && !report.first && whole?.report?.paused)
-                return { head: "HELD BACK", text: "You paused new starts. It starts when you let the lead go on.", calm: true };
+                return { head: "HELD BACK", text: whole.away ? "You paused new starts, and the lead is put away. Start it here, or open the lead's chat and let it go on." : "You paused new starts. It starts when you let the lead go on.", calm: true };
             return { head: "WAITS ITS TURN", text: "Enough others work now. It starts by itself when one is done.", calm: true };
         case "waits for its helpers":
             return { head: "ITS HELPERS ARE AT WORK", text: "There is news for it. It hears of it when they are done, as they would be cut off otherwise.", calm: true };

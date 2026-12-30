@@ -233,6 +233,22 @@ func TestPauseHoldsTheLine(t *testing.T) {
 	if a, b := w.read(one), w.read(two); a.Waits != task.Queued || b.Waits != "" {
 		t.Errorf("%+v %+v", a, b)
 	}
+
+	// the pause is the owner's, so it does not end with the lead
+	lead, _ := w.chats.Load(w.id)
+	lead.Away = true
+	if err := w.chats.Save(lead); err != nil {
+		t.Fatal(err)
+	}
+	w.do(ExitOK, "work", "next")
+	if a := w.read(one); a.Waits != task.Queued {
+		t.Errorf("started without its lead: %+v", a)
+	}
+	lead.Away = false
+	if err := w.chats.Save(lead); err != nil {
+		t.Fatal(err)
+	}
+
 	w.do(ExitOK, "work", "run", w.id)
 	w.do(ExitOK, "work", "next")
 	if a := w.read(one); a.Waits != "" {
