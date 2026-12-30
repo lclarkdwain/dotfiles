@@ -184,7 +184,7 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 		}
 	}
 	others, look := apart(l.Lines), built(lines)
-	waits := pointsOf(lines, func(p task.Planned) bool { return len(p.Waits) > 0 || p.Person != "" })
+	waits := pointsOf(lines, func(p task.Planned) bool { return len(p.Waits) > 0 || p.Person != "" && p.State == task.PlanOpen })
 	for _, i := range w.Goal {
 		if !i.Reached() {
 			who, _ := i.Vouched("")

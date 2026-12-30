@@ -175,3 +175,94 @@ func TestNowEndsWithFinished(t *testing.T) {
 		t.Error(n)
 	}
 }
+
+// Once a line that waited for a person is merged, its open point of the goal waits for the owner's look.
+func TestGoalOfALineThatWaitedForAPerson(t *testing.T) {
+	const person = "the support team: may staff do that?"
+	goal := func(w *task.Work) error {
+		w.Goal = []task.Item{{ID: 1, Text: "Coupons work", Proof: "a look"}}
+		w.Later[0].Goal, w.Later[0].Person = []int{1}, person
+		return nil
+	}
+	left := func(w *workBox) leftPoint {
+		t.Helper()
+		g := w.view().Left.Goal
+		if len(g) != 1 {
+			t.Fatalf("%+v", g)
+		}
+		return g[0]
+	}
+	t.Run("a separate agent", func(t *testing.T) {
+		w := laterBox(t)
+		w.says(ExitOK, "", "later", "Two", "--apart", "x")
+		w.chats.ChangeWork(w.id, goal)
+		if g := left(w); !g.Waits {
+			t.Errorf("%+v", g)
+		}
+		w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+		if g := left(w); g.Waits || !g.Apart {
+			t.Errorf("%+v", g)
+		}
+		w.mergedApart(w.view().Left.Lines[0].Work, "two")
+		if g := left(w); g.Waits || !g.You {
+			t.Errorf("%+v", g)
+		}
+	})
+	t.Run("the work's own", func(t *testing.T) {
+		w := laterBox(t)
+		w.says(ExitOK, "", "later", "Two", "--apart", "x")
+		w.chats.ChangeWork(w.id, goal)
+		// the owner merges it before its agent said that the point is reached
+		w.says(ExitOK, "Do it", "task", "--title", "Two", "--line", "1")
+		w.commit(w.taskBox.view("two").Worktree, "two", "x")
+		w.hook("Stop", "last_assistant_message", "x")
+		w.hook("Stop", "last_assistant_message", "x")
+		w.do(ExitOK, "task", "merge", "two", "--yes")
+		if g := left(w); g.Waits {
+			t.Errorf("%+v", g)
+		}
+		w.is("next is open", true)
+		w.do(ExitOK, "work", "begin", w.id)
+	})
+}
+
+func TestBoardAfterAMerge(t *testing.T) {
+	w := laterBox(t)
+	w.mergedTask("One", "one", "nothing")
+	w.do(ExitOK, "work", "promote", w.id)
+	if out := w.says(ExitOK, "", "plan"); strings.Contains(out, "something left to do") {
+		t.Error("nothing is left: ", out)
+	}
+
+	// what is left of a builder's own list waits for a person
+	w, k := led(t)
+	k.says("later", "More", "--apart", "x", "--person", "the support team")
+	k.says("send", "--title", "Two", "--after", "nothing")
+	k.says("finished", "All there")
+	k.rest()
+	w.do(ExitOK, "task", "merge", "two", "--yes")
+	k.sessions(`[{"id":"def45678","sessionId":"def45678-1","kind":"background","pid":0}]`)
+	all, _ := w.rows()
+	if r := all["1"]; r.Group != boardWaits || r.State != "merged" || r.Who != "Builder 1" {
+		t.Errorf("%+v", r)
+	}
+	out := w.says(ExitOK, "", "plan")
+	has(t, out, "- 1 Two  (Builder 1: merged)", "- 1.1 More  (waits for the support team)")
+	if strings.Contains(out, "something left to do") {
+		t.Error(out)
+	}
+}
+
+// Each of a lead's own unfinished tasks shows how it stands itself.
+func TestBoardOfTwoOwnTasks(t *testing.T) {
+	w := laterBox(t)
+	w.mergedTask("One", "one", "nothing")
+	w.hook("UserPromptSubmit", "prompt", "More")
+	w.says(ExitOK, "Do it", "task", "--title", "New", "--line", "none")
+	w.do(ExitOK, "task", "undo", "one", "--yes")
+	w.do(ExitOK, "work", "promote", w.id)
+	all, order := w.rows()
+	if a, b := all["One"], all["New"]; a.Task != "one" || b.Task != "new" || !a.Other || b.Other {
+		t.Errorf("%v: %+v\n%+v", order, a, b)
+	}
+}

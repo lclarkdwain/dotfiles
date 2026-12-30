@@ -187,7 +187,11 @@ func (env *Env) planText(ch task.Chat, all bool) (string, error) {
 				by = m.called()
 			}
 		}
-		switch group {
+		kind := group
+		if group == boardWaits && r.Work != "" {
+			kind = "" // it has an agent, so that is what counts
+		}
+		switch kind {
 		case boardReady:
 			b.WriteString(markText(r.plan, "  (") + ")")
 		case boardWaits:
@@ -207,7 +211,7 @@ func (env *Env) planText(ch task.Chat, all bool) (string, error) {
 			if r.At != "" {
 				b.WriteString("; now at " + r.At)
 			}
-			if t := v.latest; t != nil && !t.Merged() {
+			if t := v.latest; t != nil && !t.Merged() && !r.Other {
 				b.WriteString("; branch " + t.Branch)
 			}
 			b.WriteString(")")

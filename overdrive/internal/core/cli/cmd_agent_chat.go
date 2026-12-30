@@ -69,6 +69,7 @@ type chatView struct {
 	Line   string     `json:"line,omitempty"`  // the number in it
 	Board  []boardRow `json:"board,omitempty"` // of a lead
 	latest *taskView
+	steps  bool // something is left for the owner to do after a merge
 }
 
 // looking is what was asked of Claude Code already, so that a look at several chats asks once.
@@ -201,7 +202,7 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 			now = task.Awaiting
 		}
 		left.Alone = env.alone(ch, w, left.Lines)
-		now = env.leadState(ch, w, sig, now, left, steps)
+		now, v.steps = env.leadState(ch, w, sig, now, left, steps), steps
 		v.Left = &left
 		v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
 		v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)

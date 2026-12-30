@@ -35,7 +35,8 @@ type boardRow struct {
 	Task   string    `json:"task,omitempty"`
 	PR     int       `json:"pull_request,omitempty"`
 	URL    string    `json:"url,omitempty"`
-	At     string    `json:"at,omitempty"` // what the agent works on now, when that is another line or task
+	Other  bool      `json:"other,omitempty"` // State is that of Task, as its agent is at another one
+	At     string    `json:"at,omitempty"`    // what the agent works on now, when that is another line or task
 	After  []string  `json:"after,omitempty"`
 	Person string    `json:"person,omitempty"`
 	Check  string    `json:"check,omitempty"`
@@ -153,8 +154,28 @@ func (env *Env) board(l *looking, ch task.Chat, known []chatView) []boardRow {
 		if t.Since.After(row.Since) {
 			row.Since = t.Since
 		}
+		if (t.Merged() || t.Closed != "") && !v.NeedsYou && slices.Contains([]task.State{task.Merged, yourTurn}, task.State(v.State)) {
+			row.Group = boardWaits // merged, and what is left of its list has to wait
+		}
 		if row.State == string(task.Reviewing) && row.Line != "" {
 			row.Who = "Reviewer of " + row.Line
+		}
+		return row
+	}
+	// own is at for one task of an agent that may have several
+	own := func(row boardRow, m member, id string) boardRow {
+		row = at(row, m)
+		if row.Task == id {
+			return row
+		}
+		t, err := env.tasks().Load(id)
+		if err != nil {
+			return row
+		}
+		v := env.view(l.c, t, l.sessions)
+		row.Task, row.PR, row.URL, row.Other = id, t.PR, t.URL, true
+		if row.State, row.Since, row.Group = string(v.State), v.Since, boardBuilt; v.NeedsYou {
+			row.Group = boardNeeds
 		}
 		return row
 	}
@@ -239,7 +260,7 @@ func (env *Env) board(l *looking, ch task.Chat, known []chatView) []boardRow {
 			case p.State == task.PlanStarted && i > 0 && !m.Away:
 				// the row of its agent says that it is at this
 			case p.State == task.PlanStarted:
-				rows = append(rows, at(row, who))
+				rows = append(rows, own(row, who, p.Task))
 			case m.Away:
 			case p.Person != "" || len(p.Waits) > 0:
 				row.Group, row.Person = boardWaits, p.Person
@@ -275,7 +296,7 @@ func (env *Env) board(l *looking, ch task.Chat, known []chatView) []boardRow {
 				continue
 			}
 			if t.Closed == "" && !t.Merged() {
-				rows = append(rows, at(boardRow{Title: t.Title}, m))
+				rows = append(rows, own(boardRow{Title: t.Title}, m, t.ID))
 			} else if t.Merged() || t.Closed == string(task.Unchanged) {
 				how := "merged"
 				if !t.Merged() {
@@ -310,6 +331,12 @@ var boardSays = map[task.State]string{
 // says is a row's state for an agent, with what matters about it.
 func (r boardRow) says(v chatView) string {
 	s := cmp.Or(boardSays[task.State(r.State)], r.State)
+	if r.Other {
+		return s
+	}
+	if r.State == string(task.Merged) && !v.steps {
+		s = "merged"
+	}
 	if w := v.Report; w != nil {
 		switch task.State(r.State) {
 		case task.Question:

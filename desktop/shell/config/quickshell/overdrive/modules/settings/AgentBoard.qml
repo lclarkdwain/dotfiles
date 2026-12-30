@@ -30,7 +30,8 @@ Column {
     // the second line: who has it, how it stands, and what it waits for
     function says(row: var): string {
         const who = Chats.find(row.work ?? ""), pr = row.pull_request ? "#" + row.pull_request : "";
-        const state = row.group === "done" ? (row.state ?? "") : who ? who.away ? "put away" : Chats.say(who) : "";
+        const task = row.other ? Tasks.find(row.task) : null;
+        const state = task ? Tasks.say(task) : row.group === "done" ? (row.state ?? "") : who ? who.away ? "put away" : Chats.say(who) : "";
         const marks = ({ "none": "nobody looked yet whether it fits beside the rest", "old": "looked at before something changed" });
         return [row.who, state, state.includes(pr) ? "" : pr, row.at ? "now at " + row.at : "",
             row.person ? "waits for " + row.person : "", row.after?.length ? "after " + row.after.join(", ") : "", row.group === "can start now" ? marks[row.check] ?? "" : ""
