@@ -130,9 +130,33 @@ func (env *Env) planned(w task.Work) map[int]bool {
 	return points
 }
 
+// checked is the list with what each open line waits for, and whether it can be given to a separate agent.
+func (env *Env) checked(ch task.Chat, w task.Work) []task.Planned {
+	all := env.later(w)
+	w.Checked(all, env.overOf(ch, all))
+	return all
+}
+
+// overOf counts what was merged for a work, here and by its separate agents.
+func (env *Env) overOf(ch task.Chat, lines []task.Planned) (n int) {
+	started, _ := env.chats().Started(ch.ID)
+	for _, st := range started {
+		if t, err := env.tasks().Load(st.Task); err == nil && t.Work && t.Merged() {
+			n++
+		}
+	}
+	for _, p := range lines {
+		if p.Work != "" && p.State == task.PlanDone {
+			n++
+		}
+	}
+	return n
+}
+
 func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
+	lines := env.checked(ch, w)
 	// never null: the shell reads it
-	l := leftView{Lines: append([]task.Planned{}, env.laterLeft(w)...), Goal: []leftPoint{}, Noted: len(w.Goal) > 0 || w.LastLine > 0}
+	l := leftView{Lines: slices.DeleteFunc(append([]task.Planned{}, lines...), func(p task.Planned) bool { return p.State == task.PlanDone }), Goal: []leftPoint{}, Noted: len(w.Goal) > 0 || w.LastLine > 0}
 	if task.Full(l.Lines) {
 		l.Unlisted = w.Unlisted
 	}
@@ -144,7 +168,7 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 			l.Unchanged++
 		}
 	}
-	others, look := apart(l.Lines), built(env.later(w))
+	others, look := apart(l.Lines), built(lines)
 	for _, i := range w.Goal {
 		if !i.Reached() {
 			who, _ := i.Vouched("")
@@ -154,9 +178,14 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 	return l
 }
 
+// ready are the lines that can start: open, and what they need is merged.
+func ready(lines []task.Planned) []task.Planned {
+	return slices.DeleteFunc(openLines(lines), func(p task.Planned) bool { return len(p.Waits) > 0 })
+}
+
 // more says that something is left to start or to look at.
 func (l leftView) more() bool {
-	return len(openLines(l.Lines)) > 0 || l.Merged > 0 && slices.ContainsFunc(l.Goal, func(g leftPoint) bool { return !g.Apart })
+	return len(ready(l.Lines)) > 0 || l.Merged > 0 && slices.ContainsFunc(l.Goal, func(g leftPoint) bool { return !g.Apart })
 }
 
 // text says what is still open, one line for each.
@@ -187,9 +216,9 @@ func lineText(p task.Planned) string {
 }
 
 // listText is the list for the agent, "" without one.
-func (env *Env) listText(w task.Work) string {
+func (env *Env) listText(ch task.Chat, w task.Work) string {
 	var b strings.Builder
-	left := env.laterLeft(w)
+	left := env.leftOf(ch, w).Lines
 	for _, p := range left {
 		b.WriteString("\n" + lineText(p))
 		if p.Yours {
@@ -199,6 +228,16 @@ func (env *Env) listText(w task.Work) string {
 			b.WriteString("  (a separate agent builds this, so leave it to that one)")
 		} else if p.State == task.PlanStarted {
 			b.WriteString("  (started)")
+		}
+		switch p.Check {
+		case task.CheckWaits:
+			b.WriteString("  (after " + numbers(p.Waits) + ")")
+		case task.CheckFree:
+			b.WriteString("  (can be built at the same time: " + p.Apart + ")")
+		case task.CheckOld:
+			b.WriteString("  (marked before something was merged, decided or added)")
+		case task.CheckNone:
+			b.WriteString("  (not marked)")
 		}
 	}
 	if b.Len() == 0 {
@@ -210,21 +249,51 @@ func (env *Env) listText(w task.Work) string {
 	return "\n\nStill to do in later tasks, which the owner starts:" + b.String()
 }
 
-// workLater is the agent writing on the list. given are the flags it used: a change keeps the rest of the line.
-func (env *Env) workLater(ch task.Chat, text, why, goal string, drop, edit int, given map[string]bool, wrong func() int) int {
-	p := task.Planned{Text: text, Why: strings.TrimSpace(why)}
-	if goal == "none" {
-		goal = ""
+func numbers(lines []int) string {
+	s := "line "
+	if len(lines) > 1 {
+		s = "lines "
 	}
-	for _, s := range strings.FieldsFunc(goal, func(r rune) bool { return r == ',' || r == ' ' }) {
-		n, err := strconv.Atoi(s)
-		if err != nil {
-			return wrong()
+	for i, n := range lines {
+		if i > 0 {
+			s += ", "
 		}
-		p.Goal = append(p.Goal, n)
+		s += strconv.Itoa(n)
 	}
+	return s
+}
+
+// numbersOf reads 3,4 or none.
+func numbersOf(s string) (n []int, err error) {
+	if s == "none" {
+		return nil, nil
+	}
+	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' }) {
+		i, err := strconv.Atoi(f)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(n, i) {
+			n = append(n, i)
+		}
+	}
+	return n, nil
+}
+
+// workLater is the agent writing on the list. given are the flags it used: a change keeps the rest of the line.
+func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside string, drop, edit int, given map[string]bool, wrong func() int) int {
+	p := task.Planned{Text: text, Why: strings.TrimSpace(why)}
+	first, err := numbersOf(needs)
+	beside = strings.TrimSpace(beside)
+	if err != nil || len(first) > 0 && beside != "" || given["apart"] && beside == "" {
+		return wrong()
+	}
+	if p.Goal, err = numbersOf(goal); err != nil {
+		return wrong()
+	}
+	marks := given["needs"] || given["apart"]
 	id, full := drop, false
-	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
+	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
 		if drop > 0 {
 			if slices.ContainsFunc(env.laterLeft(*w), func(p task.Planned) bool { return p.ID == drop && p.Work != "" && p.State == task.PlanStarted }) {
 				return errors.New("a separate agent builds that line, so only the owner takes it off")
@@ -233,6 +302,7 @@ func (env *Env) workLater(ch task.Chat, text, why, goal string, drop, edit int, 
 		}
 		if edit > 0 {
 			id = edit
+			over := env.overOf(ch, env.later(*w))
 			return w.Replan(edit, env.laterLeft(*w), func(l *task.Planned) {
 				l.Text = cmp.Or(p.Text, l.Text)
 				if given["why"] {
@@ -241,8 +311,12 @@ func (env *Env) workLater(ch task.Chat, text, why, goal string, drop, edit int, 
 				if given["goal"] {
 					l.Goal = p.Goal
 				}
+				if marks || text != "" || given["why"] { // other words may need another mark
+					w.MarkLine(l, first, beside, over)
+				}
 			})
 		}
+		w.MarkLine(&p, first, beside, env.overOf(ch, env.later(*w)))
 		if id, err = w.Plan(p, env.laterLeft(*w)); errors.Is(err, task.ErrFull) {
 			full = true
 			w.Unlist(p.Text)
@@ -262,6 +336,9 @@ func (env *Env) workLater(ch task.Chat, text, why, goal string, drop, edit int, 
 		env.Out.Printf("line %d is changed\n", id)
 	} else {
 		env.Out.Printf("noted as line %d of what is still to do. The owner starts it\n", id)
+	}
+	if drop == 0 && !marks && (edit == 0 || text != "" || given["why"]) {
+		env.Out.Printf("it is not marked. Say whether it needs other lines first or can be built at the same time as the rest: overdrive agent work later --change %d --needs 3 | --apart \"Why\"\n", id)
 	}
 	return env.Out.Finish(ExitOK, nil)
 }
@@ -339,6 +416,7 @@ func (env *Env) changeList(id string, change func(w *task.Work) error) int {
 func workBegin(env *Env, args []string) int {
 	fl := env.Flags("agent work begin")
 	separate := fl.Bool("separate", false, "give the line to an agent of its own, which works at the same time")
+	anyway := fl.Bool("anyway", false, "with --separate: also when the work's agent did not look whether that is safe")
 	args, code, ok := parseMixed(fl, args)
 	if !ok {
 		return code
@@ -349,8 +427,8 @@ func workBegin(env *Env, args []string) int {
 			args = nil
 		}
 	}
-	if len(args) < 1 || len(args) > 2 || *separate && n == 0 {
-		return env.agentUsage("work begin WORK [LINE] | work begin WORK LINE --separate")
+	if len(args) < 1 || len(args) > 2 || *separate && n == 0 || *anyway && !*separate {
+		return env.agentUsage("work begin WORK [LINE] | work begin WORK LINE --separate [--anyway]")
 	}
 	c, ch, err := env.workOf(args[0])
 	if err != nil {
@@ -360,7 +438,7 @@ func workBegin(env *Env, args []string) int {
 		return env.taskFail(ExitRefused, errors.New("this work is put away; open its chat first"))
 	}
 	if *separate {
-		return env.beginApart(c, ch, n)
+		return env.beginApart(c, ch, n, *anyway)
 	}
 	for _, t := range env.openTasks(ch) {
 		if !t.Merged() {
@@ -411,17 +489,82 @@ func workBegin(env *Env, args []string) int {
 	return env.Out.Finish(ExitOK, map[string]string{"said": how})
 }
 
+// workVet has the work's agent look whether a line can be built at the same time as the rest.
+func workVet(env *Env, args []string) int {
+	args, code, ok := parseMixed(env.Flags("agent work vet"), args)
+	if !ok {
+		return code
+	}
+	n := 0
+	if len(args) == 2 {
+		n, _ = strconv.Atoi(args[1])
+	}
+	if n < 1 {
+		return env.agentUsage("work vet WORK LINE")
+	}
+	c, ch, err := env.workOf(args[0])
+	if err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	if ch.Away {
+		return env.taskFail(ExitRefused, errors.New("this work is put away; open its chat first"))
+	}
+	ask := func(w *task.Work) error {
+		open := openLines(env.later(*w))
+		i := slices.IndexFunc(open, func(p task.Planned) bool { return p.ID == n })
+		if i < 0 {
+			return fmt.Errorf("line %d is not open any more", n)
+		}
+		text := fmt.Sprintf("The owner wants to know whether line %[1]d of the list, %[2]q, can be given to a separate agent now. That one starts from the main branch and works at the same time.\n"+
+			"Look in the project: does it build on something that is not merged yet, or change the same places as your task, another line or what a separate agent builds? Then note it with one of these:\n"+
+			"overdrive agent work later --change %[1]d --needs 3        the lines that have to be merged first\n"+
+			"overdrive agent work later --change %[1]d --apart \"Why\"    it can be built at the same time as all the rest\n"+
+			"If it waits for something that is not on the list, put that there first. Do not start on the line. Then go on where you were, or end your turn.", n, open[i].Text)
+		if !slices.Contains(w.News, text) {
+			w.News = append(w.News, text)
+		}
+		for i := range w.Later {
+			if w.Later[i].ID == n {
+				w.Later[i].Asked = true
+			}
+		}
+		return nil
+	}
+	if env.Global.DryRun {
+		w, err := env.chats().Work(ch.ID)
+		if err = cmp.Or(err, ask(&w)); err != nil {
+			return env.taskFail(ExitRefused, err)
+		}
+		return env.Out.Finish(ExitOK, nil)
+	}
+	if err := env.chats().ChangeWork(ch.ID, ask); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	how, err := env.wake(c, ch, false)
+	if err != nil {
+		return env.taskFail(ExitFailed, fmt.Errorf("the agent could not be told now; it hears of it with your next message: %w", err))
+	}
+	env.Out.Printf("%s\n", how)
+	return env.Out.Finish(ExitOK, map[string]string{"said": how})
+}
+
 // beginApart gives a line to a separate agent.
-func (env *Env) beginApart(c *agent.Config, ch task.Chat, n int) int {
+func (env *Env) beginApart(c *agent.Config, ch task.Chat, n int, anyway bool) int {
 	if err := env.canSeparate(c, ch); err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
 	next := task.Chat{Repo: ch.Repo, Account: ch.Account, Work: true, From: ch.ID, Created: time.Now().Truncate(time.Second)}
 	change := func(w *task.Work) error {
-		open := openLines(env.later(*w))
+		open := openLines(env.checked(ch, *w))
 		i := slices.IndexFunc(open, func(p task.Planned) bool { return p.ID == n })
 		if i < 0 || w.Begun != nil && w.Begun.Line == n {
 			return fmt.Errorf("line %d is not open any more", n)
+		}
+		switch p := open[i]; {
+		case p.Check == task.CheckWaits:
+			return fmt.Errorf("line %d comes after %s, which is not merged yet", n, numbers(p.Waits))
+		case p.Check != task.CheckFree && !anyway:
+			return fmt.Errorf("the work's agent has not looked lately whether line %d can be built at the same time as the rest. Have it look first: overdrive agent work vet %s %d", n, ch.ID, n)
 		}
 		if env.Global.DryRun {
 			return nil
@@ -482,6 +625,11 @@ func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned) string {
 	if t := env.workTaskOf(ch.ID); t != nil && !t.Merged() {
 		fmt.Fprintf(&b, "\n\nIts agent works on %q at the same time, on the branch %s, which you do not have. Look at that branch when you may need the same places, and keep your changes there small.", t.Title, t.Branch)
 	}
+	if p.Check == task.CheckFree {
+		b.WriteString("\n\nThe agent there looked whether it can be built at the same time as the rest: " + p.Apart)
+	} else {
+		b.WriteString("\n\nNobody has looked lately whether it builds on something that is not merged yet, or changes the same places as other work. Look at that first, and ask the owner before you go on if it does.")
+	}
 	b.WriteString("\n\nYou have not read the chat there. Look at the project first, and ask the owner when something important is still not clear.")
 	return b.String()
 }
@@ -492,9 +640,12 @@ func (env *Env) nextText(ch task.Chat, w task.Work, want int) (int, string, erro
 	// an agent that ran before there was a list does not know of it
 	const after = "\nWhen it is done, say finished and end your turn: the owner starts the task after it. What comes up for later goes on their list: overdrive agent work later \"A short name\" --why \"Why\""
 	const how = "overdrive agent work task%s --title \"A short name\" <<'EOF'\nWhat should be different afterwards, and what was decided and why.\nEOF"
-	open := openLines(env.later(w))
+	open := openLines(env.checked(ch, w))
 	for _, p := range open {
-		if want == 0 || p.ID == want {
+		if p.ID == want && len(p.Waits) > 0 {
+			return 0, "", fmt.Errorf("line %d comes after %s, which is not merged yet", want, numbers(p.Waits))
+		}
+		if want == 0 && len(p.Waits) == 0 || p.ID == want {
 			return p.ID, "The owner started the next task of the list:\n" + lineText(p) + "\nMake a task for it now, and do it:\n" + fmt.Sprintf(how, fmt.Sprintf(" --line %d", p.ID)) + after, nil
 		}
 	}
@@ -522,7 +673,8 @@ func (env *Env) undone(t *task.Task) error {
 			return nil
 		}
 		w.LastLine++
-		w.Later = append(w.Later, task.Planned{ID: w.LastLine, Text: t.Title, Why: "Its work was taken out of " + t.Base + " again", Yours: true, Task: t.ID})
+		w.Rev++
+		w.Later = append(w.Later, task.Planned{ID: w.LastLine, Rev: w.Rev, Text: t.Title, Why: "Its work was taken out of " + t.Base + " again", Yours: true, Task: t.ID})
 		return nil
 	})
 }

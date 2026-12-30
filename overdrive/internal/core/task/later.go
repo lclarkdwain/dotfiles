@@ -16,8 +16,95 @@ type Planned struct {
 	Yours bool   `json:"yours,omitempty"` // the owner wrote it
 	Task  string `json:"task,omitempty"`  // the last one that was made for it
 	Work  string `json:"work,omitempty"`  // the separate agent that builds it, instead of Task
+	// the agent's mark: the lines that have to be merged first, or why it can be built at the same time as the rest
+	Needs []int  `json:"needs,omitempty"`
+	Apart string `json:"apart,omitempty"`
+	Saw   *Saw   `json:"saw,omitempty"`   // what the mark goes by
+	Asked bool   `json:"asked,omitempty"` // the owner wants it marked
+	Rev   int    `json:"rev,omitempty"`   // Work.Rev when its words last changed
 	// not saved: it follows from Task or Work. PlanOpen, PlanStarted or PlanDone
 	State string `json:"state,omitempty"`
+	// not saved either, for an open line: those of Needs that are not merged, and whether it can be given away
+	Waits []int  `json:"waits,omitempty"`
+	Check string `json:"check,omitempty"`
+}
+
+// Saw is how the work stood when a line was marked. Once that changed, somebody has to look again.
+type Saw struct {
+	Decided int `json:"decided"`
+	Over    int `json:"over"` // tasks and lines that were merged
+	Rev     int `json:"rev"`
+}
+
+const (
+	CheckNone  = "none"  // nobody looked
+	CheckOld   = "old"   // something changed since
+	CheckWaits = "waits" // for another line
+	CheckFree  = "free"
+)
+
+// MarkLine notes what the agent found out about a line, or that it did not look.
+func (w *Work) MarkLine(p *Planned, needs []int, apart string, over int) {
+	p.Needs, p.Apart, p.Saw, p.Asked = needs, apart, nil, false
+	if p.Marked() {
+		p.Saw = &Saw{len(w.Decisions), over, w.Rev}
+	}
+}
+
+func (p Planned) Marked() bool { return len(p.Needs) > 0 || p.Apart != "" }
+
+// Checked works out Waits and Check. all is the whole list, with its states.
+func (w *Work) Checked(all []Planned, over int) {
+	for i := range all {
+		p := &all[i]
+		if p.State != PlanOpen {
+			continue
+		}
+		gone := false
+		for _, n := range p.Needs {
+			at := slices.IndexFunc(all, func(o Planned) bool { return o.ID == n })
+			if at < 0 {
+				gone = true
+			} else if all[at].State != PlanDone {
+				p.Waits = append(p.Waits, n)
+			}
+		}
+		// a marked line was compared with the others when it was marked, so only an unmarked one is news to this one
+		news := func(o Planned) bool {
+			return o.ID != p.ID && o.State != PlanDone && !o.Marked() && p.Saw != nil && o.Rev > p.Saw.Rev
+		}
+		switch {
+		case len(p.Waits) > 0:
+			p.Check = CheckWaits
+		case !p.Marked():
+			p.Check = CheckNone
+		case gone || p.Saw == nil || p.Saw.Decided != len(w.Decisions) || p.Saw.Over != over || slices.ContainsFunc(all, news):
+			p.Check = CheckOld
+		default:
+			p.Check = CheckFree
+		}
+	}
+}
+
+// loops reports whether a line would wait for itself.
+func (w *Work) loops(p Planned) bool {
+	seen := map[int]bool{}
+	var to func(needs []int) bool
+	to = func(needs []int) bool {
+		for _, n := range needs {
+			if n == p.ID {
+				return true
+			}
+			if i := slices.IndexFunc(w.Later, func(o Planned) bool { return o.ID == n }); i >= 0 && !seen[n] {
+				seen[n] = true
+				if to(w.Later[i].Needs) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return to(p.Needs)
 }
 
 const (
@@ -50,7 +137,11 @@ func (w *Work) Plan(p Planned, open []Planned) (id int, err error) {
 		return 0, ErrFull
 	}
 	w.LastLine++
-	p.ID = w.LastLine
+	w.Rev++
+	p.ID, p.Rev = w.LastLine, w.Rev
+	if p.Saw != nil {
+		p.Saw.Rev = w.Rev
+	}
 	w.Later = append(w.Later, p)
 	w.listed(p.Text)
 	return p.ID, nil
@@ -66,6 +157,14 @@ func (w *Work) fits(p Planned, open []Planned) error {
 			return fmt.Errorf("the agreed goal has no item %d", n)
 		}
 	}
+	for _, n := range p.Needs {
+		if !slices.ContainsFunc(w.Later, func(o Planned) bool { return o.ID == n }) {
+			return fmt.Errorf("the list has no line %d", n)
+		}
+	}
+	if w.loops(p) {
+		return errors.New("then these lines would wait for each other, and none could start")
+	}
 	return nil
 }
 
@@ -80,20 +179,28 @@ func (w *Work) listed(text string) {
 	w.Unlisted = slices.DeleteFunc(w.Unlisted, func(s string) bool { return strings.EqualFold(s, text) })
 }
 
-// Replan lets the agent change a line of its own that has not started. It keeps its number and place.
+// Replan lets the agent change a line of its own that has not started. It keeps its number and place. The owner's lines it
+// can only mark.
 func (w *Work) Replan(id int, open []Planned, change func(p *Planned)) error {
 	i := slices.IndexFunc(w.Later, func(p Planned) bool { return p.ID == id })
 	at := slices.IndexFunc(open, func(p Planned) bool { return p.ID == id })
 	switch {
 	case i < 0 || at < 0:
 		return fmt.Errorf("the list has no line %d", id)
-	case w.Later[i].Yours:
-		return errors.New("the owner wrote that line, so only they change it")
 	case open[at].State == PlanStarted || w.Begun != nil && w.Begun.Line == id:
 		return errors.New("the owner has started that line already")
 	}
-	p := w.Later[i]
+	was, p := w.Later[i], w.Later[i]
 	change(&p)
+	if p.Text != was.Text || p.Why != was.Why || !slices.Equal(p.Goal, was.Goal) {
+		if was.Yours {
+			return errors.New("the owner wrote that line, so only they change its words. You can mark it with --needs or --apart")
+		}
+		w.Rev++
+		if p.Rev = w.Rev; p.Saw != nil {
+			p.Saw.Rev = w.Rev
+		}
+	}
 	if err := w.fits(p, open); err != nil {
 		return err
 	}

@@ -40,6 +40,7 @@ type Work struct {
 	Wants     []Want     `json:"wants,omitempty"`   // separate agents it suggests
 	Later     []Planned  `json:"later,omitempty"`   // the tasks that come after this one, in order
 	LastLine  int        `json:"last_line,omitempty"`
+	Rev       int        `json:"rev,omitempty"`      // counts the changes to the words on the list
 	Unlisted  []string   `json:"unlisted,omitempty"` // what the agent wanted on the full list
 	Awaits    []Awaited  `json:"awaits,omitempty"`   // pull requests of others that it waits for
 	Begun     *Begun     `json:"begun,omitempty"`    // what START NEXT told it, until it has heard that

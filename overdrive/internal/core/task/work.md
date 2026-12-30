@@ -18,8 +18,10 @@ When something is planned for later, or comes up and does not belong to this tas
   overdrive agent work later "A short name" --why "What and why, in a sentence"
   overdrive agent work later "A short name" --goal 3,4       when a later task covers these points of the goal. They then do not hold up this one
   overdrive agent work later --change 2 "New name" --why "…"  other words for a line of yours, which keeps its number. What you leave out stays
+  overdrive agent work later "A short name" --needs 2,3       when these lines have to be merged first
+  overdrive agent work later "A short name" --apart "Why"     when it can be built at the same time as your task and all other lines. "--change 2 --needs 3" marks a line that is there, also the owner's
   overdrive agent work later --drop 2                        a line of yours that is not needed any more
-Each line is one task that can be merged on its own. Not the steps of the task you are at, and not mere ideas. For a line of the list, make its task with "--line 2" before --title; for anything else while the list has open lines, "--line none".
+Each line is one task that can be merged on its own. Not the steps of the task you are at, and not mere ideas. Mark each line, as the owner may give one to a separate agent while you work and cannot see what builds on what. Say --apart only after you looked that it needs nothing unmerged and changes other places; when in doubt, it needs the other line first. For a line of the list, make its task with "--line 2" before --title; for anything else while the list has open lines, "--line none".
 
 ## A goal, when it helps
 A goal is a short list of what is true afterwards, each with what proves it. Suggest one before you work alone for long: for a feature, or when it is not obvious when it is done. Not for questions or small fixes, and do not insist.

@@ -54,6 +54,10 @@ Singleton {
         const l = c?.left;
         return !!l && l.noted && l.merged > 0 && !l.lines?.length && !l.goal?.length;
     }
+    // the line that START NEXT is for: the first one that waits for no other
+    function next(c: var): var {
+        return c?.left?.lines?.find(l => l.state === "open" && !l.waits?.length) ?? null;
+    }
     // how far it is, in a few words
     function count(c: var): var {
         const l = c?.left, open = l?.goal?.length ?? 0, many = l?.lines?.length ?? 0, n = l?.merged ?? 0, all = c?.report?.goal?.length ?? 0;
@@ -90,8 +94,8 @@ Singleton {
         case "waits for its helpers": return "Goes on when its helpers are done";
         case "waits for somebody else": return "Goes on when " + r.awaits.map(a => "#" + a.url.split("/").pop()).join(" and ") + (r.awaits.length === 1 ? " is" : " are") + " merged or closed";
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
-        case "next is open": return c.left.lines?.some(l => l.state === "open") ? "Next: " + c.left.lines.find(l => l.state === "open").text : c.left.goal.every(g => g.you || g.apart) ? "The goal waits for your look" : count(c);
-        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : c.left?.lines?.length ? "Merged. Another agent builds the rest" : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
+        case "next is open": return next(c) ? "Next: " + next(c).text : c.left.goal.every(g => g.you || g.apart) ? "The goal waits for your look" : count(c);
+        case "merged": return Tasks.nothing(t?.after_merging ?? "") ? (allDone(c) ? "All done" : c.left?.lines?.length ? (c.left.lines.some(l => l.waits?.length) ? "Merged. The rest waits for another agent" : "Merged. Another agent builds the rest") : "Merged. Nothing else is noted") : Tasks.doubt(t) ? "Merged. Ask its agent what is left to do: the steps may be out of date" : "Merged. You still have to: " + first(t.after_merging);
         case "pull request": {
             const checks = ({ "passed": "Checks passed", "running": "Checks are running", "waiting": "A check waits for somebody", "cut off": "A check was cut off, not failed. Run it again there", "failed": "A check failed" })[hub?.ci];
             if (hub?.automatic)

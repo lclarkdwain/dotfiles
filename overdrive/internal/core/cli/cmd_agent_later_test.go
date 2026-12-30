@@ -51,7 +51,7 @@ func TestLaterFromTaskToTask(t *testing.T) {
 	w.do(ExitUsage, "work", "add", w.id)
 	w.says(ExitFailed, "", "later", "--drop", "2") // the owner's
 	w.says(ExitRefused, "", "remove", w.id, "1")
-	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "1. Two | It comes after\n2. Three, please  (the owner wrote this)") {
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "1. Two | It comes after  (not marked)\n2. Three, please  (the owner wrote this)") {
 		t.Error(out)
 	}
 	if out := w.says(ExitRefused, "x", "task", "--title", "One"); !strings.Contains(out, "--line none") {
@@ -323,12 +323,12 @@ func TestLaterChange(t *testing.T) {
 	w.says(ExitOK, "", "later", "Four")
 	w.says(ExitOK, "", "later", "--change", "1", "Two and a half")
 	w.says(ExitFailed, "", "later", "--change", "4", "--why", "Because")
-	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "1. Two and a half | It comes after\n2. Three  (the owner wrote this)\n3. Four") {
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "1. Two and a half | It comes after  (not marked)\n2. Three  (the owner wrote this)  (not marked)\n3. Four") {
 		t.Error(out)
 	}
 	w.says(ExitOK, "", "later", "--change", "3", "--why", "Because")
 	w.says(ExitOK, "", "later", "--change", "1", "--why", "")
-	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "1. Two and a half\n") || !strings.Contains(out, "3. Four | Because") {
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "1. Two and a half  (not marked)\n") || !strings.Contains(out, "3. Four | Because") {
 		t.Error(out)
 	}
 	w.says(ExitFailed, "", "later", "--change", "2", "Mine")
@@ -416,7 +416,7 @@ func TestLineInASeparateAgent(t *testing.T) {
 	w.says(ExitRefused, "", "begin", w.id, "1", "--separate") // only the owner
 	w.do(ExitUsage, "work", "begin", w.id, "--separate")
 	w.do(ExitRefused, "work", "begin", w.id, "7", "--separate")
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--dry-run")
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway", "--dry-run")
 	if n := len(w.chatList("--all")); n != 1 {
 		t.Fatal("a dry run made one: ", n)
 	}
@@ -425,7 +425,7 @@ func TestLineInASeparateAgent(t *testing.T) {
 
 	// also while the first agent is at work
 	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
 	c := w.calls()
 	for _, want := range []string{"--bg --name", "Two\nIt comes after", "1. Fast | a test | run: test -f fast", "- Go stays (It is there)", "works on \"One\" at the same time"} {
 		if !strings.Contains(c, want) {
@@ -464,7 +464,7 @@ func TestLineInASeparateAgent(t *testing.T) {
 	if s := w.line(1); s != "open" {
 		t.Error(s)
 	}
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
 	w.sessions(string(first))
 	if s := w.line(1); s != "started" {
 		t.Error(s)
@@ -525,7 +525,7 @@ func TestTwoLinesForOnePoint(t *testing.T) {
 	w.says(ExitOK, "", "later", "Half", "--goal", "1")
 	w.says(ExitOK, "", "later", "Other half", "--goal", "1")
 	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
 	w.sessions(string(first))
 	w.mergedApart(w.view().Left.Lines[0].Work, "half")
 
@@ -645,7 +645,7 @@ func TestSeparateAgentWithoutChanges(t *testing.T) {
 	w := laterBox(t)
 	w.says(ExitOK, "", "later", "One")
 	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
 	w.sessions(string(first))
 	child := w.view().Left.Lines[0].Work
 	k := task.Task{ID: "one", Title: "One", Chat: child, Work: true, Repo: w.api, Created: time.Now(), Step: task.Ready, Closed: "unchanged"}
@@ -658,4 +658,114 @@ func TestSeparateAgentWithoutChanges(t *testing.T) {
 	if s := w.line(1); s != "" {
 		t.Error(s)
 	}
+}
+
+func TestLinesSayWhatTheyNeed(t *testing.T) {
+	w := laterBox(t)
+	check := func(id int, want string) {
+		t.Helper()
+		for _, p := range w.view().Left.Lines {
+			if p.ID == id && p.Check != want {
+				t.Errorf("line %d: %q, not %q", id, p.Check, want)
+			}
+		}
+	}
+	if out := w.says(ExitOK, "", "later", "Table"); !strings.Contains(out, "not marked") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "", "later", "List", "--needs", "1")
+	if out := w.says(ExitOK, "", "later", "Colours", "--apart", "Only the style file"); strings.Contains(out, "not marked") {
+		t.Error(out)
+	}
+	w.says(ExitUsage, "", "later", "x", "--needs", "1", "--apart", "y")
+	w.says(ExitUsage, "", "later", "x", "--needs", "y")
+	w.says(ExitUsage, "", "later", "x", "--apart", " ")
+	w.says(ExitFailed, "", "later", "x", "--needs", "9")
+	w.says(ExitFailed, "", "later", "--change", "1", "--needs", "2") // each would wait for the other
+	w.says(ExitFailed, "", "later", "--change", "1", "--needs", "1")
+	check(1, "none")
+	check(2, "waits")
+	check(3, "free")
+	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "2. List  (after line 1)") || !strings.Contains(out, "1. Table  (not marked)") || !strings.Contains(out, "at the same time: Only the style file") {
+		t.Error(out)
+	}
+	w.hook("Stop", "last_assistant_message", "x")
+
+	w.do(ExitRefused, "work", "begin", w.id, "2", "--separate", "--anyway")
+	w.do(ExitRefused, "work", "begin", w.id, "2")
+	w.do(ExitRefused, "work", "begin", w.id, "1", "--separate")
+	w.do(ExitUsage, "work", "begin", w.id, "1", "--anyway")
+	w.do(ExitOK, "work", "begin", w.id, "3", "--separate", "--dry-run")
+
+	// the owner's line and other words are news to the marks, until the agent looked at them too
+	w.do(ExitOK, "work", "add", w.id, "Mine")
+	check(3, "old")
+	w.do(ExitRefused, "work", "begin", w.id, "3", "--separate")
+	w.says(ExitFailed, "", "later", "--change", "4", "Yours")
+	w.says(ExitFailed, "", "later", "--change", "4", "--why", "x", "--needs", "1")
+	w.says(ExitOK, "", "later", "--change", "4", "--needs", "1")
+	check(3, "free")
+	w.says(ExitOK, "", "later", "--change", "3", "Colors")
+	check(3, "none")
+	w.says(ExitOK, "", "later", "--change", "3", "--apart", "Only the style file")
+	w.says(ExitOK, "", "later", "--change", "4", "--needs", "none")
+	check(4, "none")
+	check(3, "free") // it was looked at with the same words
+	w.says(ExitOK, "", "decided", "Blue")
+	check(3, "old")
+
+	// the owner has it looked at
+	w.says(ExitRefused, "", "vet", w.id, "3")
+	w.do(ExitUsage, "work", "vet", w.id)
+	w.do(ExitRefused, "work", "vet", w.id, "9")
+	w.do(ExitOK, "work", "vet", w.id, "3", "--dry-run")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.calls()
+	w.do(ExitOK, "work", "vet", w.id, "3")
+	if c := w.calls(); !strings.Contains(c, "--resume") {
+		t.Error("not woken: ", c)
+	}
+	if out := w.hook("UserPromptSubmit", "prompt", task.NewsText); !strings.Contains(out, "later --change 3 --apart") {
+		t.Error(out)
+	}
+	w.says(ExitOK, "", "later", "--change", "3", "--apart", "Still so")
+	for _, p := range w.view().Left.Lines {
+		if p.ID == 3 && p.Asked {
+			t.Error("still asked")
+		}
+	}
+	check(3, "free")
+
+	// a merge lets the next one start, and every mark is looked at again
+	w.hook("Stop", "last_assistant_message", "x")
+	w.built("Table", "table", "1")
+	check(2, "waits")
+	w.do(ExitOK, "task", "merge", "table", "--yes")
+	check(2, "old")
+	check(3, "old")
+
+	// what others build comes first
+	w.do(ExitOK, "work", "remove", w.id, "4")
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.says(ExitOK, "", "later", "--change", "2", "--needs", "3")
+	w.says(ExitOK, "", "later", "--change", "3", "--apart", "Alone")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("next is open", true)
+	w.calls()
+	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	w.do(ExitOK, "work", "begin", w.id, "3", "--separate")
+	if c := w.calls(); !strings.Contains(c, "as the rest: Alone") {
+		t.Error(c)
+	}
+	w.sessions(string(first))
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.hook("Stop", "last_assistant_message", "x")
+	if s := w.view().State; s == "next is open" {
+		t.Error("nothing can start: ", s)
+	}
+	w.do(ExitRefused, "work", "begin", w.id)
+
+	// what a line needs may be taken off
+	w.do(ExitOK, "work", "remove", w.id, "3")
+	check(2, "old")
 }

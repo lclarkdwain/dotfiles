@@ -29,8 +29,8 @@ Page {
     readonly property var rest: chat?.left ?? ({ merged: 0, lines: [], goal: [], noted: false })
     readonly property var lines: rest.lines ?? []
     // the line that is asked about
-    readonly property var apart: form.startsWith("apart:") ? lines.find(l => l.state === "open" && String(l.id) === form.slice(6)) ?? null : null
-    readonly property var nextLine: lines.find(l => l.state === "open") ?? null
+    readonly property var apart: form.startsWith("apart:") ? lines.find(l => l.state === "open" && l.check !== "waits" && String(l.id) === form.slice(6)) ?? null : null
+    readonly property var nextLine: Chats.next(chat)
     readonly property bool canStart: nextLine !== null || rest.goal.some(g => !g.you && !g.apart)
     readonly property bool told: !!report.begun
     // what the owner still has to do for tasks that are merged; cleaning up says that it is done
@@ -184,7 +184,7 @@ Page {
         case "merged":
             return steps.length ? { head: "MERGED. SOMETHING IS LEFT FOR YOU", text: stepsText() + "\nClean up when you have done that." }
                 : Chats.allDone(chat) ? { head: "ALL DONE", text: Chats.count(chat) + ".", calm: true }
-                : lines.length ? { head: "MERGED. ANOTHER AGENT BUILDS THE REST", text: Chats.count(chat) + ". Its page is under STILL TO DO.", calm: true }
+                : lines.length ? { head: lines.some(l => l.waits?.length) ? "MERGED. THE REST WAITS FOR ANOTHER AGENT" : "MERGED. ANOTHER AGENT BUILDS THE REST", text: Chats.count(chat) + ". Its page is under STILL TO DO.", calm: true }
                 : { head: "MERGED. NOTHING ELSE IS NOTED", text: "Say in its chat what is next, or leave it.", calm: true };
         case "pull request":
             return { head: "PULL REQUEST #" + (t?.pull_request ?? ""), text: hub?.automatic ? "It was told to merge already. GitHub does that by itself as soon as it may." : hub?.asked?.length ? "It waits for a review by " + hub.asked.join(" and ") + "." : hub?.ci === "running" ? "Its checks are running." : hub?.ci === "cut off" ? "A check was cut off, which says nothing about the code. You can run it again on GitHub." : "It waits for others.", calm: true };
@@ -386,11 +386,19 @@ Page {
         sign: Theme.head
         title: "GIVE THIS TO A SEPARATE AGENT?"
         Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; font.bold: true; text: Redact.mask(root.apart?.text ?? "") }
+        Txt {
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: root.apart?.check === "free" ? Theme.fg : Theme.warn
+            text: root.apart?.check === "free" ? "The agent of this work looked, and it can be built at the same time: " + Redact.mask(root.apart.apart ?? "")
+                : root.apart?.check === "old" ? "The agent looked at this before something was merged, decided or added, so it may not be true any more" + (root.apart.apart ? ". It said: " + Redact.mask(root.apart.apart) : "") + ". Have it look again first."
+                : "Nobody has looked whether this builds on something that is not merged yet, or changes the same files as other work. Then one of the two may have to be done again. Have the agent look first."
+        }
         Repeater {
             model: root.apart === null ? [] : [
                 "It works at the same time as this agent, with a chat, a task and a pull request of its own",
                 "It gets the words of this line and what was decided in this work so far, and asks you when that is not enough",
-                "It starts from the main branch. What this work has not merged yet is not in there" + (root.unmerged.length ? ", so wait if this line builds on it" : ""),
+                "It starts from the main branch. What this work has not merged yet is not in there",
                 "Two agents use up your plan faster"
             ]
             Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
@@ -398,7 +406,9 @@ Page {
         Row {
             topPadding: Tokens.s3
             spacing: Tokens.s4
-            Button { text: "START IT"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Starting it", ["begin", root.ident, String(root.apart.id), "--separate"]) }
+            Button { visible: root.apart?.check === "free"; text: "START IT"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Starting it", ["begin", root.ident, String(root.apart.id), "--separate"]) }
+            Button { visible: !!root.apart && root.apart.check !== "free"; text: "HAVE IT CHECKED"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Asking the agent", ["vet", root.ident, String(root.apart.id)]) }
+            Button { visible: !!root.apart && root.apart.check !== "free"; text: "START IT ANYWAY"; danger: true; confirm: true; enabled: root.busy === ""; onClicked: root.tellIt("Starting it", ["begin", root.ident, String(root.apart.id), "--separate", "--anyway"]) }
             Button { text: "GO BACK"; onClicked: root.form = "" }
         }
     }
@@ -490,6 +500,9 @@ Page {
                             spacing: Tokens.s1
                             Txt { width: parent.width - lineEnd.width - Tokens.s5; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(line.modelData.text) }
                             Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(line.modelData.why ?? "") }
+                            Txt { visible: line.modelData.check === "waits"; width: parent.width; wrapMode: Text.Wrap; role: "caption"; text: "AFTER: " + Redact.mask((line.modelData.waits ?? []).map(n => root.lines.find(l => l.id === n)?.text ?? "").join(", ")) }
+                            Txt { visible: line.modelData.check === "free"; role: "caption"; text: "CAN BE BUILT AT THE SAME TIME" }
+                            Txt { visible: line.modelData.asked === true && line.modelData.state === "open" && (root.working || !!root.report.news?.length); role: "caption"; color: Theme.accent; text: "THE AGENT LOOKS WHETHER IT CAN BE BUILT AT THE SAME TIME" }
                             Txt { visible: !!line.modelData.goal?.length; role: "caption"; text: "FOR THE GOAL: " + (line.modelData.goal ?? []).map(n => root.goal.findIndex(i => i.id === n) + 1).filter(n => n > 0).map(n => "POINT " + n).join(", ") }
                         }
                         Row {
@@ -498,7 +511,8 @@ Page {
                             spacing: Tokens.s4
                             Txt { visible: line.modelData.state === "started" && !line.modelData.work; anchors.verticalCenter: parent.verticalCenter; role: "caption"; color: Theme.accent; text: "STARTED" }
                             Go { visible: line.modelData.state === "started" && !!line.modelData.work; text: "ANOTHER AGENT BUILDS IT"; onClicked: Agents.page = "chat:" + line.modelData.work }
-                            Go { visible: line.modelData.state === "open" && root.busy === "" && root.report.begun?.line !== line.modelData.id && !root.chat?.away; text: "SEPARATE AGENT…"; onClicked: { root.contentY = -root.topMargin; root.form = "apart:" + line.modelData.id; } }
+                            Go { visible: line.modelData.check === "waits" && root.busy === "" && !root.chat?.away; text: "CHECK AGAIN"; onClicked: root.tellIt("Asking the agent", ["vet", root.ident, String(line.modelData.id)]) }
+                            Go { visible: line.modelData.state === "open" && line.modelData.check !== "waits" && root.busy === "" && root.report.begun?.line !== line.modelData.id && !root.chat?.away; text: "SEPARATE AGENT…"; onClicked: { root.contentY = -root.topMargin; root.form = "apart:" + line.modelData.id; } }
                             Go { visible: root.busy === ""; text: "REMOVE"; onClicked: root.tellIt("Removing it", ["remove", root.ident, String(line.modelData.id)]) }
                         }
                     }
