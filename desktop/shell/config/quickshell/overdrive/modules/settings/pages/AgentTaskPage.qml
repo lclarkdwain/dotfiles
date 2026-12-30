@@ -41,6 +41,7 @@ Page {
             all.push("Of " + many(goal.length, "point").toLowerCase() + " of the goal: " + [[n(["proven"]), "proven"], [n(["reviewer"]), "seen by the reviewer"], [n(["seen"]), "checked by you"], [n(["agent"]), "only the agent says so"], [n(["you"]), "you still have to check"], [goal.filter(i => !i.stale && ["failed", "not met"].includes(i.vouch)).length, "failed"], [goal.filter(i => i.stale || i.vouch === "open").length, "not shown yet"]].filter(p => p[0]).map(p => p[0] + " " + p[1]).join(", "));
         if (open)
             all.push(many(open, "finding").toLowerCase() + (open === 1 ? " is" : " are") + " still open");
+        all.push(...Tasks.shared(detail).map(s => s + ". Whoever is merged second has to take that in"));
         return all;
     }
 
@@ -289,6 +290,10 @@ Page {
             color: Theme.warn
             text: "Not committed yet: " + Redact.mask(root.loose.slice(0, 5).map(l => l.slice(3)).join(", ")) + (root.loose.length > 5 ? " and " + (root.loose.length - 5) + " more" : "")
                 + (root.talking ? "" : ". Ask its agent to commit before a pull request.")
+        }
+        Repeater {
+            model: root.closed ? [] : Tasks.shared(root.detail)
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: modelData }
         }
         Txt {
             visible: !!root.detail?.main_moved

@@ -148,10 +148,7 @@ func (env *Env) mergedBeside(t *task.Task) {
 		}
 		text := task.BesideMerged + fmt.Sprintf("%q, which another agent built at the same time as you, was merged into %s. Take the newest %s into your branch, the way this project does it, look whether both still fit together, and test again. Only then say that you are finished.", t.Title, t.Base, main)
 		if len(both) > 0 {
-			text += "\nBoth of you changed: " + strings.Join(both[:min(len(both), 20)], ", ")
-			if len(both) > 20 {
-				text += fmt.Sprintf(" and %d more", len(both)-20)
-			}
+			text += "\nBoth of you changed: " + task.FileList(both)
 		}
 		if err := env.tell(n, func(w *task.Work) { w.News, w.TakeIn = append(w.News, text), at }); err != nil {
 			env.Out.Note("warning", "the agent of %q does not hear that this was merged: %v", n.Title, err)

@@ -701,6 +701,10 @@ Page {
                         }
                     }
                 }
+                Repeater {
+                    model: root.leads ? Tasks.sharedBetween(root.report.same_files) : root.unmerged.length ? Tasks.shared(root.detail) : []
+                    Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: modelData }
+                }
                 Txt { visible: root.report.main === true; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: "It may change the project's main folder" }
                 Go { visible: root.report.main === true && root.busy === ""; text: "TAKE THAT BACK"; onClicked: root.tellIt("Noting it", ["allow", root.ident, "--off"]) }
             }

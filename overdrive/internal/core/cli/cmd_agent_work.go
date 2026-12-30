@@ -426,6 +426,10 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 	}
 	switch sub {
+	case "now":
+		if err := env.lookBeside(ch, true); err != nil {
+			env.Out.Note("warning", "%v", err)
+		}
 	case "finished":
 		env.report(ch, "it says that it is finished: "+text)
 	case "ask":
@@ -1174,6 +1178,11 @@ func (env *Env) workHook(dir string, in []byte) error {
 		// while it is looked at, there is nothing to report yet
 		if w, err := env.chats().Work(id); err == nil && t.Review != nil && t.Review.Commit == commit && w.Handed.Before(t.Review.Started) {
 			commit = ""
+		}
+	}
+	if ch, err := env.chats().Load(id); err == nil && turnEnds(in) { // first, so that the end of this turn brings it
+		if err := env.lookBeside(ch, false); err != nil {
+			env.Out.Note("warning", "%v", err)
 		}
 	}
 	h, tell, err := env.chats().RecordWork(id, in, commit, time.Now())

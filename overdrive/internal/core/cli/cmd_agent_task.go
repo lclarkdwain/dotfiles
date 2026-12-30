@@ -676,6 +676,7 @@ type taskDetail struct {
 	Pending     bool       `json:"pending"`      // some of them are not in Base
 	Live        bool       `json:"live"`         // merging changes the desktop that is running
 	MainMoved   bool       `json:"main_moved"`
+	Shared      []sharing  `json:"shared,omitempty"` // other tasks of the same work that change the same files; only for show
 }
 
 type taskFile struct {
@@ -814,6 +815,9 @@ func taskShow(env *Env, args []string) int {
 		t = now
 	}
 	d, o := env.detail(c, t), env.Out
+	if ch, err := env.chats().Load(t.Chat); err == nil && t.Work {
+		d.Shared = slices.DeleteFunc(env.sharedWith(ch, &t), func(s sharing) bool { return len(s.Files) == 0 })
+	}
 	o.Printf("%s  %s\n%s\n\n  folder  %s\n  branch  %s\n", o.paint(cyan, string(d.State)), t.Title, t.Goal, agent.Short(t.Worktree, env.Roots.Home), t.Branch)
 	if t.After != "" {
 		o.Printf("  follows %s\n", t.After)
@@ -826,6 +830,9 @@ func taskShow(env *Env, args []string) int {
 	}
 	for _, l := range d.Uncommitted {
 		o.Printf("  not committed  %s\n", l)
+	}
+	for _, s := range d.Shared {
+		o.Printf("  also changed by %s: %s\n", s.Title, task.FileList(s.Files))
 	}
 	if t.URL != "" {
 		o.Printf("  %s\n", t.URL)

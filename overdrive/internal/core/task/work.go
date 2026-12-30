@@ -53,6 +53,7 @@ type Work struct {
 	Messages   []Message  `json:"messages,omitempty"`   // between it and its lead or its agents, oldest first
 	Unanswered []string   `json:"unanswered,omitempty"` // the works whose agents wait for this lead
 	Reminded   bool       `json:"reminded,omitempty"`   // of those
+	SameFiles  []Share    `json:"same_files,omitempty"` // what tasks beside each other both change, see Shares
 	Awaits     []Awaited  `json:"awaits,omitempty"`     // pull requests of others that it waits for
 	Begun      *Begun     `json:"begun,omitempty"`      // what START NEXT told it, until it has heard that
 	Start      string     `json:"start,omitempty"`      // the first message of an agent that was not started yet
@@ -169,7 +170,7 @@ const BesideMerged = "Merged beside you: "
 // leavesQuestion reports whether all that waits came from other agents, so what this one asked the owner is still open.
 func (w *Work) leavesQuestion() bool {
 	return len(w.News) > 0 && !slices.ContainsFunc(w.News, func(s string) bool {
-		return !slices.ContainsFunc([]string{reported, BesideMerged, FromLead, AboutLead}, func(by string) bool { return strings.HasPrefix(s, by) })
+		return !slices.ContainsFunc([]string{reported, BesideMerged, SameFiles, FromLead, AboutLead}, func(by string) bool { return strings.HasPrefix(s, by) })
 	})
 }
 
