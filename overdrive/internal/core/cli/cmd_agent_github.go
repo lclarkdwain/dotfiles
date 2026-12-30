@@ -139,6 +139,12 @@ func (env *Env) prState(t *task.Task, state, head string) error {
 	if t.Untold {
 		env.mergedOnGitHub(t)
 	}
+	switch state {
+	case "merged":
+		env.reportOver(t, fmt.Sprintf("the pull request of its task %q was merged: %s", t.Title, t.URL), true)
+	case "closed":
+		env.reportOver(t, fmt.Sprintf("the pull request of its task %q was closed without being merged: %s", t.Title, t.URL), false)
+	}
 	return nil
 }
 

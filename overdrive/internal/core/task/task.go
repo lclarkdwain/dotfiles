@@ -484,7 +484,7 @@ func WithReview(s, review State) State {
 // that does not work, as with a chat that is open in a terminal, the owner has to.
 func Handing(s State, w Work, agent, reviewer Signal, now time.Time) State {
 	switch {
-	case len(w.News) == 0 || agent.Time.After(reviewer.Time) || !slices.Contains([]State{Done, Stopped, Interrupted, PullRequest}, s):
+	case !w.Owed() || agent.Time.After(reviewer.Time) || !slices.Contains([]State{Done, Stopped, Interrupted, PullRequest}, s):
 		return s
 	case now.Sub(reviewer.Time) < time.Minute:
 		return Reviewing

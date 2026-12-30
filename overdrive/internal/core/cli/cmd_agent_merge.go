@@ -540,6 +540,7 @@ func taskMerge(env *Env, args []string) int {
 		}
 		env.workNews(t, "The owner merged your task into "+t.Base+". For more changes, make a new one."+thenStop+env.checkSteps(*t))
 		env.mergedBeside(t)
+		env.reportOver(t, fmt.Sprintf("its task %q was merged into %s.", t.Title, t.Base), true)
 		o.Printf("merged into %s; to take it out again: overdrive agent task undo %s\n", t.Base, t.ID)
 		if d.Merging != "" {
 			o.Printf("now: %s\n", d.Merging)

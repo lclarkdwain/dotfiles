@@ -143,12 +143,12 @@ Singleton {
             : ["agent", "you"].includes(i.vouch) ? { tone: Theme.warn, fill: false } : { tone: Theme.dim, fill: false };
     }
     // those that Overdrive starts by itself. A hook says when a place is free; this covers the rest, such as the end of a limit
-    readonly property var inLine: works.filter(c => ["waits its turn", "waits for the plan", "waits for its helpers"].includes(c.state))
+    readonly property var inLine: works.filter(c => c.report.waits)
     Timer {
         interval: 60000
         repeat: true
         running: root.inLine.length > 0
-        onTriggered: if (root.inLine.some(c => c.state !== "waits for the plan" || Date.parse(c.report.waits_until) < Date.now())) Tasks.run("chat:next", "Starting", ["next"], "work")
+        onTriggered: if (root.inLine.some(c => c.report.waits !== "waits for the plan" || Date.parse(c.report.waits_until) < Date.now())) Tasks.run("chat:next", "Starting", ["next"], "work")
     }
     // a chat that was looked at is only there
     function doing(c: var): string {

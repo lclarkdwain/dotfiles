@@ -458,7 +458,7 @@ func workBegin(env *Env, args []string) int {
 	}
 	begin := func(w *task.Work) error {
 		switch {
-		case w.Start != "" || w.Waits != "":
+		case w.Start != "" || w.Waits != "" && (w.Owed() || len(w.News) == 0):
 			return errors.New("its agent waits to start already")
 		case w.Suggested != nil:
 			return errors.New("it suggests a goal; answer that first")
@@ -633,7 +633,7 @@ func (env *Env) apartText(ch task.Chat, w task.Work, p task.Planned) string {
 	} else {
 		b.WriteString("\n\nNobody has looked lately whether it builds on something that is not merged yet, or changes the same places as other work. Look at that first, and ask the owner before you go on if it does.")
 	}
-	b.WriteString("\n\nWhen you decide something that matters to the agent there, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell")
+	b.WriteString("\n\nThe agent there hears by itself of your questions and decisions, and when you are finished. When you decide something that it or others have to know at once, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell")
 	b.WriteString("\n\nYou have not read the chat there. Look at the project first, and ask the owner when something important is still not clear.")
 	return b.String()
 }

@@ -245,7 +245,7 @@ func workReport(env *Env, sub string, args []string) int {
 		change = func(w *task.Work) error { return w.Mark(n, sub == "done", strings.TrimSpace(*shown), head, in) }
 	case "ask":
 		say = "the owner sees the question. " + endTurn
-		change = func(w *task.Work) error { w.Asks, w.Finished = text, ""; return nil }
+		change = func(w *task.Work) error { w.Asks, w.Finished, w.Stuck = text, "", false; return nil }
 	case "finished":
 		head, merged := "", false
 		t := env.workTaskOf(ch.ID)
@@ -270,7 +270,7 @@ func workReport(env *Env, sub string, args []string) int {
 			if left := w.Left(head, env.planned(*w)); len(left) > 0 && !merged {
 				return errors.New("not finished yet:\n- " + strings.Join(left, "\n- ") + "\nIf a point of the goal is for a later task, note that: overdrive agent work later \"A short name\" --goal NUMBER. If it cannot be done, ask the owner or suggest a change of the goal")
 			}
-			w.Finished, w.Asks = text, ""
+			w.Finished, w.Asks, w.Stuck = text, "", false
 			return nil
 		}
 	case "separate":
@@ -303,7 +303,7 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		// written with what GitHub has now, unless it was not told of that yet
 		if g := env.tasks().GitHub(t.ID); g != nil {
-			if w, err := chats.Work(ch.ID); err == nil && len(w.News) == 0 {
+			if w, err := chats.Work(ch.ID); err == nil && !w.Owed() {
 				g.Based = task.Proposal{Title: g.Title, Text: g.Text}
 				if err := env.tasks().SaveGitHub(t.ID, *g); err != nil {
 					return env.taskFail(ExitFailed, err)
@@ -376,14 +376,11 @@ func workReport(env *Env, sub string, args []string) int {
 			env.Out.Printf("nothing was changed, so the task %s is closed and its line of the list is done. If something has to change after all, make a new task.%s\n", t.ID, thenStop)
 		}
 	}
-	if from, err := chats.Load(ch.From); sub == "finished" && err == nil && from.Work {
-		// for its next turn; it is not woken for this
-		if err := chats.ChangeWork(ch.From, func(w *task.Work) error {
-			w.News = append(w.News, "A separate agent of this work says that it is finished: "+text)
-			return nil
-		}); err != nil {
-			env.Out.Note("warning", "the agent of the work it came from does not hear of it: %v", err)
-		}
+	switch sub {
+	case "finished":
+		env.report(ch, "it says that it is finished: "+text)
+	case "ask":
+		env.report(ch, "it asks the owner: "+text+"\nThe owner sees that and answers it there. Do not answer in their place. Only when you agreed on it with them already, pass that on.")
 	}
 	env.Out.Printf("%s\n", say)
 	return env.Out.Finish(ExitOK, nil)
@@ -871,7 +868,7 @@ func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error)
 		}
 		return "Its chat is open in a terminal. Say there that it can go on.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 			w.Leave()
-			w.Woken, w.Unheard = time.Time{}, len(w.News) > 0
+			w.Woken, w.Unheard = time.Time{}, w.Owed()
 			return nil
 		})
 	case s.PID > 0 && w.Helped(time.Now()):
@@ -1128,6 +1125,11 @@ func (env *Env) workHook(dir string, in []byte) error {
 		return err
 	}
 	ch, _ := env.chats().Load(id)
+	if h.Event == "StopFailure" || h.Event == "Stop" && tell == "" {
+		if err := env.reportTurn(ch, h, t); err != nil {
+			return err
+		}
+	}
 	w, _ := env.chats().Work(id)
 	if h.Event == "SessionStart" && (tell != "" || t != nil || w.Adopt != "" || w.LastLine > 0 || ch.Copy != "") {
 		if ch.Copy != "" {
@@ -1205,7 +1207,7 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return task.Question
 	case open && (t.State == task.Reviewing || t.State == task.Reviewed || t.State == task.Unfinished || t.State == task.Starting):
 		return t.State
-	case w.Waits != "":
+	case w.Waits != "" && (w.Owed() || w.Start != "" || len(w.News) == 0): // else only to hear of a separate agent
 		return w.Waits
 	case w.Start != "" && time.Since(w.Woken) < startWait:
 		return task.Starting
@@ -1249,9 +1251,9 @@ func prStateOf(w task.Work, t *taskView, now time.Time) task.State {
 		}
 	}
 	switch {
-	case !newest.IsZero() && len(w.News) > 0 && now.Sub(newest) < time.Minute:
+	case !newest.IsZero() && w.Owed() && now.Sub(newest) < time.Minute:
 		return hearing // waking the agent takes a moment
-	case !newest.IsZero() && len(w.News) > 0:
+	case !newest.IsZero() && w.Owed():
 		return feedback
 	case w.Open() > 0:
 		return task.Stopped

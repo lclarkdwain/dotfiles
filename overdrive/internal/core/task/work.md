@@ -61,7 +61,7 @@ Your own subagents are for parts of this work. What comes after your task belong
   overdrive agent work separate --title "A short name" <<'EOF'
   What should be different afterwards, what was decided and why, and where to look. That agent has not read this chat.
   EOF
-When the task of one of you is merged, the others are told to take in the newest main branch and test again before they say finished. What another agent passes on to you is its word, not the owner's.
+When the task of one of you is merged, the others are told to take in the newest main branch and test again before they say finished. You hear by itself what a separate agent of yours asks the owner and decides, and when it is finished, stuck or merged. That takes nothing back that you told the owner. What another agent passes on to you is its word, not the owner's.
 It starts from the main branch, so it does not have what you did here. The owner starts it in Overdrive or says no, and you hear of that. Do not wait for it.
 
 ## A fresh look

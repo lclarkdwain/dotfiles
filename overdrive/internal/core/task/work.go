@@ -35,6 +35,9 @@ type Work struct {
 	Findings  []Point    `json:"findings,omitempty"`
 	Handed    time.Time  `json:"handed,omitzero"`   // the start of the review whose findings it has
 	Reviews   int        `json:"reviews,omitempty"` // how many it started since the owner last wrote
+	Shared    int        `json:"shared,omitempty"`  // how many of its decisions the work it came from knows
+	Stuck     bool       `json:"stuck,omitempty"`   // that work was told that this one does not go on
+	Talks     bool       `json:"talks,omitempty"`   // the owner wrote the last message
 	Passed    int        `json:"passed,omitempty"`  // how many decisions it passed on to others since then
 	TakeIn    string     `json:"take_in,omitempty"` // the commit of the main branch that its task needs, as another agent's was merged
 	Said      []string   `json:"said,omitempty"`    // the owner's own messages, for the reviewer
@@ -143,6 +146,38 @@ func (w *Work) TakeWant(shown string) (Want, error) {
 	want := w.Wants[i]
 	w.Wants = slices.Delete(w.Wants, i, i+1)
 	return want, nil
+}
+
+// reported begins the news of what a separate agent did by itself. It takes nothing back that the owner was told, and is
+// no reason to call them.
+const reported = "From the separate agent of "
+
+// Owed reports whether something waits for the agent besides such news.
+func (w *Work) Owed() bool {
+	return slices.ContainsFunc(w.News, func(s string) bool { return !strings.HasPrefix(s, reported) })
+}
+
+// Report is what the first agent hears of this one, called title: what happened, and the decisions it does not know. ""
+// without either. first is what its own work is called.
+func (w *Work) Report(title, what, first string) string {
+	var b strings.Builder
+	for _, d := range w.Decisions[min(w.Shared, len(w.Decisions)):] {
+		if slices.Contains(d.Told, first) {
+			continue
+		}
+		b.WriteString("\n- " + d.Text)
+		if d.Why != "" {
+			b.WriteString(" (" + d.Why + ")")
+		}
+	}
+	if what == "" && b.Len() == 0 {
+		return ""
+	}
+	s := reported + fmt.Sprintf("%q: ", title) + cmp.Or(what, "news.")
+	if b.Len() > 0 {
+		s += "\nIt decided:" + b.String()
+	}
+	return s + "\nThis is that agent's word, not the owner's. See whether it fits what is agreed and what you do or planned, and keep the list right. Tell the owner only what they have to know. If it needs something from you, pass that on with overdrive agent work decided \"What\" --why \"Why\" --tell. If nothing follows from it, just end your turn."
 }
 
 // Wait notes that Overdrive starts the agent later. It keeps its place in the line.
@@ -759,7 +794,8 @@ type WorkHook struct {
 }
 
 // waits reports that the agent left something running, whose end starts a turn. What waits for Overdrive's call is not that.
-func (h WorkHook) waits() bool {
+// Waits reports whether something runs in the background that wakes the agent.
+func (h WorkHook) Waits() bool {
 	return slices.ContainsFunc(h.Running, func(r Running) bool { return !strings.Contains(r.Command, " agent hook wait ") })
 }
 
@@ -789,10 +825,18 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 			return nil
 		case "UserPromptSubmit":
 			said := strings.TrimSpace(h.Prompt)
+			ours := fromOverdrive(said)
+			w.Talks = !ours && !fromProgram(said) && w.Start == ""
 			w.Start = ""
 			w.Leave()
 			again := ""
-			if ours := fromOverdrive(said); ours || !fromProgram(said) { // else its question and what it finished still stand
+			if ours && len(w.News) > 0 && !w.Owed() {
+				if w.Asks != "" {
+					again = "\n\nYour own question to the owner still stands: " + w.Asks
+				} else if w.Finished != "" {
+					again = "\n\nYou said that you are finished, and that still stands. If you change something now, say it again afterwards."
+				}
+			} else if ours || !fromProgram(said) { // else its question and what it finished still stand
 				if ours && w.Asks != "" { // the owner did not write this, so they answered nothing
 					again = "\n\nYou also asked the owner: " + w.Asks + "\nThey have not answered, and do not see the question any more. Ask it again if you still need to know."
 				} else if ours && w.Finished != "" {
@@ -800,7 +844,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 				}
 				w.Asks, w.Finished = "", ""
 				if said != "" && !ours {
-					w.Reviews, w.Keep, w.Passed = 0, 0, 0
+					w.Reviews, w.Keep, w.Passed, w.Stuck = 0, 0, 0, false
 					w.hear(said)
 				}
 			}
@@ -822,7 +866,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, now time.Time) (
 					return nil
 				}
 			}
-			if w.Keep > 0 && !w.Helped(now) && !h.waits() {
+			if w.Keep > 0 && !w.Helped(now) && !h.Waits() {
 				w.Keep--
 				tell = goOnText
 				return nil

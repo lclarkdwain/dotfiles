@@ -206,5 +206,5 @@ func (env *Env) besideText(id string) string {
 	if b.Len() == 0 {
 		return ""
 	}
-	return "\n\nOther agents work on parts of the same thing:" + b.String() + "\nWhen you decide something that matters to them, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell"
+	return "\n\nOther agents work on parts of the same thing:" + b.String() + "\nThe agent that one came from hears by itself of its questions and decisions, and when it is finished or merged. When you decide something that the others have to know, pass it on: overdrive agent work decided \"What\" --why \"Why\" --tell"
 }
