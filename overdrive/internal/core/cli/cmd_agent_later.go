@@ -146,7 +146,7 @@ func (env *Env) checked(ch task.Chat, w task.Work) []task.Planned {
 
 // overOf counts what was merged for a work, here and by its separate agents.
 func (env *Env) overOf(ch task.Chat, lines []task.Planned) (n int) {
-	started, _ := env.chats().Started(ch.ID)
+	started, _ := env.started(ch.ID)
 	for _, st := range started {
 		if t, err := env.tasks().Load(st.Task); err == nil && t.Work && t.Merged() {
 			n++
@@ -167,7 +167,7 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 	if task.Full(l.Lines) {
 		l.Unlisted = w.Unlisted
 	}
-	all, _ := env.chats().Started(ch.ID)
+	all, _ := env.started(ch.ID)
 	for _, st := range all {
 		if t, err := env.tasks().Load(st.Task); err == nil && t.Work && t.Merged() {
 			l.Merged++

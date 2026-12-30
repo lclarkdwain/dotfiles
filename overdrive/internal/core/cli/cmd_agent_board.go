@@ -93,6 +93,9 @@ func (env *Env) numbered(id string) error {
 	if err != nil {
 		return err
 	}
+	if w.GaveBack {
+		return nil
+	}
 	n := 0
 	if err := env.chats().ChangeWork(from.ID, func(up *task.Work) error {
 		if numberIn(*up, w, id) == 0 { // else it is the one above that has none
@@ -294,7 +297,7 @@ func (env *Env) board(l *looking, ch task.Chat, known []chatView) []boardRow {
 			}
 		}
 		// what has no line
-		if i > 0 && !placed[m.ID] && !m.Away && !slices.ContainsFunc(them, func(o member) bool {
+		if i > 0 && !placed[m.ID] && !m.Away && !m.work.GaveBack && !slices.ContainsFunc(them, func(o member) bool {
 			return slices.ContainsFunc(lines[o.ID], func(p task.Planned) bool { return p.Work == m.ID })
 		}) {
 			row := busyAt(at(boardRow{Line: m.line, Title: cmp.Or(m.work.Title, m.ID)}, m), m)
@@ -306,7 +309,7 @@ func (env *Env) board(l *looking, ch task.Chat, known []chatView) []boardRow {
 		if i > 0 {
 			continue
 		}
-		started, _ := env.chats().Started(m.ID)
+		started, _ := env.started(m.ID)
 		for _, st := range started {
 			t, err := env.tasks().Load(st.Task)
 			if err != nil || !t.Work || began[t.ID] {

@@ -84,7 +84,7 @@ func (env *Env) members(ch task.Chat) (them []member) {
 
 // lastTask is the newest task of a work, also one that is over; nil without one.
 func (env *Env) lastTask(chat string) *task.Task {
-	all, _ := env.chats().Started(chat)
+	all, _ := env.started(chat)
 	for _, st := range slices.Backward(all) {
 		if t, err := env.tasks().Load(st.Task); err == nil && t.Work {
 			return &t

@@ -154,7 +154,7 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 			v.Quiet, noticed = env.quietSince(c, ch.Account, sig.Session, sig.Time, sig.Event)
 		}
 	}
-	from, _ := env.chats().Started(ch.ID)
+	from, _ := env.started(ch.ID)
 	for _, st := range slices.Backward(from) {
 		v.Tasks = append(v.Tasks, st.Task)
 	}
@@ -671,7 +671,7 @@ func workClean(env *Env, args []string) int {
 
 // openTasks are a work's own that were not put away, newest first.
 func (env *Env) openTasks(ch task.Chat) (open []task.Task) {
-	all, _ := env.chats().Started(ch.ID)
+	all, _ := env.started(ch.ID)
 	for _, st := range slices.Backward(all) {
 		if t, err := env.tasks().Load(st.Task); ch.Work && err == nil && t.Work && t.Closed == "" {
 			open = append(open, t)

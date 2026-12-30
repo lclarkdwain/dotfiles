@@ -52,6 +52,9 @@ type Work struct {
 	Unlisted   []string   `json:"unlisted,omitempty"`   // what the agent wanted on the full list
 	Lead       bool       `json:"lead,omitempty"`       // it holds the plan, and separate agents build
 	LeadWhy    string     `json:"lead_why,omitempty"`   // why it suggests that
+	HandOver   bool       `json:"hand_over,omitempty"`  // the owner wants its unfinished task to go to another agent
+	GotFrom    string     `json:"got_from,omitempty"`   // the lead whose task it took over
+	GaveBack   bool       `json:"gave_back,omitempty"`  // and that has it again, so nothing is left for this one
 	Approved   bool       `json:"approved,omitempty"`   // the owner lets this lead start agents by itself
 	Paused     bool       `json:"paused,omitempty"`     // but not now
 	Most       int        `json:"most,omitempty"`       // how many of its agents may work at the same time; 0 is only the limit for all

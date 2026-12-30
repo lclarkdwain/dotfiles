@@ -205,6 +205,9 @@ func (env *Env) closable(ch task.Chat) bool {
 		return false
 	}
 	w, err := env.chats().Work(ch.ID)
+	if err == nil && w.GaveBack {
+		return true
+	}
 	if err != nil || w.Asks != "" || w.AsksLead != "" || w.Correct != "" || w.Suggested != nil || w.Waits != "" || w.Start != "" || w.HoldsUp() || len(w.Wants)+len(w.Awaits)+len(w.Helpers) > 0 {
 		return false
 	}
@@ -232,10 +235,18 @@ func (env *Env) closeDone(id string) error {
 	}
 	sig, _ := env.chats().Signal(id)
 	s := sessionOf(sessions, sig.Session)
-	if s == nil || s.PID == 0 || s.Kind != "background" || s.Status == "busy" || s.WaitingFor != "" || env.attached()[s.ID] || !env.closable(ch) {
+	if s != nil && (s.Status == "busy" || s.WaitingFor != "" || env.attached()[s.ID] || s.PID > 0 && s.Kind != "background") || !env.closable(ch) {
 		return nil
 	}
-	return env.stopSessions(c, ch.Account, s.ID)
+	if s != nil && s.PID > 0 {
+		if err := env.stopSessions(c, ch.Account, s.ID); err != nil {
+			return err
+		}
+	}
+	if w, err := env.chats().Work(id); err != nil || !w.GaveBack {
+		return err
+	}
+	return env.putAway(ch) // the lead builds it again
 }
 
 // ---- for the owner

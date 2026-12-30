@@ -272,7 +272,7 @@ func (env *Env) stillRests(id, at string) error {
 
 // wordless reports whether an agent rests although something is left to do and nobody is asked for anything.
 func (env *Env) wordless(ch task.Chat, w task.Work, t *task.Task) bool {
-	if w.Asks != "" || w.AsksLead != "" || w.Finished != "" || w.Suggested != nil || len(w.Wants)+len(w.Awaits)+len(w.Helpers)+len(w.News) > 0 || w.Waits != "" {
+	if w.GaveBack || w.Asks != "" || w.AsksLead != "" || w.Finished != "" || w.Suggested != nil || len(w.Wants)+len(w.Awaits)+len(w.Helpers)+len(w.News) > 0 || w.Waits != "" {
 		return false
 	}
 	reviewed := t != nil && !t.Merged() && t.Review != nil && w.Handed.Before(t.Review.Started)
@@ -280,7 +280,7 @@ func (env *Env) wordless(ch task.Chat, w task.Work, t *task.Task) bool {
 		return !reviewed
 	}
 	if t == nil {
-		all, err := env.chats().Started(ch.ID)
+		all, err := env.started(ch.ID)
 		return err == nil && len(all) == 0
 	}
 	// with a pull request others are at it, unless it has something to answer
