@@ -143,6 +143,15 @@ Page {
         }
     }
 
+    // the work it is a part of
+    readonly property var whole: Chats.parentOf(chat)
+    Row {
+        visible: root.whole !== null
+        spacing: Tokens.s3
+        Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: "A SEPARATE AGENT. PART OF" }
+        Go { text: Redact.mask((root.whole?.title ?? "").toUpperCase()); onClicked: Agents.page = "chat:" + root.whole.id }
+    }
+
     // ---- what is next
     readonly property var next: {
         const said = start(chat?.message), t = task;
@@ -492,6 +501,8 @@ Page {
                     Item {
                         id: line
                         required property var modelData
+                        // the work of the separate agent that builds it
+                        readonly property var builder: modelData.state === "started" && modelData.work ? Chats.find(modelData.work) : null
                         width: parent.width
                         height: lineText.height
                         Column {
@@ -500,6 +511,8 @@ Page {
                             spacing: Tokens.s1
                             Txt { width: parent.width - lineEnd.width - Tokens.s5; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(line.modelData.text) }
                             Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(line.modelData.why ?? "") }
+                            Txt { visible: line.modelData.state === "started" && !line.modelData.work; width: parent.width; wrapMode: Text.Wrap; role: "caption"; color: root.chat?.needs_you ? Theme.head : Theme.accent; text: "THIS AGENT:  " + Chats.say(root.chat ?? ({})) }
+                            Go { visible: line.builder !== null; tone: line.builder?.needs_you ? Theme.head : Theme.accent; text: "SEPARATE AGENT:  " + (line.builder ? line.builder.away ? "PUT AWAY" : Chats.say(line.builder) : "") + "   →"; onClicked: Agents.page = "chat:" + line.modelData.work }
                             Txt { visible: line.modelData.check === "waits"; width: parent.width; wrapMode: Text.Wrap; role: "caption"; text: "AFTER: " + Redact.mask((line.modelData.waits ?? []).map(n => root.lines.find(l => l.id === n)?.text ?? "").join(", ")) }
                             Txt { visible: line.modelData.check === "free"; role: "caption"; text: "CAN BE BUILT AT THE SAME TIME" }
                             Txt { visible: line.modelData.asked === true && line.modelData.state === "open" && (root.working || !!root.report.news?.length); role: "caption"; color: Theme.accent; text: "THE AGENT LOOKS WHETHER IT CAN BE BUILT AT THE SAME TIME" }
@@ -509,8 +522,6 @@ Page {
                             id: lineEnd
                             anchors.right: parent.right
                             spacing: Tokens.s4
-                            Txt { visible: line.modelData.state === "started" && !line.modelData.work; anchors.verticalCenter: parent.verticalCenter; role: "caption"; color: Theme.accent; text: "STARTED" }
-                            Go { visible: line.modelData.state === "started" && !!line.modelData.work; text: "ANOTHER AGENT BUILDS IT"; onClicked: Agents.page = "chat:" + line.modelData.work }
                             Go { visible: line.modelData.check === "waits" && root.busy === "" && !root.chat?.away; text: "CHECK AGAIN"; onClicked: root.tellIt("Asking the agent", ["vet", root.ident, String(line.modelData.id)]) }
                             Go { visible: line.modelData.state === "open" && line.modelData.check !== "waits" && root.busy === "" && root.report.begun?.line !== line.modelData.id && !root.chat?.away; text: "SEPARATE AGENT…"; onClicked: { root.contentY = -root.topMargin; root.form = "apart:" + line.modelData.id; } }
                             Go { visible: root.busy === ""; text: "REMOVE"; onClicked: root.tellIt("Removing it", ["remove", root.ident, String(line.modelData.id)]) }
@@ -650,8 +661,8 @@ Page {
             }
             SettingsSection {
                 id: kin
-                // the one that suggested it, and those it suggested
-                readonly property var them: [...(root.chat?.from ? [Chats.find(root.chat.from)] : []), ...Chats.works.filter(c => c.from === root.ident)].filter(c => c)
+                // the chat it came from, and separate agents that no line of the list shows. The work it is a part of stands at the top
+                readonly property var them: [...(root.chat?.from && !root.whole ? [Chats.find(root.chat.from)] : []), ...Chats.works.filter(c => c.from === root.ident && !root.lines.some(l => l.work === c.id && l.state === "started"))].filter(c => c)
                 visible: them.length > 0
                 title: "BELONGS WITH"
                 spacing: Tokens.s2
@@ -885,10 +896,11 @@ Page {
     component Go: ListRow {
         id: go
         property alias text: word.text
+        property color tone: Theme.accent
         width: word.implicitWidth
         height: Tokens.px(20)
         navigable: true
-        Txt { id: word; anchors.verticalCenter: parent.verticalCenter; role: "caption"; font.bold: true; color: go.hovered ? Theme.bright : Theme.accent }
+        Txt { id: word; anchors.verticalCenter: parent.verticalCenter; role: "caption"; font.bold: true; color: go.hovered ? Theme.bright : go.tone }
     }
     component Term: Item {
         id: term

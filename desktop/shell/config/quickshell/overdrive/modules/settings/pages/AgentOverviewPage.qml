@@ -15,6 +15,19 @@ Page {
     readonly property var resting: works.filter(c => c.state === "your turn")
     // merged ones with nothing left to do, and what was put away today
     readonly property var done: Chats.list.filter(c => c.report && (c.away ? new Date(c.used).toDateString() === new Date().toDateString() : c.state === "merged" && !c.needs_you))
+    // the works that belong together stand together, where the most urgent of them belongs
+    readonly property var shown: {
+        const lists = [needing, working, waiting, resting, done], all = [...new Set([].concat(...lists))], families = [];
+        for (const row of Chats.tree(all)) {
+            if (row.depth === 0)
+                families.push({ rows: [], at: all.length });
+            const f = families[families.length - 1];
+            f.rows.push(row);
+            f.at = Math.min(f.at, all.indexOf(row.chat));
+        }
+        families.sort((a, b) => a.at - b.at);
+        return lists.map((_, i) => [].concat(...families.filter(f => lists.findIndex(l => l.includes(all[f.at])) === i).map(f => f.rows)));
+    }
     readonly property int atOnce: Agents.config?.together || 2
 
     toast: Agents.said || Tasks.ended["chat:next"]?.bad && Tasks.ended["chat:next"].text || Agents.error || Chats.error
@@ -28,11 +41,11 @@ Page {
         Txt { width: parent.width; wrapMode: Text.Wrap; text: "Start one, and say in its chat what you want. You see here how it goes." }
         Button { text: "NEW WORK"; primary: true; onClicked: Agents.page = "newwork" }
     }
-    Group { title: "NEEDS YOU"; sign: Theme.head; them: root.needing }
-    Group { title: "WORKING"; them: root.working }
-    Group { title: "WAITING"; sign: Theme.muted; them: root.waiting }
-    Group { title: "YOUR TURN, WHEN YOU LIKE"; sign: Theme.muted; them: root.resting }
-    Group { title: "DONE"; sign: Theme.muted; them: root.done }
+    Group { title: "NEEDS YOU"; sign: Theme.head; them: root.shown[0] }
+    Group { title: "WORKING"; them: root.shown[1] }
+    Group { title: "WAITING"; sign: Theme.muted; them: root.shown[2] }
+    Group { title: "YOUR TURN, WHEN YOU LIKE"; sign: Theme.muted; them: root.shown[3] }
+    Group { title: "DONE"; sign: Theme.muted; them: root.shown[4] }
 
     Row {
         visible: root.works.some(c => c.report.goal?.length)
@@ -103,28 +116,42 @@ Page {
         spacing: 0
         Repeater {
             model: group.them
-            WorkRow {}
+            WorkRow {
+                required property var modelData
+                chat: modelData.chat
+                depth: modelData.depth
+            }
         }
     }
     component WorkRow: ListRow {
         id: row
-        required property var modelData
-        readonly property bool answers: !modelData.away && !modelData.open && ["question", "needs permission"].includes(modelData.state)
-        readonly property var goal: modelData.report?.goal ?? []
+        property var chat: ({})
+        property int depth: 0
+        readonly property real inset: Math.min(depth, 3) * Tokens.px(22)
+        readonly property bool answers: !chat.away && !chat.open && ["question", "needs permission"].includes(chat.state)
+        readonly property var goal: chat.report?.goal ?? []
         readonly property bool tight: width < Tokens.px(640)
         width: parent ? parent.width : 0
         height: Math.max(Tokens.px(46), line.height + 2 * Tokens.s4, names.height + 2 * Tokens.s3)
         navigable: true
-        onClicked: Agents.page = "chat:" + modelData.id
+        onClicked: Agents.page = "chat:" + chat.id
         Rectangle { anchors.fill: parent; color: Qt.alpha(Theme.accent, row.hovered ? 0.05 : 0) }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(Theme.line, 0.6) }
+        Loader {
+            active: row.depth > 0
+            sourceComponent: Item {
+                Rectangle { x: row.inset - Tokens.px(14); y: -Tokens.s2; width: 1; height: row.height * 0.5 + 2 * Tokens.s2; color: Qt.alpha(Theme.muted, 0.6) }
+                Rectangle { x: row.inset - Tokens.px(14) - Tokens.s1; y: row.height * 0.5; width: Tokens.px(13); height: 1; color: Theme.muted }
+            }
+        }
         Column {
             id: names
-            width: parent.width * (row.tight ? 0.25 : 0.27)
+            x: row.inset
+            width: parent.width * (row.tight ? 0.25 : 0.27) - x
             anchors.verticalCenter: parent.verticalCenter
-            Txt { width: parent.width; elide: Text.ElideRight; font.pixelSize: Tokens.row; font.bold: true; color: row.modelData.needs_you ? Theme.bright : Theme.fg; text: Redact.mask(row.modelData.title) }
-            Txt { visible: text !== ""; width: parent.width; elide: Text.ElideRight; text: Redact.mask(row.modelData.report ? Chats.at(row.modelData) : "") }
-            Txt { width: parent.width; elide: Text.ElideRight; role: "caption"; text: Redact.mask((row.modelData.report ? "" : "CHAT · ") + (row.modelData.repo.split("/").pop() || row.modelData.account).toUpperCase()) }
+            Txt { width: parent.width; elide: Text.ElideRight; font.pixelSize: Tokens.row; font.bold: true; color: row.chat.needs_you ? Theme.bright : Theme.fg; text: Redact.mask(row.chat.title) }
+            Txt { visible: text !== ""; width: parent.width; elide: Text.ElideRight; text: Redact.mask(row.chat.report ? Chats.at(row.chat) : "") }
+            Txt { width: parent.width; elide: Text.ElideRight; role: "caption"; text: row.depth > 0 ? "SEPARATE AGENT" : Redact.mask((row.chat.report ? "" : "CHAT · ") + (row.chat.repo.split("/").pop() || row.chat.account).toUpperCase()) }
         }
         Txt {
             id: line
@@ -136,8 +163,8 @@ Page {
             wrapMode: Text.Wrap
             maximumLineCount: row.tight ? 3 : 2
             elide: Text.ElideRight
-            color: row.modelData.needs_you ? Theme.fg : Theme.muted
-            text: Redact.mask(Chats.line(row.modelData))
+            color: row.chat.needs_you ? Theme.fg : Theme.muted
+            text: Redact.mask(Chats.line(row.chat))
         }
         Row {
             id: points
@@ -150,7 +177,7 @@ Page {
                 Square { required property var modelData; how: Chats.square(modelData) }
             }
         }
-        Txt { id: age; anchors.right: act.left; anchors.rightMargin: Tokens.s4; anchors.verticalCenter: parent.verticalCenter; width: Tokens.px(row.tight ? 54 : 66); horizontalAlignment: Text.AlignRight; role: "caption"; text: Agents.ago(row.modelData.used) }
+        Txt { id: age; anchors.right: act.left; anchors.rightMargin: Tokens.s4; anchors.verticalCenter: parent.verticalCenter; width: Tokens.px(row.tight ? 54 : 66); horizontalAlignment: Text.AlignRight; role: "caption"; text: Agents.ago(row.chat.used) }
         Item {
             id: act
             anchors.right: parent.right
@@ -160,9 +187,9 @@ Page {
             Button {
                 id: button
                 anchors.right: parent.right
-                visible: row.modelData.needs_you === true
+                visible: row.chat.needs_you === true
                 text: row.answers ? "ANSWER" : "LOOK"
-                onClicked: row.answers ? Chats.resume(row.modelData.id) : Agents.page = "chat:" + row.modelData.id
+                onClicked: row.answers ? Chats.resume(row.chat.id) : Agents.page = "chat:" + row.chat.id
             }
         }
     }

@@ -27,6 +27,27 @@ Singleton {
             return null;
         return list.filter(w => w.report && w.from === c.id && Date.parse(w.created) + 1000 > Date.parse(c.used)).sort((a, b) => Date.parse(b.created) - Date.parse(a.created))[0] ?? null;
     }
+    // the work whose agent, or whose list, a separate agent came from
+    function parentOf(c: var): var {
+        const p = c?.report && c.from ? find(c.from) : null;
+        return p?.report ? p : null;
+    }
+    // each work with those of its separate agents right after it: [{ chat, depth }]. Else the order stays
+    function tree(all: var): var {
+        const out = [];
+        const above = c => {
+            let p = parentOf(c);
+            for (let n = 0; p && !all.includes(p); n++)
+                p = n < 20 ? parentOf(p) : null;
+            return p;
+        };
+        const add = (c, depth) => {
+            out.push({ chat: c, depth: depth });
+            all.filter(k => above(k) === c).forEach(k => add(k, depth + 1));
+        };
+        all.filter(c => !above(c)).forEach(c => add(c, 0));
+        return out;
+    }
     // something goes on in it, so its state will change
     function moves(c: var): bool {
         return c.report ? ["working", "needs permission", "in review", "starting", "can't tell", "news from github"].includes(c.state) || c.state === "question" && !!c.asks : busy(c);

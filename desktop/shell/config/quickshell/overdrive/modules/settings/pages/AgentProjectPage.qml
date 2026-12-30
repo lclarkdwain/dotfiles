@@ -87,7 +87,7 @@ Page {
         spacing: 0
         headerRight: Button { text: "NEW WORK HERE"; primary: true; enabled: root.project.account !== ""; onClicked: Chats.work(root.path) }
         Txt { visible: works.them.length === works.away.length; width: parent.width; wrapMode: Text.Wrap; text: "Nothing yet. Say what you want in a chat, and follow it here." }
-        Repeater { model: works.them.filter(c => !c.away || works.all); ChatRow {} }
+        Repeater { model: Chats.tree(works.them.filter(c => !c.away || works.all)); ChatRow { required property var modelData; chat: modelData.chat; depth: modelData.depth } }
         Button { visible: works.away.length > 0 && !works.all; text: works.away.length + " PUT AWAY"; onClicked: works.all = true }
     }
     SettingsSection {
@@ -104,7 +104,7 @@ Page {
             Button { text: "CLAUDE AS USUAL"; onClicked: Chats.start(root.path, true) }
         }
         Txt { visible: chats.them.length === chats.away.length; width: parent.width; wrapMode: Text.Wrap; text: "Ask about this project, or think something through. ASK ONLY changes nothing. CLAUDE AS USUAL can change its files." }
-        Repeater { model: chats.them.filter(c => !c.away || chats.all); ChatRow {} }
+        Repeater { model: chats.them.filter(c => !c.away || chats.all); ChatRow { required property var modelData; chat: modelData } }
         Button { visible: chats.away.length > 0 && !chats.all; text: chats.away.length + " PUT AWAY"; onClicked: chats.all = true }
     }
     SettingsSection {
@@ -462,16 +462,19 @@ Page {
 
     component ChatRow: ListRow {
         id: chatRow
-        required property var modelData
+        property var chat: ({})
+        property int depth: 0
+        readonly property real inset: Math.min(depth, 3) * Tokens.px(22)
         width: parent ? parent.width : 0
         height: Tokens.px(34)
         navigable: true
-        onClicked: Agents.page = "chat:" + modelData.id
+        onClicked: Agents.page = "chat:" + chat.id
         Rectangle { anchors.fill: parent; color: Qt.alpha(Theme.accent, chatRow.hovered ? 0.05 : 0) }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(Theme.line, 0.6) }
-        Txt { width: parent.width * 0.5; anchors.verticalCenter: parent.verticalCenter; font.bold: true; text: Redact.mask(chatRow.modelData.title) }
-        Txt { x: parent.width * 0.53; width: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; role: "caption"; color: chatRow.modelData.needs_you ? Theme.head : Theme.muted; text: [chatRow.modelData.edits ? "CAN EDIT" : "", chatRow.modelData.away ? "PUT AWAY" : Chats.doing(chatRow.modelData) || Chats.wrote(chatRow.modelData) || (chatRow.modelData.open ? "OPEN" : "")].filter(s => s).join("  ·  ") }
-        Txt { anchors.right: parent.right; anchors.rightMargin: Tokens.s4; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(chatRow.modelData.used) }
+        Txt { visible: chatRow.depth > 0; x: chatRow.inset - Tokens.px(16); anchors.verticalCenter: parent.verticalCenter; color: Theme.muted; text: "└" }
+        Txt { x: chatRow.inset; width: parent.width * 0.5 - x; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; font.bold: true; text: Redact.mask(chatRow.chat.title) }
+        Txt { x: parent.width * 0.53; width: parent.width * 0.32; anchors.verticalCenter: parent.verticalCenter; role: "caption"; color: chatRow.chat.needs_you ? Theme.head : Theme.muted; text: [chatRow.chat.edits ? "CAN EDIT" : "", chatRow.chat.away ? "PUT AWAY" : Chats.doing(chatRow.chat) || Chats.wrote(chatRow.chat) || (chatRow.chat.open ? "OPEN" : "")].filter(s => s).join("  ·  ") }
+        Txt { anchors.right: parent.right; anchors.rightMargin: Tokens.s4; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Agents.ago(chatRow.chat.used) }
     }
     component Box: Rectangle {
         property bool on: false
