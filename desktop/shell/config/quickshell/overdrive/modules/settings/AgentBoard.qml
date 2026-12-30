@@ -16,6 +16,7 @@ Column {
     signal start(int line)
     signal check(int line)
     signal remove(int line)
+    signal agree(int line, int rev)
 
     property bool done: false
     property string open: ""
@@ -33,7 +34,7 @@ Column {
         const task = row.other ? Tasks.find(row.task) : null;
         const state = task ? Tasks.say(task) : row.group === "done" ? (row.state ?? "") : who ? who.away ? "put away" : Chats.say(who) : "";
         const marks = ({ "none": "nobody looked yet whether it fits beside the rest", "old": "looked at before something changed" });
-        return [row.who, state, state.includes(pr) ? "" : pr, row.at ? "now at " + row.at : "",
+        return [row.yes ? "goes beyond the goal, so it needs your yes" : "", row.who, state, state.includes(pr) ? "" : pr, row.at ? "now at " + row.at : "",
             row.person ? "waits for " + row.person : "", row.after?.length ? "after " + row.after.join(", ") : "", row.group === "can start now" ? marks[row.check] ?? "" : ""
         ].filter(s => s).join("  ·  ");
     }
@@ -94,8 +95,9 @@ Column {
                                 Row {
                                     visible: !root.still
                                     spacing: Tokens.s5
-                                    Word { visible: row.line?.check === "waits"; text: "CHECK AGAIN"; onClicked: root.check(row.modelData.own) }
-                                    Word { visible: !!row.line?.person && row.line?.check !== "waits"; text: "START ANYWAY…"; onClicked: root.start(row.modelData.own) }
+                                    Word { visible: row.modelData.yes === true; text: "YES, BUILD IT"; onClicked: root.agree(row.modelData.own, row.line?.rev ?? 0) }
+                                    Word { visible: row.line?.check === "waits" && !row.modelData.yes; text: "CHECK AGAIN"; onClicked: root.check(row.modelData.own) }
+                                    Word { visible: !!row.line?.person && row.line?.check !== "waits" && !row.modelData.yes; text: "START ANYWAY…"; onClicked: root.start(row.modelData.own) }
                                     Word { text: "REMOVE"; onClicked: root.remove(row.modelData.own) }
                                 }
                             }
@@ -106,10 +108,12 @@ Column {
                         readonly property bool starts: group.modelData === "can start now" && !!row.modelData.own && !root.still
                         anchors.right: parent.right
                         y: Tokens.s3
-                        width: starts ? go.width : when.width
+                        readonly property bool asks: row.modelData.yes === true && !!row.modelData.own && !root.still
+                        width: starts ? go.width : asks ? read.width : when.width
                         height: Tokens.px(20)
                         Word { id: go; visible: end.starts; text: "START…"; onClicked: root.start(row.modelData.own) }
-                        Txt { id: when; visible: !end.starts; y: Tokens.px(2); role: "caption"; text: row.modelData.since ? Agents.ago(row.modelData.since) : "" }
+                        Word { id: read; visible: end.asks; text: row.unfolded ? "FOLD" : "READ IT"; onClicked: root.open = row.unfolded ? "" : row.key }
+                        Txt { id: when; visible: !end.starts && !end.asks; y: Tokens.px(2); role: "caption"; text: row.modelData.since ? Agents.ago(row.modelData.since) : "" }
                     }
                 }
             }

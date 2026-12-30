@@ -67,7 +67,7 @@ Singleton {
             "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
             "interrupted": "CUT OFF, CONTINUE?", "your turn": "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": allDone(c) ? "ALL DONE" : "MERGED", "next is open": merged(c.left) ? "MERGED, NOT ALL DONE" : "NEXT TASK IS READY", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
             "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "others wrote": "OTHERS WROTE", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT", "in merge queue": "IN THE MERGE QUEUE",
-            "agent suggested": c.report?.lead_why ? "SUGGESTS TO LEAD" : "SUGGESTS ANOTHER AGENT", "waits for its agents": "OTHERS BUILD", "waits for the lead": c.report?.objection ? "DISAGREES WITH THE LEAD" : "ASKED THE LEAD", "the lead looks at it": "STOPPED, THE LEAD LOOKS", "goes on soon": "GOES ON SOON", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK", "waits for somebody else": "WAITS FOR SOMEBODY ELSE"
+            "agent suggested": c.report?.lead_why ? "SUGGESTS TO LEAD" : "SUGGESTS ANOTHER AGENT", "a line needs your yes": "A LINE NEEDS YOUR YES", "waits for its agents": "OTHERS BUILD", "waits for the lead": c.report?.objection ? "DISAGREES WITH THE LEAD" : "ASKED THE LEAD", "the lead looks at it": "STOPPED, THE LEAD LOOKS", "goes on soon": "GOES ON SOON", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK", "waits for somebody else": "WAITS FOR SOMEBODY ELSE"
         })[c.state] ?? (c.state ?? "").toUpperCase();
     }
     // its own tasks that are merged, and the lines that separate agents merged
@@ -83,7 +83,7 @@ Singleton {
     // found to fit beside them
     function next(c: var): var {
         const beside = c?.report?.lead && !c.left?.alone;
-        return c?.left?.lines?.find(l => l.state === "open" && !l.person && (beside ? l.check === "free" : !l.waits?.length)) ?? null;
+        return c?.left?.lines?.find(l => l.state === "open" && !l.person && !l.ask && (beside ? l.check === "free" : !l.waits?.length)) ?? null;
     }
     // how far it is, in a few words
     function count(c: var): var {
@@ -121,6 +121,7 @@ Singleton {
         case "waits for its helpers": return "Goes on when its helpers are done";
         case "waits for somebody else": return "Goes on when " + r.awaits.map(a => "#" + a.url.split("/").pop()).join(" and ") + (r.awaits.length === 1 ? " is" : " are") + " merged or closed";
         case "stopped": return first(r.asks_lead ? "It asked the lead and got no answer: " + r.asks_lead : c.failed ? failure(c) : c.message);
+        case "a line needs your yes": return "Beyond the goal: " + c.left.lines.filter(l => l.ask).map(l => l.text).join(", ");
         case "waits for its agents": return c.left.lines.filter(l => l.state === "started").map(l => l.text).join(", ") + (c.left.lines.filter(l => l.state === "started").length === 1 ? " is" : " are") + " being built";
         case "waits for the lead": return (r.objection ? "It objects: " : "It asked: ") + (r.asks_lead ?? "");
         case "the lead looks at it": return "It stopped. The lead helps it, or asks you";

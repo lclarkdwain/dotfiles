@@ -160,7 +160,10 @@ Page {
     // it holds the plan. Until its own task is merged it still builds
     readonly property bool leads: report.lead === true
     readonly property bool boarded: leads && !!chat?.board
-    Txt { visible: root.leads; role: "caption"; text: root.unmerged.length ? "WILL LEAD THIS WORK WHEN ITS TASK IS MERGED" : "LEADS THIS WORK. SEPARATE AGENTS BUILD IT" }
+    readonly property var unstarted: lines.filter(l => l.state === "open")
+    // the list as it was when the form opened
+    property int runRev: 0
+    Txt { visible: root.leads; role: "caption"; text: root.unmerged.length ? "WILL LEAD THIS WORK WHEN ITS TASK IS MERGED" : "LEADS THIS WORK. SEPARATE AGENTS BUILD IT" + (root.report.paused ? ". YOU PAUSED NEW STARTS" : root.report.approved ? ", AND IT STARTS THEM" : "") }
 
     // ---- what is next
     readonly property var next: {
@@ -185,6 +188,8 @@ Page {
             return { head: "WAITS ITS TURN", text: "Enough others work now. It starts by itself when one is done.", calm: true };
         case "waits for its helpers":
             return { head: "ITS HELPERS ARE AT WORK", text: "There is news for it. It hears of it when they are done, as they would be cut off otherwise.", calm: true };
+        case "a line needs your yes":
+            return { head: "A LINE NEEDS YOUR YES", text: Chats.line(chat) + ". Read it on the board. The rest goes on meanwhile." };
         case "waits for its agents":
             return { head: "OTHERS BUILD, IT LEADS", text: Chats.line(chat) + ". It hears of them by itself. Write in its chat when you want to know or change something.", calm: true };
         case "waits for the lead":
@@ -429,7 +434,7 @@ Page {
             ] : [
                 "You talk with it, and it keeps the plan. It does not change files of the project any more",
                 "Each line you start gets a new agent. They write to each other when they have to, and you see it here",
-                "You still start each line, accept goals, and merge. Chat, goal, list and decisions stay",
+                "You accept goals and merge as before. You start each line, or let it do that once you agree with its plan. Chat, goal, list and decisions stay",
                 ...(root.unmerged.length ? ["It finishes " + Redact.mask(root.unmerged[0].title) + " first"] : []),
                 "It uses more of your plan, as the lead reads what the others do. For small work one agent is enough"
             ]
@@ -441,6 +446,43 @@ Page {
             Button { visible: root.form === "lead"; text: "GO BACK"; onClicked: root.form = "" }
             Button { text: root.leads ? "LET IT BUILD" : "LET IT LEAD"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["promote", root.ident, ...(root.leads ? ["--off"] : [])]) }
             Button { visible: root.form === "" && !root.leads; text: "NO, THANKS"; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["promote", root.ident, "--no"]) }
+        }
+    }
+
+    // ---- a lead that starts agents by itself
+    SettingsSection {
+        visible: root.form === "run" && root.leads
+        sign: Theme.head
+        title: "LET IT START AGENTS FOR THIS?"
+        Txt { width: parent.width; wrapMode: Text.Wrap; color: root.goal.length ? Theme.muted : Theme.warn; text: root.goal.length ? "The goal:" : "There is no agreed goal. It can start the lines below, and every new one needs your yes." }
+        Repeater {
+            model: root.form === "run" ? root.goal : []
+            Txt { required property var modelData; width: parent.width; wrapMode: Text.Wrap; font.bold: true; text: "·  " + Redact.mask(modelData.text) }
+        }
+        Txt { visible: root.unstarted.length > 0; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "The list:" }
+        Repeater {
+            model: root.form === "run" ? root.unstarted : []
+            Column {
+                required property var modelData
+                width: parent.width
+                Txt { width: parent.width; wrapMode: Text.Wrap; font.bold: true; text: modelData.id + "  " + Redact.mask(modelData.text) }
+                Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(modelData.why ?? "") }
+            }
+        }
+        Repeater {
+            model: root.form !== "run" ? [] : [
+                "It starts an agent for a line as soon as the line can be built, without asking you. You see each start with its reason",
+                "It may correct the list, and add what the goal needs. What goes beyond the goal needs your yes",
+                "Overdrive refuses a start that has to wait, or that may change the same places as a running task",
+                "You still accept goals, send and merge. PAUSE stops new starts at once"
+            ]
+            Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
+        }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: "GO BACK"; onClicked: root.form = "" }
+            Button { text: "LET IT START THEM"; primary: true; enabled: root.busy === "" && !root.wish; onClicked: root.tellIt("Telling the lead", ["run", root.ident, "--shown=" + root.runRev]) }
         }
     }
 
@@ -548,6 +590,44 @@ Page {
                 Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.wish ? "A goal is suggested." : "There is no goal. Ask for one in the chat when you want to agree on what counts as done." }
             }
             SettingsSection {
+                id: starts
+                property bool all: false
+                readonly property var did: (root.report.changes ?? []).slice().reverse()
+                readonly property bool on: root.report.approved === true
+                readonly property int total: Agents.config?.together || 2
+                visible: root.boarded && !root.chat?.away
+                title: !on ? "YOU START THE AGENTS" : root.report.paused ? "PAUSED" : "THE LEAD STARTS THE AGENTS"
+                sign: root.report.paused ? Theme.warn : Theme.accent
+                spacing: Tokens.s4
+                headerRight: Row {
+                    spacing: Tokens.s5
+                    Go { visible: root.busy === "" && !starts.on && !root.wish; text: "LET IT START THEM…"; onClicked: { root.runRev = root.report.rev ?? 0; root.contentY = -root.topMargin; root.form = "run"; } }
+                    Go { visible: root.busy === "" && starts.on; text: root.report.paused ? "LET IT GO ON" : "PAUSE"; onClicked: root.tellIt(root.report.paused ? "Telling the lead" : "Pausing", ["run", root.ident, ...(root.report.paused ? [] : ["--off"])]) }
+                }
+                Txt { visible: root.report.paused === true; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "It starts nobody. Agents at work finish their task." }
+                Row {
+                    spacing: Tokens.s2
+                    Txt { anchors.verticalCenter: parent.verticalCenter; rightPadding: Tokens.s3; role: "caption"; text: "AT WORK AT THE SAME TIME" }
+                    Repeater {
+                        model: Math.max(starts.total - 1, root.report.most ?? 0)
+                        Button { required property int index; text: String(index + 1); primary: root.report.most === index + 1; enabled: root.busy === ""; onClicked: root.tellIt("Noting it", ["most", root.ident, String(index + 1)]) }
+                    }
+                    Button { text: "UP TO " + starts.total + ", AS FOR ALL"; primary: !root.report.most; enabled: root.busy === ""; onClicked: root.tellIt("Noting it", ["most", root.ident, "all"]) }
+                }
+                Repeater {
+                    model: starts.all ? starts.did : starts.did.slice(0, 3)
+                    Column {
+                        id: step
+                        required property var modelData
+                        width: parent.width
+                        Txt { width: parent.width; wrapMode: Text.Wrap; text: step.modelData.what.toUpperCase() + "  " + step.modelData.line + "  " + Redact.mask(step.modelData.text) }
+                        Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(step.modelData.why) + "  ·  " + Agents.ago(step.modelData.time) }
+                        Txt { visible: !!step.modelData.was; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: starts.all ? 20 : 2; elide: Text.ElideRight; color: Theme.muted; text: (step.modelData.what === "changed" ? "Before: " : "It waited for: ") + Redact.mask(step.modelData.was ?? "") }
+                    }
+                }
+                Go { visible: starts.did.length > 3; text: starts.all ? "SHOW FEWER" : "AND " + (starts.did.length - 3) + " MORE"; onClicked: starts.all = !starts.all }
+            }
+            SettingsSection {
                 visible: !root.chat?.away
                 title: root.boarded ? "THE BOARD" : "STILL TO DO"
                 spacing: Tokens.s4
@@ -561,6 +641,7 @@ Page {
                     onStart: n => { root.contentY = -root.topMargin; root.form = "apart:" + n; }
                     onCheck: n => root.tellIt("Asking the agent", ["vet", root.ident, String(n)])
                     onRemove: n => root.tellIt("Removing it", ["remove", root.ident, String(n)])
+                    onAgree: (n, rev) => root.tellIt("Telling the lead", ["agree", root.ident, String(n), "--shown=" + rev])
                 }
                 Repeater {
                     model: root.boarded ? [] : root.lines
