@@ -52,10 +52,10 @@ func (d Driver) Start(ctx context.Context, dir string, args ...string) (string, 
 	return id, nil
 }
 
-// Continue says something to a session at rest, by its whole id, in the folder it was started in. The id it gives
-// is another one when Claude Code started a copy instead.
+// Continue says something to a session without a process, by its whole id, in the folder it was started in. One that
+// still runs has to be stopped first: Claude Code starts a copy of it instead, as it does with any other option
+// (seen with 2.1.358). The id it gives is the copy's then.
 func (d Driver) Continue(ctx context.Context, dir, session, text string) (string, error) {
-	// any other option makes Claude Code start a copy
 	out, err := d.claude(ctx, dir, "--bg", "--resume", session, "--", text)
 	if err != nil {
 		return "", err

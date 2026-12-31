@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -139,7 +140,20 @@ func TestContract(t *testing.T) {
 	}
 	until(t, "the session at rest", func() bool { s := find(); return s != nil && s.Runs() && s.Idle() && !s.Waiting() })
 
+	// one that still runs gets a copy, so it is stopped first, as the commands do
+	if err := d.Stop(ctx, id); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	until(t, "the session without a process", func() bool { s := find(); return s != nil && !s.Runs() })
+	time.Sleep(2 * time.Second)
 	again, err := d.Continue(ctx, dir, s.SessionID, "Reply with the single word: again")
+	if err == nil && again != id {
+		t.Cleanup(func() {
+			_ = d.Stop(ctx, again)
+			time.Sleep(2 * time.Second)
+			_ = d.Remove(ctx, again)
+		})
+	}
 	if err != nil || again != id {
 		t.Fatalf("Continue gave %q, %v: a copy in place of %s", again, err, id)
 	}
@@ -147,6 +161,7 @@ func TestContract(t *testing.T) {
 	if n, h := turns(EventPrompt); n != 2 || !strings.Contains(h.Prompt, "again") || h.Session != s.SessionID {
 		t.Errorf("the second message's event: %d, %+v", n, h)
 	}
+	until(t, "the session at rest again", func() bool { s := find(); return s != nil && s.Runs() && s.Idle() })
 
 	if err := d.Stop(ctx, id); err != nil {
 		t.Fatalf("Stop: %v", err)
@@ -165,7 +180,9 @@ func TestContract(t *testing.T) {
 		home, _ := os.UserHomeDir()
 		account := filepath.Dir(filepath.Dir(filepath.Dir(stop.File)))
 		// nothing of the computer or the account goes into the repository
-		clean := strings.NewReplacer(stop.File, "/account/projects/-work/"+scrubbedID+".jsonl", dir, "/work", account, "/account", home, "/home-folder", s.SessionID, scrubbedID, id, scrubbedID[:len(id)])
+		// Claude Code names its own folders after the path, with - for every other character
+		dashed := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(dir, "-")
+		clean := strings.NewReplacer(dashed, "-work", stop.File, "/account/projects/-work/"+scrubbedID+".jsonl", dir, "/work", account, "/account", home, "/home-folder", s.SessionID, scrubbedID, id, scrubbedID[:len(id)])
 		_ = os.MkdirAll(filepath.Dir(out), 0o755)
 		if err := os.WriteFile(out, []byte(clean.Replace(strings.Join(raw, "\n"))+"\n"), 0o644); err != nil {
 			t.Fatal(err)
