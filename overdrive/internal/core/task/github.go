@@ -25,6 +25,7 @@ type GitHub struct {
 	Text   string    `json:"text"`
 	Base   string    `json:"base,omitempty"`   // the branch it goes into
 	Clash  bool      `json:"clash,omitempty"`  // with that branch
+	Behind bool      `json:"behind,omitempty"` // the project merges only what has the newest of that branch
 	Review string    `json:"review,omitempty"` // approved, changes requested
 	By     []Opinion `json:"by,omitempty"`     // each person's last review
 	Asked  []string  `json:"asked,omitempty"`  // whose review it waits for
@@ -79,7 +80,7 @@ func (g GitHub) Standing() string {
 	case g.Out != nil:
 		return "It was thrown out of the merge queue" + g.Out.because() + ". The owner has to put it in again once that is solved."
 	case g.Approved():
-		return "It is approved, and the owner can merge it on GitHub."
+		return "It is approved, and the owner can merge it on GitHub. New commits can cancel the approval, so take the branch it goes into in only when that is needed."
 	}
 	return ""
 }
@@ -119,9 +120,16 @@ func (g GitHub) Approved() bool {
 	return g.State == "open" && g.Queue == nil && !g.Auto && g.Review == "approved" && !g.Draft && !g.Clash && (g.CI == "" || g.CI == "passed")
 }
 
+// Settled reports that it is approved or in the merge queue, and that nothing asks for new commits. They would cancel the
+// approval, or take it out of the queue.
+func (g GitHub) Settled() bool {
+	in := g.Queue != nil && !g.Queue.Stuck
+	return g.State == "open" && (in || g.Queue == nil && g.Review == "approved") && !g.Clash && !g.Behind && g.CI != "failed" && (g.Out == nil || g.Out.byHand())
+}
+
 // Pushed forgets what was found out about the commit before: it does not count for this one.
 func (g *GitHub) Pushed(head string) {
-	g.Head, g.Checks, g.CI, g.Clash, g.Queue = head, nil, "", false, nil
+	g.Head, g.Checks, g.CI, g.Clash, g.Behind, g.Queue = head, nil, "", false, false, nil
 	g.Outdate()
 }
 
@@ -216,7 +224,7 @@ func PRQuery(owner, repo string, number int, queue bool) string {
 			`queueEvents:timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{createdAt reason}}} `
 	}
 	return fmt.Sprintf(`query{viewer{login} repository(owner:%q,name:%q){isPrivate pullRequest(number:%d){`+
-		`state isDraft title body headRefOid baseRefName mergeable reviewDecision `+merging+
+		`state isDraft title body headRefOid baseRefName mergeable mergeStateStatus reviewDecision `+merging+
 		`latestOpinionatedReviews(first:50){nodes{state authorAssociation author{login __typename}}} `+
 		`timelineItems(last:50,itemTypes:[REVIEW_DISMISSED_EVENT]){nodes{... on ReviewDismissedEvent{previousReviewState review{authorAssociation author{login __typename}}}}} `+
 		`reviewRequests(first:50){nodes{requestedReviewer{... on User{login} ... on Bot{login} ... on Mannequin{login} ... on Team{name}}}} `+
@@ -265,10 +273,10 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 			Repository struct {
 				IsPrivate   bool // only people who were let in can write
 				PullRequest *struct {
-					State, Title, Body, HeadRefOid, BaseRefName, Mergeable, ReviewDecision string
-					IsDraft                                                                bool
-					LatestOpinionatedReviews                                               struct{ Nodes []said }
-					TimelineItems                                                          struct {
+					State, Title, Body, HeadRefOid, BaseRefName, Mergeable, MergeStateStatus, ReviewDecision string
+					IsDraft                                                                                  bool
+					LatestOpinionatedReviews                                                                 struct{ Nodes []said }
+					TimelineItems                                                                            struct {
 						Nodes []struct {
 							PreviousReviewState string
 							Review              *said
@@ -336,7 +344,7 @@ func ReadGitHub(raw []byte, now time.Time) (g GitHub, talk Discussion, err error
 		c.Other = !c.Me && !c.Bot && !a.Data.Repository.IsPrivate && !slices.Contains(mayWake, s.Association)
 		return c
 	}
-	g = GitHub{Read: now, Me: me, State: strings.ToLower(pr.State), Draft: pr.IsDraft, Head: pr.HeadRefOid, Base: pr.BaseRefName, Title: pr.Title, Text: tidy(pr.Body), Clash: pr.Mergeable == "CONFLICTING", Auto: pr.AutoMergeRequest != nil}
+	g = GitHub{Read: now, Me: me, State: strings.ToLower(pr.State), Draft: pr.IsDraft, Head: pr.HeadRefOid, Base: pr.BaseRefName, Title: pr.Title, Text: tidy(pr.Body), Clash: pr.Mergeable == "CONFLICTING", Behind: pr.MergeStateStatus == "BEHIND", Auto: pr.AutoMergeRequest != nil}
 	if q := pr.MergeQueueEntry; q != nil {
 		g.Queue = &Queue{q.Position, q.State == "UNMERGEABLE"}
 	} else if e := pr.QueueEvents.Nodes; len(e) > 0 && e[len(e)-1].Type == "RemovedFromMergeQueueEvent" {

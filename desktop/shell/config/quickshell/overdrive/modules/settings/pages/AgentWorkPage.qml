@@ -86,6 +86,8 @@ Page {
     readonly property bool inReview: (task?.pull_request ?? 0) > 0 && task.pull_request_state === "open"
     readonly property var hub: inReview ? task.github ?? null : null
     readonly property var update: inReview ? task.update ?? null : null
+    // what is here and not sent on purpose
+    readonly property string held: update?.held ? "\nThe newest " + (hub?.base || "main branch") + " was taken in here. That stays here, as sending it can cancel the approval or take it out of the queue." : ""
     readonly property var unsent: {
         const u = update, all = [];
         if (u?.commits?.length) all.push(many(u.commits.length, "commit").toLowerCase());
@@ -258,10 +260,10 @@ Page {
         case "news from github":
             return { head: "NEWS FROM GITHUB", text: "The agent is about to read it.", calm: true };
         case "approved":
-            return { head: "APPROVED", text: hub?.out ? "It left the merge queue. As far as Overdrive can see nothing is in the way, so you can put it in again on GitHub." : "Nothing is in the way as far as Overdrive can see. You can merge it on GitHub." };
+            return { head: "APPROVED", text: (hub?.out ? "It left the merge queue. As far as Overdrive can see nothing is in the way, so you can put it in again on GitHub." : "Nothing is in the way as far as Overdrive can see. You can merge it on GitHub.") + held };
         case "in merge queue":
             return hub?.queue?.stuck ? { head: "STUCK IN THE MERGE QUEUE", text: "GitHub says that it cannot be merged as it is. Look at it there." }
-                : { head: "IN THE MERGE QUEUE", text: "It is at place " + (hub?.queue?.place ?? "?") + ". GitHub merges it by itself, and Overdrive tells the agent if it is thrown out.", calm: true };
+                : { head: "IN THE MERGE QUEUE", text: "It is at place " + (hub?.queue?.place ?? "?") + ". GitHub merges it by itself, and Overdrive tells the agent if it is thrown out." + held, calm: true };
         case "pull request closed":
             return { head: "PULL REQUEST CLOSED", text: "It was closed without merging." };
         case "not started":

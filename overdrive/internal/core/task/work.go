@@ -20,64 +20,65 @@ import (
 
 // Work is what the agent of a chat reported and what was agreed with it (ADR 0027).
 type Work struct {
-	Title      string     `json:"title,omitempty"`
-	Goal       []Item     `json:"goal,omitempty"` // as the owner accepted it
-	Suggested  *Proposed  `json:"suggested,omitempty"`
-	History    []Proposed `json:"history,omitempty"` // the accepted versions, oldest first
-	Now        string     `json:"now,omitempty"`
-	NowAt      time.Time  `json:"now_at,omitzero"`
-	Decisions  []Decision `json:"decisions,omitempty"`
-	Asks       string     `json:"asks,omitempty"`     // what it needs to know from the owner
-	Finished   string     `json:"finished,omitempty"` // what it says is done; both end with the owner's next message
-	Was        string     `json:"was,omitempty"`      // Finished before the owner's message, until the turn it began ends
-	WasAt      string     `json:"was_at,omitempty"`   // the newest commit then
-	Helpers    []Helper   `json:"helpers,omitempty"`
-	News       []string   `json:"news,omitempty"`     // what it does not know yet
-	Reported   string     `json:"reported,omitempty"` // the commit that was the newest when it last ended a turn
-	Findings   []Point    `json:"findings,omitempty"`
-	Handed     time.Time  `json:"handed,omitzero"`       // the start of the review whose findings it has
-	Reviews    int        `json:"reviews,omitempty"`     // how many it started since the owner last wrote
-	Shared     int        `json:"shared,omitempty"`      // how many of its decisions the work it came from knows
-	Stuck      bool       `json:"stuck,omitempty"`       // that work was told that this one does not go on
-	Talks      bool       `json:"talks,omitempty"`       // the owner wrote the last message
-	May        bool       `json:"may,omitempty"`         // the owner asked something, for which a lead may make one task
-	Clash      []string   `json:"clash,omitempty"`       // what that task would clash with, as the lead was told
-	ClashHeard bool       `json:"clash_heard,omitempty"` // and the owner wrote since
-	Passed     int        `json:"passed,omitempty"`      // how many decisions it passed on to others since then
-	TakeIn     string     `json:"take_in,omitempty"`     // the commit of the main branch that its task needs, as another agent's was merged
-	Said       []string   `json:"said,omitempty"`        // the owner's own messages, for the reviewer
-	Heard      []string   `json:"heard,omitempty"`       // the reviews and comments on GitHub that it knows
-	Wants      []Want     `json:"wants,omitempty"`       // separate agents it suggests
-	Line       int        `json:"line,omitempty"`        // the one it builds, of the list of the work it came from
-	Later      []Planned  `json:"later,omitempty"`       // the tasks that come after this one, in order
-	LastLine   int        `json:"last_line,omitempty"`
-	Rev        int        `json:"rev,omitempty"`        // counts the changes to the words on the list
-	Unlisted   []string   `json:"unlisted,omitempty"`   // what the agent wanted on the full list
-	Lead       bool       `json:"lead,omitempty"`       // it holds the plan, and separate agents build
-	LeadWhy    string     `json:"lead_why,omitempty"`   // why it suggests that
-	HandOver   bool       `json:"hand_over,omitempty"`  // the owner wants its unfinished task to go to another agent
-	GotFrom    string     `json:"got_from,omitempty"`   // the lead whose task it took over
-	GaveBack   bool       `json:"gave_back,omitempty"`  // and that has it again, so nothing is left for this one
-	Approved   bool       `json:"approved,omitempty"`   // the owner lets this lead start agents by itself
-	Paused     bool       `json:"paused,omitempty"`     // but not now
-	Most       int        `json:"most,omitempty"`       // how many of its agents may work at the same time; 0 is only the limit for all
-	Started    int        `json:"started,omitempty"`    // how many it started since the owner last did something here
-	Changes    []Change   `json:"changes,omitempty"`    // what it did with the list, oldest first
-	Startable  string     `json:"startable,omitempty"`  // the lines it was last told that it can start
-	First      bool       `json:"first,omitempty"`      // the owner started it, so it goes before others in the line
-	AsksLead   string     `json:"asks_lead,omitempty"`  // what it asked the lead of the whole, until it hears from it
-	Messages   []Message  `json:"messages,omitempty"`   // between it and its lead or its agents, oldest first
-	Unanswered []string   `json:"unanswered,omitempty"` // the works whose agents wait for this lead
-	Reminded   bool       `json:"reminded,omitempty"`   // of those
-	Correct    string     `json:"correct,omitempty"`    // what the owner wants changed, until there is a new task for it or the agent says that it is finished
-	Objection  *Objection `json:"objection,omitempty"`  // against what the lead said
-	Pushed     int        `json:"pushed,omitempty"`     // how often Overdrive sent it on since it last said how it stands
-	PushedAt   string     `json:"pushed_at,omitempty"`  // the newest commit then
-	SameFiles  []Share    `json:"same_files,omitempty"` // what tasks beside each other both change, see Shares
-	Awaits     []Awaited  `json:"awaits,omitempty"`     // pull requests of others that it waits for
-	Begun      *Begun     `json:"begun,omitempty"`      // what START NEXT told it, until it has heard that
-	Start      string     `json:"start,omitempty"`      // the first message of an agent that was not started yet
-	Adopt      string     `json:"adopt,omitempty"`      // the worktree its first task goes on in
+	Title      string      `json:"title,omitempty"`
+	Goal       []Item      `json:"goal,omitempty"` // as the owner accepted it
+	Suggested  *Proposed   `json:"suggested,omitempty"`
+	History    []Proposed  `json:"history,omitempty"` // the accepted versions, oldest first
+	Now        string      `json:"now,omitempty"`
+	NowAt      time.Time   `json:"now_at,omitzero"`
+	Decisions  []Decision  `json:"decisions,omitempty"`
+	Asks       string      `json:"asks,omitempty"`     // what it needs to know from the owner
+	Finished   string      `json:"finished,omitempty"` // what it says is done; both end with the owner's next message
+	Was        string      `json:"was,omitempty"`      // Finished before the owner's message, until the turn it began ends
+	WasAt      string      `json:"was_at,omitempty"`   // the newest commit then
+	Helpers    []Helper    `json:"helpers,omitempty"`
+	News       []string    `json:"news,omitempty"`     // what it does not know yet
+	Reported   string      `json:"reported,omitempty"` // the commit that was the newest when it last ended a turn
+	Findings   []Point     `json:"findings,omitempty"`
+	Handed     time.Time   `json:"handed,omitzero"`       // the start of the review whose findings it has
+	Reviews    int         `json:"reviews,omitempty"`     // how many it started since the owner last wrote
+	Shared     int         `json:"shared,omitempty"`      // how many of its decisions the work it came from knows
+	Stuck      bool        `json:"stuck,omitempty"`       // that work was told that this one does not go on
+	Talks      bool        `json:"talks,omitempty"`       // the owner wrote the last message
+	May        bool        `json:"may,omitempty"`         // the owner asked something, for which a lead may make one task
+	Clash      []string    `json:"clash,omitempty"`       // what that task would clash with, as the lead was told
+	ClashHeard bool        `json:"clash_heard,omitempty"` // and the owner wrote since
+	Passed     int         `json:"passed,omitempty"`      // how many decisions it passed on to others since then
+	Told       *FinishTold `json:"finish_told,omitempty"` // the last report that it is finished, when nothing else was reported since
+	TakeIn     string      `json:"take_in,omitempty"`     // the commit of the main branch that its task needs, as another agent's was merged
+	Said       []string    `json:"said,omitempty"`        // the owner's own messages, for the reviewer
+	Heard      []string    `json:"heard,omitempty"`       // the reviews and comments on GitHub that it knows
+	Wants      []Want      `json:"wants,omitempty"`       // separate agents it suggests
+	Line       int         `json:"line,omitempty"`        // the one it builds, of the list of the work it came from
+	Later      []Planned   `json:"later,omitempty"`       // the tasks that come after this one, in order
+	LastLine   int         `json:"last_line,omitempty"`
+	Rev        int         `json:"rev,omitempty"`        // counts the changes to the words on the list
+	Unlisted   []string    `json:"unlisted,omitempty"`   // what the agent wanted on the full list
+	Lead       bool        `json:"lead,omitempty"`       // it holds the plan, and separate agents build
+	LeadWhy    string      `json:"lead_why,omitempty"`   // why it suggests that
+	HandOver   bool        `json:"hand_over,omitempty"`  // the owner wants its unfinished task to go to another agent
+	GotFrom    string      `json:"got_from,omitempty"`   // the lead whose task it took over
+	GaveBack   bool        `json:"gave_back,omitempty"`  // and that has it again, so nothing is left for this one
+	Approved   bool        `json:"approved,omitempty"`   // the owner lets this lead start agents by itself
+	Paused     bool        `json:"paused,omitempty"`     // but not now
+	Most       int         `json:"most,omitempty"`       // how many of its agents may work at the same time; 0 is only the limit for all
+	Started    int         `json:"started,omitempty"`    // how many it started since the owner last did something here
+	Changes    []Change    `json:"changes,omitempty"`    // what it did with the list, oldest first
+	Startable  string      `json:"startable,omitempty"`  // the lines it was last told that it can start
+	First      bool        `json:"first,omitempty"`      // the owner started it, so it goes before others in the line
+	AsksLead   string      `json:"asks_lead,omitempty"`  // what it asked the lead of the whole, until it hears from it
+	Messages   []Message   `json:"messages,omitempty"`   // between it and its lead or its agents, oldest first
+	Unanswered []string    `json:"unanswered,omitempty"` // the works whose agents wait for this lead
+	Reminded   bool        `json:"reminded,omitempty"`   // of those
+	Correct    string      `json:"correct,omitempty"`    // what the owner wants changed, until there is a new task for it or the agent says that it is finished
+	Objection  *Objection  `json:"objection,omitempty"`  // against what the lead said
+	Pushed     int         `json:"pushed,omitempty"`     // how often Overdrive sent it on since it last said how it stands
+	PushedAt   string      `json:"pushed_at,omitempty"`  // the newest commit then
+	SameFiles  []Share     `json:"same_files,omitempty"` // what tasks beside each other both change, see Shares
+	Awaits     []Awaited   `json:"awaits,omitempty"`     // pull requests of others that it waits for
+	Begun      *Begun      `json:"begun,omitempty"`      // what START NEXT told it, until it has heard that
+	Start      string      `json:"start,omitempty"`      // the first message of an agent that was not started yet
+	Adopt      string      `json:"adopt,omitempty"`      // the worktree its first task goes on in
 	// how many comments counted as answered when it took over a pull request that was there before; new works do not
 	Skipped int       `json:"skipped,omitempty"`
 	Woken   time.Time `json:"woken,omitzero"`    // when Overdrive last told it to go on
@@ -200,6 +201,16 @@ func (w *Work) leavesQuestion() bool {
 func (w *Work) SentOn() bool {
 	waits := w.Asks != "" || w.AsksLead != "" && !w.answered()
 	return len(w.News) == 0 || w.Owed() && (!waits || !w.leavesQuestion())
+}
+
+// FinishTold is what the first agent knows of this one being finished.
+type FinishTold struct {
+	By   string    `json:"by"` // who heard it
+	Task string    `json:"task,omitempty"`
+	Head string    `json:"head,omitempty"`
+	PR   string    `json:"pull_request,omitempty"` // how that stood
+	Text string    `json:"text"`
+	Time time.Time `json:"time"`
 }
 
 // Report is what the first agent hears of this one, called title: what happened, and the decisions it does not know. ""

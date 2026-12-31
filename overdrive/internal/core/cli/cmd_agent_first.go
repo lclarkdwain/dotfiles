@@ -129,7 +129,7 @@ func (env *Env) leadHelps(ch task.Chat, w task.Work, what, said string) error {
 		return env.reportStuck(ch, w, what)
 	}
 	// first, as a lead owes nothing to one that goes on
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Stuck = true; return nil }); err != nil {
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Stuck, w.Told = true, nil; return nil }); err != nil {
 		return err
 	}
 	if err := env.chats().ChangeWork(lead.ID, func(k *task.Work) error { k.Owes(ch.ID); return nil }); err != nil {
@@ -209,7 +209,7 @@ func (env *Env) reportStuck(ch task.Chat, w task.Work, what string) error {
 	if w.Stuck {
 		what = ""
 	} else if what != "" {
-		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Stuck = true; return nil }); err != nil {
+		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Stuck, w.Told = true, nil; return nil }); err != nil {
 			return err
 		}
 	}

@@ -175,6 +175,8 @@ func workReport(env *Env, sub string, args []string) int {
 	}
 	now, say := time.Now(), "noted"
 	same := false // finished, and its task has no changes
+	corrected := false
+	var ended *task.Task
 	name := strings.TrimSpace(*title)
 	change := func(w *task.Work) error { return nil }
 	switch sub {
@@ -343,13 +345,17 @@ func workReport(env *Env, sub string, args []string) int {
 			return env.Out.Finish(ExitOK, nil)
 		}
 		say = "the owner sees the question. " + endTurn
-		change = func(w *task.Work) error { w.Asks, w.AsksLead, w.Finished, w.Stuck = text, "", "", false; return nil }
+		change = func(w *task.Work) error {
+			w.Asks, w.AsksLead, w.Finished, w.Stuck, w.Told = text, "", "", false, nil
+			return nil
+		}
 	case "finished":
 		if w, err := chats.Work(ch.ID); err == nil && env.leads(ch.ID, w) {
 			return env.taskFail(ExitRefused, errors.New("you lead this work, so there is no task to finish. Tell the owner in the chat how it stands. "+endTurn))
 		}
 		head, merged := "", false
 		t := env.workTaskOf(ch.ID)
+		ended = t
 		same = t != nil && env.unchanged(t)
 		if t != nil {
 			if out, err := env.cleanGit("-C", t.Worktree, "--no-optional-locks", "status", "--porcelain"); err == nil && strings.TrimSpace(out) != "" {
@@ -374,6 +380,7 @@ func workReport(env *Env, sub string, args []string) int {
 			if w.Correcting() {
 				return errors.New("the owner wants something changed that you have not read yet. End your turn now, and it comes. Say finished once that is done as well")
 			}
+			corrected = w.Correct != ""
 			w.Finished, w.Asks, w.AsksLead, w.Stuck, w.Correct, w.Objection = text, "", "", false, "", nil
 			w.Now = "" // else it shows again once news takes this back
 			return nil
@@ -498,7 +505,9 @@ func workReport(env *Env, sub string, args []string) int {
 			env.Out.Note("warning", "%v", err)
 		}
 	case "finished":
-		env.report(ch, "it says that it is finished: "+text)
+		if env.reportFinished(ch, ended, text, same || corrected) {
+			env.Out.Printf("the lead knows that already, so it is not told again. If something changed that it has to know, such as what was not checked: overdrive agent work tell lead \"What\"\n")
+		}
 	case "ask":
 		if *settled {
 			break

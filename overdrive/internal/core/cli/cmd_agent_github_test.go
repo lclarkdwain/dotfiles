@@ -21,6 +21,7 @@ type hub struct {
 	cleared                                     []string // reviews that were dismissed
 	checks                                      []string
 	private                                     bool
+	status                                      string // what GitHub says of a merge now
 	queue                                       string // the merge queue's part of the answer
 }
 
@@ -47,8 +48,8 @@ func check(name, status, conclusion string, ended time.Time) string {
 func (h *hub) save() {
 	h.w.t.Helper()
 	list := func(s []string) string { return `{"nodes":[` + strings.Join(s, ",") + `]}` }
-	s := fmt.Sprintf(`{"data":{"viewer":{"login":"me"},"repository":{"isPrivate":%v,"pullRequest":{%s"state":%q,"isDraft":false,"title":%q,"body":%q,"headRefOid":%q,"baseRefName":"main","mergeable":%q,"reviewDecision":%q,"latestOpinionatedReviews":%s,"timelineItems":%s,"reviewRequests":%s,"reviewThreads":%s,"reviews":%s,"comments":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":%s}}}]}}}}}`,
-		h.private, h.queue, h.state, h.title, h.body, h.head, h.mergeable, h.review, list(h.opinions), list(h.cleared), list(h.asked), list(h.threads), list(h.reviews), list(h.comments), list(h.checks))
+	s := fmt.Sprintf(`{"data":{"viewer":{"login":"me"},"repository":{"isPrivate":%v,"pullRequest":{%s"state":%q,"isDraft":false,"title":%q,"body":%q,"headRefOid":%q,"baseRefName":"main","mergeable":%q,"mergeStateStatus":%q,"reviewDecision":%q,"latestOpinionatedReviews":%s,"timelineItems":%s,"reviewRequests":%s,"reviewThreads":%s,"reviews":%s,"comments":%s,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":%s}}}]}}}}}`,
+		h.private, h.queue, h.state, h.title, h.body, h.head, h.mergeable, h.status, h.review, list(h.opinions), list(h.cleared), list(h.asked), list(h.threads), list(h.reviews), list(h.comments), list(h.checks))
 	if !json.Valid([]byte(s)) {
 		h.w.t.Fatal(s)
 	}

@@ -291,9 +291,48 @@ func (env *Env) wakeForPR(c *agent.Config, t *task.Task, news bool) {
 
 // ---- what is not on GitHub yet
 
+// leftAlone reports whether a task's pull request is best left as it is, see task.GitHub.Settled.
+func (env *Env) leftAlone(t *task.Task) bool {
+	g := env.tasks().GitHub(t.ID)
+	return t.PR > 0 && t.PRState == "open" && g != nil && g.Settled()
+}
+
+// onlyTakesIn reports whether a task's branch got nothing since a commit but what is in the branch it goes into. A merge that
+// had to be solved or changed by hand is work of its own.
+func (env *Env) onlyTakesIn(t *task.Task, since string) bool {
+	branch := "refs/heads/" + t.Branch
+	if _, err := env.cleanGit("-C", t.Repo, "merge-base", "--is-ancestor", since, branch); err != nil {
+		return false
+	}
+	args := []string{"-C", t.Repo, "rev-list", "--first-parent", "--parents", since + ".." + branch}
+	for _, base := range []string{"refs/remotes/origin/" + t.Base, "refs/heads/" + t.Base} {
+		if _, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", base); err == nil {
+			args = append(args, "^"+base)
+		}
+	}
+	out, err := env.cleanGit(append(args, "--")...)
+	if err != nil {
+		return false
+	}
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		ids := strings.Fields(l)
+		if len(ids) == 0 {
+			continue
+		}
+		if len(ids) != 3 || !env.inBase(t, ids[2]) {
+			return false
+		}
+		if by, err := env.cleanGit("-C", t.Repo, "show", "--remerge-diff", "--no-ext-diff", "--format=", ids[0], "--"); err != nil || strings.TrimSpace(by) != "" {
+			return false
+		}
+	}
+	return true
+}
+
 type prUpdate struct {
 	ID       string    `json:"id"` // stands for exactly this
 	Commits  []string  `json:"commits,omitempty"`
+	Held     int       `json:"held,omitempty"`    // commits that only take in the main branch, and would cancel an approval or a place in the queue
 	Unseen   int       `json:"unseen,omitempty"`  // how many of them no reviewer looked at
 	Foreign  bool      `json:"foreign,omitempty"` // GitHub has commits that are not here, so nothing can be pushed
 	Title    string    `json:"title,omitempty"`   // the new description, "" when it stays
@@ -341,13 +380,17 @@ func (env *Env) updateOf(t *task.Task) *prUpdate {
 	}
 	if !u.Foreign {
 		u.Commits = log(g.Head, "%h %s")
+		solves := slices.ContainsFunc(w.Findings, func(p task.Point) bool { return p.Owed() && p.Answer == "fixed" })
+		if len(u.Commits) > 0 && g.Settled() && !solves && env.onlyTakesIn(t, g.Head) {
+			u.Held, u.Commits = len(u.Commits), nil
+		}
 		if u.Unseen = len(u.Commits); t.Review != nil && u.Unseen > 0 {
 			if rs, _ := env.tasks().ReviewSignal(t.ID); rs.Event == "Stop" && env.hasCommit(t, t.Review.Commit) {
 				u.Unseen = min(u.Unseen, len(log(t.Review.Commit, "%h")))
 			}
 		}
 		for _, m := range log(g.Head, "%h %B") {
-			if byAI.MatchString(m) {
+			if u.Held == 0 && byAI.MatchString(m) {
 				u.Mentions = append(u.Mentions, "commit "+strings.Fields(m)[0])
 			}
 		}
@@ -437,6 +480,9 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 		return code, err
 	}
 	u := env.updateOf(t)
+	if !u.any() && u.Held > 0 {
+		return ExitRefused, fmt.Errorf("nothing to send: %s only takes in %s, and would cancel the approval or the place in the merge queue: %s", count(u.Held, "commit"), t.Base, t.URL)
+	}
 	if !u.any() {
 		return ExitRefused, fmt.Errorf("GitHub has everything: %s", t.URL)
 	}
