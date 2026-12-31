@@ -893,7 +893,8 @@ func (env *Env) workOf(id string) (*agent.Config, task.Chat, error) {
 }
 
 func workAccept(env *Env, args []string) int {
-	return env.workAnswer("accept", args, func(w *task.Work, shown string) (string, error) {
+	return env.workAnswer("accept", args, func(ch task.Chat, w *task.Work, shown string) (string, error) {
+		w.Corrected = env.corrected(ch, *w)
 		first := len(w.Goal) == 0
 		if err := w.Accept(shown, time.Now()); err != nil {
 			return "", err
@@ -907,7 +908,7 @@ func workAccept(env *Env, args []string) int {
 }
 
 func workKeep(env *Env, args []string) int {
-	return env.workAnswer("keep", args, func(w *task.Work, shown string) (string, error) {
+	return env.workAnswer("keep", args, func(_ task.Chat, w *task.Work, shown string) (string, error) {
 		if err := w.Refuse(shown); err != nil {
 			return "", err
 		}
@@ -918,7 +919,7 @@ func workKeep(env *Env, args []string) int {
 	})
 }
 
-func (env *Env) workAnswer(sub string, args []string, answer func(w *task.Work, shown string) (string, error)) int {
+func (env *Env) workAnswer(sub string, args []string, answer func(ch task.Chat, w *task.Work, shown string) (string, error)) int {
 	fl := env.Flags("agent work " + sub)
 	shown := fl.String("shown", "", "the id of the suggestion that you read")
 	words, code, ok := parseMixed(fl, args)
@@ -937,7 +938,7 @@ func (env *Env) workAnswer(sub string, args []string, answer func(w *task.Work, 
 	}
 	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 		w.Answered()
-		text, err := answer(w, *shown)
+		text, err := answer(ch, w, *shown)
 		if err == nil && w.Asks != "" {
 			// told to ask again, as the message that wakes it ends the question; when it has to wait, nothing else would
 			text += "\n\nYou also asked: " + w.Asks + "\nThe owner answered only the goal here. Ask again right away if you still need to know it; else go on."

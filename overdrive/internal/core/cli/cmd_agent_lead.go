@@ -105,6 +105,18 @@ func (env *Env) leadState(ch task.Chat, w task.Work, sig task.ChatSignal, now ta
 	return now
 }
 
+// corrected reports whether what an agent suggested or asked the owner may still change after what its lead wrote. It asks
+// the owner again when the lead does not answer it, or is gone.
+func (env *Env) corrected(ch task.Chat, w task.Work) bool {
+	if !w.Corrected || len(w.News) > 0 {
+		return w.Corrected
+	}
+	if sig, _ := env.chats().Signal(ch.ID); sig.Event != "Stop" {
+		return true
+	}
+	return w.Helped(time.Now()) || w.AsksLead != "" && env.willAnswer(ch)
+}
+
 // willAnswer reports whether the lead has not given up on what an agent asked. It has when it was reminded, and then
 // rested without an answer or a question to the owner.
 func (env *Env) willAnswer(ch task.Chat) bool {

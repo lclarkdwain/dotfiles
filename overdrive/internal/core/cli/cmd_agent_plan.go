@@ -157,7 +157,7 @@ func (env *Env) planText(ch task.Chat, all bool) (string, error) {
 			}
 		}
 	}
-	b.WriteString(goalsText(them))
+	b.WriteString(env.goalsText(them))
 	b.WriteString("\n\n" + strings.ToUpper(first.name[:1]) + first.called()[1:] + ": ")
 	if env.leads(first.ID, first.work) {
 		b.WriteString("holds the plan, and builds nothing; ")
@@ -254,7 +254,7 @@ func (env *Env) planText(ch task.Chat, all bool) (string, error) {
 }
 
 // goalsText is what agents suggest to the owner as their goal, for the lead to check.
-func goalsText(them []member) string {
+func (env *Env) goalsText(them []member) string {
 	var b strings.Builder
 	for _, m := range them {
 		p := m.work.Suggested
@@ -262,7 +262,7 @@ func goalsText(them []member) string {
 			continue
 		}
 		how := "not accepted yet, and only the owner does that"
-		if m.work.Corrected {
+		if env.corrected(m.Chat, m.work) {
 			how = "being corrected, so the owner cannot accept it now"
 		}
 		fmt.Fprintf(&b, "\n\nA goal that %s suggests (%s):", m.called(), how)

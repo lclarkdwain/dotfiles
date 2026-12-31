@@ -92,6 +92,87 @@ func TestOneStatusOfAQuestion(t *testing.T) {
 	}
 }
 
+// It does not agree or asks back, so the goal may still change until the lead has answered.
+func TestOneStatusWhileTheyTalk(t *testing.T) {
+	for _, how := range [][]string{{"object", "They are in euros"}, {"ask", "--lead", "Which prices?"}} {
+		w, k := ledFull(t)
+		id := k.goal("- Prices are right | a test")
+		k.rest()
+		w.says(ExitOK, "", "tell", "1", "Prices are in cents")
+		k.hook("UserPromptSubmit", "prompt", task.NewsText)
+		k.says(how...)
+		k.rest()
+		k.stand("being corrected", false)
+		has(t, w.do(ExitRefused, "work", "accept", k.id, "--shown", id), "the lead wrote")
+		has(t, w.says(ExitOK, "", "plan"), "being corrected, so the owner cannot accept it now")
+
+		w.says(ExitOK, "", "tell", "1", "In euros then")
+		k.stand("being corrected", false)
+		k.hook("UserPromptSubmit", "prompt", task.NewsText)
+		k.rest()
+		k.stand("goal suggested", true)
+		w.do(ExitOK, "work", "accept", k.id, "--shown", id)
+	}
+}
+
+func TestOneStatusWhenTheLeadDoesNotAnswer(t *testing.T) {
+	for why, end := range map[string]func(w *workBox){
+		"it gave up": func(w *workBox) {
+			w.hook("UserPromptSubmit", "prompt", task.NewsText)
+			w.hook("Stop", "last_assistant_message", "x")
+			w.hook("Stop", "last_assistant_message", "x")
+		},
+		"it is gone": func(w *workBox) {
+			w.chats.ChangeWork(w.id, func(k *task.Work) error { k.Lead = false; return nil })
+		},
+	} {
+		w, k := ledFull(t)
+		id := k.goal("- Prices are right | a test")
+		k.rest()
+		w.says(ExitOK, "", "tell", "1", "Prices are in cents")
+		k.hook("UserPromptSubmit", "prompt", task.NewsText)
+		k.says("object", "They are in euros")
+		k.rest()
+		k.stand("being corrected", false)
+		end(w)
+		if s, n := k.stands(k.id); s != "goal suggested" || !n {
+			t.Errorf("%s: %q, needs you: %v", why, s, n)
+		}
+		w.do(ExitOK, "work", "accept", k.id, "--shown", id)
+	}
+}
+
+func TestOneStatusWhileAHelperWorks(t *testing.T) {
+	w, k := ledFull(t)
+	id := k.goal("- Prices are right | a test")
+	k.rest()
+	w.says(ExitOK, "", "tell", "1", "Prices are in cents")
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	k.hook("SubagentStart", "agent_id", "h1", "agent_type", "Explore")
+	k.rest()
+	k.stand("being corrected", false)
+	has(t, w.do(ExitRefused, "work", "accept", k.id, "--shown", id), "the lead wrote")
+	k.hook("SubagentStop", "agent_id", "h1")
+	k.rest()
+	k.stand("goal suggested", true)
+}
+
+// Waking it failed, and nothing tries that again.
+func TestOneStatusWhenItCannotBeWoken(t *testing.T) {
+	w, k := led(t)
+	hears(t)
+	s, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	w.sessions(strings.TrimSuffix(strings.TrimSpace(string(s)), "]") + `,{"id":"def45678","pid":0,"sessionId":"def45678-1","kind":"background","status":"idle"}]`)
+	k.goal("- Prices are right | a test")
+	k.rest()
+	w.says(ExitOK, "", "tell", "1", "Prices are in cents")
+	k.stand("being corrected", false)
+	if err := w.env().wakeWork(k.id); err == nil {
+		t.Fatal("it was woken")
+	}
+	k.stand("tell it to go on", true)
+}
+
 // When nothing makes it go on, the owner has to know.
 func TestOneStatusWhenItCannotGoOn(t *testing.T) {
 	w, k := ledFull(t)

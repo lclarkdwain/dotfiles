@@ -983,7 +983,8 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 			if w.Lead || w.Finished != "" || w.Asks != "" || w.AsksLead != "" {
 				w.Pushed = 0
 			}
-			w.Corrected = false // it read that, and what it suggested or asked stands as it is now
+			// it read that, and what it suggested or asked stands as it is now, unless it still works that out with the lead
+			w.Corrected = w.Corrected && (w.AsksLead != "" || w.Helped(now))
 			if !h.Waits() && !w.Helped(now) {
 				w.May = false // what the owner asked for in this turn is over
 				// it only answered the owner, so what it finished is as it was

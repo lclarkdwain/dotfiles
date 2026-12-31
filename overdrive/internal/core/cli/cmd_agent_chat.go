@@ -197,6 +197,7 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 		}
 		w.Said = nil // for the reviewer only
 		parked := !unfinished && left.Rest == restParked && sig.Event != "StopFailure"
+		w.Corrected = env.corrected(ch, w)
 		now := workState(w, sig, v.State, l.listed[ch.Account], latest, latest == nil && left.Merged > 0 || parked, !unfinished && left.more())
 		if (now == task.Merged || now == yourTurn) && w.Finished != "" && len(v.Tasks) > 0 && (!parked || steps) {
 			// an older task is not what its agent speaks of

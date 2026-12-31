@@ -127,7 +127,7 @@ Singleton {
         case "working": return (r.now || "At work") + (r.helpers?.length ? ". " + many(r.helpers.length, "helper") : "");
         case "needs permission": return "It wants to do something and asks you first";
         case "goal suggested": return r.goal?.length ? "It wants to change the goal" + (r.suggested?.why ? ": " + r.suggested.why : "") : "It suggests a goal with " + many(r.suggested?.items?.length ?? 0, "point");
-        case "being corrected": return "The lead wrote to it about " + (r.suggested ? "the goal it suggests" : "what it asks you") + ". It comes back to you by itself" + (r.waits === "waits for the plan" ? ", after " + until(c) : "");
+        case "being corrected": return (r.asks_lead ? "It talks with the lead about " : "The lead wrote to it about ") + (r.suggested ? "the goal it suggests" : "what it asks you") + ". It comes back to you by itself" + (r.waits === "waits for the plan" ? ", after " + until(c) : "");
         case "agent suggested": return r.lead_why ? "It suggests to lead, and to have others build: " + r.lead_why : "It suggests a separate agent: " + (r.wants ?? []).map(w => w.title).join(", ");
         case "question": return r.asks || c.asks || "";
         case "in review": return "A fresh reviewer checks the result";
