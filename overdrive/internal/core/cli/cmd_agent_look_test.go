@@ -165,6 +165,29 @@ func TestLeadLooksFirstLeavesTheOwnersQuestions(t *testing.T) {
 	has(t, w.says(ExitRefused, "", "tell", "1", "No", "--settles", "x"), "only the owner answers that")
 }
 
+// A login does not wait because the lead looks at a goal.
+func TestLeadLooksFirstAtTheGoalOnly(t *testing.T) {
+	login := func(k *kid) { k.says("ask", "--owner", "Sign in, please") }
+	goal := func(k *kid) { k.goalOf("- Prices are right | a test") }
+	for _, order := range [][]func(k *kid){{goal, login}, {login, goal}} {
+		w, k := ledLooks(t)
+		for _, does := range order {
+			does(k)
+		}
+		k.rest()
+		k.stand("question", true)
+		has(t, w.says(ExitOK, "", "plan"), "waits for the owner's answer: Sign in, please")
+		k.leadReads()
+		k.asksAt(9*time.Minute, true)
+		k.stand("question", true)
+		w.says(ExitOK, "", "advise", "1", "Accept it")
+		k.stand("goal suggested", true)
+		if r := k.work(); r.Asks == "" || r.Look.Advice != "Accept it" {
+			t.Errorf("%+v", r)
+		}
+	}
+}
+
 // A lead that still builds something is asked at once as well.
 func TestLeadLooksFirstAlsoWhileItBuilds(t *testing.T) {
 	w := laterBox(t)

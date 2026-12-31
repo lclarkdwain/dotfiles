@@ -131,7 +131,7 @@ Singleton {
         switch (c.away ? "" : c.state) {
         case "working": return (r.now || "At work") + (r.helpers?.length ? ". " + many(r.helpers.length, "helper") : "");
         case "needs permission": return "It wants to do something and asks you first";
-        case "goal suggested": return r.goal?.length ? "It wants to change the goal" + (r.suggested?.why ? ": " + r.suggested.why : "") : "It suggests a goal with " + many(r.suggested?.items?.length ?? 0, "point");
+        case "goal suggested": return (r.goal?.length ? "It wants to change the goal" + (r.suggested?.why ? ": " + r.suggested.why : "") : "It suggests a goal with " + many(r.suggested?.items?.length ?? 0, "point")) + (r.asks ? ". It also asks: " + r.asks : "");
         case "has its answer": return "The lead answered it, and it goes on by itself in a moment";
         case "the lead looks first": return r.suggested ? "It suggests " + (r.goal?.length ? "a change of the goal" : "a goal") : "It asks: " + (r.asks ?? "");
         case "being corrected": return (r.asks_lead ? "It talks with the lead about " : "The lead wrote to it about ") + (r.suggested ? "the goal it suggests" : "what it asks you") + ". It comes back to you by itself" + (r.waits === "waits for the plan" ? ", after " + until(c) : "");

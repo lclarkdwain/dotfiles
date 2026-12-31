@@ -202,7 +202,7 @@ Page {
         case "needs permission":
             return { head: "ASKS PERMISSION", text: "It wants to do something and asks you first. Answer in its chat." };
         case "goal suggested":
-            return goal.length ? { head: "IT WANTS TO CHANGE THE GOAL", text: [wish?.why || "", Chats.looked(chat)].filter(s => s).join("\n") } : { head: "IT SUGGESTS A GOAL", text: many(wish?.items?.length ?? 0, "point").toLowerCase() + ". Nothing is agreed until you accept it." + (report.asks ? "\nIt also asks: " + report.asks : "") + (Chats.looked(chat) ? "\n" + Chats.looked(chat) : "") };
+            return goal.length ? { head: "IT WANTS TO CHANGE THE GOAL", text: [wish?.why || "", report.asks ? "It also asks: " + report.asks : "", Chats.looked(chat)].filter(s => s).join("\n") } : { head: "IT SUGGESTS A GOAL", text: many(wish?.items?.length ?? 0, "point").toLowerCase() + ". Nothing is agreed until you accept it." + (report.asks ? "\nIt also asks: " + report.asks : "") + (Chats.looked(chat) ? "\n" + Chats.looked(chat) : "") };
         case "has its answer":
             return { head: "HAS ITS ANSWER", text: Chats.line(chat) + ".", calm: true };
         case "the lead looks first":

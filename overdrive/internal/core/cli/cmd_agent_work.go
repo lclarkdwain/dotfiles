@@ -1524,6 +1524,9 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		}
 		return task.Interrupted
 	case w.Look != nil && w.Look.How == task.Looking:
+		if w.Direct && w.Asks != "" { // the lead looks only at its goal
+			return task.Question
+		}
 		return task.LeadFirst
 	case w.Suggested != nil:
 		return goalSuggested
