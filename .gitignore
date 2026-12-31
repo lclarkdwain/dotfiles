@@ -15,3 +15,6 @@ desktop/hyprland/config/hypr/user/local.lua
 
 # Built by `just build` and the git hooks
 .build/
+
+# Claude Code makes its worktrees here; an untracked one stops overdrive update
+.claude/worktrees/
