@@ -12,6 +12,9 @@ import (
 // LeadFirst asked the owner something or suggested a goal, and the lead may settle it or give its advice
 const LeadFirst State = "the lead looks first"
 
+// Answered has the lead's answer to what it asked, and goes on with it in a moment
+const Answered State = "has its answer"
+
 // How the lead's look at a question stands. All but Looking are the owner's turn.
 const (
 	Looking    = "looking"
@@ -28,7 +31,8 @@ type Look struct {
 	Since  time.Time `json:"since"`
 	Seen   time.Time `json:"seen,omitzero"` // when a turn of the lead brought it that
 	Advice string    `json:"advice,omitempty"`
-	How    string    `json:"how,omitempty"` // worked out for each view
+	Given  string    `json:"given,omitempty"` // the How with which it came to the owner, as a later turn of the lead does not take it back
+	How    string    `json:"how,omitempty"`   // worked out for each view
 }
 
 // Settled is a question to the owner that the lead answered from what was agreed.
@@ -68,6 +72,9 @@ func (w *Work) Settles(answer, from string, now time.Time) error {
 			return errors.New("it suggests a goal, and only the owner accepts that. Say what you think of it: overdrive agent work advise NUMBER \"…\", or write to the agent when it is wrong")
 		}
 		return errors.New("it asks the owner nothing now")
+	}
+	if w.Direct {
+		return errors.New("it asked the owner directly, so only the owner answers that. If you know something that helps: overdrive agent work advise NUMBER \"…\"")
 	}
 	n := 1
 	if len(w.Settled) > 0 {

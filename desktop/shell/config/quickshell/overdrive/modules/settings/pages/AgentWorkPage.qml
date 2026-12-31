@@ -99,7 +99,7 @@ Page {
         if (u?.ask?.length && !all.length) all.push("a request for a review");
         return all;
     }
-    readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "the lead looks first", "being corrected", "in review", "merged", "pull request"].includes(state_)
+    readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "the lead looks first", "has its answer", "being corrected", "in review", "merged", "pull request"].includes(state_)
     readonly property string own: Tasks.busy[Agents.page] ?? ""
     // of any of its tasks. While its agent works that shows beside it, as STOP has to stay
     readonly property string underway: Tasks.doing((chat?.tasks ?? []).map(id => Tasks.find(id)).find(t => t?.doing) ?? null)
@@ -203,6 +203,8 @@ Page {
             return { head: "ASKS PERMISSION", text: "It wants to do something and asks you first. Answer in its chat." };
         case "goal suggested":
             return goal.length ? { head: "IT WANTS TO CHANGE THE GOAL", text: [wish?.why || "", Chats.looked(chat)].filter(s => s).join("\n") } : { head: "IT SUGGESTS A GOAL", text: many(wish?.items?.length ?? 0, "point").toLowerCase() + ". Nothing is agreed until you accept it." + (report.asks ? "\nIt also asks: " + report.asks : "") + (Chats.looked(chat) ? "\n" + Chats.looked(chat) : "") };
+        case "has its answer":
+            return { head: "HAS ITS ANSWER", text: Chats.line(chat) + ".", calm: true };
         case "the lead looks first":
             return { head: "THE LEAD LOOKS AT THIS FIRST", text: Chats.line(chat) + "\nYou get it when the lead does not settle it, after " + (report.look?.seen ? 10 : 3) + " minutes at most. You can answer it now all the same.", calm: true };
         case "being corrected":

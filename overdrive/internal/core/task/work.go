@@ -74,6 +74,7 @@ type Work struct {
 	Correct    string      `json:"correct,omitempty"`    // what the owner wants changed, until there is a new task for it or the agent says that it is finished
 	Corrected  bool        `json:"corrected,omitempty"`  // the lead wrote after it suggested a goal or asked the owner, and it has not answered to that yet
 	Look       *Look       `json:"look,omitempty"`       // the lead looks first at what it asks the owner
+	Direct     bool        `json:"direct,omitempty"`     // what it asks is only for the owner
 	Settled    []Settled   `json:"settled,omitempty"`    // what the lead answered in place of the owner, oldest first
 	Objection  *Objection  `json:"objection,omitempty"`  // against what the lead said
 	Pushed     int         `json:"pushed,omitempty"`     // how often Overdrive sent it on since it last said how it stands

@@ -85,6 +85,36 @@ func (env *Env) lookSeen(w task.Work) error {
 	return err
 }
 
+// lookOver notes, when a turn of the lead ends, which questions are the owner's now.
+func (env *Env) lookOver(w task.Work) error {
+	if !w.Lead || len(w.Unanswered) == 0 {
+		return nil
+	}
+	c, err := env.agentConfig()
+	if err != nil {
+		return err
+	}
+	l := env.looking(c)
+	for _, id := range w.Unanswered {
+		ch, e := env.chats().Load(id)
+		k, e2 := env.chats().Work(id)
+		if e != nil || e2 != nil || k.Look == nil || k.Look.Given != "" {
+			continue
+		}
+		how := env.lookOf(l, ch, k)
+		if how == "" || how == task.Looking {
+			continue
+		}
+		err = errors.Join(err, env.chats().ChangeWork(id, func(k *task.Work) error {
+			if k.Look != nil {
+				k.Look.Given = how
+			}
+			return nil
+		}))
+	}
+	return err
+}
+
 // lookOf is how the lead's look at what an agent asks stands, "" without one.
 func (env *Env) lookOf(l *looking, ch task.Chat, w task.Work) string {
 	if w.Look == nil || !w.AsksOwner() {
@@ -100,12 +130,19 @@ func (env *Env) lookOf(l *looking, ch task.Chat, w task.Work) string {
 	if !slices.Contains(k.Unanswered, ch.ID) {
 		return task.LookWrote
 	}
+	if w.Look.Given != "" {
+		return w.Look.Given
+	}
 	sig, _ := env.chats().Signal(lead.ID)
 	took := time.Since(w.Look.Since)
+	begun := took
+	if !w.Look.Seen.IsZero() {
+		begun = w.Look.Seen.Sub(w.Look.Since)
+	}
 	switch {
 	case k.Unheard || k.Waits == task.Limited || sig.Event == "StopFailure" && k.Waits == "" || env.cutOff(l, lead, k, sig):
 		return task.LookGone
-	case w.Look.Seen.IsZero() && took >= lookStart:
+	case begun >= lookStart: // also when it began after that: the owner has it already
 		return task.LookUnseen
 	case took >= lookMost:
 		return task.LookSlow

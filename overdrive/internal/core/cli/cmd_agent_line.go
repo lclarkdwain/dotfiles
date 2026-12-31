@@ -86,7 +86,8 @@ func (env *Env) mustWait(c *agent.Config, ch task.Chat, anyway bool) (string, er
 	if err != nil {
 		return "", err
 	}
-	if k.HasAnswer() {
+	// nor does a lead that others wait for, also when it still builds something itself
+	if k.HasAnswer() || k.Lead && len(k.Unanswered) > 0 && len(k.News) > 0 {
 		return "", nil
 	}
 	full := func(how string) (string, error) {

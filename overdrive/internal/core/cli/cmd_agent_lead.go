@@ -288,7 +288,10 @@ func (env *Env) workObject(ch task.Chat, why string, still, other bool) (say str
 	} else if still {
 		asks := o.ForOwner(why)
 		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
-			w.Asks, w.AsksLead, w.Finished, w.Stuck, w.Keep, w.Objection, w.Look = asks, "", "", false, 0, nil, nil
+			w.Asks, w.AsksLead, w.Finished, w.Stuck, w.Keep, w.Objection, w.Direct = asks, "", "", false, 0, nil, true
+			if w.Suggested == nil {
+				w.Look = nil
+			}
 			return nil
 		}); err != nil {
 			return "", err

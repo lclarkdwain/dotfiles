@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -120,6 +122,75 @@ func (k *kid) goalOf(text string) {
 	}
 }
 
+// Right after the answer nothing needs the owner, unless nobody can wake the agent.
+func TestLeadLooksFirstAndTheAgentGoesOn(t *testing.T) {
+	for _, ask := range [][]string{{"ask", "Red or blue?"}, {"ask", "--lead", "Red or blue?"}} {
+		w, k := ledLooks(t)
+		s, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+		w.sessions(strings.TrimSuffix(strings.TrimSpace(string(s)), "]") + `,{"id":"def45678","pid":0,"sessionId":"def45678-1","kind":"background","status":"idle"}]`)
+		k.says(ask...)
+		k.rest()
+		tell := []string{"tell", "1", "Red"}
+		if ask[1] != "--lead" {
+			tell = append(tell, "--settles", "Monday")
+		}
+		w.says(ExitOK, "", tell...)
+		k.stand("has its answer", false)
+		has(t, w.says(ExitOK, "", "plan"), "has the lead's answer")
+		if err := w.env().wakeWork(k.id); err == nil {
+			t.Fatal("it was woken")
+		}
+		k.stand("tell it to go on", true)
+	}
+}
+
+// What only the owner can answer the lead cannot settle, and its advice on a goal stays.
+func TestLeadLooksFirstLeavesTheOwnersQuestions(t *testing.T) {
+	w, k := ledLooks(t)
+	k.goalOf("- Prices are right | a test")
+	w.says(ExitOK, "", "advise", "1", "Accept it")
+	k.says("ask", "--owner", "Sign in, please")
+	k.rest()
+	k.stand("goal suggested", true)
+	k.looks(task.LookPassed)
+	has(t, w.says(ExitRefused, "", "tell", "1", "Done", "--settles", "x"), "only the owner answers that")
+
+	w, k = ledLooks(t)
+	k.says("object", "Wrong")
+	w.says(ExitOK, "", "tell", "1", "No")
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	k.says("object", "--still", "It is")
+	k.rest()
+	k.stand("question", true)
+	has(t, w.says(ExitRefused, "", "tell", "1", "No", "--settles", "x"), "only the owner answers that")
+}
+
+// A lead that still builds something is asked at once as well.
+func TestLeadLooksFirstAlsoWhileItBuilds(t *testing.T) {
+	w := laterBox(t)
+	k := newKid(w)
+	w.says(ExitOK, "Do it", "task", "--title", "One", "--line", "none")
+	w.do(ExitOK, "work", "promote", w.id)
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	hears(t)
+	w.others(2)
+	k.says("ask", "--lead", "Red or blue?")
+	ch, err := w.chats.Load(w.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := w.env().agentConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lw, _ := w.chats.Work(w.id); w.env().leads(w.id, lw) {
+		t.Fatal("it has a task of its own")
+	}
+	if how, err := w.env().mustWait(cfg, ch, false); err != nil || how != "" {
+		t.Errorf("%q, %v", how, err)
+	}
+}
+
 // The owner may answer while the lead looks.
 func TestLeadLooksFirstButTheOwnerIsFree(t *testing.T) {
 	w, k := ledLooks(t)
@@ -150,8 +221,10 @@ func TestLeadLooksFirstForSoLong(t *testing.T) {
 	k.asksAt(3*time.Minute, false)
 	k.stand("question", true)
 	k.looks(task.LookUnseen)
-
 	k.leadReads()
+	k.stand("question", true) // it stays with the owner
+	k.looks(task.LookUnseen)
+
 	k.asksAt(9*time.Minute, true)
 	k.stand("the lead looks first", false)
 	k.asksAt(10*time.Minute, true)
@@ -169,6 +242,8 @@ func TestLeadLooksFirstAndSaysNothing(t *testing.T) {
 	w.hook("Stop", "last_assistant_message", "x")
 	k.stand("question", true)
 	k.looks(task.LookSilent)
+	k.leadReads()
+	k.stand("question", true) // another turn does not take it back
 }
 
 func TestLeadLooksFirstUnlessItCannot(t *testing.T) {

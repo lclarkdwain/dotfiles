@@ -376,7 +376,9 @@ func workReport(env *Env, sub string, args []string) int {
 		say = "the owner sees the question. " + endTurn
 		change = func(w *task.Work) error {
 			w.Asks, w.AsksLead, w.Finished, w.Stuck, w.Told = text, "", "", false, nil
-			w.Look = nil
+			if w.Direct = *direct; w.Suggested == nil {
+				w.Look = nil
+			}
 			w.AsksAgain()
 			return nil
 		}
@@ -1425,6 +1427,11 @@ func (env *Env) workHook(dir string, in []byte) error {
 			env.Out.Note("warning", "%v", err)
 		}
 	}
+	if h.Event == "StopFailure" || h.Event == "Stop" && tell == "" {
+		if err := env.lookOver(w); err != nil {
+			env.Out.Note("warning", "%v", err)
+		}
+	}
 	if h.Event == "UserPromptSubmit" && w.Talks {
 		env.ownerWrote(ch, h.Prompt)
 	}
@@ -1522,6 +1529,11 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return goalSuggested
 	case w.Asks != "":
 		return task.Question
+	case w.HasAnswer() && w.Waits == "" && sig.Event == "Stop":
+		if w.Unheard || time.Since(w.Woken) > startWait && time.Since(w.WroteTo()) > startWait { // it is woken right after the answer
+			return unheard
+		}
+		return task.Answered
 	case open && (t.State == task.Reviewing || t.State == task.Reviewed || t.State == task.Unfinished || t.State == task.Starting):
 		return t.State
 	case w.Waits != "" && (w.Owed() || w.Start != "" || len(w.News) == 0): // else only to hear of a separate agent
