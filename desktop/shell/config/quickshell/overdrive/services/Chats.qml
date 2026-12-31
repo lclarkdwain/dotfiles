@@ -107,6 +107,20 @@ Singleton {
         const beside = c?.report?.lead && !c.left?.alone;
         return c?.left?.lines?.find(l => l.state === "open" && !l.person && !l.ask && (beside ? l.check === "free" : !l.waits?.length)) ?? null;
     }
+    // whether its Claude runs, which is apart from how the work stands: what is closed goes on with the next message
+    function runs(c: var): string {
+        return c?.away ? "" : ({ "at work": "RUNS", "in a terminal": "RUNS IN A TERMINAL", "at rest": "RUNS, AT REST", "unknown": "" })[c?.runs ?? ""] ?? "CLOSED";
+    }
+    function closable(c: var): bool {
+        return c?.runs === "at rest" && !c.away && !Tasks.busy["chat:" + c.id];
+    }
+    // the one that was told to close last, and why it did not
+    property string closing: ""
+    readonly property string notClosed: Tasks.ended[closing]?.bad ? Tasks.ended[closing].text : ""
+    function close(c: var): void {
+        closing = "chat:" + c.id;
+        Tasks.run("chat:" + c.id, "Closing it", ["close", c.id], "chat");
+    }
     // how far it is, in a few words
     function count(c: var): var {
         const l = c?.left, open = l?.goal?.length ?? 0, many = l?.lines?.length ?? 0, n = root.merged(l), all = c?.report?.goal?.length ?? 0;

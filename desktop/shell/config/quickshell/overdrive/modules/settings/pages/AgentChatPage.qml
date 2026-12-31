@@ -27,7 +27,7 @@ Page {
     SettingsSection {
         sign: root.chat?.needs_you ? Theme.head : Theme.accent
         title: root.chat?.away ? "PUT AWAY" : Chats.doing(root.chat) || (root.chat?.open ? "OPEN IN A TERMINAL" : "CHAT")
-        headerRight: Txt { role: "caption"; text: (root.chat?.account ?? "").toUpperCase() + "   " + Agents.ago(root.chat?.used ?? "") }
+        headerRight: Txt { role: "caption"; text: (Chats.runs(root.chat) ? Chats.runs(root.chat) + "   " : "") + (root.chat?.account ?? "").toUpperCase() + "   " + Agents.ago(root.chat?.used ?? "") }
 
         Txt {
             width: parent.width
@@ -40,6 +40,7 @@ Page {
             spacing: Tokens.s4
             Button { visible: !root.chat?.open; text: ["needs permission", "question"].includes(root.chat?.state) ? "ANSWER" : "OPEN CHAT"; primary: root.chat?.needs_you === true; onClicked: Chats.resume(root.chat.id) }
             Button { visible: root.chat?.needs_you === true && !Chats.busy(root.chat); text: "I READ IT"; onClicked: Chats.see(root.chat.id) }
+            Button { visible: Chats.closable(root.chat); text: "CLOSE IT"; onClicked: Chats.close(root.chat) }
             Button {
                 visible: !!root.chat && !root.chat.away && !Chats.busy(root.chat)
                 text: "PUT AWAY"

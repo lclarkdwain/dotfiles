@@ -21,13 +21,13 @@ import (
 )
 
 func agentChat(env *Env, args []string) int {
-	subs := map[string]func(*Env, []string) int{"new": held(chatNew), "open": held(chatOpen), "list": chatList, "away": chatAway, "seen": chatSeen, "work": chatWork}
+	subs := map[string]func(*Env, []string) int{"new": held(chatNew), "open": held(chatOpen), "list": chatList, "away": chatAway, "close": chatClose, "seen": chatSeen, "work": chatWork}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent chat", args, "new", "open", "list", "away", "seen", "work")
+	return UnknownSub(env, "agent chat", args, "new", "open", "list", "away", "close", "seen", "work")
 }
 
 // held keeps a terminal that was opened for a chat open when the chat does not start, so the reason can be read.
@@ -51,7 +51,8 @@ type chatView struct {
 	Title    string    `json:"title"`
 	Project  string    `json:"project"` // its path as in agents.toml; "" without one, or when that is gone
 	Used     time.Time `json:"used"`
-	Open     bool      `json:"open"` // in a terminal now
+	Open     bool      `json:"open"`           // in a terminal now
+	Runs     string    `json:"runs,omitempty"` // see runState
 	State    string    `json:"state,omitempty"`
 	Quiet    time.Time `json:"quiet,omitzero"`   // since when nothing came from it, or from its reviewer, while at work
 	Asks     string    `json:"asks,omitempty"`   // the question with choices that it shows now
@@ -141,7 +142,11 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 	v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Name, 60), firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Message: sig.Message, Failed: sig.Failed}
 	var noticed time.Time
 	c, sessions := l.c, l.sessions
-	if s := sessionOf(env.listed(l, ch.Account), sig.Session); s != nil && s.PID > 0 {
+	s := sessionOf(env.listed(l, ch.Account), sig.Session)
+	if v.Runs = runState(s, l.attached); !l.listed[ch.Account] {
+		v.Runs = runsUnknown
+	}
+	if s != nil && s.PID > 0 {
 		v.Open = s.Kind != "background" || l.attached[s.ID]
 		if s.WaitingFor == claude.Asks {
 			v.State, v.Asks = string(task.Question), sig.Asking
@@ -220,6 +225,9 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 			}
 		}
 		v.Left = &left
+		if v.Runs == runsResting && holdsOpen(w) != "" {
+			v.Runs = runsBusy
+		}
 		v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
 		v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)
 		if now == task.Reviewing && latest != nil {

@@ -247,6 +247,9 @@ func (s Chats) See(id string, now time.Time) error {
 	return Store(s).changed()
 }
 
+// Changed has the shell read the chats again, for what no file of theirs says.
+func (s Chats) Changed() error { return Store(s).changed() }
+
 // Seen is when the owner looked at a chat last, zero when they never did.
 func (s Chats) Seen(id string) (at time.Time) {
 	if b, err := os.ReadFile(filepath.Join(s.Dir(id), "seen")); err == nil {

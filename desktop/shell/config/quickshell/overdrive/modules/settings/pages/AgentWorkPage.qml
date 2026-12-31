@@ -926,7 +926,9 @@ Page {
                 spacing: Tokens.s2
                 headerRight: Txt { role: "caption"; text: root.working && root.report.now_at ? Agents.ago(root.report.now_at) : root.working ? "" : "RESTING" }
                 Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_ === "waits for its helpers" ? "Waits for its helpers" : root.state_ === "the lead looks first" ? "Waits for the lead, or for you" : root.state_ === "waits for somebody else" ? "Waits for somebody else" : root.state_ === "waits for its agents" ? "Waits for its agents" : ["waits for the lead", "the lead looks at it"].includes(root.state_) ? "Waits for the lead" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
-                Txt { visible: text !== ""; role: "caption"; text: AgentUsage.of(root.ident) }
+                Txt { visible: text !== ""; role: "caption"; text: [Chats.runs(root.chat), AgentUsage.of(root.ident)].filter(s => s).join(" · ") }
+                Go { visible: Chats.closable(root.chat); text: "CLOSE IT"; onClicked: Chats.close(root.chat) }
+                Txt { visible: root.chat?.runs === "at rest"; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "That frees its memory. The chat stays, and goes on when you open it or something new comes. After an hour at rest it closes by itself." }
                 Repeater {
                     model: root.working || root.state_ === "waits for its helpers" ? root.report.helpers ?? [] : []
                     Item {

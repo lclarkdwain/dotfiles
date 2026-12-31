@@ -156,11 +156,6 @@ func (d *tidying) left(t *task.Task) error {
 	return nil
 }
 
-// atRest reports whether a session runs, does nothing, and is in no terminal.
-func (d *tidying) atRest(s *claude.Session) bool {
-	return s != nil && s.PID > 0 && s.Kind == "background" && s.Status == "idle" && s.WaitingFor == "" && !d.attached()[s.ID]
-}
-
 func (d *tidying) reviewer(t *task.Task) error {
 	if t.Review == nil || t.Review.Session == "" || t.Closed != "" {
 		return nil
@@ -177,7 +172,7 @@ func (d *tidying) reviewer(t *task.Task) error {
 		return err
 	}
 	i := slices.IndexFunc(all, func(s claude.Session) bool { return s.ID == t.Review.Session })
-	if i < 0 || !d.atRest(&all[i]) {
+	if i < 0 || !atRest(&all[i], d.attached()) {
 		return nil
 	}
 	d.Closed = append(d.Closed, "the reviewer of "+t.Title)
@@ -197,35 +192,19 @@ func (d *tidying) chat(ch task.Chat) error {
 	if err != nil {
 		return err
 	}
-	if !d.atRest(sessionOf(all, sig.Session)) {
+	if !atRest(sessionOf(all, sig.Session), d.attached()) {
 		return nil
 	}
-	unlock, err := d.lockWaking() // nobody wakes it meanwhile
-	if err != nil {
+	why, err := d.closeChat(d.c, ch, sig)
+	if err != nil || why != "" {
 		return err
 	}
-	defer unlock()
 	name := cmp.Or(sig.Name, ch.ID)
 	if ch.Work {
-		w, err := d.chats().Work(ch.ID)
-		if err != nil || w.Helped(time.Now()) || time.Since(w.Woken) < startWait {
-			return err
+		if w, err := d.chats().Work(ch.ID); err == nil {
+			name = cmp.Or(w.Title, name)
 		}
-		name = cmp.Or(w.Title, name)
-	}
-	if now, _ := d.chats().Signal(ch.ID); now.Event != sig.Event || !now.Time.Equal(sig.Time) {
-		return nil
-	}
-	if all, err = d.claudeSessions(d.c, ch.Account); err != nil {
-		return err
-	}
-	s := sessionOf(all, sig.Session)
-	if !d.atRest(s) {
-		return nil
 	}
 	d.Closed = append(d.Closed, name)
-	if d.Global.DryRun {
-		return nil
-	}
-	return d.stopSessions(d.c, ch.Account, s.ID)
+	return nil
 }

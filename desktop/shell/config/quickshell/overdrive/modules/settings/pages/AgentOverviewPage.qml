@@ -30,10 +30,10 @@ Page {
     }
     readonly property int atOnce: Agents.config?.together || 2
 
-    toast: Agents.said || Tasks.ended["chat:next"]?.bad && Tasks.ended["chat:next"].text || Agents.error || Chats.error
+    toast: Agents.said || Tasks.ended["chat:next"]?.bad && Tasks.ended["chat:next"].text || Chats.notClosed || Agents.error || Chats.error
     toastBad: Agents.said ? Agents.saidBad : true
     Component.onCompleted: { Agents.load(); Chats.load(); }
-    Component.onDestruction: Agents.said = ""
+    Component.onDestruction: { Agents.said = ""; Chats.closing = ""; }
 
     SettingsSection {
         visible: Chats.known && root.works.length === 0 && root.needing.length === 0 && root.done.length === 0
@@ -158,6 +158,16 @@ Page {
         Txt { width: parent.width; wrapMode: Text.Wrap; role: "caption"; text: "THE LINE ON A BAR IS HOW MUCH OF ITS TIME HAS PASSED. NUMBERS COME FROM OPEN CHATS, OLD ONES ARE DIM" }
     }
 
+    // an action that is only a word
+    component Go: ListRow {
+        id: go
+        property alias text: word.text
+        property color tone: Theme.accent
+        width: word.implicitWidth
+        height: Tokens.px(20)
+        navigable: true
+        Txt { id: word; anchors.verticalCenter: parent.verticalCenter; role: "caption"; font.bold: true; color: go.hovered ? Theme.bright : go.tone }
+    }
     component Square: Rectangle {
         property var how: ({})
         width: Tokens.px(9)
@@ -226,7 +236,13 @@ Page {
                 color: row.chat.needs_you ? Theme.fg : Theme.muted
                 text: Redact.mask(Chats.line(row.chat))
             }
-            Txt { visible: text !== ""; width: parent.width; elide: Text.ElideRight; role: "caption"; text: AgentUsage.of(row.chat.id) }
+            Row {
+                visible: !row.chat.away && sign.text !== ""
+                spacing: Tokens.s3
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Tokens.px(6); height: width; radius: width / 2; color: row.chat.runs ? Theme.accent : "transparent"; border.color: row.chat.runs ? Theme.accent : Theme.muted }
+                Txt { id: sign; anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: [Chats.runs(row.chat), AgentUsage.of(row.chat.id)].filter(s => s).join(" · "); rightPadding: Tokens.s3 }
+                Go { visible: Chats.closable(row.chat); anchors.verticalCenter: parent.verticalCenter; text: "CLOSE IT"; onClicked: Chats.close(row.chat) }
+            }
         }
         Row {
             id: points
