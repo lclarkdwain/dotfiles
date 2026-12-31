@@ -49,10 +49,21 @@ Page {
     readonly property var nextLine: Chats.next(chat)
     readonly property bool canStart: nextLine !== null || !(leads && lines.some(l => l.state === "started")) && rest.goal.some(g => !g.you && !g.apart && !g.waits)
     readonly property bool told: !!report.begun
-    // what the owner still has to do for tasks that are merged; cleaning up says that it is done
-    readonly property var steps: over.filter(t => !Tasks.nothing(t.after_merging ?? ""))
+    // what the owner still has to do, without what the agent checks now
+    readonly property var steps: Chats.due(chat)
     function stepsText() {
-        return steps.map(t => (Tasks.doubt(t) ? "Ask the agent before you do this. " + Tasks.doubt(t) + ", so it may be out of date:\n" : "") + (steps.length > 1 ? t.title + ": " : "") + Tasks.plain(t.after_merging)).join("\n");
+        return steps.map(s => {
+            const doubt = Tasks.doubt({ after_merging_doubt: s.doubt });
+            const text = s.kind === "line" ? s.title + ": waits for " + s.text : (steps.length > 1 ? s.title + ": " : "") + Tasks.plain(s.text);
+            return (doubt ? "Ask the agent before you do this. " + doubt + ", so it may be out of date:\n" : "") + text + (s.missing ? "\nThe agent looked. Still missing: " + s.missing : "");
+        }).join("\n");
+    }
+    function did(what) {
+        tellIt("Telling the agent", ["did", ident, ...what]);
+    }
+    function claimed(kind, of, text) {
+        const c = (report.claims ?? []).filter(c => c.kind === kind && c.of === String(of)).pop();
+        return c?.text === text ? c : null;
     }
     // the open points of the goal and lines of the list, by name
     readonly property var openNames: [...lines.map(l => l.text), ...parked.map(l => l.text + " (parked)"), ...rest.goal.map(g => goal.find(i => i.id === g.id)?.text ?? "")].filter(s => s)
@@ -73,7 +84,8 @@ Page {
             "proven": { tag: "PROVEN", tone: Theme.accent, fill: true, text: "Overdrive ran: " + i.run },
             "reviewer": { tag: "THE REVIEWER SAYS SO", tone: Theme.accent, text: i.judged?.text },
             "seen": { tag: "YOU CHECKED IT", tone: Theme.accent, fill: true, text: i.proof },
-            "you": { tag: "YOU CHECK THIS", tone: Theme.head, text: "Look at: " + i.proof },
+            "checking": { tag: "THE AGENT CHECKS IT", tone: Theme.accent, text: "You looked at: " + i.proof },
+            "you": { tag: "YOU CHECK THIS", tone: Theme.head, text: "Look at: " + i.proof + (claimed("point", i.id, i.text)?.found === "missing" ? "\nThe agent looked. Still missing: " + claimed("point", i.id, i.text).say : "") },
             "agent": { tag: "THE AGENT SAYS SO", tone: Theme.warn, text: i.shown },
             "failed": { tag: "FAILED", tone: Theme.alert, text: "Overdrive ran: " + i.run + (i.passed?.text ? "\n" + i.passed.text : "") },
             "not met": { tag: "NOT MET", tone: Theme.alert, text: "The reviewer: " + (i.judged?.text ?? "") }
@@ -82,7 +94,7 @@ Page {
             return { tag: "PARKED", tone: Theme.muted, text: how.text, counts: false };
         if (i.later && ["open", "failed", "not met"].includes(now))
             return { tag: "PLANNED FOR LATER", tone: Theme.muted, text: how.text, counts: false };
-        const counts = how.tag !== "OPEN" && !i.stale && !["you", "failed", "not met"].includes(now);
+        const counts = how.tag !== "OPEN" && !i.stale && !["you", "checking", "failed", "not met"].includes(now);
         return Object.assign(how, { counts: counts }, i.stale ? { tag: "BEFORE THE LAST CHANGE", tone: Theme.muted, fill: false } : {});
     }
     // its open pull request as Overdrive saw it last, and what that does not have yet
@@ -99,7 +111,7 @@ Page {
         if (u?.ask?.length && !all.length) all.push("a request for a review");
         return all;
     }
-    readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "the lead looks first", "has its answer", "being corrected", "in review", "merged", "pull request"].includes(state_)
+    readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "the lead looks first", "has its answer", "checks what you did", "being corrected", "in review", "merged", "pull request"].includes(state_)
     readonly property string own: Tasks.busy[Agents.page] ?? ""
     // of any of its tasks. While its agent works that shows beside it, as STOP has to stay
     readonly property string underway: Tasks.doing((chat?.tasks ?? []).map(id => Tasks.find(id)).find(t => t?.doing) ?? null)
@@ -203,6 +215,8 @@ Page {
             return { head: "ASKS PERMISSION", text: "It wants to do something and asks you first. Answer in its chat." };
         case "goal suggested":
             return goal.length ? { head: "IT WANTS TO CHANGE THE GOAL", text: [wish?.why || "", report.asks ? "It also asks: " + report.asks : "", Chats.looked(chat)].filter(s => s).join("\n") } : { head: "IT SUGGESTS A GOAL", text: many(wish?.items?.length ?? 0, "point").toLowerCase() + ". Nothing is agreed until you accept it." + (report.asks ? "\nIt also asks: " + report.asks : "") + (Chats.looked(chat) ? "\n" + Chats.looked(chat) : "") };
+        case "checks what you did":
+            return { head: "THE AGENT CHECKS WHAT YOU DID", text: Chats.line(chat) + ".", calm: true };
         case "has its answer":
             return { head: "HAS ITS ANSWER", text: Chats.line(chat) + ".", calm: true };
         case "the lead looks first":
@@ -245,11 +259,11 @@ Page {
             return { head: "THE REVIEW IS THERE", text: chat?.open ? "The agent has not read it yet. Tell it in its chat to go on." : "The agent has not read it yet. Open its chat and tell it to go on." };
         case "next is open":
             if (leads && !canStart && steps.length)
-                return { head: "MERGED. SOMETHING IS LEFT FOR YOU", text: stepsText() + "\nClean up when you have done that. " + (lines.some(l => l.state === "started") ? "Others still build." : "") };
+                return { head: "MERGED. SOMETHING IS LEFT FOR YOU", text: stepsText() + (lines.some(l => l.state === "started") ? "\nOthers still build." : "") };
             return { head: told ? "TOLD, OPEN ITS CHAT" : nextLine ? (idle ? "NOTHING TO CHANGE. NEXT: " : Chats.merged(rest) ? "MERGED. NEXT: " : "NEXT: ") + Redact.mask(nextLine.text).toUpperCase() : canStart ? "MERGED, BUT THE GOAL IS NOT REACHED" : "MERGED. THE GOAL WAITS FOR YOUR LOOK",
                 text: (idle ? idle.title + " needed no changes: " + start(idle.reason) + "\n" : "") + (told ? "The agent could not be reached. Open its chat and write \"go on\".\n" : nextLine?.why ? nextLine.why + "\n" : "") + Chats.count(chat) + "." + (steps.length ? "\nWhat you still have to do: " + stepsText() : "") };
         case "merged":
-            return steps.length ? { head: "MERGED. SOMETHING IS LEFT FOR YOU", text: stepsText() + "\nClean up when you have done that." }
+            return steps.length ? { head: "SOMETHING IS LEFT FOR YOU", text: stepsText() }
                 : Chats.allDone(chat) ? { head: "ALL DONE", text: Chats.count(chat) + ".", calm: true }
                 : Chats.restParked(chat) ? { head: "MERGED. THE REST IS PARKED", text: Chats.parkedLine(chat) + "\n" + Chats.count(chat) + ". Nothing needs you.", calm: true }
                 : rest.rest === "person" ? { head: "MERGED. THE REST WAITS FOR SOMEBODY", text: Chats.count(chat) + ". See for whom under STILL TO DO.", calm: true }
@@ -361,6 +375,7 @@ Page {
                     Button { visible: root.state_ === "next is open" && root.told && !root.chat?.open; text: "OPEN CHAT"; primary: true; onClicked: Chats.resume(root.ident) }
                     Go { visible: root.state_ === "next is open" && root.cleanUp !== ""; anchors.verticalCenter: parent.verticalCenter; text: root.cleanUp; onClicked: root.askClean() }
                     Button { visible: root.state_ === "next is open" && root.canStart && !root.told; text: "START NEXT"; primary: true; onClicked: root.tellIt("Telling the agent", ["begin", root.ident, ...(root.nextLine ? [String(root.nextLine.id)] : [])]) }
+                    Button { visible: root.steps.length > 0 && (["merged", "next is open"].includes(root.state_) || root.state_ === "done" && root.ownIdle); text: "I DID IT"; primary: root.state_ === "merged"; onClicked: root.did(["steps"]) }
                     Button { visible: root.state_ === "merged" && root.task !== null; text: root.cleanUp || "DONE WITH IT…"; onClicked: root.cleanUp ? root.askClean() : root.openTask("finish") }
                     Button { visible: root.state_ === "done" && (root.task === null || root.ownIdle); text: "PUT AWAY…"; onClicked: root.form = "away" }
                 }
@@ -395,6 +410,7 @@ Page {
             model: [
                 (root.over.length === 1 ? "Its folder and branch go" : "Their folders and branches go") + ", here and on the remote. The work itself is in " + (root.over[0]?.base ?? "the main branch"),
                 root.over.length === 1 ? "It stays if something in it would be lost, and you hear why" : "One with something in it that would be lost stays, and you hear why. The others go all the same",
+                ...(root.steps.length ? ["What you still have to do stays here until you say I DID IT"] : []),
                 "The chat goes on" + (root.unmerged.length ? ", and " + root.unmerged.map(t => Redact.mask(t.title)).join(", ") + " is not touched" : "")
             ]
             Txt { required property string modelData; width: parent.width; wrapMode: Text.Wrap; text: "·  " + modelData }
@@ -687,7 +703,7 @@ Page {
                         }
                         Txt { id: itemHow; x: itemText.x; y: itemText.height + Tokens.s1; width: parent.width - x; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(item.how.text ?? "") }
                         Txt { id: tag; anchors.right: parent.right; y: Tokens.px(3); role: "caption"; color: item.how.tag === "OPEN" ? Theme.muted : item.how.tone; text: item.how.tag }
-                        Go { id: looked; visible: item.modelData.vouch === "you" || item.modelData.you === true && item.modelData.vouch === "not met" && root.unmerged.length === 0 || item.modelData.vouch === "seen" && item.modelData.stale === true; x: itemText.x; y: itemHow.y + itemHow.height; text: "I LOOKED, IT IS RIGHT"; onClicked: Tasks.run(Agents.page, "Noting it", ["seen", root.ident, String(item.modelData.id)], "work") }
+                        Go { id: looked; visible: item.modelData.vouch === "you" || item.modelData.you === true && item.modelData.vouch === "not met" && root.unmerged.length === 0 || item.modelData.vouch === "seen" && item.modelData.stale === true; x: itemText.x; y: itemHow.y + itemHow.height; text: "I DID IT, IT IS RIGHT"; onClicked: root.did(["point", String(item.modelData.id)]) }
                     }
                 }
             }
@@ -757,6 +773,8 @@ Page {
                     lines: [...root.lines, ...(root.rest.aside ?? [])]
                     goal: root.goal
                     still: root.busy !== "" || !!root.chat?.away
+                    claims: root.report.claims ?? []
+                    onDid: n => root.did(["line", String(n)])
                     onStart: n => { root.contentY = -root.topMargin; root.form = "apart:" + n; }
                     onCheck: n => root.tellIt("Asking the agent", ["vet", root.ident, String(n)])
                     onAside: (n, how, of) => root.askAside(n, how, of || root.ident)
@@ -769,6 +787,7 @@ Page {
                         id: line
                         required property var modelData
                         // the work of the separate agent that builds it
+                        readonly property var claim: modelData.person ? root.claimed("line", modelData.id, modelData.person) : null
                         readonly property var builder: modelData.state === "started" && modelData.work ? Chats.find(modelData.work) : null
                         width: parent.width
                         height: lineText.height
@@ -783,6 +802,7 @@ Page {
                             Txt { visible: !!line.modelData.parts; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "May change: " + Redact.mask(line.modelData.parts ?? "") }
                             Txt { visible: line.modelData.check === "waits"; width: parent.width; wrapMode: Text.Wrap; role: "caption"; text: "AFTER: " + Redact.mask((line.modelData.waits ?? []).map(n => root.lines.find(l => l.id === n)?.text ?? (root.parked.find(l => l.id === n)?.text ?? "") + " (parked)").join(", ")) }
                             Txt { visible: !!line.modelData.person && line.modelData.state === "open"; width: parent.width; wrapMode: Text.Wrap; role: "caption"; color: Theme.warn; text: "WAITS FOR " + Redact.mask(line.modelData.person ?? "") }
+                            Txt { visible: line.claim !== null; width: parent.width; wrapMode: Text.Wrap; color: line.claim?.found ? Theme.warn : Theme.accent; text: line.claim?.found ? "The agent looked. Still missing: " + Redact.mask(line.claim.say) : "You did it, and the agent checks" }
                             Txt { visible: line.modelData.check === "free"; role: "caption"; text: "CAN BE BUILT AT THE SAME TIME" }
                             Txt { visible: line.modelData.asked === true && line.modelData.state === "open" && (root.working || !!root.report.news?.length); role: "caption"; color: Theme.accent; text: "THE AGENT LOOKS WHETHER IT CAN BE BUILT AT THE SAME TIME" }
                             Txt { visible: !!line.modelData.goal?.length; role: "caption"; text: "FOR THE GOAL: " + (line.modelData.goal ?? []).map(n => root.goal.findIndex(i => i.id === n) + 1).filter(n => n > 0).map(n => "POINT " + n).join(", ") }
@@ -793,6 +813,7 @@ Page {
                             spacing: Tokens.s4
                             Go { visible: line.modelData.check === "waits" && root.busy === "" && !root.chat?.away; text: "CHECK AGAIN"; onClicked: root.tellIt("Asking the agent", ["vet", root.ident, String(line.modelData.id)]) }
                             Go { visible: line.modelData.state === "open" && line.modelData.check !== "waits" && root.busy === "" && root.report.begun?.line !== line.modelData.id && !root.chat?.away; text: root.leads ? "START…" : "SEPARATE AGENT…"; onClicked: { root.contentY = -root.topMargin; root.form = "apart:" + line.modelData.id; } }
+                            Go { visible: line.modelData.state === "open" && !!line.modelData.person && root.busy === "" && !root.chat?.away && (line.claim === null || !!line.claim.found); text: "I DID IT"; onClicked: root.did(["line", String(line.modelData.id)]) }
                             Go { visible: line.modelData.state === "open" && root.busy === ""; text: "PARK…"; onClicked: root.askAside(line.modelData.id, "parked") }
                             Go { visible: line.modelData.state === "open" && root.busy === ""; text: "DROP…"; onClicked: root.askAside(line.modelData.id, "dropped") }
                             Go { visible: line.modelData.state !== "open" && root.busy === ""; text: "REMOVE"; onClicked: root.tellIt("Removing it", ["remove", root.ident, String(line.modelData.id)]) }
@@ -1007,6 +1028,26 @@ Page {
                     }
                 }
                 Go { visible: decided.them.length > 4; text: decided.all ? "SHOW FEWER" : "AND " + (decided.them.length - 4) + " MORE"; onClicked: decided.all = !decided.all }
+            }
+            SettingsSection {
+                id: yours
+                readonly property var them: (root.report.claims ?? []).slice(-4).reverse()
+                readonly property bool shown: root.steps.length > 0 && !["merged", "next is open"].includes(root.state_) && !(root.state_ === "done" && root.ownIdle)
+                visible: them.length > 0 || shown
+                title: "WHAT YOU DO"
+                spacing: Tokens.s4
+                Txt { visible: yours.shown; width: parent.width; wrapMode: Text.Wrap; text: "Left for you: " + Redact.mask(root.stepsText()) }
+                Go { visible: yours.shown && root.busy === "" && !root.chat?.away; text: "I DID IT"; onClicked: root.did(["steps"]) }
+                Repeater {
+                    model: yours.them
+                    Column {
+                        id: mine
+                        required property var modelData
+                        width: parent.width
+                        Txt { width: parent.width; wrapMode: Text.Wrap; text: "You did: " + Redact.mask(mine.modelData.kind === "steps" ? "what was left after " + mine.modelData.title : mine.modelData.title) }
+                        Txt { width: parent.width; wrapMode: Text.Wrap; color: mine.modelData.found === "missing" ? Theme.warn : Theme.muted; text: ({ "right": "The agent checked it: ", "theirs": "Your word counts: ", "missing": "Still missing then: " })[mine.modelData.found] ? ({ "right": "The agent checked it: ", "theirs": "Your word counts: ", "missing": "Still missing then: " })[mine.modelData.found] + Redact.mask(mine.modelData.say) : "The agent has not looked yet" }
+                    }
+                }
             }
             SettingsSection {
                 id: settled

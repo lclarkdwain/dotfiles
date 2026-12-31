@@ -122,6 +122,7 @@ func TestWaitForSomebodyElse(t *testing.T) {
 	w.do(ExitOK, "work", "clean", w.id, "--yes")
 	w.is("done", true)
 	w.hook("UserPromptSubmit", "prompt", "Thanks")
+	w.says(ExitOK, "", "after", "--task", "one", "nothing") // cleaning up did not say that
 	w.hook("Stop", "last_assistant_message", "x")
 	w.is("waits for somebody else", false)
 }

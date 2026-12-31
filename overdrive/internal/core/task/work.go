@@ -75,6 +75,8 @@ type Work struct {
 	Corrected  bool        `json:"corrected,omitempty"`  // the lead wrote after it suggested a goal or asked the owner, and it has not answered to that yet
 	Look       *Look       `json:"look,omitempty"`       // the lead looks first at what it asks the owner
 	Direct     bool        `json:"direct,omitempty"`     // what it asks is only for the owner
+	Claims     []Claim     `json:"claims,omitempty"`     // what the owner said they did, oldest first
+	Due        []string    `json:"due,omitempty"`        // tasks that were put away while the owner had steps left
 	Settled    []Settled   `json:"settled,omitempty"`    // what the lead answered in place of the owner, oldest first
 	Objection  *Objection  `json:"objection,omitempty"`  // against what the lead said
 	Pushed     int         `json:"pushed,omitempty"`     // how often Overdrive sent it on since it last said how it stands
@@ -188,7 +190,7 @@ const reported = "From the separate agent of "
 // Owed reports whether something waits for the agent besides such news.
 func (w *Work) Owed() bool {
 	return slices.ContainsFunc(w.News, func(s string) bool {
-		return !strings.HasPrefix(s, reported) && !strings.HasPrefix(s, AboutLead) && !strings.HasPrefix(s, AboutList)
+		return !strings.HasPrefix(s, reported) && !strings.HasPrefix(s, AboutLead) && !strings.HasPrefix(s, AboutList) && !strings.HasPrefix(s, OwnerDid)
 	})
 }
 
@@ -202,7 +204,7 @@ const BesideMerged = "Merged beside you: "
 // this one asked the owner is still open.
 func (w *Work) leavesQuestion() bool {
 	return len(w.News) > 0 && !slices.ContainsFunc(w.News, func(s string) bool {
-		return !slices.ContainsFunc([]string{reported, BesideMerged, SameFiles, FromLead, AboutLead, GivenBack, AboutStarts, AboutList}, func(by string) bool { return strings.HasPrefix(s, by) })
+		return !slices.ContainsFunc([]string{reported, BesideMerged, SameFiles, FromLead, AboutLead, GivenBack, AboutStarts, AboutList, OwnerDid}, func(by string) bool { return strings.HasPrefix(s, by) })
 	})
 }
 
@@ -817,6 +819,11 @@ func (w Work) Text() string {
 			fmt.Fprintf(&b, "Finding %d has no answer yet: %s\n\n", p.ID, f)
 		}
 	}
+	for _, c := range w.Claims {
+		if c.Pending() {
+			b.WriteString(OwnerDid + c.what() + "\nYou have not said yet what you found:\n" + c.how() + "\n\n")
+		}
+	}
 	if w.Correct != "" {
 		b.WriteString("The owner wants this changed, and you have not said yet that it is: " + w.Correct + "\n\n")
 	}
@@ -978,6 +985,11 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 			}
 			if tell = w.remind(); tell != "" {
 				return nil
+			}
+			if !w.Helped(now) && !h.Waits() && w.Asks == "" && w.AsksLead == "" {
+				if tell = w.unchecked(); tell != "" {
+					return nil
+				}
 			}
 			if w.Keep > 0 && !w.Helped(now) && !h.Waits() {
 				w.Keep--

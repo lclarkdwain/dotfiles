@@ -45,6 +45,8 @@ type leftPoint struct {
 	Apart bool `json:"apart,omitempty"`
 	// the line that covers it waits for another one
 	Waits bool `json:"waits,omitempty"`
+	// the owner looked, and the agent checks that
+	Checking bool `json:"checking,omitempty"`
 }
 
 // later is the list, with how each line stands.
@@ -217,7 +219,7 @@ func (env *Env) leftOf(ch task.Chat, w task.Work) leftView {
 	for _, i := range w.Goal {
 		if !i.Reached() {
 			who, _ := i.Vouched("")
-			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you" || look[i.ID], others[i.ID], waits[i.ID]})
+			l.Goal = append(l.Goal, leftPoint{i.ID, who == "you" || look[i.ID], others[i.ID], waits[i.ID], w.ClaimOf(task.ClaimPoint, strconv.Itoa(i.ID), i.Text).Pending()})
 		}
 	}
 	l.Rest = l.rest()
@@ -231,7 +233,7 @@ func ready(lines []task.Planned) []task.Planned {
 
 // more says that something is left to start or to look at.
 func (l leftView) more() bool {
-	return len(ready(l.Lines)) > 0 || l.begun && slices.ContainsFunc(l.Goal, func(g leftPoint) bool { return !g.Apart && !g.Waits })
+	return len(ready(l.Lines)) > 0 || l.begun && slices.ContainsFunc(l.Goal, func(g leftPoint) bool { return !g.Apart && !g.Waits && !g.Checking })
 }
 
 // What the rest waits for. The page and the lists take their words from it.

@@ -27,13 +27,13 @@ func agentWork(env *Env, args []string) int {
 	if len(args) > 0 && slices.Contains(claude.AgentWork, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
-	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "aside": workPut, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait, "vet": workVet, "promote": workPromote, "run": workRun, "agree": workAgree, "most": workMost, "hand": workHand, "overrule": workOverrule}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "aside": workPut, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait, "vet": workVet, "promote": workPromote, "run": workRun, "agree": workAgree, "most": workMost, "hand": workHand, "overrule": workOverrule, "did": workDid}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "aside", "begin", "next", "together", "allow", "hear", "unwait", "vet", "promote", "run", "agree", "most", "hand", "overrule"})...)
+	return UnknownSub(env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "aside", "begin", "next", "together", "allow", "hear", "unwait", "vet", "promote", "run", "agree", "most", "hand", "overrule", "did"})...)
 }
 
 // ---- for the agent
@@ -69,6 +69,7 @@ var workAbout = map[string]string{
 	"lead":     "Suggests that you lead this work: you hold the plan, and separate agents build. Say why. The owner decides.",
 	"tell":     "Writes to another agent: a lead to one of its agents, by the number of its line, or one of them to the lead. The owner sees it. --settles answers what the agent asked the owner, from what was agreed already. --owner passes on what the owner wants changed; an agent whose task is merged then makes a new one for it.",
 	"advise":   "Passes on to the owner what one of your agents asks or suggests, with what you think of it and why.",
+	"found":    "Says what you found when you looked at something that the owner says they did. With theirs their word counts, as only they can judge it.",
 	"object":   "Says that something the lead told you is wrong, with the reason. It answers once. If you still disagree, use --still, and the owner decides. --new is for something else, once it answered.",
 	"build":    "Starts an agent for a line of the list, when you lead this work and the owner lets you do that. --why says why it can be built now, beside what others build; the owner sees it.",
 	"handover": "Gives your unfinished task to another agent, once the owner asked for that: with its folder, branch, pull request and findings. What you write is all it knows from you. You cannot change the folder afterwards.",
@@ -87,7 +88,7 @@ func workReport(env *Env, sub string, args []string) int {
 	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] [--parts FILES [--anyway]] <<'EOF' (what should be different, and why)",
-		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead | --owner] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT [--owner | --settles WHAT-IT-GOES-BY]", "advise": "NUMBER WHAT-YOU-THINK", "build": "NUMBER --why WHY-NOW", "handover": "[--goal NUMBER,NUMBER | none] <<'EOF' (what the other agent has to know)", "object": "WHY [--still | --new]", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT [--changed WHAT-IS-NEW | --same]",
+		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead | --owner] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT [--owner | --settles WHAT-IT-GOES-BY]", "advise": "NUMBER WHAT-YOU-THINK", "found": "NUMBER right | missing | theirs --why WHAT-SHOWS-IT-OR-WHAT-IS-MISSING", "build": "NUMBER --why WHY-NOW", "handover": "[--goal NUMBER,NUMBER | none] <<'EOF' (what the other agent has to know)", "object": "WHY [--still | --new]", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT [--changed WHAT-IS-NEW | --same]",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "plan": "[--all]", "title": "NAME",
 		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] [--because WHY] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] [--because WHY] | --park NUMBER --why WHY [--until WHEN] | --drop NUMBER --why WHY | --back NUMBER | --forget",
@@ -101,7 +102,7 @@ func workReport(env *Env, sub string, args []string) int {
 		title = fl.String("title", "", "a short name")
 	}
 	switch sub {
-	case "goal", "decided", "answer", "later", "wait", "build":
+	case "goal", "decided", "answer", "later", "wait", "build", "found":
 		why = fl.String("why", "", "the reason")
 	case "done":
 		shown = fl.String("shown", "", "what showed it")
@@ -320,6 +321,16 @@ func workReport(env *Env, sub string, args []string) int {
 			return env.taskFail(ExitRefused, err)
 		}
 		say = "the owner sees what " + who + " asks, with your advice"
+	case "found":
+		n, how, ok := parseFound(text, *why)
+		if !ok {
+			return wrong()
+		}
+		if err := env.workFound(ch, n, how, strings.TrimSpace(*why)); err != nil {
+			return env.taskFail(ExitRefused, err)
+		}
+		env.Out.Printf("%s\n", foundSays[how])
+		return env.Out.Finish(ExitOK, nil)
 	case "build":
 		n, err := strconv.Atoi(strings.TrimPrefix(strings.ToLower(text), "line "))
 		if err != nil || strings.TrimSpace(*why) == "" {
@@ -1503,6 +1514,7 @@ const (
 // unfinished, and something is still to do.
 func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *taskView, over, more bool) task.State {
 	open := t != nil && t.Closed == ""
+	claimed, checks := w.Checks()
 	switch {
 	case running != "":
 		return task.State(running)
@@ -1556,6 +1568,15 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return task.Interrupted
 	case w.Correct != "" && !w.Owed() && len(w.Awaits) == 0:
 		return task.Stopped
+	case checks && (!open || t.Merged()):
+		switch {
+		case w.Waits != "" || w.Helped(time.Now()):
+		case sig.Event == "StopFailure":
+			return task.Stopped
+		case time.Since(w.Woken) > startWait && time.Since(claimed) > startWait: // nothing makes it look any more
+			return unheard
+		}
+		return task.Checking
 	case more:
 		return nextUp
 	case len(w.Awaits) > 0 && w.Finished == "" && (!open || !t.Merged() && t.PR == 0):

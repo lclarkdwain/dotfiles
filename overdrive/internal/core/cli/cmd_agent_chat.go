@@ -65,6 +65,7 @@ type chatView struct {
 	Report *task.Work `json:"report,omitempty"`
 	Asked  string     `json:"asked,omitempty"` // what the owner said first
 	Left   *leftView  `json:"left,omitempty"`
+	Steps  []dueStep  `json:"steps,omitempty"` // what is left for the owner, also what the agent checks now
 	Name   string     `json:"name,omitempty"`  // what its agent is called, see nameOf
 	Line   string     `json:"line,omitempty"`  // the number in it
 	Board  []boardRow `json:"board,omitempty"` // of a lead
@@ -167,13 +168,10 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 			env.Out.Note("warning", "%v", err)
 		}
 		var latest *taskView
-		left, steps, unfinished := env.leftOf(ch, w), false, false
+		left, due, unfinished := env.leftOf(ch, w), env.due(ch, w), false
+		steps := slices.ContainsFunc(due, func(d dueStep) bool { return !d.Checking })
 		for _, t := range env.openTasks(ch) {
-			if t.Merged() {
-				steps = steps || !nothingLeft.MatchString(env.steps(t))
-			} else {
-				unfinished = true
-			}
+			unfinished = unfinished || !t.Merged()
 		}
 		if t := env.workTaskOf(ch.ID); t != nil {
 			tv := env.view(c, *t, sessions)
@@ -190,6 +188,9 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 			}
 			if look[w.Goal[i].ID] && !w.Goal[i].Reached() {
 				w.Goal[i].Vouch = "you"
+				if w.ClaimOf(task.ClaimPoint, strconv.Itoa(w.Goal[i].ID), w.Goal[i].Text).Pending() {
+					w.Goal[i].Vouch = "checking"
+				}
 			}
 		}
 		w.Said = nil // for the reviewer only
@@ -209,7 +210,10 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 			now = task.Awaiting
 		}
 		left.Alone = env.alone(ch, w, left.Lines)
-		now, v.steps = env.leadState(ch, w, sig, now, left, steps), steps
+		now, v.steps, v.Steps = env.leadState(ch, w, sig, now, left, steps), steps, due
+		if steps && slices.Contains([]task.State{yourTurn, task.Leading, task.Awaiting}, now) { // of a task that was cleaned up, or for a line
+			now = task.Merged
+		}
 		v.Left = &left
 		v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
 		v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)

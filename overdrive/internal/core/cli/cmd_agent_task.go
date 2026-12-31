@@ -1303,6 +1303,9 @@ func (env *Env) closeTask(c *agent.Config, t *task.Task, clean bool) error {
 			return err
 		}
 	}
+	if err := env.keepDue(t); err != nil {
+		return err
+	}
 	t.Closed = string(task.Finished)
 	t.End()
 	if err := env.tasks().Save(*t); err != nil {

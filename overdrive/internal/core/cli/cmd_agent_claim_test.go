@@ -1,0 +1,231 @@
+package cli
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"overdrive/internal/core/task"
+)
+
+// mergedWith is a work whose only task is merged, with these steps left for the owner.
+func mergedWith(t *testing.T, after string) *workBox {
+	t.Helper()
+	w := laterBox(t)
+	hears(t)
+	w.says(ExitOK, "x", "task", "--title", "One", "--line", "none")
+	w.commit(filepath.Join(w.sb, "home/company/.worktrees/api/one"), "one", "x")
+	w.says(ExitOK, "It works.", "send", "--title", "One", "--after", after)
+	w.says(ExitOK, "", "finished", "All there")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "task", "merge", "one", "--yes")
+	w.reads()
+	return w
+}
+
+// reads is a turn that brings the news, after which the agent rests.
+func (w *workBox) reads() string {
+	w.t.Helper()
+	out := w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	return out
+}
+
+// idles ends the session's turn for Claude Code as well.
+func (w *workBox) idles() {
+	w.sessions(`[{"id":"abc12345","pid":7,"sessionId":"abc12345-1","kind":"background","status":"idle"}]`)
+}
+
+func (w *workBox) work() task.Work {
+	w.t.Helper()
+	k, err := w.chats.Work(w.id)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return k
+}
+
+func TestIDidItAfterAMerge(t *testing.T) {
+	w := mergedWith(t, "Restart the shop")
+	w.is("merged", true)
+	w.do(ExitUsage, "work", "did", w.id)
+	w.do(ExitUsage, "work", "did", w.id, "steps", "1")
+	w.do(ExitUsage, "work", "did", w.id, "line")
+
+	w.do(ExitOK, "work", "did", w.id, "steps")
+	w.idles()
+	w.is("checks what you did", false)
+	w.do(ExitRefused, "work", "did", w.id, "steps") // nothing is left to say
+	has(t, w.says(ExitOK, "", "plan"), "looks whether what the owner says they did is there")
+	has(t, w.says(ExitOK, "", "show"), "Restart the shop", "You have not said yet what you found")
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), task.OwnerDid, "Restart the shop", "found 1 right", "found 1 missing", "Do not do it for them")
+
+	// something is missing, so it is the owner's again
+	w.says(ExitUsage, "", "found", "1", "missing")
+	w.says(ExitUsage, "", "found", "1", "perhaps", "--why", "x")
+	w.says(ExitRefused, "", "found", "2", "right", "--why", "x")
+	w.says(ExitOK, "", "found", "1", "missing", "--why", "It still runs the old version")
+	w.says(ExitRefused, "", "found", "1", "right", "--why", "x")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("merged", true)
+	if s := w.view().Steps; len(s) != 1 || s[0].Missing != "It still runs the old version" {
+		t.Errorf("%+v", s)
+	}
+
+	w.do(ExitOK, "work", "did", w.id, "steps")
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "You found before that this was missing: It still runs the old version")
+	w.says(ExitOK, "", "found", "2", "right", "--why", "It runs 1.2")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	w.is("merged", false)
+	if s := w.view().Steps; len(s) != 0 {
+		t.Errorf("%+v", s)
+	}
+
+	// other steps are not what the owner did
+	w.says(ExitOK, "", "after", "Restart the shop twice")
+	w.is("merged", true)
+}
+
+func TestIDidItOnlyTheOwnerCanTell(t *testing.T) {
+	w := mergedWith(t, "Call Kim")
+	w.do(ExitOK, "work", "did", w.id, "steps")
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.says(ExitOK, "", "found", "1", "theirs", "--why", "Nobody else hears that call")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	w.is("merged", false)
+}
+
+// An agent that says nothing is reminded once, and then the owner has it again.
+func TestIDidItAndNobodyAnswers(t *testing.T) {
+	w := mergedWith(t, "Restart the shop")
+	w.do(ExitOK, "work", "did", w.id, "steps")
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	has(t, w.hook("Stop", "last_assistant_message", "x"), "You have not said yet what you found", "found 1 right")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	w.is("merged", true)
+	has(t, w.view().Steps[0].Missing, "did not say what it found")
+	w.says(ExitOK, "", "found", "1", "right", "--why", "It runs") // late is fine
+	w.is("merged", false)
+}
+
+func TestIDidItButNothingWakesTheAgent(t *testing.T) {
+	w := mergedWith(t, "Restart the shop")
+	w.do(ExitOK, "work", "did", w.id, "steps")
+	w.idles()
+	w.chats.ChangeWork(w.id, func(k *task.Work) error {
+		k.Claims[0].Time, k.Woken = time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)
+		return nil
+	})
+	w.is("tell it to go on", true)
+	w.hook("StopFailure", "error", "authentication_failed")
+	w.is("stopped", true)
+}
+
+// Cleaning up says nothing of the steps. What was cleaned up before that was kept does not come back.
+func TestIDidItIsNotCleaningUp(t *testing.T) {
+	w := mergedWith(t, "Restart the shop")
+	w.do(ExitOK, "work", "clean", w.id, "--yes")
+	w.reads()
+	w.is("merged", true)
+	if s := w.view().Steps; len(s) != 1 || s[0].Text != "Restart the shop" {
+		t.Errorf("%+v", s)
+	}
+	w.do(ExitOK, "work", "did", w.id, "steps")
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.says(ExitOK, "", "found", "1", "right", "--why", "It runs")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	if _, needs := w.stands(w.id); needs {
+		t.Error("nothing is left")
+	}
+
+	w = mergedWith(t, "Restart the shop")
+	w.do(ExitOK, "work", "clean", w.id, "--yes")
+	w.reads()
+	w.chats.ChangeWork(w.id, func(k *task.Work) error { k.Due = nil; return nil })
+	if _, needs := w.stands(w.id); needs {
+		t.Error("that was before")
+	}
+}
+
+func TestIDidItForALine(t *testing.T) {
+	w := mergedWith(t, "nothing")
+	w.says(ExitOK, "", "later", "Delete old members", "--why", "They asked", "--person", "Kim: may we?")
+	w.is("merged", false)
+	w.do(ExitRefused, "work", "did", w.id, "line", "7")
+	w.do(ExitOK, "work", "did", w.id, "line", "1")
+	w.idles()
+	w.is("checks what you did", false)
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "waited for Kim: may we?")
+	w.says(ExitOK, "", "found", "1", "missing", "--why", "Her answer is not in the project")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	w.is("merged", true)
+
+	w.do(ExitOK, "work", "did", w.id, "steps") // the button at the top does the same
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.says(ExitOK, "", "found", "2", "right", "--why", "She wrote yes")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	w.is("next is open", true)
+	if p := w.work().Later[0].Person; p != "" {
+		t.Error(p)
+	}
+}
+
+func TestIDidItForAPoint(t *testing.T) {
+	w := laterBox(t)
+	hears(t)
+	w.says(ExitOK, "- Fast | a look\n- Nice | the page | you", "goal", "--title", "Fast")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+	w.reads()
+
+	// only the owner can judge that, so nobody checks it
+	w.do(ExitOK, "work", "did", w.id, "point", "2")
+	if k := w.work(); len(k.Claims) != 0 || !k.Goal[1].Reached() {
+		t.Errorf("%+v", k)
+	}
+	w.do(ExitRefused, "work", "did", w.id, "point", "1") // the agent's
+
+	// a separate agent built it, so the owner looks, and the agent does after them
+	w.says(ExitOK, "", "later", "Half", "--goal", "1")
+	first := `[{"id":"abc12345","pid":7,"sessionId":"abc12345-1","kind":"background","status":"idle"}]`
+	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
+	w.sessions(first)
+	w.mergedApart(w.view().Left.Lines[0].Work, "half")
+	w.idles()
+	w.is("next is open", true)
+	w.do(ExitOK, "work", "did", w.id, "point", "1")
+	w.idles()
+	w.is("checks what you did", false)
+	if v := w.view().Report.Goal[0].Vouch; v != "checking" {
+		t.Error(v)
+	}
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.says(ExitOK, "", "found", "1", "missing", "--why", "It takes 4 seconds")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	w.is("next is open", true)
+	w.do(ExitOK, "work", "did", w.id, "point", "1")
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.says(ExitOK, "", "found", "2", "right", "--why", "It takes 1 second")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	if i := w.work().Goal[0]; !i.Reached() || i.Seen.Text != "It takes 1 second" {
+		t.Errorf("%+v", i)
+	}
+}
+
+// What it finished and asked still stands.
+func TestIDidItTakesNothingBack(t *testing.T) {
+	w := mergedWith(t, "Restart the shop")
+	w.says(ExitOK, "", "ask", "Red or blue?")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "did", w.id, "steps")
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "still stands: Red or blue?")
+}

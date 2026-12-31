@@ -413,12 +413,12 @@ func TestWorkCleansUpItsTasks(t *testing.T) {
 		t.Error("told of a task it is long done with: ", out)
 	}
 
-	// the newest one: the work stays, and waits for nobody
+	// the newest one: the work stays, and what is left of the first one as well
 	w.do(ExitOK, "task", "finish", "two", "--clean", "--yes")
 	if _, err := os.Stat(two); err == nil {
 		t.Error("its folder is still there")
 	}
-	w.is("your turn", false)
+	w.is("merged", true)
 	if v := w.view(); v.Away || len(v.Tasks) != 2 {
 		t.Errorf("%+v", v)
 	}
@@ -438,7 +438,7 @@ func TestWorkCleanedUpAtOnce(t *testing.T) {
 		t.Error(was)
 	}
 	w.do(ExitOK, "task", "finish", "one", "--clean", "--yes")
-	w.is("your turn", false)
+	w.is("merged", true) // the shop is not restarted yet
 	// its branch is gone, and what it changed can still be told
 	if now := size(); now != was {
 		t.Error(now)

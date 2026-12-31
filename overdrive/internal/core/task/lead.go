@@ -120,5 +120,6 @@ func (w *Work) WroteTo() (at time.Time) {
 
 // HoldsUp reports whether news that the agent has not read keeps a lead or its agent waiting.
 func (w *Work) HoldsUp() bool {
-	return len(w.News) > 0 && w.Lead && len(w.Unanswered) > 0 || (w.AsksLead != "" || w.Stuck || w.Corrected) && w.answered() || w.HasAnswer() || w.Correcting()
+	return len(w.News) > 0 && w.Lead && len(w.Unanswered) > 0 || (w.AsksLead != "" || w.Stuck || w.Corrected) && w.answered() || w.HasAnswer() || w.Correcting() ||
+		slices.ContainsFunc(w.News, func(s string) bool { return strings.HasPrefix(s, OwnerDid) })
 }

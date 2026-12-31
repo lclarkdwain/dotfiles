@@ -628,7 +628,7 @@ func TestTaskWithoutChanges(t *testing.T) {
 	w.is("done", true)
 	w.hook("UserPromptSubmit", "prompt", "Thanks")
 	w.hook("Stop", "last_assistant_message", "x")
-	w.is("your turn", false)
+	w.is("merged", true) // the shop is not restarted yet
 
 	// its own commits were merged by hand: that is no task without changes
 	w.hook("UserPromptSubmit", "prompt", "x")

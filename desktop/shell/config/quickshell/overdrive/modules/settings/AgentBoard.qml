@@ -13,6 +13,9 @@ Column {
     property var goal: []
     // nothing can be started or taken off now
     property bool still: false
+    // what the owner said they did, see task/claim.go
+    property var claims: []
+    signal did(int line)
     signal start(int line)
     signal check(int line)
     // of is the work whose list it is on, "" for this one
@@ -71,6 +74,10 @@ Column {
                     id: row
                     required property var modelData
                     readonly property var line: root.details(modelData)
+                    readonly property var claim: {
+                        const c = others || !line?.person ? undefined : root.claims.filter(c => c.kind === "line" && c.of === String(line.id)).pop();
+                        return c?.text === line?.person ? c ?? null : null;
+                    }
                     readonly property string key: (modelData.line ?? "") + modelData.title
                     readonly property bool unfolded: root.open === key
                     // on the list of another agent, whose page has the rest
@@ -98,6 +105,7 @@ Column {
                                 spacing: Tokens.s2
                                 topPadding: Tokens.s2
                                 Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(row.line?.why ?? "") }
+                                Txt { visible: row.claim !== null; width: parent.width; wrapMode: Text.Wrap; color: row.claim?.found ? Theme.warn : Theme.accent; text: row.claim?.found ? "The agent looked. Still missing: " + Redact.mask(row.claim.say) : "You did it, and the agent checks" }
                                 Txt { visible: !!row.line?.parts; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "May change: " + Redact.mask(row.line?.parts ?? "") }
                                 Txt { visible: !!row.line?.apart; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "Fits beside the rest: " + Redact.mask(row.line?.apart ?? "") }
                                 Txt { visible: !row.others && !!row.line?.goal?.length; role: "caption"; text: "FOR THE GOAL: " + (row.line?.goal ?? []).map(n => root.goal.findIndex(i => i.id === n) + 1).filter(n => n > 0).map(n => "POINT " + n).join(", ") }
@@ -106,6 +114,7 @@ Column {
                                     spacing: Tokens.s5
                                     Word { visible: row.modelData.yes === true; text: "YES, BUILD IT"; onClicked: root.agree(row.modelData.own, row.line?.rev ?? 0) }
                                     Word { visible: !row.others && row.line?.check === "waits" && !row.modelData.yes; text: "CHECK AGAIN"; onClicked: root.check(row.modelData.own) }
+                                    Word { visible: !row.others && !group.aside && !!row.line?.person && (row.claim === null || !!row.claim.found); text: "I DID IT"; onClicked: root.did(row.modelData.own) }
                                     Word { visible: !row.others && !group.aside && !!row.line?.person && row.line?.check !== "waits" && !row.modelData.yes; text: "START ANYWAY…"; onClicked: root.start(row.modelData.own) }
                                     Word { visible: !row.others && group.modelData === "parked" && row.line?.check !== "waits"; text: "START…"; onClicked: root.start(row.modelData.own) }
                                     Word { visible: !group.aside; text: "PARK…"; onClicked: root.aside(row.nth, "parked", row.modelData.list ?? "") }

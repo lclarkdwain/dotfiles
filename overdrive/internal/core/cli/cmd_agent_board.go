@@ -362,6 +362,7 @@ var boardSays = map[task.State]string{
 	yourTurn: "at rest", task.Leading: "others build", task.Queued: "waits until fewer others work", task.Limited: "waits for the limit of the plan to end", task.Helped: "its helpers work",
 	task.Awaiting: "waits for a pull request of somebody else", task.LineAsks: "has a line that needs the owner's yes", task.AskedLead: "waits for the lead's answer",
 	task.LeadFirst:      "asks the owner something, and the lead looks at it first",
+	task.Checking:       "looks whether what the owner says they did is there",
 	task.Answered:       "has the lead's answer, and goes on with it in a moment",
 	task.BeingCorrected: "deals with what the lead wrote about its goal or question, so the owner cannot answer that now",
 	task.Soon:           "cut off by an error, and goes on by itself in a moment", task.LeadLooks: "stopped, and waits for the lead",
