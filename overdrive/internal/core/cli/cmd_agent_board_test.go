@@ -94,8 +94,8 @@ func TestBoardOfALead(t *testing.T) {
 // The names come from the lines, and an agent that was on none gets one.
 func TestNamesOfAgents(t *testing.T) {
 	w := laterBox(t)
-	w.says(ExitOK, "Its own thing", "separate", "--title", "Apart")
-	w.do(ExitOK, "work", "start", w.id, "--shown", w.view().Report.Wants[0].ID)
+	w.leading(func() { w.says(ExitOK, "Its own thing", "separate", "--title", "Apart") })
+	w.leading(func() { w.do(ExitOK, "work", "start", w.id, "--shown", w.view().Report.Wants[0].ID) })
 	lines := w.view().Left.Lines
 	last := lines[len(lines)-1]
 	if last.Text != "Apart" || last.Work == "" {
@@ -199,7 +199,7 @@ func TestGoalOfALineThatWaitedForAPerson(t *testing.T) {
 		if g := left(w); !g.Waits {
 			t.Errorf("%+v", g)
 		}
-		w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+		w.apart("1")
 		if g := left(w); g.Waits || !g.Apart {
 			t.Errorf("%+v", g)
 		}
@@ -288,7 +288,7 @@ func TestNumberOfAnAgentThatComesBack(t *testing.T) {
 	}
 
 	w.do(ExitOK, "chat", "away", k.id)
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
+	w.apart("1", "--anyway")
 	next := w.view().Left.Lines[0].Work
 	if next == k.id || next == "" {
 		t.Fatal("not started again: ", next)

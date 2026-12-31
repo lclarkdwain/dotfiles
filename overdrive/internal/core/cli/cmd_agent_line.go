@@ -345,11 +345,15 @@ func workStart(env *Env, args []string) int {
 	if err := env.canSeparate(c, ch); err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
+	w, err := env.chats().Work(ch.ID)
+	if err = cmp.Or(err, env.onlyLead(ch, w, true)); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
 	if env.Global.DryRun {
 		return env.Out.Finish(ExitOK, nil)
 	}
 	next := task.Chat{Repo: ch.Repo, Account: ch.Account, Work: true, From: ch.ID, Created: time.Now().Truncate(time.Second)}
-	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 		want, err := w.TakeWant(shown)
 		if err != nil {
 			return err

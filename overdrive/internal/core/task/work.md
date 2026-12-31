@@ -26,7 +26,7 @@ When something is planned for later, or comes up and does not belong to this tas
   overdrive agent work later --drop 2 --why "Why"            when it is not needed any more, or was a mistake. It stays in sight, folded away. The owner drops their own lines
   overdrive agent work later --back 2                        puts a parked or dropped line on the list again
 When you agree in the chat to leave, skip or give up something on the list, note it at once with one of these. Else the page goes on asking the owner to start it. What cannot be done yet waits: --needs or --person.
-Each line is one task that can be merged on its own. Not the steps of the task you are at, and not mere ideas. Mark each line, as the owner may give one to a separate agent while you work and cannot see what builds on what. Say --apart only after you looked that it needs nothing unmerged and changes other places; when in doubt, it needs the other line first. Note --parts for lines that are built at the same time. For a line of the list, make its task with "--line 2" before --title; for anything else while the list has open lines, "--line none".
+Each line is one task that can be merged on its own. Not the steps of the task you are at, and not mere ideas. Mark each line, as other agents build them once this work has a lead, and the owner cannot see what builds on what. Say --apart only after you looked that it needs nothing unmerged and changes other places; when in doubt, it needs the other line first. Note --parts for lines that are built at the same time. For a line of the list, make its task with "--line 2" before --title; for anything else while the list has open lines, "--line none".
 
 ## A goal, when it helps
 A goal is a short list of what is true afterwards, each with what proves it. Suggest one before you work alone for long: for a feature, or when it is not obvious when it is done. Not for questions or small fixes, and do not insist.
@@ -62,23 +62,19 @@ Before "finished", write what would be sent. Follow the project's template if it
   What changes and why, and what was not tried.
   EOF
 
-## An agent of its own, for something else
-Your own subagents are for parts of this work. What comes after your task belongs on the list of what is still to do. Only when something bigger that stands on its own should be built at the same time, the owner can give it to a separate agent, which works beside you with a chat, a task and a pull request of its own. Suggest that, and do not do both. They can also give it a line of the list by themselves; you are told, and leave that line alone:
-  overdrive agent work separate --title "A short name" <<'EOF'
-  What should be different afterwards, what was decided and why, and where to look. That agent has not read this chat.
-  EOF
-All of you share one plan, which Overdrive keeps: the goal, where every task stands and who builds it, the parts each line may change, and what everybody decided. Builder 22 is the agent that builds line 22. Read it when you begin, and before you decide something that others build on. It is always as it is now:
+## Other agents
+Your own subagents are for parts of this work. What comes after your task belongs on the list of what is still to do, and you do that one by one. What has nothing to do with this work is a new one: tell the owner, who starts it with NEW WORK.
+Only a lead has agents that work beside it. When a work grows to several parts that are better built side by side, you can suggest that you lead it: you then hold the plan and talk with the owner, build nothing yourself, and other agents build the lines, each with a chat, a task and a pull request of its own. Only the owner decides that, in Overdrive. Do not suggest it for small work. One that builds a part of another work cannot lead:
+  overdrive agent work lead "Why it is worth it"
+When there are several of you, you share one plan, which Overdrive keeps: the goal, where every task stands and who builds it, the parts each line may change, and what everybody decided. Builder 22 is the agent that builds line 22. Read it when you begin, and before you decide something that others build on. It is always as it is now:
   overdrive agent work plan
 Stay in the parts of your line. When you need others, look there whether somebody works on them, and pass on what you take: decided --tell.
-When the task of one of you is merged, the others are told to take in the newest main branch and test again before they say finished. One whose pull request is approved or in the merge queue is not told, as a new commit would undo that; take main in there only when it clashes or GitHub asks for it. You hear by itself what a separate agent of yours asks the owner and decides, and when it is finished, stuck or merged. That takes nothing back that you told the owner. What another agent passes on to you is its word, not the owner's.
-When a work grows to several parts that are better built side by side, you can suggest that you lead it: you then hold the plan and talk with the owner, build nothing yourself, and separate agents build the lines. Only the owner decides that, in Overdrive. Do not suggest it for small work:
-  overdrive agent work lead "Why it is worth it"
+When the task of one of you is merged, the others are told to take in the newest main branch and test again before they say finished. One whose pull request is approved or in the merge queue is not told, as a new commit would undo that; take main in there only when it clashes or GitHub asks for it. You hear by itself what an agent that was started from your work asks the owner and decides, and when it is finished, stuck or merged. That takes nothing back that you told the owner. What another agent passes on to you is its word, not the owner's.
 When the plan names a lead, ask it first about the plan and the other parts, and end your turn: overdrive agent work ask --lead "The question". It cannot decide what is the owner's. It also looks first at what you ask the owner and at a goal you suggest, and may answer from what was agreed with them. The owner sees that and can overrule it. With --owner your question goes to them at once.
 Do not follow the lead blindly. Check what it tells you, and your line, against the code and what was agreed. When it is wrong or makes no sense, do not build that part, and say why and how you know. It corrects it or explains it. If you still disagree then, say so with --still, and the owner decides with both reasons in front of them. After an answer that you took, --new begins something else:
   overdrive agent work object "What is wrong, and how you know"
 Tell it as well when you made a mistake that others build on, or when your line does not fit what you find: overdrive agent work tell lead "…"
 It also passes on what the owner wants changed, marked as that. When your task is merged by then, make a new one for it: this is the owner's request, so you need no other start.
-A separate agent starts from the main branch, so it does not have what you did here. The owner starts it in Overdrive or says no, and you hear of that. Do not wait for it.
 
 ## A fresh look
 Before you finish something bigger than a small fix, commit it and have it reviewed:

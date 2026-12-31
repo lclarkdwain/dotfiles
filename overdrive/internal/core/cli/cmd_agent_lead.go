@@ -34,6 +34,23 @@ func (env *Env) leads(id string, w task.Work) bool {
 	return t == nil || t.Merged()
 }
 
+// onlyLead refuses an agent beside one that does not lead; owner says who reads that. Those that run already go on.
+func (env *Env) onlyLead(ch task.Chat, w task.Work, owner bool) error {
+	part := env.canLead(ch) != nil
+	const rule = "only a lead has agents that work beside it. "
+	switch {
+	case w.Lead:
+		return nil
+	case owner && part:
+		return errors.New(rule + "This agent builds a part of another work, so it does its own list one by one")
+	case owner:
+		return errors.New(rule + "Let this agent lead first, on its page. Else it does its list one by one")
+	case part:
+		return errors.New(rule + "Put it on your list, and you do it later: overdrive agent work later \"A short name\" --why \"Why\". If it is not for you, tell that to the lead, or to the owner when there is none")
+	}
+	return errors.New(rule + "Put it on your list, and you do it later: overdrive agent work later \"A short name\" --why \"Why\". When several parts are worth building at the same time, suggest that you lead: overdrive agent work lead \"Why\". What has nothing to do with this work is a new one, which the owner starts with NEW WORK: tell them")
+}
+
 // leadOf is the lead of the whole that a work is a part of, not itself.
 func (env *Env) leadOf(ch task.Chat) (lead task.Chat, w task.Work, ok bool) {
 	all := env.family(ch)

@@ -222,7 +222,7 @@ func TestPauseHoldsTheLine(t *testing.T) {
 	w.do(ExitOK, "work", "together", "1")
 	w.others(1)
 	w.says(ExitOK, "", "build", "1", "--why", "x")
-	w.do(ExitOK, "work", "begin", w.id, "2", "--separate", "--anyway")
+	w.apart("2", "--anyway")
 	one, two := w.read(w.id).Later[0].Work, w.read(w.id).Later[1].Work
 	if a, b := w.read(one), w.read(two); a.Waits != task.Queued || b.Waits != task.Queued || a.First || !b.First {
 		t.Fatalf("%+v %+v", a, b)

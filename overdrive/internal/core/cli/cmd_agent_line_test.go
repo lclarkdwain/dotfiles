@@ -134,20 +134,20 @@ func TestPlanUsedUp(t *testing.T) {
 
 func TestSeparateAgent(t *testing.T) {
 	w := newWorkBox(t)
-	w.says(ExitUsage, "x", "separate")
-	w.says(ExitOK, "Make it fast.\nSee search.go", "separate", "--title", "Faster search")
-	w.says(ExitFailed, "again", "separate", "--title", "Faster search")
-	w.says(ExitOK, "Also this", "separate", "--title", "Other thing")
+	w.leading(func() { w.says(ExitUsage, "x", "separate") })
+	w.leading(func() { w.says(ExitOK, "Make it fast.\nSee search.go", "separate", "--title", "Faster search") })
+	w.leading(func() { w.says(ExitFailed, "again", "separate", "--title", "Faster search") })
+	w.leading(func() { w.says(ExitOK, "Also this", "separate", "--title", "Other thing") })
 	w.is("working", false)
 	w.hook("Stop", "last_assistant_message", "x")
 	w.is("agent suggested", true)
 	wants := w.view().Report.Wants
 	w.says(ExitRefused, "", "start", w.id, "--shown", wants[0].ID)
-	w.do(ExitRefused, "work", "start", w.id, "--shown", "123")
+	w.leading(func() { w.do(ExitRefused, "work", "start", w.id, "--shown", "123") })
 	w.calls()
 	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
 
-	w.do(ExitOK, "work", "start", w.id, "--shown", wants[0].ID)
+	w.leading(func() { w.do(ExitOK, "work", "start", w.id, "--shown", wants[0].ID) })
 	c := w.calls()
 	for _, want := range []string{"--bg --name overdrive api-work-2 ", "--permission-mode auto", "Faster search\n\nMake it fast.\nSee search.go"} {
 		if !strings.Contains(c, want) {
@@ -197,10 +197,10 @@ func TestSeparateAgent(t *testing.T) {
 
 func TestSeparateAgentWaits(t *testing.T) {
 	w := newWorkBox(t)
-	w.says(ExitOK, "Make it fast.", "separate", "--title", "Faster search")
-	w.others(1)
+	w.leading(func() { w.says(ExitOK, "Make it fast.", "separate", "--title", "Faster search") })
+	w.others(2) // a lead takes no place
 	w.calls()
-	w.do(ExitOK, "work", "start", w.id, "--shown", w.view().Report.Wants[0].ID)
+	w.leading(func() { w.do(ExitOK, "work", "start", w.id, "--shown", w.view().Report.Wants[0].ID) })
 	if c := w.calls(); strings.Contains(c, "--bg --name") {
 		t.Error("started as the third: ", c)
 	}
@@ -211,6 +211,7 @@ func TestSeparateAgentWaits(t *testing.T) {
 	if ids["waits its turn"] == "" {
 		t.Error(ids)
 	}
+	w.sessions(strings.Replace(w.list(), `"pid":21`, `"pid":0`, 1)) // one of them ends
 	w.hook("Stop", "last_assistant_message", "x")
 	w.hook("Stop", "last_assistant_message", "x")
 	w.do(ExitOK, "work", "next")
@@ -227,12 +228,29 @@ func TestJustWokenTakesAPlace(t *testing.T) {
 	}{{0, true}, {time.Hour, false}} {
 		w := newWorkBox(t)
 		w.do(ExitOK, "work", "together", "1")
-		w.says(ExitOK, "Make it fast.", "separate", "--title", "Faster search")
+		w.others(1)
+		other := ""
+		for _, v := range w.chatList("--all") {
+			if v.ID != w.id {
+				other = v.ID
+			}
+		}
+		w.call(map[string]any{"hook_event_name": "Stop", "session_id": "aaaa0000-1"}, "work", w.chats.Dir(other))
 		w.hook("Stop", "last_assistant_message", "x")
+		w.sessions(strings.ReplaceAll(w.list(), `"busy"`, `"idle"`))
 		if err := w.chats.ChangeWork(w.id, func(k *task.Work) error { k.Go(time.Now().Add(-c.ago)); return nil }); err != nil {
 			t.Fatal(err)
 		}
-		out := w.do(ExitOK, "work", "start", w.id, "--shown", w.view().Report.Wants[0].ID)
+		env := w.env()
+		cfg, err := env.agentConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch, _ := w.chats.Load(other)
+		out, err := env.mustWait(cfg, ch, false)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got := strings.Contains(out, "1 agent at work already"); got != c.waits {
 			t.Errorf("told %v ago: %s", c.ago, out)
 		}

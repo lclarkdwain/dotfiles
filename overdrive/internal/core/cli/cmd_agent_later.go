@@ -834,7 +834,7 @@ func (env *Env) changeList(id string, change func(w *task.Work) error) int {
 // workBegin starts the next task: a line of the list, else what is left of the goal. Nothing else does.
 func workBegin(env *Env, args []string) int {
 	fl := env.Flags("agent work begin")
-	separate := fl.Bool("separate", false, "give the line to an agent of its own, which works at the same time")
+	separate := fl.Bool("separate", false, "for a lead: give the line to an agent of its own, which works at the same time")
 	anyway := fl.Bool("anyway", false, "with --separate: also when the work's agent did not look whether that is safe")
 	args, code, ok := parseMixed(fl, args)
 	if !ok {
@@ -941,8 +941,8 @@ func workVet(env *Env, args []string) int {
 		if i < 0 {
 			return notOpen(lines, n)
 		}
-		text := fmt.Sprintf("The owner wants to know whether line %[1]d of the list, %[2]q, can be given to a separate agent now. That one starts from the main branch and works at the same time.\n"+
-			"Look in the project: does it build on something that is not merged yet, or change the same places as your task, another line or what a separate agent builds? Then note it with one of these:\n"+
+		text := fmt.Sprintf("The owner wants to know whether line %[1]d of the list, %[2]q, can be given to another agent now. That one starts from the main branch and works at the same time.\n"+
+			"Look in the project: does it build on something that is not merged yet, or change the same places as your task, another line or what another agent builds? Then note it with one of these:\n"+
 			"overdrive agent work later --change %[1]d --needs 3        the lines that have to be merged first\n"+
 			"overdrive agent work later --change %[1]d --apart \"Why\"    it can be built at the same time as all the rest\n"+
 			"Note too what it may change, when you can tell: --parts \"The files or places\". If it waits for something that is not on the list, put that there first. Do not start on the line. Then go on where you were, or end your turn.", n, open[i].Text)
@@ -982,6 +982,9 @@ func (env *Env) beginApart(c *agent.Config, ch task.Chat, n int, anyway bool) in
 	next := task.Chat{Repo: ch.Repo, Account: ch.Account, Work: true, From: ch.ID, Created: time.Now().Truncate(time.Second)}
 	alone := false // nobody else builds
 	change := func(w *task.Work) error {
+		if err := env.onlyLead(ch, *w, true); err != nil {
+			return err
+		}
 		if err := env.takeParked(w, n); err != nil {
 			return err
 		}

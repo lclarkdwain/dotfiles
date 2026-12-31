@@ -384,6 +384,12 @@ Page {
             }
         }
     }
+    // one that builds a part of another work cannot lead
+    readonly property bool mayLead: !leads && whole === null && !!chat && !chat.away
+    function askLead() {
+        contentY = -topMargin;
+        form = "lead";
+    }
     function tellIt(what, args) {
         form = "";
         Tasks.run(Agents.page, what, args, "work");
@@ -477,7 +483,7 @@ Page {
     SettingsSection {
         visible: root.form === "lead" || root.form === "" && !!root.report.lead_why
         sign: Theme.head
-        title: root.leads ? "LET IT BUILD AGAIN?" : "LET THIS AGENT LEAD?"
+        title: root.leads ? "LET IT BUILD AGAIN?" : "MAKE THIS AGENT A LEAD?"
         Txt { visible: !!root.report.lead_why; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: "It says: " + Redact.mask(root.report.lead_why ?? "") }
         Repeater {
             model: root.leads ? [
@@ -497,7 +503,7 @@ Page {
             spacing: Tokens.s4
             Button { visible: root.form === "lead"; text: "GO BACK"; onClicked: root.form = "" }
             Button { visible: !root.leads && root.unmerged.length > 0; text: "LEAD, AND HAND ITS TASK OVER"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["promote", root.ident, "--hand"]) }
-            Button { text: root.leads ? "LET IT BUILD" : root.unmerged.length ? "FINISH ITS TASK FIRST" : "LET IT LEAD"; primary: root.leads || root.unmerged.length === 0; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["promote", root.ident, ...(root.leads ? ["--off"] : [])]) }
+            Button { text: root.leads ? "LET IT BUILD" : root.unmerged.length ? "FINISH ITS TASK FIRST" : "MAKE IT A LEAD"; primary: root.leads || root.unmerged.length === 0; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["promote", root.ident, ...(root.leads ? ["--off"] : [])]) }
             Button { visible: root.form === "" && !root.leads; text: "NO, THANKS"; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["promote", root.ident, "--no"]) }
         }
     }
@@ -616,7 +622,7 @@ Page {
     SettingsSection {
         visible: root.apart !== null
         sign: Theme.head
-        title: root.leads ? "START AN AGENT FOR THIS?" : "GIVE THIS TO A SEPARATE AGENT?"
+        title: "START AN AGENT FOR THIS?"
         Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; font.bold: true; text: Redact.mask(root.apart?.text ?? "") }
         Txt {
             width: parent.width
@@ -629,7 +635,7 @@ Page {
         Txt { visible: !!root.apart?.person; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: "It waits for " + Redact.mask(root.apart?.person ?? "") + " Its agent hears that, and may ask you for the answer." }
         Repeater {
             model: root.apart === null ? [] : [
-                root.leads ? "It gets a chat, a task and a pull request of its own" : "It works at the same time as this agent, with a chat, a task and a pull request of its own",
+                "It gets a chat, a task and a pull request of its own",
                 "It gets the words of this line and what was decided in this work so far, and asks you when that is not enough",
                 "It starts from the main branch. What this work has not merged yet is not in there",
                 ...(root.rest.alone ? [] : ["Two agents use up your plan faster"])
@@ -653,14 +659,15 @@ Page {
             id: want
             required property var modelData
             sign: Theme.head
-            title: "A SEPARATE AGENT?"
+            title: root.leads ? "ANOTHER AGENT?" : "IT SUGGESTED ANOTHER AGENT"
             spacing: Tokens.s4
             Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; font.bold: true; text: Redact.mask(want.modelData.title) }
             Txt { width: parent.width; wrapMode: Text.Wrap; text: Redact.mask(Tasks.plain(want.modelData.text)) }
-            Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "It gets exactly this text, a chat of its own and its own copy of the project, and starts from the main branch." }
+            Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.leads ? "It gets exactly this text, a chat of its own and its own copy of the project, and starts from the main branch." : "Only a lead has agents that work beside it now. " + (root.mayLead ? "Make this one a lead to start it, or say no, and it does its list one by one." : "Say no, and it does its list one by one.") }
             Row {
                 spacing: Tokens.s4
-                Button { text: "START IT"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Starting it", ["start", root.ident, "--shown=" + want.modelData.id]) }
+                Button { visible: !root.leads && root.mayLead; text: "MAKE IT A LEAD…"; onClicked: root.askLead() }
+                Button { visible: root.leads; text: "START IT"; primary: true; enabled: root.busy === ""; onClicked: root.tellIt("Starting it", ["start", root.ident, "--shown=" + want.modelData.id]) }
                 Button { text: "NO, THANKS"; enabled: root.busy === ""; onClicked: root.tellIt("Telling the agent", ["drop", root.ident, "--shown=" + want.modelData.id]) }
             }
         }
@@ -768,7 +775,11 @@ Page {
                 visible: !root.chat?.away
                 title: root.boarded ? "THE BOARD" : "STILL TO DO"
                 spacing: Tokens.s4
-                headerRight: Txt { role: "caption"; text: Chats.count(root.chat).split(". ")[0].toUpperCase() }
+                headerRight: Row {
+                    spacing: Tokens.s5
+                    Go { visible: root.mayLead && root.lines.filter(l => l.state === "open").length + (root.unmerged.length ? 1 : 0) > 1 && root.busy === ""; text: "MAKE IT A LEAD…"; onClicked: root.askLead() }
+                    Txt { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Chats.count(root.chat).split(". ")[0].toUpperCase() }
+                }
                 AgentBoard {
                     visible: root.boarded
                     rows: root.chat?.board ?? []
@@ -814,7 +825,7 @@ Page {
                             anchors.right: parent.right
                             spacing: Tokens.s4
                             Go { visible: line.modelData.check === "waits" && root.busy === "" && !root.chat?.away; text: "CHECK AGAIN"; onClicked: root.tellIt("Asking the agent", ["vet", root.ident, String(line.modelData.id)]) }
-                            Go { visible: line.modelData.state === "open" && line.modelData.check !== "waits" && root.busy === "" && root.report.begun?.line !== line.modelData.id && !root.chat?.away; text: root.leads ? "START…" : "SEPARATE AGENT…"; onClicked: { root.contentY = -root.topMargin; root.form = "apart:" + line.modelData.id; } }
+                            Go { visible: root.leads && line.modelData.state === "open" && line.modelData.check !== "waits" && root.busy === "" && root.report.begun?.line !== line.modelData.id && !root.chat?.away; text: "START…"; onClicked: { root.contentY = -root.topMargin; root.form = "apart:" + line.modelData.id; } }
                             Go { visible: line.modelData.state === "open" && !!line.modelData.person && root.busy === "" && !root.chat?.away && (line.claim === null || !!line.claim.found); text: "I DID IT"; onClicked: root.did(["line", String(line.modelData.id)]) }
                             Go { visible: line.modelData.state === "open" && root.busy === ""; text: "PARK…"; onClicked: root.askAside(line.modelData.id, "parked") }
                             Go { visible: line.modelData.state === "open" && root.busy === ""; text: "DROP…"; onClicked: root.askAside(line.modelData.id, "dropped") }
@@ -1242,7 +1253,7 @@ Page {
             Entry { shown: !!root.task?.url; text: "Open on GitHub"; onPicked: Agents.web(root.task.account, root.task.url) }
             Entry { shown: root.canReview; text: root.review ? "Have it reviewed again" : "Have it reviewed"; onPicked: Tasks.run(Agents.page, "Starting a reviewer", ["review", root.task.id]) }
             Entry { shown: root.task !== null; text: "Show its task"; onPicked: root.openTask("") }
-            Entry { shown: !root.chat?.away && root.whole === null; text: root.leads ? "Let it build again…" : "Let it lead, others build…"; onPicked: { root.contentY = -root.topMargin; root.form = "lead"; } }
+            Entry { shown: !root.chat?.away && root.whole === null; text: root.leads ? "Let it build again…" : "Make it a lead, others build…"; onPicked: root.askLead() }
             Entry { shown: !root.chat?.away && !root.leads && root.report.main !== true; text: "Let it change the main folder…"; onPicked: { root.contentY = -root.topMargin; root.form = "main"; } }
             Rectangle { width: parent.width; height: 1; color: Theme.line }
             Entry { shown: !root.chat?.away && !root.working && root.state_ !== "needs permission"; text: "Put the work away…"; onPicked: { root.contentY = -root.topMargin; root.form = "away"; } }

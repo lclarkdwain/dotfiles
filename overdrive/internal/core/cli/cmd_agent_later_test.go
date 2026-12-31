@@ -416,8 +416,8 @@ func TestLineInASeparateAgent(t *testing.T) {
 	w.says(ExitOK, "", "later", "Three")
 	w.says(ExitRefused, "", "begin", w.id, "1", "--separate") // only the owner
 	w.do(ExitUsage, "work", "begin", w.id, "--separate")
-	w.do(ExitRefused, "work", "begin", w.id, "7", "--separate")
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway", "--dry-run")
+	w.leading(func() { w.do(ExitRefused, "work", "begin", w.id, "7", "--separate") })
+	w.apart("1", "--anyway", "--dry-run")
 	if n := len(w.chatList("--all")); n != 1 {
 		t.Fatal("a dry run made one: ", n)
 	}
@@ -426,7 +426,7 @@ func TestLineInASeparateAgent(t *testing.T) {
 
 	// also while the first agent is at work
 	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
+	w.apart("1", "--anyway")
 	c := w.calls()
 	for _, want := range []string{"--bg --name", "Two\nIt comes after", "1. Fast | a test | run: test -f fast", "- Go stays (It is there)", "works on \"One\" at the same time"} {
 		if !strings.Contains(c, want) {
@@ -446,7 +446,7 @@ func TestLineInASeparateAgent(t *testing.T) {
 	if s := w.line(1); s != "started" || child == "" {
 		t.Fatal(s, child)
 	}
-	w.do(ExitRefused, "work", "begin", w.id, "1", "--separate") // pressed again
+	w.leading(func() { w.do(ExitRefused, "work", "begin", w.id, "1", "--separate") }) // pressed again
 	w.says(ExitFailed, "", "later", "--change", "1", "Other")
 	w.says(ExitFailed, "", "later", "--drop", "1", "--why", "x")
 	if out := w.says(ExitOK, "", "show"); !strings.Contains(out, "goal: 1  (a separate agent builds this") {
@@ -465,7 +465,7 @@ func TestLineInASeparateAgent(t *testing.T) {
 	if s := w.line(1); s != "open" {
 		t.Error(s)
 	}
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
+	w.apart("1", "--anyway")
 	w.sessions(string(first))
 	if s := w.line(1); s != "started" {
 		t.Error(s)
@@ -526,7 +526,7 @@ func TestTwoLinesForOnePoint(t *testing.T) {
 	w.says(ExitOK, "", "later", "Half", "--goal", "1")
 	w.says(ExitOK, "", "later", "Other half", "--goal", "1")
 	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
+	w.apart("1", "--anyway")
 	w.sessions(string(first))
 	w.mergedApart(w.view().Left.Lines[0].Work, "half")
 
@@ -646,7 +646,7 @@ func TestSeparateAgentWithoutChanges(t *testing.T) {
 	w := laterBox(t)
 	w.says(ExitOK, "", "later", "One")
 	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
+	w.apart("1", "--anyway")
 	w.sessions(string(first))
 	child := w.view().Left.Lines[0].Work
 	k := task.Task{ID: "one", Title: "One", Chat: child, Work: true, Repo: w.api, Created: time.Now(), Step: task.Ready, Closed: "unchanged"}
@@ -692,11 +692,11 @@ func TestLinesSayWhatTheyNeed(t *testing.T) {
 	}
 	w.hook("Stop", "last_assistant_message", "x")
 
-	w.do(ExitRefused, "work", "begin", w.id, "2", "--separate", "--anyway")
+	w.leading(func() { w.do(ExitRefused, "work", "begin", w.id, "2", "--separate", "--anyway") })
 	w.do(ExitRefused, "work", "begin", w.id, "2")
 	w.do(ExitRefused, "work", "begin", w.id, "1", "--separate")
 	w.do(ExitUsage, "work", "begin", w.id, "1", "--anyway")
-	w.do(ExitOK, "work", "begin", w.id, "3", "--separate", "--dry-run")
+	w.apart("3", "--dry-run")
 
 	// the owner's line and other words are news to the marks, until the agent looked at them too
 	w.do(ExitOK, "work", "add", w.id, "Mine")
@@ -754,7 +754,7 @@ func TestLinesSayWhatTheyNeed(t *testing.T) {
 	w.is("next is open", true)
 	w.calls()
 	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
-	w.do(ExitOK, "work", "begin", w.id, "3", "--separate")
+	w.apart("3")
 	if c := w.calls(); !strings.Contains(c, "as the rest: Alone") {
 		t.Error(c)
 	}
@@ -787,7 +787,7 @@ func TestGoalWaitsWithItsLine(t *testing.T) {
 	w.hook("Stop", "last_assistant_message", "x")
 	w.is("next is open", true)
 	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+	w.apart("1")
 	w.sessions(string(first))
 	w.hook("UserPromptSubmit", "prompt", "x")
 	w.hook("Stop", "last_assistant_message", "x")

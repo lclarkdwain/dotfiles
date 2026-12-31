@@ -11,11 +11,35 @@ import (
 )
 
 // besides gives a line to a separate agent that has a task with a commit, and returns its work and its folder.
+// apart starts an agent for a line beside one that does not lead, as the owner could until only a lead has them.
+func (w *workBox) apart(line string, more ...string) (out string) {
+	w.t.Helper()
+	w.leading(func() {
+		out = w.do(ExitOK, append([]string{"work", "begin", w.id, line, "--separate"}, more...)...)
+	})
+	return out
+}
+
+// leading lets the work lead only for this.
+func (w *workBox) leading(do func()) {
+	w.t.Helper()
+	was := false
+	set := func(lead bool) {
+		if err := w.chats.ChangeWork(w.id, func(k *task.Work) error { was, k.Lead = k.Lead, lead; return nil }); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	set(true)
+	before := was
+	do()
+	set(before)
+}
+
 func (w *workBox) besides() (child, at string) {
 	w.t.Helper()
 	w.says(ExitOK, "", "later", "Two", "--apart", "Other files")
 	first, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate")
+	w.apart("1")
 	w.sessions(string(first))
 	child = w.view().Left.Lines[0].Work
 	at = filepath.Join(w.sb, "home/company/.worktrees/api/two")

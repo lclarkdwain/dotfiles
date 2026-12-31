@@ -61,7 +61,7 @@ var workAbout = map[string]string{
 	"finished": "Says that this task is done, committed and checked.",
 	"send":     "Writes the pull request's text, which the owner reads before it is sent.",
 	"after":    "Says what the owner has to do after the merge.",
-	"separate": "Suggests an agent of its own for something else. The owner starts it.",
+	"separate": "For a lead: suggests an agent of its own for something else. The owner starts it.",
 	"later":    "Writes on the list of later tasks, which the owner starts. --change keeps the line's number and what you do not give; --goal none takes the points away. --needs names the lines that have to be merged first, --apart says why it can be built at the same time as all the rest, and --parts what it may change, also once it is started. --person says who has to say or do something first that no line brings; START NEXT skips such a line. --because says why you change a list that the owner approved. --forget is for what did not fit on the full list and is not needed any more.",
 	"wait":     "Names a pull request that is not yours and that you wait for. You are told when it is merged or closed.",
 	"title":    "Changes what the whole work is called.",
@@ -439,7 +439,7 @@ func workReport(env *Env, sub string, args []string) int {
 			return wrong()
 		}
 		say = "the owner sees it in Overdrive and starts that agent, or not. Go on with your own work"
-		change = func(w *task.Work) error { return w.Want(name, text) }
+		change = func(w *task.Work) error { return cmp.Or(env.onlyLead(ch, *w, false), w.Want(name, text)) }
 	case "send":
 		t := env.workTaskOf(ch.ID)
 		switch {

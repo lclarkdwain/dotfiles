@@ -76,7 +76,7 @@ func (env *Env) workBuild(ch task.Chat, n int, why string) (say string, err erro
 func (env *Env) mayBuild(ch task.Chat, w task.Work, lines []task.Planned, n int) (p task.Planned, err error) {
 	switch {
 	case !w.Lead:
-		return p, errors.New("only the lead of a work starts agents. Suggest one to the owner: overdrive agent work separate")
+		return p, errors.New("only the lead of a work starts agents. You do your list one by one. When it is worth it, suggest that you lead: overdrive agent work lead \"Why\"")
 	case !w.Approved:
 		return p, errors.New("the owner starts the agents of this work. They can let you do that on its page, once they agree with the goal and the list")
 	case w.Paused:

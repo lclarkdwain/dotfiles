@@ -77,7 +77,7 @@ func TestPartsOfALine(t *testing.T) {
 		t.Errorf("%+v", a)
 	}
 	w.calls()
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
+	w.apart("1", "--anyway")
 	has(t, w.calls(), "what you may change: The table", planHow)
 	w.says(ExitOK, "", "later", "--change", "1", "--parts", "The table and its test")
 	w.says(ExitFailed, "", "later", "--change", "1", "Other", "--parts", "x")

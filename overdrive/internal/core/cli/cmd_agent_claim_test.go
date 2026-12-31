@@ -195,7 +195,7 @@ func TestIDidItForAPoint(t *testing.T) {
 	// a separate agent built it, so the owner looks, and the agent does after them
 	w.says(ExitOK, "", "later", "Half", "--goal", "1")
 	first := `[{"id":"abc12345","pid":7,"sessionId":"abc12345-1","kind":"background","status":"idle"}]`
-	w.do(ExitOK, "work", "begin", w.id, "1", "--separate", "--anyway")
+	w.apart("1", "--anyway")
 	w.sessions(first)
 	w.mergedApart(w.view().Left.Lines[0].Work, "half")
 	w.idles()
@@ -266,7 +266,7 @@ func TestIDidItWhileOthersBuild(t *testing.T) {
 	w.reads()
 	w.besides()
 	w.says(ExitOK, "", "later", "Half", "--goal", "1", "--apart", "Other files")
-	w.do(ExitOK, "work", "begin", w.id, "2", "--separate", "--anyway")
+	w.apart("2", "--anyway")
 	w.idles()
 	for _, p := range w.view().Left.Lines {
 		if p.ID == 2 {

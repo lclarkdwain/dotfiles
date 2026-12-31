@@ -153,7 +153,7 @@ Singleton {
         case "has its answer": return "The lead answered it, and it goes on by itself in a moment";
         case "the lead looks first": return r.suggested ? "It suggests " + (r.goal?.length ? "a change of the goal" : "a goal") : "It asks: " + (r.asks ?? "");
         case "being corrected": return (r.asks_lead ? "It talks with the lead about " : "The lead wrote to it about ") + (r.suggested ? "the goal it suggests" : "what it asks you") + ". It comes back to you by itself" + (r.waits === "waits for the plan" ? ", after " + until(c) : "");
-        case "agent suggested": return r.lead_why ? "It suggests to lead, and to have others build: " + r.lead_why : "It suggests a separate agent: " + (r.wants ?? []).map(w => w.title).join(", ");
+        case "agent suggested": return r.lead_why ? "It suggests to lead, and to have others build: " + r.lead_why : "It suggests another agent: " + (r.wants ?? []).map(w => w.title).join(", ");
         case "question": return r.asks || c.asks || "";
         case "in review": return "A fresh reviewer checks the result";
         case "waits its turn": return r.start && !r.first && parentOf(c)?.report?.paused ? "Held back, as you paused new starts" : (c.place === 1 ? "Next in the queue. " : c.place ? "Number " + c.place + " in the queue. " : "") + "Starts by itself when fewer others work";

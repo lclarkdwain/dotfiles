@@ -291,7 +291,7 @@ func TestParkVetAndStart(t *testing.T) {
 		t.Error(c)
 	}
 	w.hook("Stop", "last_assistant_message", "x")
-	w.do(ExitOK, "work", "begin", w.id, "2", "--separate")
+	w.apart("2")
 	if s := w.line(2); s != "started" || w.asideOf(2) != nil {
 		t.Error(s)
 	}
