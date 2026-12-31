@@ -3,13 +3,13 @@ package cli
 import (
 	"bytes"
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/task"
 )
 
@@ -109,14 +109,14 @@ func (env *Env) sharedWith(ch task.Chat, t *task.Task) (all []sharing) {
 
 // turnEnds reports whether a hook's event is the end of a turn.
 func turnEnds(in []byte) bool {
-	var h task.WorkHook
-	return json.Unmarshal(in, &h) == nil && h.Event == "Stop"
+	h, err := claude.ReadHook(in)
+	return err == nil && h.TurnEnds()
 }
 
 // turnBegins reports whether a hook's event is a new message, or a session that starts.
 func turnBegins(in []byte) bool {
-	var h task.WorkHook
-	return json.Unmarshal(in, &h) == nil && (h.Event == "UserPromptSubmit" || h.Event == "SessionStart")
+	h, err := claude.ReadHook(in)
+	return err == nil && h.TurnBegins()
 }
 
 // lookBeside tells of files that an agent and another one both change. With a lead that is the lead. Without one it is the

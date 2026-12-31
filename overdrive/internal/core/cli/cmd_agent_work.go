@@ -1118,7 +1118,7 @@ func (env *Env) wakeNow(c *agent.Config, ch task.Chat, anyway bool) (string, err
 			w.Unheard = w.Unheard || w.HoldsUp()
 			return nil
 		})
-	case s.PID > 0 && sig.Event != "Stop" && sig.Event != "StopFailure" && (s.Status == "busy" || s.WaitingFor != ""):
+	case s.PID > 0 && sig.Event != claude.EventStop && sig.Event != claude.EventStopFailure && (s.Status == "busy" || s.WaitingFor != ""):
 		return alone("The agent hears of it as soon as it is done with what it does now.")
 	case s.PID > 0 && (s.Kind != "background" || env.attached()[s.ID]):
 		if env.chats().Awaits(ch.ID) {
@@ -1156,7 +1156,7 @@ func (env *Env) wakeNow(c *agent.Config, ch task.Chat, anyway bool) (string, err
 			return "The agent goes on.", err
 		}
 		// it may just have heard it
-		if late, _ := env.chats().Signal(ch.ID); late.Event == "UserPromptSubmit" && late.Time.After(sig.Time) {
+		if late, _ := env.chats().Signal(ch.ID); late.Event == claude.EventPrompt && late.Time.After(sig.Time) {
 			return "The agent goes on.", nil
 		}
 	}
@@ -1318,15 +1318,12 @@ func (env *Env) workBot() (task.Bot, error) {
 
 // workGuard says why the agent of a work may not use a tool like this.
 func (env *Env) workGuard(dir string, in []byte) string {
-	var h struct {
-		CWD   string `json:"cwd"`
-		Input struct {
-			Command  string `json:"command"`
-			File     string `json:"file_path"`
-			Notebook string `json:"notebook_path"`
-		} `json:"tool_input"`
+	h, err := claude.ReadHook(in)
+	if err != nil {
+		return "this could not be checked: " + err.Error()
 	}
-	if err := json.Unmarshal(in, &h); err != nil {
+	use, err := h.Use()
+	if err != nil {
 		return "this could not be checked: " + err.Error()
 	}
 	ch, err := env.chats().Load(filepath.Base(dir))
@@ -1364,10 +1361,10 @@ func (env *Env) workGuard(dir string, in []byte) string {
 	}
 	for _, m := range closed {
 		why := ""
-		if file := cmp.Or(h.Input.File, h.Input.Notebook); file != "" {
+		if file := cmp.Or(use.File, use.Notebook); file != "" {
 			why = m.RefuseEdit(h.CWD, file)
 		} else {
-			why = m.Refuse(h.CWD, h.Input.Command)
+			why = m.Refuse(h.CWD, use.Command)
 		}
 		if why != "" {
 			return why
@@ -1410,19 +1407,19 @@ func (env *Env) workHook(dir string, in []byte) error {
 	if err != nil {
 		return err
 	}
-	if h.Event == "StopFailure" && h.Error == "rate_limit" {
+	if h.Event == claude.EventStopFailure && h.Error == claude.LimitHit {
 		err = env.hitLimit(id)
-	} else if h.Event == "StopFailure" {
+	} else if h.Event == claude.EventStopFailure {
 		err = env.goSoon(id, h.Error, commit)
 	}
-	if h.Event == "StopFailure" || h.Event == "Stop" && tell == "" {
+	if h.Event == claude.EventStopFailure || h.Event == claude.EventStop && tell == "" {
 		err = errors.Join(err, env.placeFree())
 	}
 	if err != nil {
 		return err
 	}
 	ch, _ := env.chats().Load(id)
-	if h.Event == "StopFailure" || h.Event == "Stop" && tell == "" {
+	if h.Event == claude.EventStopFailure || h.Event == claude.EventStop && tell == "" {
 		if err := env.reportTurn(ch, h, t); err != nil {
 			return err
 		}
@@ -1433,20 +1430,20 @@ func (env *Env) workHook(dir string, in []byte) error {
 		}
 	}
 	w, _ := env.chats().Work(id)
-	if h.Event == "UserPromptSubmit" || h.Event == "Stop" {
+	if h.Event == claude.EventPrompt || h.Event == claude.EventStop {
 		if err := env.lookSeen(w); err != nil {
 			env.Out.Note("warning", "%v", err)
 		}
 	}
-	if h.Event == "StopFailure" || h.Event == "Stop" && tell == "" {
+	if h.Event == claude.EventStopFailure || h.Event == claude.EventStop && tell == "" {
 		if err := env.lookOver(w); err != nil {
 			env.Out.Note("warning", "%v", err)
 		}
 	}
-	if h.Event == "UserPromptSubmit" && w.Talks {
+	if h.Event == claude.EventPrompt && w.Talks {
 		env.ownerWrote(ch, h.Prompt)
 	}
-	if h.Event == "SessionStart" && (tell != "" || t != nil || w.Adopt != "" || w.LastLine > 0 || w.Lead || ch.Copy != "") {
+	if h.Event == claude.EventSessionStart && (tell != "" || t != nil || w.Adopt != "" || w.LastLine > 0 || w.Lead || ch.Copy != "") {
 		if w.Lead {
 			tell = leadNow + "\n\n" + tell
 		}
@@ -1461,11 +1458,7 @@ func (env *Env) workHook(dir string, in []byte) error {
 	if tell, err = env.chats().Fit(id, h.Event, tell); err != nil {
 		return err
 	}
-	var out any = map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": h.Event, "additionalContext": tell}}
-	if h.Event == "Stop" {
-		out = map[string]string{"decision": "block", "reason": tell}
-	}
-	return json.NewEncoder(env.Stdout).Encode(out)
+	return json.NewEncoder(env.Stdout).Encode(claude.Tell(h.Event, tell))
 }
 
 // ---- how it stands
@@ -1477,7 +1470,7 @@ func (env *Env) signalOf(t task.Task) (task.Signal, bool) {
 		return sig, ok
 	}
 	if t.Merged() || t.Closed != "" { // the chat speaks of something else by now
-		sig.Time, sig.Event, sig.Message, sig.Status = t.Created, "Stop", "", ""
+		sig.Time, sig.Event, sig.Message, sig.Status = t.Created, claude.EventStop, "", ""
 		if t.Ended != nil {
 			sig.Time = *t.Ended
 		}
@@ -1526,12 +1519,12 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 			return unheard
 		case w.Waits != "" || sig.Time.Before(w.Woken) && time.Since(w.Woken) < startWait:
 			return task.BeingCorrected
-		case sig.Event == "Stop":
+		case sig.Event == claude.EventStop:
 			if w.HoldsUp() && time.Since(w.WroteTo()) > startWait { // it is woken right after the lead wrote
 				return unheard
 			}
 			return task.BeingCorrected
-		case sig.Event == "StopFailure":
+		case sig.Event == claude.EventStopFailure:
 			return task.Stopped
 		}
 		return task.Interrupted
@@ -1544,7 +1537,7 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return goalSuggested
 	case w.Asks != "":
 		return task.Question
-	case w.HasAnswer() && w.Waits == "" && sig.Event == "Stop":
+	case w.HasAnswer() && w.Waits == "" && sig.Event == claude.EventStop:
 		if w.Unheard || time.Since(w.Woken) > startWait && time.Since(w.WroteTo()) > startWait { // it is woken right after the answer
 			return unheard
 		}
@@ -1564,14 +1557,14 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return unheard
 	case len(w.Wants) > 0 || w.LeadWhy != "":
 		return agentWanted
-	case sig.Event != "Stop" && sig.Event != "StopFailure":
+	case sig.Event != claude.EventStop && sig.Event != claude.EventStopFailure:
 		return task.Interrupted
 	case w.Correct != "" && !w.Owed() && len(w.Awaits) == 0:
 		return task.Stopped
 	case checks && (!open || t.Merged() || t.PR > 0 && t.PRState != "closed" && slices.Contains([]task.State{task.PullRequest, task.Merging}, prStateOf(w, t, time.Now()))):
 		switch {
 		case w.Waits != "" || w.Helped(time.Now()):
-		case sig.Event == "StopFailure":
+		case sig.Event == claude.EventStopFailure:
 			return task.Stopped
 		case w.AsksLead != "" || time.Since(sig.Runs) < 30*time.Minute: // the lead answers it, or what it runs wakes it
 		case time.Since(w.Woken) > startWait && time.Since(claimed) > startWait: // nothing makes it look any more

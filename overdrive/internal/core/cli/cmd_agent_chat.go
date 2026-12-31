@@ -199,7 +199,7 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 			}
 		}
 		w.Said = nil // for the reviewer only
-		parked := !unfinished && left.Rest == restParked && sig.Event != "StopFailure"
+		parked := !unfinished && left.Rest == restParked && sig.Event != claude.EventStopFailure
 		w.Corrected = env.corrected(ch, w)
 		if w.Look != nil {
 			w.Look.How = env.lookOf(l, ch, w)

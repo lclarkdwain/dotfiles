@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"overdrive/internal/core/agent"
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/task"
 )
 
@@ -279,15 +279,12 @@ func (env *Env) workReview(ch task.Chat) int {
 
 // handReview gives a work's agent what its reviewer said, from the reviewer's hook.
 func (env *Env) handReview(id string, in []byte) error {
-	var h struct {
-		Event   string `json:"hook_event_name"`
-		Session string `json:"session_id"`
-	}
-	if err := json.Unmarshal(in, &h); err != nil {
+	h, err := claude.ReadHook(in)
+	if err != nil {
 		return err
 	}
 	t, err := env.tasks().Load(id)
-	if err != nil || !t.Work || t.Closed != "" || t.Review == nil || h.Event != "Stop" && h.Event != "StopFailure" || !strings.HasPrefix(h.Session, t.Review.Session) {
+	if err != nil || !t.Work || t.Closed != "" || t.Review == nil || h.Event != claude.EventStop && h.Event != claude.EventStopFailure || !strings.HasPrefix(h.Session, t.Review.Session) {
 		return err
 	}
 	sig, _ := env.tasks().ReviewSignal(id)

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/task"
 )
 
@@ -104,12 +105,12 @@ func (env *Env) reportTurn(ch task.Chat, h task.WorkHook, t *task.Task) error {
 	}
 	what, later := "", false
 	switch {
-	case h.Event == "StopFailure" && w.Waits == "": // else it goes on by itself
+	case h.Event == claude.EventStopFailure && w.Waits == "": // else it goes on by itself
 		what = "an error cut it off (" + cmp.Or(h.Error, "unknown") + "). The owner sees that and can let it go on."
 		if !task.Hopeless(h.Error) {
 			return env.leadHelps(ch, w, what, h.Last)
 		}
-	case h.Event == "Stop" && !h.Waits() && env.wordless(ch, w, t):
+	case h.Event == claude.EventStop && !task.Waits(h) && env.wordless(ch, w, t):
 		// Claude Code may go on with the goal, and the owner may be about to write again
 		if later = w.Talks || env.goalOpen(ch); !later {
 			what = wentQuiet
@@ -234,7 +235,7 @@ func (env *Env) stillRests(id, at string) error {
 		return err
 	}
 	sig, _ := env.chats().Signal(id)
-	if sig.Event != "Stop" || sig.Time.Format(time.RFC3339Nano) != at {
+	if sig.Event != claude.EventStop || sig.Time.Format(time.RFC3339Nano) != at {
 		return nil
 	}
 	c, err := env.agentConfig()

@@ -343,12 +343,8 @@ var statusRE = regexp.MustCompile(`(?i)^\W*status:\W*(done)\W*$`)
 // Record writes a hook's event of a task's reviewer, as Claude Code gives it on stdin, into the task's folder. Events of
 // another session, such as an earlier reviewer, are not its.
 func Record(dir string, hook []byte, now time.Time) error {
-	var h struct {
-		Event   string `json:"hook_event_name"`
-		Session string `json:"session_id"`
-		Last    string `json:"last_assistant_message"`
-	}
-	if err := json.Unmarshal(hook, &h); err != nil {
+	h, err := claude.ReadHook(hook)
+	if err != nil {
 		return err
 	}
 	s := Store(filepath.Dir(dir))
@@ -362,7 +358,7 @@ func Record(dir string, hook []byte, now time.Time) error {
 	}
 	before, _ := s.ReviewSignal(t.ID)
 	sig := Signal{Time: now, Event: h.Event, Findings: before.Findings, Clean: before.Clean, Unchecked: before.Unchecked, Points: before.Points, Tests: before.Tests}
-	if h.Event == "Stop" {
+	if h.Event == claude.EventStop {
 		sig.Status, sig.Message = closing(h.Last)
 		if message, points := judged(sig.Message); len(points) > 0 {
 			sig.Message, sig.Points = message, points
@@ -553,9 +549,9 @@ func sessionState(id string, sig Signal, signalled bool, sessions []claude.Sessi
 		return Working
 	case !signalled:
 		return Stopped
-	case sig.Event == "Stop":
+	case sig.Event == claude.EventStop:
 		return map[string]State{"done": Done, "question": Question}[sig.Status].or(Stopped)
-	case sig.Event != "StopFailure": // the turn has no end: a restart, or the user pressed escape
+	case sig.Event != claude.EventStopFailure: // the turn has no end: a restart, or the user pressed escape
 		return Interrupted
 	}
 	return Stopped

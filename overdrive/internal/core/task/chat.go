@@ -17,6 +17,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/fsops"
 )
 
@@ -191,27 +192,6 @@ func drafted(message string) (text, project string) {
 	return strings.TrimSpace(message[at[2]:at[3]] + "\n\n" + rest), project
 }
 
-// Dialog is what a PermissionRequest asks for.
-type Dialog struct {
-	Tool  string          `json:"tool_name"`
-	Input json.RawMessage `json:"tool_input"`
-}
-
-// Asking is the question with choices that it shows, "" when it asks for a permission.
-func (d Dialog) Asking() string {
-	var in struct {
-		Questions []struct{ Question string }
-	}
-	if d.Tool != "AskUserQuestion" || json.Unmarshal(d.Input, &in) != nil {
-		return ""
-	}
-	var all []string
-	for _, q := range in.Questions {
-		all = append(all, q.Question)
-	}
-	return strings.Join(all, "\n")
-}
-
 // Claude Code marks what was pasted, with the same name in the tag at the start and at the end.
 var (
 	pasteRE = regexp.MustCompile(`^<pasted_content\b[^>]*>`)
@@ -267,11 +247,11 @@ func (sig ChatSignal) Stand(running State, now time.Time) State {
 	switch {
 	case running != "":
 		return running
-	case sig.Event == "Stop":
+	case sig.Event == claude.EventStop:
 		return YourTurn
 	case sig.Event == "": // from before this was noted
 		return ""
-	case sig.Event != "StopFailure" && now.Sub(sig.Time) < justNow:
+	case sig.Event != claude.EventStopFailure && now.Sub(sig.Time) < justNow:
 		return Working
 	}
 	return Interrupted
@@ -279,20 +259,11 @@ func (sig ChatSignal) Stand(running State, now time.Time) State {
 
 // RecordChat writes a hook's event into the chat's folder.
 func RecordChat(dir string, hook []byte, now time.Time) error {
-	var h struct {
-		Event   string    `json:"hook_event_name"`
-		Session string    `json:"session_id"`
-		Prompt  string    `json:"prompt"`
-		Last    string    `json:"last_assistant_message"`
-		Error   string    `json:"error"`
-		File    string    `json:"transcript_path"`
-		Running []Running `json:"background_tasks"`
-		Dialog
-	}
-	if err := json.Unmarshal(hook, &h); err != nil {
+	h, err := claude.ReadHook(hook)
+	if err != nil {
 		return err
 	}
-	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, titleIn(h.File), WorkHook{Running: h.Running}.Waits(), now)
+	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, titleIn(h.File), Waits(h), now)
 }
 
 // titleIn is the name that Claude Code gave a chat, "" without one. It writes it into the chat's file again and again,
@@ -340,13 +311,13 @@ func (s Chats) record(id, event, session, prompt, last, asking, failed, name str
 		sig.Question = own
 	}
 	sig.Name = cmp.Or(name, sig.Name)
-	if event == "Stop" {
+	if event == claude.EventStop {
 		sig.Message = strings.TrimSpace(last)
 		if sig.Runs = (time.Time{}); waits {
 			sig.Runs = now
 		}
 	}
-	if event == "Stop" && !c.Work {
+	if event == claude.EventStop && !c.Work {
 		if t, project := drafted(last); t != "" {
 			sig.Task, sig.For = t, project
 		}

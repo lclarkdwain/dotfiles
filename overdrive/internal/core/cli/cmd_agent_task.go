@@ -546,7 +546,7 @@ var wokeAt = func(env *Env) time.Time {
 // not long ago or cannot be told. said and event are the last word of its hooks.
 func (env *Env) quietSince(c *agent.Config, account, session string, said time.Time, event string) (since, noticed time.Time) {
 	most := quietAfter
-	if event == "Stop" {
+	if event == claude.EventStop {
 		most = waitsAfter
 	}
 	folder := c.ClaudeFolder(account, env.Roots.Home)
@@ -1499,26 +1499,24 @@ func agentHook(env *Env, args []string) int {
 	}
 	switch {
 	case (len(args) == 1 || len(args) == 2 && filepath.IsAbs(args[1])) && args[0] == "guard":
-		var h struct {
-			Input struct {
-				Command string `json:"command"`
-			} `json:"tool_input"`
-		}
-		if err == nil {
-			err = json.Unmarshal(in, &h)
+		var use claude.Use
+		if h, herr := claude.ReadHook(in); err == nil {
+			if use, err = h.Use(); herr != nil {
+				err = herr
+			}
 		}
 		why := ""
 		if err != nil {
 			why = "the command could not be checked: " + err.Error()
 		} else {
-			why = claude.Refuse(h.Input.Command)
+			why = claude.Refuse(use.Command)
 		}
 		if why == "" && len(args) == 2 {
 			why = env.workGuard(filepath.Clean(args[1]), in)
 		}
 		if why != "" {
 			fmt.Fprintln(env.Stderr, "Overdrive: "+why)
-			return 2
+			return claude.Refused
 		}
 		return ExitOK
 	case len(args) == 3 && args[0] == "signal" && filepath.IsAbs(args[1]) && args[2] == "reviewer":
@@ -1567,7 +1565,7 @@ func agentHook(env *Env, args []string) int {
 		}
 		if called {
 			fmt.Fprintln(env.Stderr, task.NewsText+", which comes with this message. If you do not see it, run: overdrive agent work show")
-			return 2 // wakes the session
+			return claude.Refused // wakes the session
 		}
 		return ExitOK
 	case len(args) == 1 && args[0] == "next":

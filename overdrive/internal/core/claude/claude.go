@@ -89,7 +89,7 @@ func Started(out string) (string, error) {
 
 // signals are the hooks a bot reports through. Not SessionStart or SessionEnd: a restart would
 // cover how the last turn ended.
-var signals = []string{"UserPromptSubmit", "PermissionRequest", "Stop", "StopFailure"}
+var signals = []string{EventPrompt, EventPermission, EventStop, EventStopFailure}
 
 // Asks is what a session waits for that shows a question with choices, and not a permission.
 const Asks = "input needed"
@@ -220,17 +220,17 @@ func listen(r Rules) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		hooks["SessionStart"] = []any{hook("printf %s '" + strings.ReplaceAll(string(say), "'", `'\''`) + "'")}
+		hooks[EventSessionStart] = []any{hook("printf %s '" + strings.ReplaceAll(string(say), "'", `'\''`) + "'")}
 	}
 	if r.Work {
-		hooks["SubagentStart"], hooks["SubagentStop"] = []any{hook(r.Signal)}, []any{hook(r.Signal)}
-		start, _ := hooks["SessionStart"].([]any)
-		hooks["SessionStart"] = append(start, hook(r.Signal))
+		hooks[EventSubagentStart], hooks[EventSubagentStop] = []any{hook(r.Signal)}, []any{hook(r.Signal)}
+		start, _ := hooks[EventSessionStart].([]any)
+		hooks[EventSessionStart] = append(start, hook(r.Signal))
 	}
 	if r.Wait != "" {
 		// Claude Code counts the session as idle meanwhile, and stops the command after this many seconds
 		wait := map[string]any{"type": "command", "command": r.Wait, "asyncRewake": true, "timeout": 7 * 24 * 60 * 60}
-		hooks["Stop"] = append(hooks["Stop"].([]any), map[string]any{"hooks": []any{wait}})
+		hooks[EventStop] = append(hooks[EventStop].([]any), map[string]any{"hooks": []any{wait}})
 	}
 	merge(all, map[string]any{"hooks": hooks})
 	return all, nil

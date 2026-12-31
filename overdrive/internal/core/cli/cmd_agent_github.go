@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"overdrive/internal/core/agent"
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/task"
 )
 
@@ -386,7 +387,7 @@ func (env *Env) updateOf(t *task.Task) *prUpdate {
 			u.Held, u.Commits = len(u.Commits), nil
 		}
 		if u.Unseen = len(u.Commits); t.Review != nil && u.Unseen > 0 {
-			if rs, _ := env.tasks().ReviewSignal(t.ID); rs.Event == "Stop" && env.hasCommit(t, t.Review.Commit) {
+			if rs, _ := env.tasks().ReviewSignal(t.ID); rs.Event == claude.EventStop && env.hasCommit(t, t.Review.Commit) {
 				u.Unseen = min(u.Unseen, len(log(t.Review.Commit, "%h")))
 			}
 		}

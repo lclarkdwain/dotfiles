@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/fsops"
 )
 
@@ -270,16 +271,11 @@ func (w Work) Helped(now time.Time) bool {
 	return slices.ContainsFunc(w.Helpers, func(h Helper) bool { return now.Sub(h.Since) < helperWait })
 }
 
-// fromProgram reports that Claude Code itself wrote a message, as when a helper or a command in the background is done.
-func fromProgram(said string) bool {
-	return strings.HasPrefix(said, "<task-notification") || strings.HasPrefix(said, "<agent-message")
-}
-
 // fromOverdrive reports that a message only wakes the agent. What waits in its session does that by failing, which Claude Code
 // puts into words of its own.
 func fromOverdrive(said string) bool {
-	return strings.HasPrefix(said, "/goal ") || strings.HasPrefix(said, NewsText) ||
-		strings.HasPrefix(said, "<task-notification>\n<summary>Stop hook feedback") && strings.Contains(said, NewsText)
+	return strings.HasPrefix(said, claude.GoalCommand) || strings.HasPrefix(said, NewsText) ||
+		claude.FromStopHook(said) && strings.Contains(said, NewsText)
 }
 
 // mostSaid is how many of the owner's messages are kept.
@@ -287,7 +283,7 @@ const mostSaid = 20
 
 // OwnWords are the owner's messages. Older works also kept those of programs.
 func (w Work) OwnWords() []string {
-	return slices.DeleteFunc(slices.Clone(w.Said), fromProgram)
+	return slices.DeleteFunc(slices.Clone(w.Said), claude.FromProgram)
 }
 
 // hear keeps what the owner said: their first message, which has the request, and the newest.
@@ -498,7 +494,7 @@ func (w *Work) Hand(r Review, sig Signal, now time.Time) (news bool) {
 		return false
 	}
 	var b strings.Builder
-	if sig.Event != "Stop" {
+	if sig.Event != claude.EventStop {
 		w.News = append(w.News, "The reviewer was cut off before it was done, so there is no review of "+r.Commit[:min(7, len(r.Commit))]+". Start one again if it is still needed.")
 		return true
 	}
@@ -582,7 +578,7 @@ func (s Chats) Fit(id, event, tell string) (string, error) {
 		return tell, nil
 	}
 	all := "overdrive agent work show"
-	if event != "SessionStart" {
+	if event != claude.EventSessionStart {
 		all += " --news"
 		if err := fsops.WriteFile(s.news(id), []byte(tell), 0o600); err != nil {
 			return "", err
@@ -861,40 +857,25 @@ func (w Work) Text() string {
 const NewsText = "Overdrive has news for you"
 
 // Until begins the message that wakes an agent with a goal.
-const Until = "/goal The newest output of an overdrive agent work command"
+const Until = claude.GoalCommand + "The newest output of an overdrive agent work command"
 
 const goOnText = "The goal is not reached yet, so go on. You may end your turn when the newest answer of an overdrive agent work command says so. If you cannot go on without the owner, use overdrive agent work ask."
 
-// Running is something that Claude Code has in the background.
-type Running struct {
-	Command string `json:"command"`
-}
-
 // WorkHook is one event of the agent's session.
-type WorkHook struct {
-	Event   string    `json:"hook_event_name"`
-	Session string    `json:"session_id"`
-	Prompt  string    `json:"prompt"`
-	Last    string    `json:"last_assistant_message"`
-	Agent   string    `json:"agent_id"`
-	Kind    string    `json:"agent_type"`
-	Source  string    `json:"source"`           // of a SessionStart
-	Error   string    `json:"error"`            // of a StopFailure
-	Running []Running `json:"background_tasks"` // of a Stop
-	Dialog
-}
+type WorkHook = claude.Hook
 
-// waits reports that the agent left something running, whose end starts a turn. What waits for Overdrive's call is not that.
-// Waits reports whether something runs in the background that wakes the agent.
-func (h WorkHook) Waits() bool {
-	return slices.ContainsFunc(h.Running, func(r Running) bool { return !strings.Contains(r.Command, " agent hook wait ") })
-}
+// ownWait is in the command that waits in a session for Overdrive's call.
+const ownWait = " agent hook wait "
+
+// Waits reports whether the agent left something running whose end starts a turn. What waits for Overdrive's call is
+// not that.
+func Waits(h WorkHook) bool { return h.RunsBesides(ownWait) }
 
 // RecordWork writes a hook's event into the work's folder, and gives what the agent has to be told now. commit is the
 // newest one of its task, "" without a task; clean says that nothing else changed there, idle that Overdrive may send it on
 // if it says nothing of how it stands.
 func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool, now time.Time) (h WorkHook, tell string, err error) {
-	if err := json.Unmarshal(raw, &h); err != nil {
+	if h, err = claude.ReadHook(raw); err != nil {
 		return h, "", err
 	}
 	err = s.ChangeWork(id, func(w *Work) error {
@@ -913,25 +894,25 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 			w.First = w.First && w.Start != ""
 		}
 		switch h.Event {
-		case "SubagentStart":
+		case claude.EventSubagentStart:
 			w.Helpers = append(w.Helpers, Helper{h.Agent, h.Kind, now})
 			return nil
-		case "SubagentStop":
+		case claude.EventSubagentStop:
 			w.Helpers = slices.DeleteFunc(w.Helpers, func(o Helper) bool { return o.ID == h.Agent })
 			return nil
-		case "SessionStart":
-			if h.Source != "compact" {
+		case claude.EventSessionStart:
+			if h.Source != claude.FromCompact {
 				w.Helpers = nil // they ended with the process
 			}
 			tell = w.Text()
 			return nil
-		case "UserPromptSubmit":
+		case claude.EventPrompt:
 			said := strings.TrimSpace(h.Prompt)
 			ours := fromOverdrive(said)
-			w.Talks = !ours && !fromProgram(said) && w.Start == ""
+			w.Talks = !ours && !claude.FromProgram(said) && w.Start == ""
 			if w.Talks {
 				w.May, w.ClashHeard = true, len(w.Clash) > 0
-			} else if strings.HasPrefix(said, "<agent-message") || slices.ContainsFunc(w.News, func(s string) bool { return !isGoOn(s) }) {
+			} else if claude.FromAgent(said) || slices.ContainsFunc(w.News, func(s string) bool { return !isGoOn(s) }) {
 				w.May = false
 			}
 			w.Start, w.First = "", false
@@ -943,7 +924,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 				if w.Finished != "" {
 					again = "\n\nYou said that you are finished, and that still stands. If you change something now, say it again afterwards."
 				}
-			} else if ours || !fromProgram(said) { // else its question and what it finished still stand
+			} else if ours || !claude.FromProgram(said) { // else its question and what it finished still stand
 				if ours && w.Asks != "" { // the owner did not write this, so they answered nothing
 					again = "\n\nYou also asked the owner: " + w.Asks + "\nThey have not answered, and do not see the question any more. Ask it again if you still need to know."
 				} else if ours && w.Finished != "" {
@@ -966,11 +947,11 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 			}
 			news()
 			tell = strings.TrimSpace(tell + again)
-			if tell != "" && strings.HasPrefix(h.Prompt, "/goal ") || strings.HasPrefix(h.Prompt, Until) {
+			if tell != "" && strings.HasPrefix(h.Prompt, claude.GoalCommand) || strings.HasPrefix(h.Prompt, Until) {
 				// the command itself says nothing of it
 				tell = NewsText + ":\n\n" + cmp.Or(tell, "Go on where you were. What is agreed: overdrive agent work show")
 			}
-		case "Stop":
+		case claude.EventStop:
 			// before the end of the turn is written: whoever adds news later sees that it has ended
 			if news(); tell != "" {
 				w.May = false
@@ -986,17 +967,17 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 			if tell = w.remind(); tell != "" {
 				return nil
 			}
-			if !w.Helped(now) && !h.Waits() && w.Asks == "" && w.AsksLead == "" {
+			if !w.Helped(now) && !Waits(h) && w.Asks == "" && w.AsksLead == "" {
 				if tell = w.unchecked(); tell != "" {
 					return nil
 				}
 			}
-			if w.Keep > 0 && !w.Helped(now) && !h.Waits() {
+			if w.Keep > 0 && !w.Helped(now) && !Waits(h) {
 				w.Keep--
 				tell = goOnText
 				return nil
 			}
-			if idle && !h.Waits() && !w.Helped(now) && w.Push(commit) {
+			if idle && !Waits(h) && !w.Helped(now) && w.Push(commit) {
 				tell = GoOnText("")
 				return nil
 			}
@@ -1005,7 +986,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 			}
 			// it read that, and what it suggested or asked stands as it is now, unless it still works that out with the lead
 			w.Corrected = w.Corrected && (w.AsksLead != "" || w.Helped(now))
-			if !h.Waits() && !w.Helped(now) {
+			if !Waits(h) && !w.Helped(now) {
 				w.May = false // what the owner asked for in this turn is over
 				// it only answered the owner, so what it finished is as it was
 				if w.Was != "" && w.WasAt == commit && clean && w.Finished == "" && w.Asks == "" && w.AsksLead == "" {
@@ -1014,7 +995,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 				w.Was, w.WasAt = "", ""
 			}
 		}
-		return s.record(id, h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, "", h.Waits(), now)
+		return s.record(id, h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, "", Waits(h), now)
 	})
 	return h, tell, err
 }

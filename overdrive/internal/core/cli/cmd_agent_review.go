@@ -80,7 +80,7 @@ func lookedAt(r *reviewView) looked {
 func (env *Env) viewReview(t task.Task, sessions []claude.Session) *reviewView {
 	sig, ok := env.tasks().ReviewSignal(t.ID)
 	r := &reviewView{State: t.ReviewNow(sig, ok, sessions), Commit: t.Review.Commit, Since: sig.Time, Message: sig.Message,
-		Findings: append([]task.Finding{}, sig.Findings...), Clean: sig.Clean, Unchecked: append([]string{}, sig.Unchecked...), Tests: sig.Tests, Ended: ok && sig.Event == "Stop" && (sig.Status == "done" || sig.Clean || len(sig.Findings) > 0)}
+		Findings: append([]task.Finding{}, sig.Findings...), Clean: sig.Clean, Unchecked: append([]string{}, sig.Unchecked...), Tests: sig.Tests, Ended: ok && sig.Event == claude.EventStop && (sig.Status == "done" || sig.Clean || len(sig.Findings) > 0)}
 	if at, err := env.cleanGit("-C", t.Repo, "rev-parse", "-q", "--verify", "refs/heads/"+t.Branch); err == nil {
 		at = strings.TrimSpace(at)
 		if at == t.Landed {

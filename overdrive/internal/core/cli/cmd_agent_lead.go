@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"overdrive/internal/core/agent"
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/task"
 )
 
@@ -86,7 +87,7 @@ func (env *Env) leadState(ch task.Chat, w task.Work, sig task.ChatSignal, now ta
 		if w.AsksLead == "" || steps && now != task.Checking || !slices.Contains([]task.State{task.Stopped, yourTurn, task.Merged, nextUp, task.Checking}, now) {
 			return now
 		}
-		if sig.Event != "StopFailure" && env.willAnswer(ch) {
+		if sig.Event != claude.EventStopFailure && env.willAnswer(ch) {
 			return task.AskedLead
 		}
 		return task.Stopped // nobody answers it
@@ -100,7 +101,7 @@ func (env *Env) leadState(ch task.Chat, w task.Work, sig task.ChatSignal, now ta
 		return now
 	}
 	asks := slices.ContainsFunc(left.Lines, func(p task.Planned) bool { return p.Ask })
-	if asks && sig.Event != "StopFailure" && slices.Contains([]task.State{nextUp, task.Stopped, task.Done, yourTurn, task.Merged, task.Awaiting}, now) {
+	if asks && sig.Event != claude.EventStopFailure && slices.Contains([]task.State{nextUp, task.Stopped, task.Done, yourTurn, task.Merged, task.Awaiting}, now) {
 		return task.LineAsks
 	}
 	if now == nextUp && (canStart || !building) {
@@ -108,7 +109,7 @@ func (env *Env) leadState(ch task.Chat, w task.Work, sig task.ChatSignal, now ta
 	}
 	switch now {
 	case nextUp, task.Stopped, task.Done, yourTurn, task.Merged, task.Awaiting:
-		if sig.Event == "StopFailure" {
+		if sig.Event == claude.EventStopFailure {
 			return task.Stopped // an error cut it off, and nobody else keeps the others going
 		}
 		if now == task.Merged || now == task.Awaiting {
@@ -128,7 +129,7 @@ func (env *Env) corrected(ch task.Chat, w task.Work) bool {
 	if !w.Corrected || w.HoldsUp() { // it has not read what the lead wrote
 		return w.Corrected
 	}
-	if sig, _ := env.chats().Signal(ch.ID); sig.Event != "Stop" {
+	if sig, _ := env.chats().Signal(ch.ID); sig.Event != claude.EventStop {
 		return true
 	}
 	return w.Helped(time.Now()) || w.AsksLead != "" && env.willAnswer(ch)
@@ -145,10 +146,10 @@ func (env *Env) willAnswer(ch task.Chat) bool {
 	if w.Unheard {
 		return false
 	}
-	if sig.Event == "StopFailure" {
+	if sig.Event == claude.EventStopFailure {
 		return w.Waits != "" // it goes on by itself, as after a limit of the plan
 	}
-	return !w.Reminded || w.Asks != "" || sig.Event != "Stop"
+	return !w.Reminded || w.Asks != "" || sig.Event != claude.EventStop
 }
 
 // ---- for the agents

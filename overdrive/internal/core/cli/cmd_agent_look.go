@@ -140,7 +140,7 @@ func (env *Env) lookOf(l *looking, ch task.Chat, w task.Work) string {
 		begun = w.Look.Seen.Sub(w.Look.Since)
 	}
 	switch {
-	case k.Unheard || k.Waits == task.Limited || sig.Event == "StopFailure" && k.Waits == "" || env.cutOff(l, lead, k, sig):
+	case k.Unheard || k.Waits == task.Limited || sig.Event == claude.EventStopFailure && k.Waits == "" || env.cutOff(l, lead, k, sig):
 		return task.LookGone
 	case begun >= lookStart: // also when it began after that: the owner has it already
 		return task.LookUnseen
@@ -154,7 +154,7 @@ func (env *Env) lookOf(l *looking, ch task.Chat, w task.Work) string {
 
 // cutOff reports whether an agent is in the middle of a turn that nothing runs any more.
 func (env *Env) cutOff(l *looking, ch task.Chat, w task.Work, sig task.ChatSignal) bool {
-	if sig.Event == "Stop" || sig.Event == "StopFailure" || time.Since(w.Woken) < startWait {
+	if sig.Event == claude.EventStop || sig.Event == claude.EventStopFailure || time.Since(w.Woken) < startWait {
 		return false
 	}
 	s := sessionOf(env.listed(l, ch.Account), sig.Session)
