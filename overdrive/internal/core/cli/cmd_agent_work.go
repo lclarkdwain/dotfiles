@@ -27,13 +27,13 @@ func agentWork(env *Env, args []string) int {
 	if len(args) > 0 && slices.Contains(claude.AgentWork, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
-	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "aside": workPut, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait, "vet": workVet, "promote": workPromote, "run": workRun, "agree": workAgree, "most": workMost, "hand": workHand}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "aside": workPut, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait, "vet": workVet, "promote": workPromote, "run": workRun, "agree": workAgree, "most": workMost, "hand": workHand, "overrule": workOverrule}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return UnknownSub(env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "aside", "begin", "next", "together", "allow", "hear", "unwait", "vet", "promote", "run", "agree", "most", "hand"})...)
+	return UnknownSub(env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "aside", "begin", "next", "together", "allow", "hear", "unwait", "vet", "promote", "run", "agree", "most", "hand", "overrule"})...)
 }
 
 // ---- for the agent
@@ -57,7 +57,7 @@ var workAbout = map[string]string{
 	"check":    "Has Overdrive run the command of a point of the goal, or of all of them, on what is committed.",
 	"review":   "Has a reviewer who has not read this chat look at what is committed.",
 	"answer":   "Answers a finding of a reviewer or from GitHub.",
-	"ask":      "Asks the owner, when you cannot go on without them, or with --lead the lead of the whole work. End your turn after it. --drop takes back a question to the owner that is settled.",
+	"ask":      "Asks the owner, when you cannot go on without them, or with --lead the lead of the whole work. End your turn after it. --drop takes back a question to the owner that is settled. With a lead, that one looks first at a question to the owner; --owner is for what only they can do, such as a login or a permission, and goes to them at once.",
 	"finished": "Says that this task is done, committed and checked.",
 	"send":     "Writes the pull request's text, which the owner reads before it is sent.",
 	"after":    "Says what the owner has to do after the merge.",
@@ -67,7 +67,8 @@ var workAbout = map[string]string{
 	"title":    "Changes what the whole work is called.",
 	"role":     "Prints your instructions.",
 	"lead":     "Suggests that you lead this work: you hold the plan, and separate agents build. Say why. The owner decides.",
-	"tell":     "Writes to another agent: a lead to one of its agents, by the number of its line, or one of them to the lead. The owner sees it. --owner passes on what the owner wants changed; an agent whose task is merged then makes a new one for it.",
+	"tell":     "Writes to another agent: a lead to one of its agents, by the number of its line, or one of them to the lead. The owner sees it. --settles answers what the agent asked the owner, from what was agreed already. --owner passes on what the owner wants changed; an agent whose task is merged then makes a new one for it.",
+	"advise":   "Passes on to the owner what one of your agents asks or suggests, with what you think of it and why.",
 	"object":   "Says that something the lead told you is wrong, with the reason. It answers once. If you still disagree, use --still, and the owner decides. --new is for something else, once it answered.",
 	"build":    "Starts an agent for a line of the list, when you lead this work and the owner lets you do that. --why says why it can be built now, beside what others build; the owner sees it.",
 	"handover": "Gives your unfinished task to another agent, once the owner asked for that: with its folder, branch, pull request and findings. What you write is all it knows from you. You cannot change the folder afterwards.",
@@ -77,7 +78,7 @@ var workAbout = map[string]string{
 
 func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
-	changed, alike := new(string), new(bool)
+	changed, alike, settles, direct := new(string), new(bool), new(string), new(bool)
 	line, points, drop, edit := new(string), new(string), new(int), new(int)
 	park, back, until := new(string), new(string), new(string)
 	every, toLead, settled, asked := new(bool), new(bool), new(bool), new(bool)
@@ -86,7 +87,7 @@ func workReport(env *Env, sub string, args []string) int {
 	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] [--parts FILES [--anyway]] <<'EOF' (what should be different, and why)",
-		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT [--owner]", "build": "NUMBER --why WHY-NOW", "handover": "[--goal NUMBER,NUMBER | none] <<'EOF' (what the other agent has to know)", "object": "WHY [--still | --new]", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT [--changed WHAT-IS-NEW | --same]",
+		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead | --owner] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT [--owner | --settles WHAT-IT-GOES-BY]", "advise": "NUMBER WHAT-YOU-THINK", "build": "NUMBER --why WHY-NOW", "handover": "[--goal NUMBER,NUMBER | none] <<'EOF' (what the other agent has to know)", "object": "WHY [--still | --new]", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT [--changed WHAT-IS-NEW | --same]",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "plan": "[--all]", "title": "NAME",
 		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] [--because WHY] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] [--because WHY] | --park NUMBER --why WHY [--until WHEN] | --drop NUMBER --why WHY | --back NUMBER | --forget",
@@ -134,8 +135,10 @@ func workReport(env *Env, sub string, args []string) int {
 	case "ask":
 		toLead = fl.Bool("lead", false, "ask the lead of the whole work, not the owner")
 		settled = fl.Bool("drop", false, "the question to the owner is settled")
+		direct = fl.Bool("owner", false, "only the owner can do that, such as a login or a permission, so the lead does not look first")
 	case "tell":
 		asked = fl.Bool("owner", false, "the owner wants this changed")
+		settles = fl.String("settles", "", "this answers what the agent asked the owner; say what was agreed, or where it stands")
 	case "object":
 		still = fl.Bool("still", false, "you disagree with the lead's answer, so the owner decides")
 		other = fl.Bool("new", false, "this is about something else than what the lead answered")
@@ -306,11 +309,17 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		say = "the owner sees it in Overdrive and decides. Go on as before until they do"
 	case "tell":
-		who, err := env.workTell(ch, text, *asked)
+		who, err := env.workTell(ch, text, *asked, strings.TrimSpace(*settles))
 		if err != nil {
 			return env.taskFail(ExitRefused, err)
 		}
 		say = "told " + who + ". The owner sees it too"
+	case "advise":
+		who, err := env.workAdvise(ch, text)
+		if err != nil {
+			return env.taskFail(ExitRefused, err)
+		}
+		say = "the owner sees what " + who + " asks, with your advice"
 	case "build":
 		n, err := strconv.Atoi(strings.TrimPrefix(strings.ToLower(text), "line "))
 		if err != nil || strings.TrimSpace(*why) == "" {
@@ -338,14 +347,22 @@ func workReport(env *Env, sub string, args []string) int {
 		return env.Out.Finish(ExitOK, nil)
 	case "ask":
 		if *settled {
-			if text != "" || *toLead {
+			if text != "" || *toLead || *direct {
 				return wrong()
 			}
 			say = "taken back"
-			change = func(w *task.Work) error { w.Asks = ""; return nil }
+			change = func(w *task.Work) error {
+				if w.Asks = ""; w.Suggested == nil {
+					w.Look = nil
+				}
+				return nil
+			}
 			break
 		}
 		if *toLead {
+			if *direct {
+				return wrong()
+			}
 			w, err := chats.Work(ch.ID)
 			if err == nil {
 				err = env.toLead(ch, w, text, asksIt)
@@ -359,6 +376,7 @@ func workReport(env *Env, sub string, args []string) int {
 		say = "the owner sees the question. " + endTurn
 		change = func(w *task.Work) error {
 			w.Asks, w.AsksLead, w.Finished, w.Stuck, w.Told = text, "", "", false, nil
+			w.Look = nil
 			w.AsksAgain()
 			return nil
 		}
@@ -535,9 +553,33 @@ func workReport(env *Env, sub string, args []string) int {
 		if err := chats.ChangeWork(ch.ID, func(w *task.Work) error { w.Told = &told; return nil }); err != nil {
 			env.Out.Note("warning", "%v", err)
 		}
+	case "goal":
+		w, err := chats.Work(ch.ID)
+		if err != nil || w.Suggested == nil {
+			break
+		}
+		what := "it suggests this goal to the owner:"
+		for _, i := range w.Suggested.Items {
+			what += "\n" + i.Line()
+		}
+		if w.Suggested.Why != "" {
+			what += "\nWhy it should change: " + w.Suggested.Why
+		}
+		if _, err := env.leadLooks(ch, what); err != nil {
+			env.Out.Note("warning", "%v", err)
+		}
 	case "ask":
 		if *settled {
+			env.ownerDid(ch, "") // the lead has nothing to look at any more
 			break
+		}
+		if !*direct {
+			if looks, err := env.leadLooks(ch, "it asks the owner: "+text); err != nil {
+				env.Out.Note("warning", "%v", err)
+			} else if looks {
+				say = "the lead looks at it first, and the owner gets it when it does not settle it. You hear the answer by yourself. " + endTurn
+				break
+			}
 		}
 		env.report(ch, "it asks the owner: "+text+"\nThe owner sees that and answers it there. Do not answer in their place. Only when you agreed on it with them already, pass that on.")
 	}
@@ -952,13 +994,14 @@ func (env *Env) workAnswer(sub string, args []string, answer func(ch task.Chat, 
 			w.Asks = ""
 		}
 		if err == nil {
-			w.News = append(w.News, text)
+			w.Look, w.News = nil, append(w.News, text)
 		}
 		return err
 	})
 	if err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
+	env.ownerDid(ch, map[string]string{"accept": "the owner accepted the goal it suggested", "keep": "the owner did not accept the goal it suggested"}[sub])
 	how, err := env.wake(c, ch, false)
 	if err != nil {
 		return env.taskFail(ExitFailed, fmt.Errorf("your answer is saved, but the agent could not be told now; it hears of it with your next message: %w", err))
@@ -1377,6 +1420,14 @@ func (env *Env) workHook(dir string, in []byte) error {
 		}
 	}
 	w, _ := env.chats().Work(id)
+	if h.Event == "UserPromptSubmit" || h.Event == "Stop" {
+		if err := env.lookSeen(w); err != nil {
+			env.Out.Note("warning", "%v", err)
+		}
+	}
+	if h.Event == "UserPromptSubmit" && w.Talks {
+		env.ownerWrote(ch, h.Prompt)
+	}
 	if h.Event == "SessionStart" && (tell != "" || t != nil || w.Adopt != "" || w.LastLine > 0 || w.Lead || ch.Copy != "") {
 		if w.Lead {
 			tell = leadNow + "\n\n" + tell
@@ -1465,6 +1516,8 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 			return task.Stopped
 		}
 		return task.Interrupted
+	case w.Look != nil && w.Look.How == task.Looking:
+		return task.LeadFirst
 	case w.Suggested != nil:
 		return goalSuggested
 	case w.Asks != "":

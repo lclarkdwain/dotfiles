@@ -72,7 +72,7 @@ func TestBoardOfALead(t *testing.T) {
 	has(t, out, "- 4 Delete old members  (waits for the support team: may staff do that?)", "- 1.1 A page of its own  (waits for 1 to be merged)", "Can start now:\n- 3 Shorter texts  (can be built at the same time: Other files)")
 
 	// a question to the owner, then a review, then merged
-	k.says("ask", "Red or blue?")
+	k.says("ask", "--owner", "Red or blue?")
 	k.rest()
 	all, _ = w.rows()
 	if r := is("1", boardNeeds, "Builder 1"); r.State != "question" {

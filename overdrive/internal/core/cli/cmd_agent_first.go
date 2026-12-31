@@ -21,7 +21,10 @@ func (env *Env) firstOf(ch task.Chat) (first task.Chat, ok bool) {
 
 // report tells the first agent what happened, with what was decided since the last time, and wakes it. Without anything
 // that happened it brings only the decisions, if there are any.
-func (env *Env) report(ch task.Chat, what string) {
+func (env *Env) report(ch task.Chat, what string) { env.reportAs(ch, what, true) }
+
+// reportAs is report; without wake the first agent hears of it with its next turn.
+func (env *Env) reportAs(ch task.Chat, what string, wake bool) {
 	first, ok := env.firstOf(ch)
 	if !ok {
 		return
@@ -48,7 +51,7 @@ func (env *Env) report(ch task.Chat, what string) {
 				return err
 			}
 		}
-		if text == "" {
+		if text == "" || !wake {
 			return nil
 		}
 		return wakeLater(env, env.chats().Dir(first.ID))
@@ -158,7 +161,7 @@ func (env *Env) settled(id string) error {
 		return err
 	}
 	for _, o := range w.Unanswered {
-		if k, err := env.chats().Work(o); err == nil && k.AsksLead == "" && !k.Stuck {
+		if k, err := env.chats().Work(o); err == nil && k.AsksLead == "" && !k.Stuck && !k.WantsLook() {
 			if err := env.chats().ChangeWork(id, func(w *task.Work) error { w.Settle(o); return nil }); err != nil {
 				return err
 			}

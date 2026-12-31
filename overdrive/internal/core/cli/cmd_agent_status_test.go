@@ -75,7 +75,7 @@ func TestOneStatusWhenTheGoalStays(t *testing.T) {
 
 func TestOneStatusOfAQuestion(t *testing.T) {
 	w, k := ledFull(t)
-	k.says("ask", "Red or blue?")
+	k.says("ask", "--owner", "Red or blue?")
 	k.rest()
 	k.stand("question", true)
 	w.says(ExitOK, "", "tell", "1", "The owner said blue yesterday")
@@ -96,6 +96,7 @@ func TestOneStatusOfAQuestion(t *testing.T) {
 func TestOneStatusWhileTheyTalk(t *testing.T) {
 	for _, how := range [][]string{{"object", "They are in euros"}, {"ask", "--lead", "Which prices?"}} {
 		w, k := ledFull(t)
+		hears(t)
 		id := k.goal("- Prices are right | a test")
 		k.rest()
 		w.says(ExitOK, "", "tell", "1", "Prices are in cents")

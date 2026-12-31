@@ -78,7 +78,7 @@ func (w *Work) remind() string {
 		return ""
 	}
 	w.Reminded = true
-	return fmt.Sprintf("These agents asked you something, or stopped, and wait for you: %s. Write to each one: overdrive agent work tell NUMBER, or the name here, \"What it has to know\". What was not agreed is the owner's to decide: overdrive agent work ask \"The question\". Then end your turn.", strings.Join(w.Unanswered, ", "))
+	return fmt.Sprintf("These agents asked you something, or stopped, and wait for you: %s. Write to each one: overdrive agent work tell NUMBER, or the name here, \"What it has to know\". A question to the owner that was settled before: tell NUMBER \"The answer\" --settles \"What was agreed\". What is the owner's to decide, and a suggested goal: overdrive agent work advise NUMBER \"What you think\", or ask the owner yourself. Then end your turn.", strings.Join(w.Unanswered, ", "))
 }
 
 // answered reports whether the lead wrote what the agent has not read yet.

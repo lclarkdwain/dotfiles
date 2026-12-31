@@ -178,7 +178,7 @@ func TestLeadAndItsAgentsWrite(t *testing.T) {
 	has(t, k.reads("show"), "has a lead", "ask --lead")
 
 	// what it says is not the owner's, and the question to the owner stays open
-	k.says("ask", "Red or blue?")
+	k.says("ask", "--owner", "Red or blue?")
 	k.heard()
 	w.calls()
 	// the made-up Claude Code goes on only with the first one
@@ -248,7 +248,7 @@ func TestLeadAndItsAgentsWrite(t *testing.T) {
 		k.says("tell", "lead", "More")
 	}
 	ch, _ := w.chats.Load(k.id)
-	if _, err := w.env().workTell(ch, "lead Too much", false); err == nil {
+	if _, err := w.env().workTell(ch, "lead Too much", false, ""); err == nil {
 		t.Error("no end")
 	}
 

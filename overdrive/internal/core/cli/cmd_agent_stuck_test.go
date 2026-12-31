@@ -211,7 +211,7 @@ func TestCorrectionGoesToWhoBuiltIt(t *testing.T) {
 	// not from one that builds, and not to one that was put away
 	k.t.Setenv("CLAUDE_CODE_SESSION_ID", "def45678-1")
 	ch, _ := w.chats.Load(k.id)
-	if _, err := w.env().workTell(ch, "lead x", true); err == nil {
+	if _, err := w.env().workTell(ch, "lead x", true, ""); err == nil {
 		t.Error("an agent speaks for the owner")
 	}
 	k.t.Setenv("CLAUDE_CODE_SESSION_ID", "")

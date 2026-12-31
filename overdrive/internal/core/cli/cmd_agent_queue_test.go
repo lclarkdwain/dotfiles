@@ -35,7 +35,7 @@ func TestLeadParksALineOfItsAgent(t *testing.T) {
 	w, k := led(t)
 	woken := hears(t)
 	k.says("later", "A table of prices", "--needs", "none")
-	k.says("ask", "Red or blue?")
+	k.says("ask", "--owner", "Red or blue?")
 	k.rest()
 	*woken = ""
 

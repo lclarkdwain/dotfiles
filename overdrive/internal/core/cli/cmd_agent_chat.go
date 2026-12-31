@@ -140,14 +140,7 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 	v := chatView{Chat: ch, Title: cmp.Or(firstWords(sig.Name, 60), firstWords(sig.Question, 60), ch.ID), Used: sig.Time, Task: sig.Task, Message: sig.Message, Failed: sig.Failed}
 	var noticed time.Time
 	c, sessions := l.c, l.sessions
-	if _, done := sessions[ch.Account]; !done {
-		all, err := env.claudeSessions(c, ch.Account)
-		if err != nil {
-			env.Out.Note("warning", "the Claude sessions of %s could not be listed: %v", ch.Account, err)
-		}
-		sessions[ch.Account], l.listed[ch.Account] = all, err == nil
-	}
-	if s := sessionOf(sessions[ch.Account], sig.Session); s != nil && s.PID > 0 {
+	if s := sessionOf(env.listed(l, ch.Account), sig.Session); s != nil && s.PID > 0 {
 		v.Open = s.Kind != "background" || l.attached[s.ID]
 		if s.WaitingFor == claude.Asks {
 			v.State, v.Asks = string(task.Question), sig.Asking
@@ -202,6 +195,9 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 		w.Said = nil // for the reviewer only
 		parked := !unfinished && left.Rest == restParked && sig.Event != "StopFailure"
 		w.Corrected = env.corrected(ch, w)
+		if w.Look != nil {
+			w.Look.How = env.lookOf(l, ch, w)
+		}
 		now := workState(w, sig, v.State, l.listed[ch.Account], latest, latest == nil && left.Merged > 0 || parked, !unfinished && left.more())
 		if (now == task.Merged || now == yourTurn) && w.Finished != "" && len(v.Tasks) > 0 && (!parked || steps) {
 			// an older task is not what its agent speaks of

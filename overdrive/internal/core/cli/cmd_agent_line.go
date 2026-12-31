@@ -86,6 +86,9 @@ func (env *Env) mustWait(c *agent.Config, ch task.Chat, anyway bool) (string, er
 	if err != nil {
 		return "", err
 	}
+	if k.HasAnswer() {
+		return "", nil
+	}
 	full := func(how string) (string, error) {
 		if k.WithOwner() {
 			return "It waits for you, and hears this with your answer.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Leave(); return nil })

@@ -138,7 +138,7 @@ func (env *Env) willAnswer(ch task.Chat) bool {
 
 // workTell writes to another agent: the lead to one of its agents, or one of them to the lead. who got it is for the one
 // that wrote, so that a wrong number shows at once. asked says that the owner wants it: then also one that is done hears of it.
-func (env *Env) workTell(ch task.Chat, text string, asked bool) (who string, err error) {
+func (env *Env) workTell(ch task.Chat, text string, asked bool, settles string) (who string, err error) {
 	to, what, _ := strings.Cut(text, " ")
 	if strings.EqualFold(to, "builder") {
 		to, what, _ = strings.Cut(strings.TrimSpace(what), " ")
@@ -151,6 +151,9 @@ func (env *Env) workTell(ch task.Chat, text string, asked bool) (who string, err
 		return "", err
 	}
 	if !w.Lead {
+		if settles != "" {
+			return "", errors.New("--settles is for a lead that answers what one of its agents asked the owner")
+		}
 		if asked {
 			return "", errors.New("--owner is for a lead that passes on what the owner wants")
 		}
@@ -186,6 +189,9 @@ func (env *Env) workTell(ch task.Chat, text string, asked bool) (who string, err
 		return "", fmt.Errorf("%s. Something new goes on the list. You can write to: %s", why, cmp.Or(strings.Join(names, ", "), "nobody now"))
 	}
 	to = is.ID
+	if settles != "" && asked {
+		return "", errors.New("--settles is for what was agreed before. What the owner said now goes with --owner alone")
+	}
 	if w.Passed >= mostTold {
 		return "", tooMany(w.Passed)
 	}
@@ -209,7 +215,12 @@ func (env *Env) workTell(ch task.Chat, text string, asked bool) (who string, err
 	if err := env.chats().ChangeWork(to, func(k *task.Work) error {
 		text := say
 		k.Answered()
-		if k.Corrects() {
+		if settles != "" {
+			if err := k.Settles(what, settles, now); err != nil {
+				return err
+			}
+			text = task.SettledText(what, settles) + "\nThe owner sees that and can overrule it. " + objectHow + " Otherwise go on."
+		} else if k.Corrects() {
 			what, again := "asked the owner", "ask"
 			if k.Suggested != nil {
 				what, again = "suggested to the owner", "suggest"
@@ -277,7 +288,7 @@ func (env *Env) workObject(ch task.Chat, why string, still, other bool) (say str
 	} else if still {
 		asks := o.ForOwner(why)
 		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
-			w.Asks, w.AsksLead, w.Finished, w.Stuck, w.Keep, w.Objection = asks, "", "", false, 0, nil
+			w.Asks, w.AsksLead, w.Finished, w.Stuck, w.Keep, w.Objection, w.Look = asks, "", "", false, 0, nil, nil
 			return nil
 		}); err != nil {
 			return "", err

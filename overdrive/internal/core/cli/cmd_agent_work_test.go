@@ -30,6 +30,7 @@ func newWorkBox(t *testing.T) *workBox {
 	t.Cleanup(func() { clearWait = wait })
 	later := wakeLater
 	wakeLater = func(env *Env, dir string) error { return env.wakeWork(filepath.Base(dir)) }
+	lookLater = func(*Env, string, string) error { return nil }
 	next := nextLater
 	nextLater = func(env *Env) error { return nil } // a test says when
 	t.Cleanup(func() { wakeLater, nextLater = later, next })

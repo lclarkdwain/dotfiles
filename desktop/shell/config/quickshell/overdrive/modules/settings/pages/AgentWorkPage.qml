@@ -99,7 +99,7 @@ Page {
         if (u?.ask?.length && !all.length) all.push("a request for a review");
         return all;
     }
-    readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "being corrected", "in review", "merged", "pull request"].includes(state_)
+    readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "the lead looks first", "being corrected", "in review", "merged", "pull request"].includes(state_)
     readonly property string own: Tasks.busy[Agents.page] ?? ""
     // of any of its tasks. While its agent works that shows beside it, as STOP has to stay
     readonly property string underway: Tasks.doing((chat?.tasks ?? []).map(id => Tasks.find(id)).find(t => t?.doing) ?? null)
@@ -202,7 +202,9 @@ Page {
         case "needs permission":
             return { head: "ASKS PERMISSION", text: "It wants to do something and asks you first. Answer in its chat." };
         case "goal suggested":
-            return goal.length ? { head: "IT WANTS TO CHANGE THE GOAL", text: wish?.why || "" } : { head: "IT SUGGESTS A GOAL", text: many(wish?.items?.length ?? 0, "point").toLowerCase() + ". Nothing is agreed until you accept it." + (report.asks ? "\nIt also asks: " + report.asks : "") };
+            return goal.length ? { head: "IT WANTS TO CHANGE THE GOAL", text: [wish?.why || "", Chats.looked(chat)].filter(s => s).join("\n") } : { head: "IT SUGGESTS A GOAL", text: many(wish?.items?.length ?? 0, "point").toLowerCase() + ". Nothing is agreed until you accept it." + (report.asks ? "\nIt also asks: " + report.asks : "") + (Chats.looked(chat) ? "\n" + Chats.looked(chat) : "") };
+        case "the lead looks first":
+            return { head: "THE LEAD LOOKS AT THIS FIRST", text: Chats.line(chat) + "\nYou get it when the lead does not settle it, after " + (report.look?.seen ? 10 : 3) + " minutes at most. You can answer it now all the same.", calm: true };
         case "being corrected":
             return { head: "BEING CORRECTED", text: Chats.line(chat) + ". Nothing needs you until then.", calm: true };
         case "agent suggested":
@@ -230,7 +232,7 @@ Page {
         case "waits for the plan":
             return { head: "WAITS FOR THE PLAN", text: "The plan of this account is used up. It goes on by itself after " + Chats.until(chat) + ".", calm: true };
         case "question":
-            return { head: "HAS A QUESTION", text: report.asks || chat?.asks || "" };
+            return { head: "HAS A QUESTION", text: [report.asks || chat?.asks || "", Chats.looked(chat)].filter(s => s).join("\n") };
         case "done":
             if (ownIdle)
                 return { head: "NOTHING HAD TO CHANGE", text: idle.title + ": " + start(idle.reason) + "\n" + Chats.count(chat) + "." + (steps.length ? "\nWhat you still have to do: " + stepsText() : "") };
@@ -336,7 +338,8 @@ Page {
                     Button { visible: root.working && !!root.chat?.quiet && !root.chat.open; text: "OPEN CHAT"; primary: true; onClicked: Chats.resume(root.ident) }
                     Button { visible: root.state_ === "in review" && !!root.chat?.quiet; text: "STOP IT"; confirm: true; onClicked: Tasks.run(Agents.page, "Stopping the reviewer", ["review", "--stop", root.task.id]) }
                     Button { visible: root.state_ === "in review" && !!root.chat?.quiet; text: "ITS CHAT"; primary: true; onClicked: Tasks.reviewer(root.task.id) }
-                    Button { visible: root.state_ === "goal suggested"; text: "READ IT"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "goal"; } }
+                    Button { visible: root.state_ === "goal suggested" || root.state_ === "the lead looks first" && root.wish !== null; text: "READ IT"; primary: root.state_ === "goal suggested"; onClicked: { root.contentY = -root.topMargin; root.form = "goal"; } }
+                    Button { visible: root.state_ === "the lead looks first" && !!root.report.asks && !root.chat?.open; text: "ANSWER"; onClicked: Chats.resume(root.ident) }
                     Button {
                         visible: !root.chat?.open && ["needs permission", "question", "stopped", "interrupted", "not started", "reviewed", "tell it to go on", "pull request closed"].includes(root.state_)
                         text: ["needs permission", "question"].includes(root.state_) ? "ANSWER" : "OPEN CHAT"
@@ -536,6 +539,30 @@ Page {
             spacing: Tokens.s4
             Button { text: "GO BACK"; onClicked: root.form = "" }
             Button { text: "LET IT START THEM"; primary: true; enabled: root.busy === "" && !root.wish; onClicked: root.tellIt("Telling the lead", ["run", root.ident, "--shown=" + root.runRev]) }
+        }
+    }
+
+    // ---- another answer than the lead gave
+    SettingsSection {
+        id: overrule
+        readonly property var it: root.form.startsWith("overrule:") ? (root.report.settled ?? []).find(s => String(s.id) === root.form.slice(9)) ?? null : null
+        visible: it !== null
+        sign: Theme.head
+        title: "WHAT DO YOU WANT INSTEAD?"
+        onVisibleChanged: instead.text = ""
+        function send() {
+            if (instead.text.trim() !== "" && root.busy === "")
+                root.tellIt("Telling the agent", ["overrule", root.ident, String(it.id), "--", instead.text.trim()]);
+        }
+        Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; font.bold: true; text: Redact.mask(Tasks.plain(overrule.it?.question ?? "")) }
+        Txt { width: parent.width; wrapMode: Text.Wrap; text: "The lead answered: " + Redact.mask(Tasks.plain(overrule.it?.answer ?? "")) }
+        Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "·  The agent changes what it built on that, and the lead corrects the plan" }
+        Field { id: instead; width: parent.width; secret: true; hint: "Your answer"; onAccepted: overrule.send() }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: "GO BACK"; onClicked: root.form = "" }
+            Button { text: "TELL THEM"; primary: true; enabled: root.busy === "" && instead.text.trim() !== ""; onClicked: overrule.send() }
         }
     }
 
@@ -873,7 +900,7 @@ Page {
                 title: "NOW"
                 spacing: Tokens.s2
                 headerRight: Txt { role: "caption"; text: root.working && root.report.now_at ? Agents.ago(root.report.now_at) : root.working ? "" : "RESTING" }
-                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_ === "waits for its helpers" ? "Waits for its helpers" : root.state_ === "waits for somebody else" ? "Waits for somebody else" : root.state_ === "waits for its agents" ? "Waits for its agents" : ["waits for the lead", "the lead looks at it"].includes(root.state_) ? "Waits for the lead" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
+                Txt { width: parent.width; wrapMode: Text.Wrap; text: root.working ? Redact.mask(root.report.now || "At work") : root.state_ === "in review" ? "Waits for the reviewer" : root.state_ === "waits for its helpers" ? "Waits for its helpers" : root.state_ === "the lead looks first" ? "Waits for the lead, or for you" : root.state_ === "waits for somebody else" ? "Waits for somebody else" : root.state_ === "waits for its agents" ? "Waits for its agents" : ["waits for the lead", "the lead looks at it"].includes(root.state_) ? "Waits for the lead" : root.state_.startsWith("waits") ? "Waits to start" : root.chat?.needs_you ? "Waits for you" : root.state_ === "pull request" ? "Waits for others" : "Nothing to do" }
                 Txt { visible: text !== ""; role: "caption"; text: AgentUsage.of(root.ident) }
                 Repeater {
                     model: root.working || root.state_ === "waits for its helpers" ? root.report.helpers ?? [] : []
@@ -980,6 +1007,31 @@ Page {
                 Go { visible: decided.them.length > 4; text: decided.all ? "SHOW FEWER" : "AND " + (decided.them.length - 4) + " MORE"; onClicked: decided.all = !decided.all }
             }
             SettingsSection {
+                id: settled
+                // newest first
+                readonly property var them: (root.report.settled ?? []).slice().reverse()
+                property bool open: false
+                visible: them.length > 0
+                title: "SETTLED BY THE LEAD"
+                spacing: Tokens.s4
+                headerRight: Txt { role: "caption"; text: String(settled.them.length) }
+                Repeater {
+                    model: settled.open ? settled.them : []
+                    Column {
+                        id: answered
+                        required property var modelData
+                        width: parent.width
+                        spacing: Tokens.s1
+                        Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "It asked: " + Redact.mask(Tasks.plain(answered.modelData.question)) }
+                        Txt { width: parent.width; wrapMode: Text.Wrap; text: "The lead answered: " + Redact.mask(Tasks.plain(answered.modelData.answer)) }
+                        Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "It goes by: " + Redact.mask(Tasks.plain(answered.modelData.from)) }
+                        Txt { visible: !!answered.modelData.overruled; width: parent.width; wrapMode: Text.Wrap; color: Theme.accent; text: "You want instead: " + Redact.mask(answered.modelData.overruled ?? "") }
+                        Go { visible: root.busy === "" && !root.chat?.away; text: answered.modelData.overruled ? "CHANGE THAT…" : "OVERRULE IT…"; onClicked: { root.contentY = -root.topMargin; root.form = "overrule:" + answered.modelData.id; } }
+                    }
+                }
+                Go { text: settled.open ? "HIDE THEM" : "SHOW WHAT IT ANSWERED"; onClicked: settled.open = !settled.open }
+            }
+            SettingsSection {
                 visible: root.review !== null && root.state_ !== "in review"
                 title: "LAST REVIEW"
                 spacing: Tokens.s2
@@ -1061,6 +1113,7 @@ Page {
         spacing: Tokens.s4
         Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(root.wish?.why ?? "") }
         Txt { visible: !!root.report.asks; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: "It also asks: " + Redact.mask(root.report.asks ?? "") + " Answer that in the chat." }
+        Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.accent; text: Redact.mask(Chats.looked(root.chat)) }
         Repeater {
             model: root.form === "goal" ? root.diff.filter(d => d.kind !== "") : []
             Column {

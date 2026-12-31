@@ -16,6 +16,7 @@ func newChatBox(t *testing.T) *workBox {
 	prev, later, next := stopWait, wakeLater, nextLater
 	stopWait = 0
 	wakeLater = func(env *Env, dir string) error { return env.wakeWork(filepath.Base(dir)) }
+	lookLater = func(*Env, string, string) error { return nil }
 	nextLater = func(env *Env) error { return nil }
 	t.Cleanup(func() { stopWait, wakeLater, nextLater = prev, later, next })
 	return &workBox{b, task.Chats(filepath.Join(b.sb, "home/.local/state/overdrive/chats")), "api-chat"}

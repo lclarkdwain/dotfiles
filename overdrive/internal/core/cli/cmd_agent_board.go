@@ -361,6 +361,7 @@ var boardSays = map[task.State]string{
 	task.Declined: "its pull request was closed without merging", task.Merged: "merged, and the owner has something left to do", nextUp: "merged, and more is on its list",
 	yourTurn: "at rest", task.Leading: "others build", task.Queued: "waits until fewer others work", task.Limited: "waits for the limit of the plan to end", task.Helped: "its helpers work",
 	task.Awaiting: "waits for a pull request of somebody else", task.LineAsks: "has a line that needs the owner's yes", task.AskedLead: "waits for the lead's answer",
+	task.LeadFirst:      "asks the owner something, and the lead looks at it first",
 	task.BeingCorrected: "deals with what the lead wrote about its goal or question, so the owner cannot answer that now",
 	task.Soon:           "cut off by an error, and goes on by itself in a moment", task.LeadLooks: "stopped, and waits for the lead",
 }
@@ -379,6 +380,10 @@ func (r boardRow) says(v chatView) string {
 	}
 	if w := v.Report; w != nil {
 		switch task.State(r.State) {
+		case task.LeadFirst:
+			if w.Asks != "" {
+				s += ": " + w.Asks
+			}
 		case task.Question:
 			s += ": " + cmp.Or(w.Asks, v.Asks)
 		case task.AskedLead:

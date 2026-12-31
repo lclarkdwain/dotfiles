@@ -115,7 +115,7 @@ func (w *Work) OwnerSaid() string {
 
 // Correcting reports whether the agent was not told yet what the owner wants changed.
 func (w *Work) Correcting() bool {
-	return slices.ContainsFunc(w.News, func(s string) bool { return strings.HasPrefix(s, OwnerWants) })
+	return slices.ContainsFunc(w.News, func(s string) bool { return strings.HasPrefix(s, OwnerWants) || strings.HasPrefix(s, OwnerOverrules) })
 }
 
 // GoSoon lets an agent go on after a moment that an error cut off.

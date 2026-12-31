@@ -1553,6 +1553,12 @@ func agentHook(env *Env, args []string) int {
 			return ExitFailed
 		}
 		return ExitOK
+	case len(args) == 3 && args[0] == "look" && filepath.IsAbs(args[1]):
+		if err = env.lookAgain(filepath.Base(filepath.Clean(args[1])), args[2]); err != nil {
+			fmt.Fprintln(env.Stderr, "Overdrive:", err)
+			return ExitFailed
+		}
+		return ExitOK
 	case len(args) == 2 && args[0] == "close" && filepath.IsAbs(args[1]):
 		time.Sleep(stopRest) // the hook that called this has to end first
 		if err = env.closeDone(filepath.Base(filepath.Clean(args[1]))); err != nil {
@@ -1592,5 +1598,5 @@ func agentHook(env *Env, args []string) int {
 		}
 		return ExitOK
 	}
-	return env.agentUsage("hook guard [DIR] | hook signal DIR reviewer | hook chat DIR | hook work DIR | hook wake DIR | hook wait DIR | hook rest DIR TIME | hook close DIR | hook next (called by a bot's settings)")
+	return env.agentUsage("hook guard [DIR] | hook signal DIR reviewer | hook chat DIR | hook work DIR | hook wake DIR | hook wait DIR | hook rest DIR TIME | hook look DIR TIME | hook close DIR | hook next (called by a bot's settings)")
 }
