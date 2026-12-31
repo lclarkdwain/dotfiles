@@ -46,6 +46,7 @@ type Work struct {
 	Passed     int         `json:"passed,omitempty"`      // how many decisions it passed on to others since then
 	Told       *FinishTold `json:"finish_told,omitempty"` // the last report that it is finished, when nothing else was reported since
 	TakeIn     string      `json:"take_in,omitempty"`     // the commit of the main branch that its task needs, as another agent's was merged
+	Spared     bool        `json:"spared,omitempty"`      // it was not told of TakeIn, as its pull request was approved or in the queue
 	Said       []string    `json:"said,omitempty"`        // the owner's own messages, for the reviewer
 	Heard      []string    `json:"heard,omitempty"`       // the reviews and comments on GitHub that it knows
 	Wants      []Want      `json:"wants,omitempty"`       // separate agents it suggests

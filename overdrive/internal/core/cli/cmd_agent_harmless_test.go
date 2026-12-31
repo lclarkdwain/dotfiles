@@ -128,10 +128,41 @@ func TestHarmlessSendAfterAMergeBeside(t *testing.T) {
 		t.Error(n)
 	}
 	w.says(ExitOK, "", "finished", "All there")
-	// once the approval is gone it has to
+	h.rest()
+	w.calls()
+	// once the approval is gone it hears of it, once
 	h.review = "REVIEW_REQUIRED"
 	h.look()
+	if c := w.calls(); !strings.Contains(c, "--resume") {
+		t.Error("not woken: ", c)
+	}
+	has(t, h.told(), "was merged into main while your pull request")
+	h.look()
+	if n := w.newsOf(w.id); n != "" {
+		t.Error("told twice: ", n)
+	}
 	has(t, w.says(ExitRefused, "", "finished", "All there"), "does not have it yet")
+}
+
+// Where only an up-to-date branch is merged, an approved one has to take main in.
+func TestHarmlessSendWhereMainIsAsked(t *testing.T) {
+	h := newHub(t)
+	h.review = "APPROVED"
+	h.look()
+	h.w.is("approved", true)
+	h.w.calls()
+	h.status = "BEHIND"
+	h.look()
+	if c := h.w.calls(); !strings.Contains(c, "--resume") {
+		t.Error("not woken: ", c)
+	}
+	has(t, h.told(), "approved, but this project merges only a branch that has the newest main")
+	h.takesIn("others")
+	h.w.says(ExitOK, "", "answer", "1", "fixed", "--why", "Taken in")
+	h.w.says(ExitOK, "", "finished", "All there")
+	h.rest()
+	h.look()
+	h.w.is("ready to send", true)
 }
 
 func TestReportedOnce(t *testing.T) {
@@ -141,20 +172,21 @@ func TestReportedOnce(t *testing.T) {
 		w.chats.ChangeWork(w.id, func(k *task.Work) error { k.News = nil; return nil })
 		return n
 	}
-	says := func(want int, text string) {
+	says := func(want int, text string, flags ...string) {
 		t.Helper()
-		out := k.reads("finished", text)
+		k.says(append([]string{"finished", text}, flags...)...)
 		if n := reports(); n != want {
 			t.Errorf("%q reached the lead %d times, not %d", text, n, want)
-		}
-		if told := strings.Contains(out, "tell lead"); told != (want == 0) {
-			t.Error(out)
 		}
 	}
 	at := k.at
 	says(1, "All there")
 	says(0, "All there")
-	says(0, "It is all there, as before")
+	has(t, k.runs(ExitFailed, "finished", "It fails"), "You said: All there", "--changed", "--same")
+	says(0, "It is all there, as before", "--same")
+	says(1, "The payments were checked now", "--changed", "They fail")
+	says(0, "The payments were checked now")
+	says(1, "All there", "--changed", "It works")
 	// main came in, which is nothing new
 	w.commit(w.api, "others", "x")
 	w.git("-C", at, "merge", "-q", "--no-edit", "main")
@@ -174,4 +206,21 @@ func TestReportedOnce(t *testing.T) {
 	says(1, "All there")
 	w.says(ExitOK, "", "tell", "1", "Look at the prices again")
 	says(1, "All there")
+}
+
+// A task from before works had tasks has no update to look at.
+func TestHarmlessSendOfAnOldTask(t *testing.T) {
+	h := newHub(t)
+	tasks := task.Store(filepath.Join(h.w.sb, "home/.local/state/overdrive/tasks"))
+	k, err := tasks.Load("coupons")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.Work = false
+	if err := tasks.Save(k); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.w.do(ExitRefused, "task", "pr", "coupons", "--yes"); strings.Contains(out, "panic") {
+		t.Error(out)
+	}
 }

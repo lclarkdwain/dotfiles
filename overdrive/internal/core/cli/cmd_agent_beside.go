@@ -139,8 +139,8 @@ func (env *Env) mergedBeside(t *task.Task) {
 		if at != "" && head != "" && git("merge-base", at, head) == at {
 			continue
 		}
-		if env.leftAlone(n.Task) { // not worth its approval. Once that is gone, finished asks for it
-			if err := env.chats().ChangeWork(n.ID, func(w *task.Work) error { w.TakeIn = at; return nil }); err != nil {
+		if env.leftAlone(n.Task) { // not worth its approval, see sparedNoMore
+			if err := env.chats().ChangeWork(n.ID, func(w *task.Work) error { w.TakeIn, w.Spared = at, true; return nil }); err != nil {
 				env.Out.Note("warning", "%v", err)
 			}
 			continue
@@ -157,10 +157,23 @@ func (env *Env) mergedBeside(t *task.Task) {
 		if len(both) > 0 {
 			text += "\nBoth of you changed: " + task.FileList(both)
 		}
-		if err := env.tell(n, func(w *task.Work) { w.News, w.TakeIn = append(w.News, text), at }); err != nil {
+		if err := env.tell(n, func(w *task.Work) { w.News, w.TakeIn, w.Spared = append(w.News, text), at, false }); err != nil {
 			env.Out.Note("warning", "the agent of %q does not hear that this was merged: %v", n.Title, err)
 		}
 	}
+}
+
+// sparedNoMore tells an agent to take in what was merged while its pull request was approved or in the queue, once it is not.
+func (env *Env) sparedNoMore(w *task.Work, t *task.Task, g task.GitHub) bool {
+	if !w.Spared || env.leftAlone(t) {
+		return false
+	}
+	w.Spared = false
+	if g.Clash || g.Behind && g.Review == "approved" || env.notTakenIn(*w, t, env.headOf(t)) == "" { // the first two are findings
+		return false
+	}
+	w.News = append(w.News, fmt.Sprintf(task.BesideMerged+"other agents' work was merged into %[1]s while your pull request %[2]s was approved or in the merge queue, so you were not told. It stands differently now. Take the newest %[1]s into your branch, the way this project does it, look whether both still fit together, and test again. Only then say that you are finished.", t.Base, t.URL))
+	return true
 }
 
 // notTakenIn says what a task still lacks of what was merged beside it, "" when nothing.
@@ -175,42 +188,27 @@ func (env *Env) notTakenIn(w task.Work, t *task.Task, head string) string {
 	return "something that another agent built at the same time was merged into " + t.Base + ", and your branch does not have it yet. Take the newest " + t.Base + " in (commit " + w.TakeIn[:min(12, len(w.TakeIn))] + "), test again, and then say that you are finished"
 }
 
-// reportFinished tells the first agent that this one is finished. It hears that again only when something is new: work of its
-// own, how the pull request stands, or that something else happened in between. fresh says that it is new in any case. heard is
-// for a lead only, as nobody else can be written to.
-func (env *Env) reportFinished(ch task.Chat, t *task.Task, text string, fresh bool) (heard bool) {
-	first, ok := env.firstOf(ch)
-	if !ok {
-		return false
-	}
-	w, err := env.chats().Work(ch.ID)
-	if err != nil {
-		env.Out.Note("warning", "%v", err)
-		return false
-	}
-	now := task.FinishTold{By: first.ID, Text: strings.Join(strings.Fields(text), " "), Time: time.Now()}
+// saidBefore is the last report that this agent is finished, and nil when the first one has to hear it again: there is new work
+// of its own, the pull request stands differently, or something else happened in between. now is what to note for a new report.
+func (env *Env) saidBefore(ch task.Chat, w task.Work, t *task.Task, text string) (was *task.FinishTold, now task.FinishTold) {
+	first, _ := env.firstOf(ch)
+	now = task.FinishTold{By: first.ID, Text: strings.Join(strings.Fields(text), " "), Time: time.Now()}
 	if t != nil {
 		now.Task, now.Head = t.ID, env.headOf(t)
-		if g := env.tasks().GitHub(t.ID); t.PR > 0 {
+		if t.PR > 0 {
 			now.PR = t.PRState
-			if g != nil {
+			if g := env.tasks().GitHub(t.ID); g != nil {
 				now.PR += fmt.Sprintf(" %s %v", g.Review, g.Queue != nil)
 			}
 		}
 	}
-	_, _, leads := env.leadOf(ch)
-	was := w.Told
-	if !fresh && was != nil && was.By == now.By && was.Task == now.Task && was.PR == now.PR && (leads || was.Text == now.Text) &&
-		(was.Head == now.Head || t != nil && env.onlyTakesIn(t, was.Head)) &&
-		!slices.ContainsFunc(w.Messages, func(m task.Message) bool { return !m.Mine && m.With == first.ID && m.Time.After(was.Time) }) {
-		env.report(ch, "") // what it decided is news all the same
-		return leads
+	was = w.Told
+	if first.ID == "" || was == nil || was.By != now.By || was.Task != now.Task || was.PR != now.PR || w.Correct != "" ||
+		was.Head != now.Head && (t == nil || !env.onlyTakesIn(t, was.Head)) ||
+		slices.ContainsFunc(w.Messages, func(m task.Message) bool { return !m.Mine && m.With == first.ID && m.Time.After(was.Time) }) {
+		return nil, now
 	}
-	env.report(ch, "it says that it is finished: "+text)
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Told = &now; return nil }); err != nil {
-		env.Out.Note("warning", "%v", err)
-	}
-	return false
+	return was, now
 }
 
 // besideText tells an agent who works at the same time.

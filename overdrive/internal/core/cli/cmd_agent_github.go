@@ -107,6 +107,7 @@ func (env *Env) lookPR(t *task.Task) (g task.GitHub, news bool, err error) {
 		if note != "" {
 			w.News = append(w.News, note)
 		}
+		news = env.sparedNoMore(w, t, g) || news
 		return nil
 	})
 	return g, news, err
@@ -480,7 +481,7 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 		return code, err
 	}
 	u := env.updateOf(t)
-	if !u.any() && u.Held > 0 {
+	if !u.any() && u != nil && u.Held > 0 {
 		return ExitRefused, fmt.Errorf("nothing to send: %s only takes in %s, and would cancel the approval or the place in the merge queue: %s", count(u.Held, "commit"), t.Base, t.URL)
 	}
 	if !u.any() {

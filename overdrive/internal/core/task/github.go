@@ -1,6 +1,7 @@
 package task
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -117,7 +118,7 @@ func (c Check) failed() bool { return c.State == "failed" || c.State == "timed o
 
 // Approved reports that nothing on GitHub is in the way of a merge, as far as Overdrive can see.
 func (g GitHub) Approved() bool {
-	return g.State == "open" && g.Queue == nil && !g.Auto && g.Review == "approved" && !g.Draft && !g.Clash && (g.CI == "" || g.CI == "passed")
+	return g.State == "open" && g.Queue == nil && !g.Auto && g.Review == "approved" && !g.Draft && !g.Clash && !g.Behind && (g.CI == "" || g.CI == "passed")
 }
 
 // Settled reports that it is approved or in the merge queue, and that nothing asks for new commits. They would cancel the
@@ -613,6 +614,7 @@ func (w *Work) TakeGitHub(url string, g GitHub, talk Discussion, known bool, now
 	}
 	about("pushed", !known, Finding{Text: "The branch on GitHub has commits that are not here. Fetch it, look at what they are, and merge them into your branch. Do not rebase."}, url, "They are here now")
 	about("clash", g.Clash, Finding{Text: "Your branch and the branch it goes into changed the same lines. Fetch the newest one, merge it into your branch and solve it there. Do not rebase."}, url, "It fits again")
+	about("behind", g.Behind && g.Review == "approved" && !g.Clash, Finding{Text: "Your pull request is approved, but this project merges only a branch that has the newest " + cmp.Or(g.Base, "main branch") + ". Take that into your branch, the way this project does it, and test again. Do not rebase."}, url, "It has the newest now")
 	// it stays the last event after new commits, so it is told once for each time
 	thrown := ""
 	if g.Out != nil && !g.Out.byHand() {

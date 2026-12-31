@@ -34,7 +34,7 @@ func (w *Work) Take(from *Work, points []int, now time.Time) {
 			w.Said = append(w.Said, s)
 		}
 	}
-	w.Handed, w.Reported, w.TakeIn, w.Skipped = from.Handed, from.Reported, from.TakeIn, from.Skipped
+	w.Handed, w.Reported, w.TakeIn, w.Spared, w.Skipped = from.Handed, from.Reported, from.TakeIn, from.Spared, from.Skipped
 	w.Finished, w.Was, w.WasAt = "", "", ""
 	w.Correct = strings.TrimSpace(w.Correct + "\n" + from.Correct)
 	for _, a := range from.Awaits {
@@ -122,7 +122,7 @@ func (w *Work) TakeBack(from *Work, open []Planned, now time.Time) (lines map[in
 
 // LetGo drops what belonged to a task that another agent has now.
 func (w *Work) LetGo() {
-	w.Findings, w.TakeIn, w.Finished, w.Was, w.WasAt = nil, "", "", "", ""
+	w.Findings, w.TakeIn, w.Spared, w.Finished, w.Was, w.WasAt = nil, "", false, "", "", ""
 	w.Reviews, w.Keep, w.HandOver, w.Awaits, w.Correct = 0, 0, false, nil, ""
 }
 

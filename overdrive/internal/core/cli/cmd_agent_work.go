@@ -77,6 +77,7 @@ var workAbout = map[string]string{
 
 func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
+	changed, alike := new(string), new(bool)
 	line, points, drop, edit := new(string), new(string), new(int), new(int)
 	park, back, until := new(int), new(int), new(string)
 	every, toLead, settled, asked := new(bool), new(bool), new(bool), new(bool)
@@ -85,7 +86,7 @@ func workReport(env *Env, sub string, args []string) int {
 	title, why, shown, after, reply, of := new(string), new(string), new(string), new(string), new(string), new(string)
 	usage := map[string]string{
 		"goal": "[--title NAME] [--why WHY] <<'EOF' (one item on each line: - what is true afterwards | what proves it)", "task": "--title NAME [--line NUMBER | none] [--parts FILES [--anyway]] <<'EOF' (what should be different, and why)",
-		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT [--owner]", "build": "NUMBER --why WHY-NOW", "handover": "[--goal NUMBER,NUMBER | none] <<'EOF' (what the other agent has to know)", "object": "WHY [--still | --new]", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT",
+		"now": "TEXT", "decided": "TEXT [--why WHY] [--tell]", "done": "NUMBER --shown TEXT", "open": "NUMBER", "ask": "QUESTION [--lead] | --drop", "lead": "WHY", "tell": "NUMBER | lead TEXT [--owner]", "build": "NUMBER --why WHY-NOW", "handover": "[--goal NUMBER,NUMBER | none] <<'EOF' (what the other agent has to know)", "object": "WHY [--still | --new]", "after": "[--task TASK] WHAT-THE-OWNER-HAS-TO-DO-AFTER-MERGING | nothing", "finished": "TEXT [--changed WHAT-IS-NEW | --same]",
 		"check": "[NUMBER]", "review": "", "answer": "NUMBER fixed | disagreed | owner --why TEXT [--reply TEXT-FOR-GITHUB]",
 		"send": "--title TITLE [--after WHAT-TO-DO] <<'EOF' (the text of the pull request)", "show": "[--finding NUMBER | --news]", "role": "", "plan": "[--all]", "title": "NAME",
 		"later":    "NAME [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] [--because WHY] | --change NUMBER [NAME] [--why WHY] [--goal NUMBER,NUMBER] [--needs LINE,LINE | --apart WHY] [--parts WHAT] [--person WHO-AND-WHAT] [--because WHY] | --park NUMBER --why WHY [--until WHEN] | --drop NUMBER --why WHY | --back NUMBER | --forget",
@@ -138,6 +139,9 @@ func workReport(env *Env, sub string, args []string) int {
 	case "object":
 		still = fl.Bool("still", false, "you disagree with the lead's answer, so the owner decides")
 		other = fl.Bool("new", false, "this is about something else than what the lead answered")
+	case "finished":
+		changed = fl.String("changed", "", "what the lead has to know since you said this before")
+		alike = fl.Bool("same", false, "nothing of it is new to the lead")
 	case "plan":
 		every = fl.Bool("all", false, "with every decision, and what each line says")
 	case "answer":
@@ -174,9 +178,10 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 	}
 	now, say := time.Now(), "noted"
-	same := false // finished, and its task has no changes
-	corrected := false
-	var ended *task.Task
+	same := false               // finished, and its task has no changes
+	var before *task.FinishTold // what the first agent or the lead knows already
+	var told task.FinishTold
+	leads := false
 	name := strings.TrimSpace(*title)
 	change := func(w *task.Work) error { return nil }
 	switch sub {
@@ -355,7 +360,6 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		head, merged := "", false
 		t := env.workTaskOf(ch.ID)
-		ended = t
 		same = t != nil && env.unchanged(t)
 		if t != nil {
 			if out, err := env.cleanGit("-C", t.Worktree, "--no-optional-locks", "status", "--porcelain"); err == nil && strings.TrimSpace(out) != "" {
@@ -371,6 +375,10 @@ func workReport(env *Env, sub string, args []string) int {
 				}
 			}
 		}
+		if w, err := chats.Work(ch.ID); err == nil && !same {
+			_, _, leads = env.leadOf(ch)
+			before, told = env.saidBefore(ch, w, t, text)
+		}
 		say += ". The owner is told. If something comes after this task, note it first: overdrive agent work later \"A short name\" --why \"Why\". " + endTurn
 		change = func(w *task.Work) error {
 			// once it is merged, what is left is for the task after it
@@ -380,7 +388,9 @@ func workReport(env *Env, sub string, args []string) int {
 			if w.Correcting() {
 				return errors.New("the owner wants something changed that you have not read yet. End your turn now, and it comes. Say finished once that is done as well")
 			}
-			corrected = w.Correct != ""
+			if before != nil && leads && before.Text != told.Text && *changed == "" && !*alike {
+				return fmt.Errorf("the lead knows already that you are finished, and you built nothing since. You said: %s\nIf the result, what you could not check or anything else is new to it, say that as well: --changed \"What is new\". If only the words differ: --same", before.Text)
+			}
 			w.Finished, w.Asks, w.AsksLead, w.Stuck, w.Correct, w.Objection = text, "", "", false, "", nil
 			w.Now = "" // else it shows again once news takes this back
 			return nil
@@ -505,8 +515,17 @@ func workReport(env *Env, sub string, args []string) int {
 			env.Out.Note("warning", "%v", err)
 		}
 	case "finished":
-		if env.reportFinished(ch, ended, text, same || corrected) {
-			env.Out.Printf("the lead knows that already, so it is not told again. If something changed that it has to know, such as what was not checked: overdrive agent work tell lead \"What\"\n")
+		if before != nil && *changed == "" && (leads || before.Text == told.Text) {
+			env.report(ch, "") // what it decided is news all the same
+			break
+		}
+		what := "it says that it is finished: " + text
+		if *changed != "" {
+			what += "\nNew since it said that before: " + *changed
+		}
+		env.report(ch, what)
+		if err := chats.ChangeWork(ch.ID, func(w *task.Work) error { w.Told = &told; return nil }); err != nil {
+			env.Out.Note("warning", "%v", err)
 		}
 	case "ask":
 		if *settled {
