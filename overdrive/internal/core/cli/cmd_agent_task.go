@@ -1217,7 +1217,7 @@ func (env *Env) stopSessions(c *agent.Config, account string, ids ...string) err
 		return fmt.Errorf("the list of Claude sessions does not say whether the bot is still working: %w", err)
 	}
 	for _, s := range sessions {
-		if s.PID == 0 || s.Kind != "background" || !slices.Contains(ids, s.ID) && !slices.Contains(ids, s.SessionID) {
+		if s.PID == 0 || !s.Background() || !slices.Contains(ids, s.ID) && !slices.Contains(ids, s.SessionID) {
 			continue
 		}
 		if err := env.driver(c, account).Stop(env.Ctx, s.ID); err != nil {

@@ -872,7 +872,7 @@ func workBegin(env *Env, args []string) int {
 	if err != nil {
 		return env.taskFail(ExitFailed, fmt.Errorf("the Claude sessions could not be listed: %w", err))
 	}
-	if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 && (s.Status == "busy" || s.WaitingFor != "") {
+	if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 && (s.Busy() || s.Waiting()) {
 		return env.taskFail(ExitRefused, errors.New("its agent is still at work"))
 	}
 	begin := func(w *task.Work) error {

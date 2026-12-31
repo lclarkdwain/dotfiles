@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"overdrive/internal/core/claude"
 )
 
 type process struct {
@@ -42,13 +44,8 @@ func read(proc string, pid int) (p process, ok bool) {
 	return p, true
 }
 
-// isClaude reports whether it is Claude Code. It gives itself names such as "claude bg-spare", in one word.
-func (p process) isClaude() bool {
-	first, _, _ := strings.Cut(p.args[0], " ")
-	return filepath.Base(first) == "claude" || slices.ContainsFunc(p.args[:min(2, len(p.args))], func(a string) bool {
-		return strings.Contains(a, "/claude/versions/") || strings.Contains(a, "/claude-code/")
-	})
-}
+// isClaude reports whether it is Claude Code.
+func (p process) isClaude() bool { return claude.IsProcess(p.args) }
 
 // desktop are the programs through which the owner starts something without a terminal.
 var desktop = []string{"qs", "quickshell", "Hyprland"}

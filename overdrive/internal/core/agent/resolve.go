@@ -5,9 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
+
+	"overdrive/internal/core/claude"
 )
 
 // Clue is one thing that points to an account.
@@ -150,16 +151,9 @@ func (c *Config) ClaudeFolder(name, home string) string {
 	return Expand(c.Accounts[name].Claude, home)
 }
 
-// IsDefault reports whether folder is the one Claude Code uses without CLAUDE_CONFIG_DIR. Its state
-// file sits beside it, so naming it in the variable would look signed out.
+// IsDefault reports whether folder is the one Claude Code uses when none is named.
 func IsDefault(folder, home string) bool {
-	return Expand(folder, home) == filepath.Join(home, ".claude")
-}
-
-// overrides reports whether a variable can win over the account's own login, or move its files.
-func overrides(name string) bool {
-	return name == "CLAUDE_CODE_PROJECT_DIR_NAME" || strings.HasPrefix(name, "ANTHROPIC_") ||
-		strings.HasPrefix(name, "CLAUDE_CODE_USE_") || strings.HasPrefix(name, "CLAUDE_CODE_OAUTH_")
+	return Expand(folder, home) == claude.DefaultFolder(home)
 }
 
 // Environ is environ for running Claude Code on the named account, and the names of the variables it
@@ -169,15 +163,15 @@ func (c *Config) Environ(environ []string, name, home string) (out, removed []st
 	for _, kv := range environ {
 		k, _, _ := strings.Cut(kv, "=")
 		switch {
-		case k == "CLAUDE_CONFIG_DIR" || strings.HasPrefix(k, "OVERDRIVE_ACCOUNT"):
-		case overrides(k):
+		case k == claude.FolderVar || strings.HasPrefix(k, "OVERDRIVE_ACCOUNT"):
+		case claude.Overrides(k):
 			removed = append(removed, k)
 		default:
 			out = append(out, kv)
 		}
 	}
 	if !IsDefault(folder, home) {
-		out = append(out, "CLAUDE_CONFIG_DIR="+folder)
+		out = append(out, claude.FolderVar+"="+folder)
 	}
 	// for the status line
 	out = append(out, "OVERDRIVE_ACCOUNT="+name)
@@ -192,8 +186,7 @@ func ProjectOverrides(dirs ...string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, dir := range dirs {
-		for _, name := range []string{"settings.json", "settings.local.json"} {
-			path := filepath.Join(dir, ".claude", name)
+		for _, path := range claude.ProjectSettings(dir) {
 			if dir == "" || seen[path] {
 				continue
 			}
@@ -214,7 +207,7 @@ func ProjectOverrides(dirs ...string) []string {
 				out = append(out, path+" sets apiKeyHelper")
 			}
 			for k := range s.Env {
-				if overrides(k) {
+				if claude.Overrides(k) {
 					out = append(out, path+" sets "+k)
 				}
 			}

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"overdrive/internal/core/claude"
 )
 
 // The role shows the form of a task that drafted reads.
@@ -79,7 +81,7 @@ func TestChatStands(t *testing.T) {
 
 func TestTitleIn(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "a.jsonl")
-	if got := titleIn(file); got != "" {
+	if got := claude.Title(file); got != "" {
 		t.Error(got)
 	}
 	title := func(s string) string { return `{"type":"ai-title","aiTitle":"` + s + `","sessionId":"x"}` + "\n" }
@@ -94,7 +96,7 @@ func TestTitleIn(t *testing.T) {
 		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got := titleIn(file); got != want {
+		if got := claude.Title(file); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}

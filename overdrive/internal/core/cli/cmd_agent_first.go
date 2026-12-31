@@ -247,10 +247,10 @@ func (env *Env) stillRests(id, at string) error {
 		return err
 	}
 	if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 {
-		if s.Status == "busy" || s.WaitingFor != "" {
+		if s.Busy() || s.Waiting() {
 			return nil // the end of that turn looks again
 		}
-		if s.Kind != "background" || env.attached()[s.ID] { // the owner has its chat open, and may still be reading
+		if !s.Background() || env.attached()[s.ID] { // the owner has its chat open, and may still be reading
 			return restLater(env, env.chats().Dir(id), at)
 		}
 	}

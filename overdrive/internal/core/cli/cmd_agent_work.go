@@ -1118,9 +1118,9 @@ func (env *Env) wakeNow(c *agent.Config, ch task.Chat, anyway bool) (string, err
 			w.Unheard = w.Unheard || w.HoldsUp()
 			return nil
 		})
-	case s.PID > 0 && sig.Event != claude.EventStop && sig.Event != claude.EventStopFailure && (s.Status == "busy" || s.WaitingFor != ""):
+	case s.PID > 0 && sig.Event != claude.EventStop && sig.Event != claude.EventStopFailure && (s.Busy() || s.Waiting()):
 		return alone("The agent hears of it as soon as it is done with what it does now.")
-	case s.PID > 0 && (s.Kind != "background" || env.attached()[s.ID]):
+	case s.PID > 0 && (!s.Background() || env.attached()[s.ID]):
 		if env.chats().Awaits(ch.ID) {
 			if how, err := env.mustWait(c, ch, anyway); how != "" || err != nil {
 				return how, err
@@ -1302,12 +1302,9 @@ func (env *Env) workArgs(c *agent.Config, ch task.Chat) ([]byte, []string, error
 	if err != nil {
 		return nil, nil, err
 	}
-	argv := []string{"--name", chatName(ch.ID), "--permission-mode", bot.Mode, "--append-system-prompt", bot.Role}
-	if bot.Model != "" {
-		argv = append(argv, "--model", bot.Model)
-	}
+	argv := slices.Concat(claude.WithName(chatName(ch.ID)), claude.WithMode(bot.Mode), claude.WithRole(bot.Role), claude.WithModel(bot.Model))
 	if ch.Copy != "" { // a copy keeps the options it is not given, and a chat that only reads leaves out the account's own
-		argv = append(argv, "--setting-sources", "user,project,local")
+		argv = append(argv, claude.WithSources(claude.AllSettings)...)
 	}
 	return b, argv, nil
 }

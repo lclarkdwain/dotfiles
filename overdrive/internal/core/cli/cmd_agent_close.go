@@ -22,14 +22,14 @@ const (
 
 // atRest reports whether a session runs, does nothing, and is in no terminal.
 func atRest(s *claude.Session, attached map[string]bool) bool {
-	return s != nil && s.PID > 0 && s.Kind == "background" && s.Status == "idle" && s.WaitingFor == "" && !attached[s.ID]
+	return s != nil && s.PID > 0 && s.Background() && s.Idle() && !s.Waiting() && !attached[s.ID]
 }
 
 func runState(s *claude.Session, attached map[string]bool) string {
 	switch {
 	case s == nil || s.PID == 0:
 		return ""
-	case s.Kind != "background" || attached[s.ID]:
+	case !s.Background() || attached[s.ID]:
 		return runsTerminal
 	case atRest(s, attached):
 		return runsResting

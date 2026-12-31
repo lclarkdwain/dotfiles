@@ -34,7 +34,7 @@ func (env *Env) copied(c *agent.Config, ch task.Chat) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the Claude sessions could not be listed: %w", err)
 	}
-	if s := sessionOf(sessions, ch.Copy); s != nil && s.Kind == "background" {
+	if s := sessionOf(sessions, ch.Copy); s != nil && s.Background() {
 		if _, err := env.settle(c, ch.Account, s.ID); err != nil {
 			return nil, err
 		}
@@ -106,9 +106,9 @@ func chatWork(env *Env, args []string) int {
 	}
 	if s := sessionOf(sessions, sig.Session); s != nil && s.PID > 0 {
 		switch {
-		case s.Kind != "background" || env.attached()[s.ID]:
+		case !s.Background() || env.attached()[s.ID]:
 			return env.taskFail(ExitRefused, errors.New("the chat is open in a terminal; close that first, as it goes on in a new one"))
-		case s.Status == "busy" || s.WaitingFor != "":
+		case s.Busy() || s.Waiting():
 			return env.taskFail(ExitRefused, errors.New("the chat is still answering; wait until it is done"))
 		}
 	}

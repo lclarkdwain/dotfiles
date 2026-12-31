@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,14 +62,11 @@ type Start struct {
 }
 
 func (s Start) Args() []string {
-	args := []string{"--name", s.Name, "--settings", s.Settings, "--permission-mode", s.Mode, "--append-system-prompt", s.Role}
-	if s.Model != "" {
-		args = append(args, "--model", s.Model)
-	}
+	args := slices.Concat(WithName(s.Name), WithSettings(s.Settings), WithMode(s.Mode), WithRole(s.Role), WithModel(s.Model))
 	if s.Alone {
-		args = append(args, "--setting-sources", "project,local")
+		args = append(args, WithSources(ProjectOnly)...)
 	}
-	return append(args, "--", s.Prompt)
+	return append(args, First(s.Prompt)...)
 }
 
 var startedRE = regexp.MustCompile(`backgrounded\W+([0-9a-f]{6,})`)

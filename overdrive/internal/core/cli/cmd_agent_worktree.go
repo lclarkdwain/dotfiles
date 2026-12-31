@@ -333,16 +333,16 @@ func (env *Env) busyDirs(c *agent.Config) (map[string]string, error) {
 		if folder == "" {
 			continue
 		}
-		argv := []string{"-u", "CLAUDE_CONFIG_DIR", "HOME=" + env.Roots.Home}
+		argv := []string{"-u", claude.FolderVar, "HOME=" + env.Roots.Home}
 		if !agent.IsDefault(folder, env.Roots.Home) {
-			argv = append(argv, "CLAUDE_CONFIG_DIR="+folder)
+			argv = append(argv, claude.FolderVar+"="+folder)
 		}
 		sessions, err := claude.Driver{Run: env.Run.Output, Env: func(string) []string { return argv }}.Sessions(env.Ctx)
 		if err != nil {
 			return busy, fmt.Errorf("the Claude sessions of %s could not be listed: %v", name, err)
 		}
 		for _, s := range sessions {
-			stopped := s.Kind == "background" && s.PID == 0 // only its chat is kept
+			stopped := s.Background() && s.PID == 0 // only its chat is kept
 			if s.CWD != "" && !stopped {
 				busy[agent.Real(s.CWD)] = "a Claude session (" + name + ")"
 			}

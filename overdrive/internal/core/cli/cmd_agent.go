@@ -19,6 +19,7 @@ import (
 
 	"overdrive/internal/core/agent"
 	"overdrive/internal/core/browser"
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/fsops"
 )
 
@@ -370,11 +371,11 @@ func agentWhich(env *Env, args []string) int {
 
 // execClaude replaces this process with Claude Code; swapped in tests.
 var execClaude = func(args, environ []string) error {
-	bin, err := exec.LookPath("claude")
+	bin, err := exec.LookPath(claude.Binary)
 	if err != nil {
 		return errors.New("there is no claude command: install Claude Code first")
 	}
-	return syscall.Exec(bin, append([]string{"claude"}, args...), environ)
+	return syscall.Exec(bin, append([]string{claude.Binary}, args...), environ)
 }
 
 // agentRun starts a coding agent on the directory's account. Everything after its name is the
@@ -456,7 +457,7 @@ func agentRun(env *Env, args []string) int {
 		o.Note("info", "not passed on, they would win over the account: %s", strings.Join(removed, ", "))
 	}
 	if s := env.sharedSettings(c); s != "" {
-		rest = append([]string{"--settings", s}, rest...)
+		rest = append(claude.WithSettings(s), rest...)
 	}
 	if *mark && !env.Global.DryRun && isTerminal(env.Stderr) {
 		fmt.Fprint(env.Stderr, terminalMark(name, c.Accounts[name].Background, os.Getenv("TERM_PROGRAM")))

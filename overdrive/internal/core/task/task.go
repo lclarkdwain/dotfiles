@@ -543,9 +543,9 @@ func sessionState(id string, sig Signal, signalled bool, sessions []claude.Sessi
 	s := sessions[i]
 	live := s.PID > 0
 	switch {
-	case live && s.WaitingFor != "":
+	case live && s.Waiting():
 		return Permission
-	case live && s.Status == "busy":
+	case live && s.Busy():
 		return Working
 	case !signalled:
 		return Stopped

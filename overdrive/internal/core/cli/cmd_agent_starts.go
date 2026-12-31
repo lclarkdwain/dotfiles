@@ -272,7 +272,7 @@ func (env *Env) closeDone(id string) error {
 	}
 	sig, _ := env.chats().Signal(id)
 	s := sessionOf(sessions, sig.Session)
-	if s != nil && (s.Status == "busy" || s.WaitingFor != "" || env.attached()[s.ID] || s.PID > 0 && s.Kind != "background") || !env.closable(ch) {
+	if s != nil && (s.Busy() || s.Waiting() || env.attached()[s.ID] || s.PID > 0 && !s.Background()) || !env.closable(ch) {
 		return nil
 	}
 	if s != nil && s.PID > 0 {

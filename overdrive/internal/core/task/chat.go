@@ -1,12 +1,10 @@
 package task
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -141,7 +139,7 @@ func (s Chats) All() ([]Chat, []error) {
 func (s Chats) Signal(id string) (sig ChatSignal, ok bool) {
 	b, err := os.ReadFile(s.signal(id))
 	ok = err == nil && json.Unmarshal(b, &sig) == nil
-	if pasteRE.MatchString(sig.Question) { // older ones kept only the mark
+	if claude.Pasted(sig.Question) { // older ones kept only the mark
 		sig.Question = ownWords(sig.Question)
 	}
 	return sig, ok
@@ -192,26 +190,13 @@ func drafted(message string) (text, project string) {
 	return strings.TrimSpace(message[at[2]:at[3]] + "\n\n" + rest), project
 }
 
-// Claude Code marks what was pasted, with the same name in the tag at the start and at the end.
-var (
-	pasteRE = regexp.MustCompile(`^<pasted_content\b[^>]*>`)
-	pastes  = regexp.MustCompile(`(?s)<pasted_content\b[^>]*>.*?</pasted_content\b[^>]*>`)
-	marks   = regexp.MustCompile(`</?pasted_content\b[^>]*>`)
-)
-
 func FirstLine(text string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 	return strings.TrimSpace(line)
 }
 
 // ownWords is the first line that the owner typed, or else pasted.
-func ownWords(prompt string) string {
-	text := strings.TrimSpace(marks.ReplaceAllString(pastes.ReplaceAllString(prompt, ""), ""))
-	if text == "" {
-		text = strings.TrimSpace(marks.ReplaceAllString(prompt, ""))
-	}
-	return FirstLine(text)
-}
+func ownWords(prompt string) string { return FirstLine(claude.Typed(prompt)) }
 
 // See notes that the owner looked at a chat. It is apart from chat.toml, as started is.
 func (s Chats) See(id string, now time.Time) error {
@@ -263,29 +248,7 @@ func RecordChat(dir string, hook []byte, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, titleIn(h.File), Waits(h), now)
-}
-
-// titleIn is the name that Claude Code gave a chat, "" without one. It writes it into the chat's file again and again,
-// so the end is enough of a file that may be very long.
-func titleIn(file string) (title string) {
-	f, err := os.Open(file)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	const end = 1 << 20
-	if i, err := f.Stat(); err == nil && i.Size() > end {
-		_, _ = f.Seek(-end, io.SeekEnd)
-	}
-	b, _ := io.ReadAll(io.LimitReader(f, 2*end))
-	for line := range bytes.Lines(b) {
-		var t struct{ Type, AITitle string }
-		if bytes.Contains(line, []byte(`"ai-title"`)) && json.Unmarshal(line, &t) == nil && t.Type == "ai-title" {
-			title = cmp.Or(strings.Join(strings.Fields(t.AITitle), " "), title)
-		}
-	}
-	return title
+	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, claude.Title(h.File), Waits(h), now)
 }
 
 // unasked holds the background session that a chat began with, to find it when nothing was asked in it.

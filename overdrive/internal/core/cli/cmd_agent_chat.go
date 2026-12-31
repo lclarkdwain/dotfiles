@@ -147,12 +147,12 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 		v.Runs = runsUnknown
 	}
 	if s != nil && s.PID > 0 {
-		v.Open = s.Kind != "background" || l.attached[s.ID]
+		v.Open = !s.Background() || l.attached[s.ID]
 		if s.WaitingFor == claude.Asks {
 			v.State, v.Asks = string(task.Question), sig.Asking
-		} else if s.WaitingFor != "" {
+		} else if s.Waiting() {
 			v.State = string(task.Permission)
-		} else if s.Status == "busy" {
+		} else if s.Busy() {
 			v.State = string(task.Working)
 			v.Quiet, noticed = env.quietSince(c, ch.Account, sig.Session, sig.Time, sig.Event)
 		}
@@ -437,7 +437,7 @@ func (env *Env) openTalk(c *agent.Config, ch task.Chat, r claude.Rules, settings
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	return env.becomeChat(c, ch.Account, dir, settings, b, session, "", mark, "--append-system-prompt", task.Talk(ch.Repo != ""))
+	return env.becomeChat(c, ch.Account, dir, settings, b, session, "", mark, claude.WithRole(task.Talk(ch.Repo != ""))...)
 }
 
 // openReader becomes a chat that can change nothing, in the task's main folder.
@@ -453,10 +453,7 @@ func (env *Env) openReader(c *agent.Config, t *task.Task, role string, r claude.
 	if err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	argv = append(argv, "--setting-sources", "project,local", "--permission-mode", bot.Mode, "--append-system-prompt", bot.Role)
-	if bot.Model != "" {
-		argv = append(argv, "--model", bot.Model)
-	}
+	argv = slices.Concat(argv, claude.WithSources(claude.ProjectOnly), claude.WithMode(bot.Mode), claude.WithRole(bot.Role), claude.WithModel(bot.Model))
 	return env.becomeChat(c, t.Account, t.Repo, settings, b, session, "", mark, argv...)
 }
 
@@ -473,10 +470,10 @@ func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules
 	attached, id := env.attached(), ""
 	if s := sessionOf(sessions, session); s != nil && first == "" {
 		// two would write to one chat
-		if s.PID > 0 && (s.Kind != "background" || attached[s.ID]) {
+		if s.PID > 0 && (!s.Background() || attached[s.ID]) {
 			return env.taskFail(ExitRefused, errors.New("this chat is open in another terminal"))
 		}
-		if s.Kind == "background" {
+		if s.Background() {
 			id = s.ID
 		}
 	}
@@ -492,12 +489,12 @@ func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules
 	show := claude.Attach(id)
 	if id == "" {
 		env.stopUnasked(c, account, sessions, attached)
-		argv = append(argv, "--settings", settings)
+		argv = append(argv, claude.WithSettings(settings)...)
 		if session != "" {
 			argv = append(argv, claude.Resume(session)...)
 		}
 		if first != "" {
-			argv = append(argv, "--", first)
+			argv = append(argv, claude.First(first)...)
 		}
 		switch id, err := env.driver(c, account).Start(env.Ctx, dir, argv...); {
 		case errors.Is(err, claude.ErrNotTrusted):
@@ -534,7 +531,7 @@ func (env *Env) stopUnasked(c *agent.Config, account string, sessions []claude.S
 			continue
 		}
 		for _, s := range sessions {
-			if s.ID != "" && s.Kind == "background" && (s.Name == chatName(ch.ID) || s.ID == env.chats().BeganAs(ch.ID)) && s.Status == "idle" && !attached[s.ID] {
+			if s.ID != "" && s.Background() && (s.Name == chatName(ch.ID) || s.ID == env.chats().BeganAs(ch.ID)) && s.Idle() && !attached[s.ID] {
 				ids = append(ids, s.ID)
 			}
 		}
@@ -701,10 +698,10 @@ func (env *Env) restingChat(c *agent.Config, ch task.Chat) (string, error) {
 		return "", fmt.Errorf("the Claude sessions could not be listed: %w", err)
 	}
 	s := sessionOf(sessions, sig.Session)
-	if s == nil || s.PID == 0 || s.Kind != "background" {
+	if s == nil || s.PID == 0 || !s.Background() {
 		return "", nil
 	}
-	if s.Status == "busy" || s.WaitingFor != "" {
+	if s.Busy() || s.Waiting() {
 		return "", errors.New("this chat is still working; open it to stop it, or wait until it is done")
 	}
 	return s.ID, nil

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"overdrive/internal/core/claude"
 )
 
 // Left is a program that an agent started and that runs on without it, such as a build tool's daemon.
@@ -24,7 +26,12 @@ type Left struct {
 }
 
 // marks are the variables that Claude Code gives the commands of an agent. Nx keeps only the first for its daemon.
-var marks = [][]byte{[]byte("CLAUDE_JOB_DIR="), []byte("CLAUDE_CODE_SESSION_ID=")}
+var marks = func() (all [][]byte) {
+	for _, name := range claude.ChildVars {
+		all = append(all, []byte(name+"="))
+	}
+	return all
+}()
 
 // LeftIn are the programs that agents left running in a folder. Those of a Claude Code or an Overdrive that still runs do not
 // count, nor what has a terminal.

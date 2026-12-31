@@ -158,7 +158,7 @@ func (env *Env) cutOff(l *looking, ch task.Chat, w task.Work, sig task.ChatSigna
 		return false
 	}
 	s := sessionOf(env.listed(l, ch.Account), sig.Session)
-	return l.listed[ch.Account] && (s == nil || s.PID == 0 || s.Status != "busy" && s.WaitingFor == "")
+	return l.listed[ch.Account] && (s == nil || s.PID == 0 || !s.Busy() && !s.Waiting())
 }
 
 // listed are the sessions of an account, asked for once.

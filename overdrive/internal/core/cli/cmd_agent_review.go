@@ -159,8 +159,8 @@ func (env *Env) noWayOut(c *agent.Config, t *task.Task) error {
 	if slices.Sort(missing); len(missing) > 0 {
 		return fmt.Errorf("not installed: %s. Claude Code needs that to keep this bot from changing files. This installs it: overdrive module enable desktop/apps/claude (when that is on already: overdrive apply)", strings.Join(missing, " and "))
 	}
-	files := []string{filepath.Join(t.Repo, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.json"), filepath.Join(t.Worktree, ".claude/settings.local.json"), filepath.Join(t.Repo, ".claude/settings.local.json"),
-		filepath.Join(agent.Expand(c.Accounts[t.Account].Claude, env.Roots.Home), "settings.json")}
+	main, own := claude.ProjectSettings(t.Repo), claude.ProjectSettings(t.Worktree)
+	files := []string{main[0], own[0], own[1], main[1], claude.AccountSettings(agent.Expand(c.Accounts[t.Account].Claude, env.Roots.Home))}
 	if shared := env.sharedSettings(c); shared != "" {
 		files = append(files, shared)
 	}
@@ -346,7 +346,7 @@ func reviewerName(t *task.Task) string { return "overdrive " + t.ID + " reviewer
 func reviewersOf(t *task.Task, sessions []claude.Session) []string {
 	var ids []string
 	for _, s := range sessions {
-		if s.ID != "" && s.Kind == "background" && s.Name == reviewerName(t) && agent.Real(s.CWD) == t.Worktree {
+		if s.ID != "" && s.Background() && s.Name == reviewerName(t) && agent.Real(s.CWD) == t.Worktree {
 			ids = append(ids, s.ID)
 		}
 	}
@@ -365,7 +365,7 @@ func (env *Env) forgetReviewers(c *agent.Config, t *task.Task) {
 		return
 	}
 	for _, id := range reviewersOf(t, sessions) {
-		if _, err := env.Run.Output(env.Ctx, "env", append(env.claudeEnv(c, t.Account, "/"), "claude", "rm", id)...); err != nil {
+		if err := env.driver(c, t.Account).Remove(env.Ctx, id); err != nil {
 			env.Out.Note("warning", "its reviewer %s stays in Claude Code's list: %v", id, err)
 		}
 	}

@@ -142,7 +142,7 @@ func (d *tidying) left(t *task.Task) error {
 		reviewers := reviewersOf(t, all)
 		for _, s := range all {
 			here := s.SessionID == sig.Session || slices.Contains(reviewers, s.ID) || agent.Within(agent.Real(s.CWD), folder)
-			if here && s.PID > 0 && (s.Status != "idle" || s.WaitingFor != "") {
+			if here && s.PID > 0 && (!s.Idle() || s.Waiting()) {
 				return nil
 			}
 		}

@@ -166,7 +166,7 @@ func (env *Env) busyIn(c *agent.Config, known map[string][]claude.Session, but s
 		}
 		return known[account]
 	}
-	works := func(s claude.Session) bool { return s.PID > 0 && s.Status == "busy" && s.WaitingFor == "" }
+	works := func(s claude.Session) bool { return s.PID > 0 && s.Busy() && !s.Waiting() }
 	chats, _ := env.chats().All()
 	for _, ch := range chats {
 		sig, asked := env.chats().Signal(ch.ID)
@@ -309,7 +309,7 @@ func (env *Env) startWork(c *agent.Config, ch task.Chat, first string) error {
 	if err := fsops.WriteFile(settings, rules, 0o600); err != nil {
 		return err
 	}
-	_, err = env.driver(c, ch.Account).Start(env.Ctx, ch.Repo, append(argv, "--settings", settings, "--", first)...)
+	_, err = env.driver(c, ch.Account).Start(env.Ctx, ch.Repo, slices.Concat(argv, claude.WithSettings(settings), claude.First(first))...)
 	return err
 }
 
