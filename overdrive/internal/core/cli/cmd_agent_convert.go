@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"overdrive/internal/core/agent"
+	"overdrive/internal/core/claude"
 	"overdrive/internal/core/task"
 )
 
@@ -38,7 +39,7 @@ func (env *Env) copied(c *agent.Config, ch task.Chat) ([]string, error) {
 			return nil, err
 		}
 	}
-	return []string{"--resume", ch.Copy}, nil
+	return claude.Resume(ch.Copy), nil
 }
 
 // chatWork makes a chat about a project a piece of work, with all that was said in it. What a chat without a project

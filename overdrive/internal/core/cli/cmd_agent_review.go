@@ -453,11 +453,7 @@ func (env *Env) sayTo(c *agent.Config, account, session, dir string, write func(
 		if err := write(); err != nil {
 			return err
 		}
-		out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, account, dir), []string{"claude"}, claude.Continue(full, text))...)
-		if err != nil {
-			return err
-		}
-		id, err := claude.Started(out)
+		id, err := env.driver(c, account).Continue(env.Ctx, dir, full, text)
 		if err != nil || id == session {
 			return err
 		}

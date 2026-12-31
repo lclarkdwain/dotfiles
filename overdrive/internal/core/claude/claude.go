@@ -53,7 +53,7 @@ func LastWrite(folder, session string) (last time.Time) {
 	return last
 }
 
-// Start is a new background session.
+// Start is what a new background session of a bot gets.
 type Start struct {
 	Name, Settings, Mode, Model, Role, Prompt string
 	// Alone leaves out the account's own settings, whose hooks (RTK) rewrite commands.
@@ -61,7 +61,7 @@ type Start struct {
 }
 
 func (s Start) Args() []string {
-	args := []string{"--bg", "--name", s.Name, "--settings", s.Settings, "--permission-mode", s.Mode, "--append-system-prompt", s.Role}
+	args := []string{"--name", s.Name, "--settings", s.Settings, "--permission-mode", s.Mode, "--append-system-prompt", s.Role}
 	if s.Model != "" {
 		args = append(args, "--model", s.Model)
 	}
@@ -69,12 +69,6 @@ func (s Start) Args() []string {
 		args = append(args, "--setting-sources", "project,local")
 	}
 	return append(args, "--", s.Prompt)
-}
-
-// Continue are the arguments that say something to a session at rest, in the same chat and with the
-// options it was started with. Any other flag makes Claude Code start a copy.
-func Continue(session, text string) []string {
-	return []string{"--bg", "--resume", session, "--", text}
 }
 
 var startedRE = regexp.MustCompile(`backgrounded\W+([0-9a-f]{6,})`)

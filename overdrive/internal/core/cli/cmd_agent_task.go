@@ -49,7 +49,7 @@ var callers = root.Proc
 
 // notAgent refuses what only the owner decides. A guard rail, as an agent runs as the same user.
 func notAgent() error {
-	if os.Getenv("CLAUDECODE") != "" || caller.Agent(callers, os.Getpid()) {
+	if claude.Inside() || caller.Agent(callers, os.Getpid()) {
 		return errors.New("not from inside a Claude session: run it in a terminal of your own")
 	}
 	return nil
@@ -147,7 +147,7 @@ func (env *Env) claudeEnv(c *agent.Config, account, dir string) []string {
 	next, _ := c.Environ(environ, account, env.Roots.Home)
 	argv := []string{"-C", dir}
 	keep := map[string]bool{}
-	inside := os.Getenv("CLAUDECODE") != "" // a session starts another one, which is not its child
+	inside := claude.Inside() // a session starts another one, which is not its child
 	for _, kv := range next {
 		if slices.Contains(environ, kv) {
 			k, _, _ := strings.Cut(kv, "=")
@@ -155,7 +155,7 @@ func (env *Env) claudeEnv(c *agent.Config, account, dir string) []string {
 		}
 	}
 	for _, kv := range environ {
-		if k, _, _ := strings.Cut(kv, "="); !keep[k] || strings.HasPrefix(k, "GIT_") || inside && (k == "CLAUDECODE" || k == "CLAUDE_PID" || strings.HasPrefix(k, "CLAUDE_CODE_")) {
+		if k, _, _ := strings.Cut(kv, "="); !keep[k] || strings.HasPrefix(k, "GIT_") || inside && claude.OwnVar(k) {
 			argv = append(argv, "-u", k)
 		}
 	}
@@ -167,20 +167,17 @@ func (env *Env) claudeEnv(c *agent.Config, account, dir string) []string {
 	return append(argv, "HOME="+env.Roots.Home)
 }
 
+// driver runs Claude Code on an account.
+func (env *Env) driver(c *agent.Config, account string) claude.Driver {
+	return claude.Driver{Run: env.Run.Output, Env: func(dir string) []string { return env.claudeEnv(c, account, dir) }}
+}
+
 // claudeSessions is every session of an account; nil with an error when it cannot be told.
 func (env *Env) claudeSessions(c *agent.Config, account string) ([]claude.Session, error) {
 	if c.ClaudeFolder(account, env.Roots.Home) == "" {
 		return nil, fmt.Errorf("the account %s has no Claude Code login", account)
 	}
-	out, err := env.Run.Output(env.Ctx, "env", append(env.claudeEnv(c, account, "/"), "claude", "agents", "--json", "--all")...)
-	if err != nil {
-		return nil, err
-	}
-	s, err := claude.ParseSessions(out)
-	if err == nil && s == nil {
-		s = []claude.Session{}
-	}
-	return s, err
+	return env.driver(c, account).Sessions(env.Ctx)
 }
 
 // ---- new
@@ -448,19 +445,12 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 
 // launchBot starts a bot in the task's worktree and gives its session's id.
 func (env *Env) launchBot(c *agent.Config, t *task.Task, start claude.Start) (string, error) {
-	out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, t.Account, t.Worktree), []string{"claude"}, start.Args())...)
-	if err != nil {
-		out += "\n" + err.Error()
-	}
-	id, ierr := claude.Started(out)
-	if errors.Is(ierr, claude.ErrNotTrusted) {
+	id, err := env.driver(c, t.Account).Start(env.Ctx, t.Worktree, start.Args()...)
+	if errors.Is(err, claude.ErrNotTrusted) {
 		at := agent.Short(t.Repo, env.Roots.Home) // its worktrees follow it
-		return "", fmt.Errorf("%w. Open it once, answer its question and leave: cd %s && overdrive agent run --account %s claude", ierr, at, t.Account)
+		return "", fmt.Errorf("%w. Open it once, answer its question and leave: cd %s && overdrive agent run --account %s claude", err, at, t.Account)
 	}
-	if ierr != nil {
-		return "", cmp.Or(err, ierr)
-	}
-	return id, nil
+	return id, err
 }
 
 // taskRetry sets a task up again where that stopped.
@@ -950,7 +940,7 @@ func taskChat(env *Env, args []string) int {
 	if *mark && isTerminal(env.Stderr) {
 		fmt.Fprint(env.Stderr, terminalMark(t.Account, c.Accounts[t.Account].Background, os.Getenv("TERM_PROGRAM")))
 	}
-	if err := execClaude([]string{"attach", t.Review.Session}, environ); err != nil {
+	if err := execClaude(claude.Attach(t.Review.Session), environ); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
 	return ExitOK
@@ -1230,7 +1220,7 @@ func (env *Env) stopSessions(c *agent.Config, account string, ids ...string) err
 		if s.PID == 0 || s.Kind != "background" || !slices.Contains(ids, s.ID) && !slices.Contains(ids, s.SessionID) {
 			continue
 		}
-		if _, err := env.Run.Output(env.Ctx, "env", append(env.claudeEnv(c, account, "/"), "claude", "stop", s.ID)...); err != nil {
+		if err := env.driver(c, account).Stop(env.Ctx, s.ID); err != nil {
 			return err
 		}
 	}

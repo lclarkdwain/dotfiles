@@ -172,7 +172,7 @@ func workReport(env *Env, sub string, args []string) int {
 		return env.taskFail(ExitRefused, err)
 	}
 	chats := env.chats()
-	ch, err := chats.WorkOf(os.Getenv("CLAUDE_CODE_SESSION_ID"))
+	ch, err := chats.WorkOf(claude.SessionID())
 	if err != nil {
 		return env.taskFail(ExitRefused, err)
 	}

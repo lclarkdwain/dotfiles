@@ -274,20 +274,7 @@ func sessionOf(all []claude.Session, id string) *claude.Session {
 }
 
 // attached are the background sessions that a terminal shows now.
-func (env *Env) attached() map[string]bool {
-	proc, ids := env.Roots.SysPath("proc"), map[string]bool{}
-	entries, _ := os.ReadDir(proc)
-	for _, e := range entries {
-		if _, err := strconv.Atoi(e.Name()); err != nil {
-			continue
-		}
-		line, _ := os.ReadFile(filepath.Join(proc, e.Name(), "cmdline"))
-		if args := strings.Split(string(line), "\x00"); len(args) > 2 && filepath.Base(args[0]) == "claude" && args[1] == "attach" {
-			ids[args[2]] = true
-		}
-	}
-	return ids
-}
+func (env *Env) attached() map[string]bool { return claude.Attached(env.Roots.SysPath("proc")) }
 
 func chatNew(env *Env, args []string) int {
 	fl := env.Flags("agent chat new")
@@ -502,27 +489,23 @@ func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules
 	if err := os.Chdir(dir); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
-	show := []string{"attach", id}
+	show := claude.Attach(id)
 	if id == "" {
 		env.stopUnasked(c, account, sessions, attached)
 		argv = append(argv, "--settings", settings)
 		if session != "" {
-			argv = append(argv, "--resume", session)
+			argv = append(argv, claude.Resume(session)...)
 		}
 		if first != "" {
 			argv = append(argv, "--", first)
 		}
-		out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, account, dir), []string{"claude", "--bg"}, argv)...)
-		if err != nil {
-			out += "\n" + err.Error()
-		}
-		switch id, ierr := claude.Started(out); {
-		case errors.Is(ierr, claude.ErrNotTrusted):
+		switch id, err := env.driver(c, account).Start(env.Ctx, dir, argv...); {
+		case errors.Is(err, claude.ErrNotTrusted):
 			show = argv // only a chat in the terminal itself can ask the owner about the folder; the next time it is let in
-		case ierr != nil:
-			return env.taskFail(ExitFailed, cmp.Or(err, ierr))
+		case err != nil:
+			return env.taskFail(ExitFailed, err)
 		default:
-			show[1] = id
+			show = claude.Attach(id)
 			if !slices.Contains(argv, "--name") { // Claude Code names it itself, but not before something is asked
 				if err := env.chats().Began(filepath.Base(filepath.Dir(settings)), id); err != nil {
 					return env.taskFail(ExitFailed, err)

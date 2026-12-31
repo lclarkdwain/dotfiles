@@ -337,11 +337,7 @@ func (env *Env) busyDirs(c *agent.Config) (map[string]string, error) {
 		if !agent.IsDefault(folder, env.Roots.Home) {
 			argv = append(argv, "CLAUDE_CONFIG_DIR="+folder)
 		}
-		out, err := env.Run.Output(env.Ctx, "env", append(argv, "claude", "agents", "--json", "--all")...)
-		var sessions []claude.Session
-		if err == nil {
-			sessions, err = claude.ParseSessions(out)
-		}
+		sessions, err := claude.Driver{Run: env.Run.Output, Env: func(string) []string { return argv }}.Sessions(env.Ctx)
 		if err != nil {
 			return busy, fmt.Errorf("the Claude sessions of %s could not be listed: %v", name, err)
 		}

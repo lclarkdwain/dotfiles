@@ -309,14 +309,8 @@ func (env *Env) startWork(c *agent.Config, ch task.Chat, first string) error {
 	if err := fsops.WriteFile(settings, rules, 0o600); err != nil {
 		return err
 	}
-	out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.claudeEnv(c, ch.Account, ch.Repo), []string{"claude", "--bg"}, argv, []string{"--settings", settings, "--", first})...)
-	if err != nil {
-		out += "\n" + err.Error()
-	}
-	if _, ierr := claude.Started(out); ierr != nil {
-		return cmp.Or(err, ierr)
-	}
-	return nil
+	_, err = env.driver(c, ch.Account).Start(env.Ctx, ch.Repo, append(argv, "--settings", settings, "--", first)...)
+	return err
 }
 
 func (env *Env) wantArgs(sub string, args []string) (c *agent.Config, ch task.Chat, shown string, code int) {
