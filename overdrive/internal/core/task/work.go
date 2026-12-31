@@ -66,12 +66,13 @@ type Work struct {
 	Started    int         `json:"started,omitempty"`    // how many it started since the owner last did something here
 	Changes    []Change    `json:"changes,omitempty"`    // what it did with the list, oldest first
 	Startable  string      `json:"startable,omitempty"`  // the lines it was last told that it can start
-	First      bool        `json:"first,omitempty"`      // the owner started it, so it goes before others in the line
+	First      bool        `json:"first,omitempty"`      // the owner started it, or somebody answered it, so it goes before others in the line
 	AsksLead   string      `json:"asks_lead,omitempty"`  // what it asked the lead of the whole, until it hears from it
 	Messages   []Message   `json:"messages,omitempty"`   // between it and its lead or its agents, oldest first
 	Unanswered []string    `json:"unanswered,omitempty"` // the works whose agents wait for this lead
 	Reminded   bool        `json:"reminded,omitempty"`   // of those
 	Correct    string      `json:"correct,omitempty"`    // what the owner wants changed, until there is a new task for it or the agent says that it is finished
+	Corrected  bool        `json:"corrected,omitempty"`  // the lead wrote after it suggested a goal or asked the owner, and it has not answered to that yet
 	Objection  *Objection  `json:"objection,omitempty"`  // against what the lead said
 	Pushed     int         `json:"pushed,omitempty"`     // how often Overdrive sent it on since it last said how it stands
 	PushedAt   string      `json:"pushed_at,omitempty"`  // the newest commit then
@@ -706,6 +707,7 @@ func (w *Work) Suggest(text, why string, now time.Time) error {
 	b, _ := json.Marshal([]any{p.Why, p.Items, w.Goal})
 	p.ID = fmt.Sprintf("%x", sha256.Sum256(b))[:12]
 	w.Suggested = &p
+	w.AsksAgain()
 	return nil
 }
 
@@ -717,6 +719,9 @@ func (w *Work) Accept(shown string, now time.Time) error {
 	}
 	if p.ID != shown {
 		return errors.New("the agent changed its suggestion since; read it again")
+	}
+	if w.Corrected {
+		return errors.New("the lead wrote to the agent about this goal, so it may change. You can accept it once the agent has answered to that")
 	}
 	items := slices.Clone(p.Items)
 	for n, i := range items {
@@ -890,6 +895,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 				w.Finished = "" // that was about what it did before
 			}
 			w.News, w.Unheard, w.Called, w.Begun = nil, false, false, nil
+			w.First = w.First && w.Start != ""
 		}
 		switch h.Event {
 		case "SubagentStart":
@@ -977,6 +983,7 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 			if w.Lead || w.Finished != "" || w.Asks != "" || w.AsksLead != "" {
 				w.Pushed = 0
 			}
+			w.Corrected = false // it read that, and what it suggested or asked stands as it is now
 			if !h.Waits() && !w.Helped(now) {
 				w.May = false // what the owner asked for in this turn is over
 				// it only answered the owner, so what it finished is as it was

@@ -10,7 +10,7 @@ Page {
 
     readonly property var works: Chats.works
     readonly property var working: works.filter(c => !c.needs_you && ["working", "in review", "starting", "news from github", "can't tell"].includes(c.state))
-    readonly property var waiting: works.filter(c => ["pull request", "in merge queue", "waits its turn", "waits for the plan", "waits for its helpers", "waits for somebody else", "waits for its agents", "waits for the lead", "the lead looks at it", "goes on soon"].includes(c.state))
+    readonly property var waiting: works.filter(c => ["pull request", "in merge queue", "waits its turn", "waits for the plan", "waits for its helpers", "waits for somebody else", "waits for its agents", "waits for the lead", "being corrected", "the lead looks at it", "goes on soon"].includes(c.state))
     readonly property var needing: Chats.needing
     readonly property var resting: works.filter(c => c.state === "your turn" || c.state === "merged" && !c.needs_you && Chats.restParked(c))
     // merged ones with nothing left to do, and what was put away today

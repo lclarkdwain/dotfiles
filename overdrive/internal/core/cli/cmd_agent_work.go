@@ -352,6 +352,7 @@ func workReport(env *Env, sub string, args []string) int {
 		say = "the owner sees the question. " + endTurn
 		change = func(w *task.Work) error {
 			w.Asks, w.AsksLead, w.Finished, w.Stuck, w.Told = text, "", "", false, nil
+			w.AsksAgain()
 			return nil
 		}
 	case "finished":
@@ -935,6 +936,7 @@ func (env *Env) workAnswer(sub string, args []string, answer func(w *task.Work, 
 		return env.Out.Finish(ExitOK, nil)
 	}
 	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+		w.Answered()
 		text, err := answer(w, *shown)
 		if err == nil && w.Asks != "" {
 			// told to ask again, as the message that wakes it ends the question; when it has to wait, nothing else would
@@ -985,6 +987,7 @@ func workAllow(env *Env, args []string) int {
 		if w.Main {
 			text = "The owner lets you change files in the project's main folder now, for this work. What you change there counts at once. If that is what you waited for, go on; else end your turn."
 			if w.Asks != "" {
+				w.Answered()
 				text += "\nYou also asked: " + w.Asks + "\nIf that is not answered by this, ask it again."
 				w.Asks = ""
 			}
@@ -1431,6 +1434,16 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return task.State(running)
 	case !told:
 		return task.Unknown
+	case w.Corrected && (w.Suggested != nil || w.Asks != ""):
+		switch { // when nothing makes it go on by itself, it needs the owner after all
+		case w.Unheard:
+			return unheard
+		case w.Waits != "" || len(w.News) > 0 || sig.Event == "Stop":
+			return task.BeingCorrected
+		case sig.Event == "StopFailure":
+			return task.Stopped
+		}
+		return task.Interrupted
 	case w.Suggested != nil:
 		return goalSuggested
 	case w.Asks != "":

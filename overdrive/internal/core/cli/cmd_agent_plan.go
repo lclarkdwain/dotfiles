@@ -157,6 +157,7 @@ func (env *Env) planText(ch task.Chat, all bool) (string, error) {
 			}
 		}
 	}
+	b.WriteString(goalsText(them))
 	b.WriteString("\n\n" + strings.ToUpper(first.name[:1]) + first.called()[1:] + ": ")
 	if env.leads(first.ID, first.work) {
 		b.WriteString("holds the plan, and builds nothing; ")
@@ -250,6 +251,29 @@ func (env *Env) planText(ch task.Chat, all bool) (string, error) {
 		b.WriteString(" What each line says and every decision: " + planHow + " --all")
 	}
 	return b.String(), nil
+}
+
+// goalsText is what agents suggest to the owner as their goal, for the lead to check.
+func goalsText(them []member) string {
+	var b strings.Builder
+	for _, m := range them {
+		p := m.work.Suggested
+		if p == nil || m.Away {
+			continue
+		}
+		how := "not accepted yet, and only the owner does that"
+		if m.work.Corrected {
+			how = "being corrected, so the owner cannot accept it now"
+		}
+		fmt.Fprintf(&b, "\n\nA goal that %s suggests (%s):", m.called(), how)
+		for _, i := range p.Items {
+			b.WriteString("\n" + i.Line())
+		}
+		if p.Why != "" {
+			b.WriteString("\nWhy it should change: " + p.Why)
+		}
+	}
+	return b.String()
 }
 
 // mostDone and mostRead keep the plan one that agents can read often: how many tasks that are over it shows, and how much

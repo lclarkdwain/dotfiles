@@ -65,7 +65,7 @@ Singleton {
             return c.state === "in review" ? "ITS REVIEWER IS QUIET" : "QUIET, TAKE A LOOK";
         return ({
             "starting": "STARTING", "can't tell": "CAN'T TELL", "tell it to go on": "TELL IT TO GO ON",
-            "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
+            "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "being corrected": "BEING CORRECTED", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
             "interrupted": "CUT OFF, CONTINUE?", "your turn": restParked(c) ? "THE REST IS PARKED" : "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "merged": allDone(c) ? "ALL DONE" : restParked(c) ? "THE REST IS PARKED" : "MERGED", "next is open": merged(c.left) ? "MERGED, NOT ALL DONE" : "NEXT TASK IS READY", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
             "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "others wrote": "OTHERS WROTE", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT", "in merge queue": "IN THE MERGE QUEUE",
             "agent suggested": c.report?.lead_why ? "SUGGESTS TO LEAD" : "SUGGESTS ANOTHER AGENT", "a line needs your yes": "A LINE NEEDS YOUR YES", "waits for its agents": "OTHERS BUILD", "waits for the lead": c.report?.objection ? "DISAGREES WITH THE LEAD" : "ASKED THE LEAD", "the lead looks at it": "STOPPED, THE LEAD LOOKS", "goes on soon": "GOES ON SOON", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK", "waits for somebody else": "WAITS FOR SOMEBODY ELSE"
@@ -127,6 +127,7 @@ Singleton {
         case "working": return (r.now || "At work") + (r.helpers?.length ? ". " + many(r.helpers.length, "helper") : "");
         case "needs permission": return "It wants to do something and asks you first";
         case "goal suggested": return r.goal?.length ? "It wants to change the goal" + (r.suggested?.why ? ": " + r.suggested.why : "") : "It suggests a goal with " + many(r.suggested?.items?.length ?? 0, "point");
+        case "being corrected": return "The lead wrote to it about " + (r.suggested ? "the goal it suggests" : "what it asks you") + ". It comes back to you by itself" + (r.waits === "waits for the plan" ? ", after " + until(c) : "");
         case "agent suggested": return r.lead_why ? "It suggests to lead, and to have others build: " + r.lead_why : "It suggests a separate agent: " + (r.wants ?? []).map(w => w.title).join(", ");
         case "question": return r.asks || c.asks || "";
         case "in review": return "A fresh reviewer checks the result";

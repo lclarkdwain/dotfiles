@@ -14,7 +14,8 @@ Page {
     readonly property string state_: chat?.state ?? ""
     readonly property bool working: state_ === "working"
     readonly property var goal: report.goal ?? []
-    readonly property var wish: report.suggested ?? null
+    // not while the lead has it corrected, as it is about to change
+    readonly property var wish: report.corrected ? null : report.suggested ?? null
     // newest first
     readonly property var tasks: (chat?.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work)
     // the latest, and one that is not merged before the others; one that was cleaned up or discarded is history
@@ -96,7 +97,7 @@ Page {
         if (u?.ask?.length && !all.length) all.push("a request for a review");
         return all;
     }
-    readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "in review", "merged", "pull request"].includes(state_)
+    readonly property bool sendable: task !== null && !inReview && detail?.pending === true && loose.length === 0 && !["working", "needs permission", "question", "goal suggested", "being corrected", "in review", "merged", "pull request"].includes(state_)
     readonly property string own: Tasks.busy[Agents.page] ?? ""
     // of any of its tasks. While its agent works that shows beside it, as STOP has to stay
     readonly property string underway: Tasks.doing((chat?.tasks ?? []).map(id => Tasks.find(id)).find(t => t?.doing) ?? null)
@@ -200,6 +201,8 @@ Page {
             return { head: "ASKS PERMISSION", text: "It wants to do something and asks you first. Answer in its chat." };
         case "goal suggested":
             return goal.length ? { head: "IT WANTS TO CHANGE THE GOAL", text: wish?.why || "" } : { head: "IT SUGGESTS A GOAL", text: many(wish?.items?.length ?? 0, "point").toLowerCase() + ". Nothing is agreed until you accept it." + (report.asks ? "\nIt also asks: " + report.asks : "") };
+        case "being corrected":
+            return { head: "BEING CORRECTED", text: Chats.line(chat) + ". Nothing needs you until then.", calm: true };
         case "agent suggested":
             if (report.lead_why)
                 return { head: "IT SUGGESTS TO LEAD THIS WORK", text: report.lead_why };
@@ -346,7 +349,7 @@ Page {
                     }
                     Button { visible: root.state_ === "ready to send"; text: "LOOK AND SEND"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "send"; } }
                     Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }
-                    Button { visible: ["waits its turn", "waits for the plan", "goes on soon"].includes(root.state_); text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
+                    Button { visible: ["waits its turn", "waits for the plan", "goes on soon"].includes(root.state_) || root.state_ === "being corrected" && !!root.report.waits; text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
                     Button { visible: ["pull request", "approved", "in merge queue", "others wrote"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Agents.web(root.task.account, root.task.url) }
                     Button { visible: root.state_ === "next is open" && root.told && !root.chat?.open; text: "OPEN CHAT"; primary: true; onClicked: Chats.resume(root.ident) }
                     Go { visible: root.state_ === "next is open" && root.cleanUp !== ""; anchors.verticalCenter: parent.verticalCenter; text: root.cleanUp; onClicked: root.askClean() }
@@ -661,7 +664,7 @@ Page {
                 visible: root.goal.length === 0
                 title: "WHAT YOU ASKED FOR"
                 Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(root.chat?.asked ?? "") }
-                Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.wish ? "A goal is suggested." : "There is no goal. Ask for one in the chat when you want to agree on what counts as done." }
+                Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.wish ? "A goal is suggested." : root.report.corrected && root.report.suggested ? "The goal it suggested is being corrected." : "There is no goal. Ask for one in the chat when you want to agree on what counts as done." }
             }
             SettingsSection {
                 visible: root.hands

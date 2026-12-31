@@ -28,6 +28,8 @@ const (
 const (
 	// AskedLead waits for the lead's answer
 	AskedLead State = "waits for the lead"
+	// BeingCorrected suggested or asked something, and the lead wrote to it about that
+	BeingCorrected State = "being corrected"
 	// Leading is a lead at rest while others build
 	Leading State = "waits for its agents"
 )
@@ -84,7 +86,26 @@ func (w *Work) answered() bool {
 	return slices.ContainsFunc(w.News, func(s string) bool { return strings.HasPrefix(s, FromLead) })
 }
 
+// Answered notes that the owner or the lead wrote to an agent that waits for them: it goes before others in the line.
+func (w *Work) Answered() {
+	w.First = w.First || w.Start == "" && (w.Suggested != nil || w.Asks != "" || w.AsksLead != "" || w.Stuck)
+}
+
+// Corrects notes that the lead wrote to an agent whose goal or question the owner may be about to answer.
+func (w *Work) Corrects() bool {
+	w.Corrected = w.Suggested != nil || w.Asks != ""
+	return w.Corrected
+}
+
+// AsksAgain ends that with a new goal or question, unless it has not read yet what the lead wrote.
+func (w *Work) AsksAgain() { w.Corrected = w.Corrected && (w.answered() || w.Correcting()) }
+
+// WithOwner reports whether it only waits for the owner, and nothing that it has not heard asks for work.
+func (w *Work) WithOwner() bool {
+	return (w.Suggested != nil || w.Asks != "") && !w.Corrected && (len(w.News) == 0 || w.leavesQuestion())
+}
+
 // HoldsUp reports whether news that the agent has not read keeps a lead or its agent waiting.
 func (w *Work) HoldsUp() bool {
-	return len(w.News) > 0 && w.Lead && len(w.Unanswered) > 0 || (w.AsksLead != "" || w.Stuck) && w.answered() || w.Correcting()
+	return len(w.News) > 0 && w.Lead && len(w.Unanswered) > 0 || (w.AsksLead != "" || w.Stuck || w.Corrected) && w.answered() || w.Correcting()
 }

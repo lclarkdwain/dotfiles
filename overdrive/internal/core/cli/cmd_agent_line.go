@@ -86,6 +86,17 @@ func (env *Env) mustWait(c *agent.Config, ch task.Chat, anyway bool) (string, er
 			}
 		}
 	}
+	// one that waits for the owner has nothing to do, so it does not wait for a place too
+	k, err := env.chats().Work(ch.ID)
+	if err != nil {
+		return "", err
+	}
+	full := func(how string) (string, error) {
+		if k.WithOwner() {
+			return "It waits for you, and hears this with your answer.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Leave(); return nil })
+		}
+		return wait(task.Queued, time.Time{}, how)
+	}
 	busy := env.atWork(c, ch.ID)
 	if lead, w, ok := env.leadOf(ch); ok && w.Most > 0 {
 		n := 0
@@ -95,11 +106,11 @@ func (env *Env) mustWait(c *agent.Config, ch task.Chat, anyway bool) (string, er
 			}
 		}
 		if n >= w.Most {
-			return wait(task.Queued, time.Time{}, fmt.Sprintf("%s of this lead at work already, and you let it have %d. This one starts by itself when there is room.", count(n, "agent"), w.Most))
+			return full(fmt.Sprintf("%s of this lead at work already, and you let it have %d. This one starts by itself when there is room.", count(n, "agent"), w.Most))
 		}
 	}
 	if n := len(busy); n >= c.AtOnce() {
-		return wait(task.Queued, time.Time{}, fmt.Sprintf("%s at work already. This one starts by itself when there is room.", count(n, "agent")))
+		return full(fmt.Sprintf("%s at work already. This one starts by itself when there is room.", count(n, "agent")))
 	}
 	return "", nil
 }
@@ -146,7 +157,7 @@ func (env *Env) atWork(c *agent.Config, but string) map[string]bool {
 	return busy
 }
 
-// waiting are the works in the line: what the owner started, then first come first.
+// waiting are the works in the line: what the owner started and what was answered, then first come first.
 func (env *Env) waiting() []task.Chat {
 	all, _ := env.chats().All()
 	since, first := map[string]time.Time{}, map[string]int{}

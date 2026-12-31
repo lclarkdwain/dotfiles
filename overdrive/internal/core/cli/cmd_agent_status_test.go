@@ -1,0 +1,173 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"overdrive/internal/core/task"
+)
+
+// ledFull is a lead whose agent rests, while as many others work as may.
+func ledFull(t *testing.T) (*workBox, *kid) {
+	t.Helper()
+	w, k := led(t)
+	s, _ := os.ReadFile(filepath.Join(w.bin, "sessions"))
+	w.sessions(strings.TrimSuffix(strings.TrimSpace(string(s)), "]") + `,{"id":"def45678","pid":0,"sessionId":"def45678-1","kind":"background","status":"idle"}]`)
+	w.others(2)
+	return w, k
+}
+
+func (k *kid) goal(items string) (id string) {
+	k.t.Helper()
+	if err := k.chats.ChangeWork(k.id, func(w *task.Work) error { return w.Suggest(items, "It grew", time.Now()) }); err != nil {
+		k.t.Fatal(err)
+	}
+	return k.work().Suggested.ID
+}
+
+func TestOneStatusWhileCorrected(t *testing.T) {
+	w, k := ledFull(t)
+	id := k.goal("- Prices are right | a test")
+	k.rest()
+	k.stand("goal suggested", true)
+
+	w.says(ExitOK, "", "tell", "1", "Prices are in cents")
+	k.stand("being corrected", false)
+	if r := k.work(); r.Waits != task.Queued || !r.First {
+		t.Errorf("waits %q, first %v", r.Waits, r.First)
+	}
+	has(t, w.do(ExitRefused, "work", "accept", k.id, "--shown", id), "the lead wrote to the agent about this goal")
+	if len(k.work().Goal) > 0 {
+		t.Error("accepted")
+	}
+
+	// a new goal that it made before it read that does not count as the answer
+	k.goal("- Prices are nice | a test")
+	if !k.work().Corrected {
+		t.Error("it has not read what the lead wrote")
+	}
+	has(t, k.hook("UserPromptSubmit", "prompt", task.NewsText), "Prices are in cents", "suggest again now", "it stands as it was")
+	has(t, w.do(ExitRefused, "work", "accept", k.id, "--shown", k.work().Suggested.ID), "the lead wrote")
+	id = k.goal("- Prices are right, in cents | a test")
+	k.rest()
+	k.stand("goal suggested", true)
+	w.do(ExitOK, "work", "accept", k.id, "--shown", id)
+	k.stand("waits its turn", false)
+	if !k.work().First {
+		t.Error("an answer brings it to the front")
+	}
+}
+
+// It read it, and leaves the goal as it was.
+func TestOneStatusWhenTheGoalStays(t *testing.T) {
+	w, k := ledFull(t)
+	id := k.goal("- Prices are right | a test")
+	k.rest()
+	w.says(ExitOK, "", "tell", "1", "Builder 2 is done")
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	k.rest()
+	k.stand("goal suggested", true)
+	w.do(ExitOK, "work", "accept", k.id, "--shown", id)
+}
+
+func TestOneStatusOfAQuestion(t *testing.T) {
+	w, k := ledFull(t)
+	k.says("ask", "Red or blue?")
+	k.rest()
+	k.stand("question", true)
+	w.says(ExitOK, "", "tell", "1", "The owner said blue yesterday")
+	k.stand("being corrected", false)
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	k.rest()
+	k.stand("question", true) // it still needs to know
+	w.says(ExitOK, "", "tell", "1", "Really")
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	k.says("ask", "--drop")
+	k.rest()
+	if s, _ := k.stands(k.id); s == "question" || s == "being corrected" {
+		t.Error(s)
+	}
+}
+
+// When nothing makes it go on, the owner has to know.
+func TestOneStatusWhenItCannotGoOn(t *testing.T) {
+	w, k := ledFull(t)
+	k.goal("- Prices are right | a test")
+	k.rest()
+	w.says(ExitOK, "", "tell", "1", "Prices are in cents")
+	w.chats.ChangeWork(k.id, func(w *task.Work) error { w.Unheard = true; return nil })
+	k.stand("tell it to go on", true)
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	k.stand("interrupted", true)
+	k.hook("StopFailure", "error", "authentication_failed")
+	k.stand("stopped", true)
+}
+
+// One that waits for the owner is not in the line too, unless there is work for it.
+func TestOneStatusTakesNoPlace(t *testing.T) {
+	w, k := ledFull(t)
+	id := k.goal("- Prices are right | a test")
+	k.rest()
+	env := w.env()
+	c, err := env.agentConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, _ := w.chats.Load(k.id)
+	tell := func(text string) {
+		w.chats.ChangeWork(k.id, func(w *task.Work) error { w.News = append(w.News, text); return nil })
+	}
+	tell(task.BesideMerged + "take main in")
+	if how, err := env.mustWait(c, ch, false); err != nil || !strings.Contains(how, "with your answer") {
+		t.Error(how, err)
+	}
+	if r := k.work(); r.Waits != "" || len(r.News) != 1 {
+		t.Errorf("%q %q", r.Waits, r.News)
+	}
+	k.stand("goal suggested", true)
+	tell("A reviewer found something")
+	if how, err := env.mustWait(c, ch, false); err != nil || !strings.Contains(how, "at work already") {
+		t.Error(how, err)
+	}
+	w.do(ExitOK, "work", "accept", k.id, "--shown", id)
+	has(t, k.hook("UserPromptSubmit", "prompt", task.NewsText), "take main in", "accepted the goal")
+}
+
+// Who was answered goes before who came first.
+func TestOneStatusOrder(t *testing.T) {
+	w, k := ledFull(t)
+	early := task.Chat{Repo: w.api, Account: "work", Work: true, Created: time.Now()}
+	if err := w.chats.New(&early); err != nil {
+		t.Fatal(err)
+	}
+	w.chats.ChangeWork(early.ID, func(w *task.Work) error { w.Wait(task.Queued, time.Now(), time.Now()); return nil })
+	k.says("ask", "Red or blue?")
+	k.rest()
+	w.says(ExitOK, "", "tell", "1", "Blue")
+	line := w.env().waiting()
+	if len(line) != 2 || line[0].ID != k.id || line[1].ID != early.ID {
+		t.Error(line)
+	}
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	if k.work().First {
+		t.Error("only once")
+	}
+}
+
+func TestPlanShowsTheGoal(t *testing.T) {
+	w, k := ledFull(t)
+	id := k.goal("- Prices are right | a test | run: go test ./prices\n- It looks good | a look at the page | you")
+	k.rest()
+	for _, args := range [][]string{{"plan"}, {"plan", "--all"}} {
+		has(t, w.says(ExitOK, "", args...), "A goal that Builder 1 suggests (not accepted yet, and only the owner does that):", "1. Prices are right | a test | run: go test ./prices", "2. It looks good | a look at the page | you", "Why it should change: It grew")
+	}
+	w.says(ExitOK, "", "tell", "1", "Prices are in cents")
+	has(t, w.says(ExitOK, "", "plan"), "being corrected, so the owner cannot accept it now")
+	w.chats.ChangeWork(k.id, func(w *task.Work) error { w.Corrected = false; return w.Accept(id, time.Now()) })
+	if out := w.says(ExitOK, "", "plan"); strings.Contains(out, "suggests (") {
+		t.Error(out)
+	}
+}

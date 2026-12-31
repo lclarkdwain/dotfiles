@@ -196,6 +196,17 @@ func (env *Env) workTell(ch task.Chat, text string, asked bool) (who string, err
 	}
 	if err := env.chats().ChangeWork(to, func(k *task.Work) error {
 		text := say
+		k.Answered()
+		if k.Corrects() {
+			what, again := "asked the owner", "ask"
+			if k.Suggested != nil {
+				what, again = "suggested to the owner", "suggest"
+			}
+			text += "\nThe owner cannot answer what you " + what + " before you have dealt with this. When it changes that, " + again + " again now, all of it."
+			if k.Suggested != nil || !asked { // what the owner wants takes a question back, see RecordWork
+				text += " When you end your turn without that, it stands as it was."
+			}
+		}
 		if k.LeadSaid(what, asked) {
 			text += "\nThis answers your objection. If it convinces you, go on. If not, say why, and the owner decides: overdrive agent work object --still \"Why\""
 		}
