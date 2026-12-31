@@ -13,6 +13,9 @@ import (
 // Checking has to look whether what the owner says they did is there
 const Checking State = "checks what you did"
 
+// Lacking found something missing, and would otherwise rest without the owner, as with an open pull request
+const Lacking State = "something is missing"
+
 const (
 	ClaimSteps = "steps" // after the merge of a task
 	ClaimPoint = "point" // of the goal

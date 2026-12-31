@@ -54,7 +54,7 @@ Page {
     function stepsText() {
         return steps.map(s => {
             const doubt = Tasks.doubt({ after_merging_doubt: s.doubt });
-            const text = s.kind === "line" ? s.title + ": waits for " + s.text : (steps.length > 1 ? s.title + ": " : "") + Tasks.plain(s.text);
+            const text = s.kind === "line" ? s.title + ": waits for " + s.text : s.kind === "point" ? "You looked at: " + s.text : (steps.length > 1 ? s.title + ": " : "") + Tasks.plain(s.text);
             return (doubt ? "Ask the agent before you do this. " + doubt + ", so it may be out of date:\n" : "") + text + (s.missing ? "\nThe agent looked. Still missing: " + s.missing : "");
         }).join("\n");
     }
@@ -76,7 +76,7 @@ Page {
     function rank(f) {
         return !f.answer ? 0 : f.answer === "owner" ? 1 : 2;
     }
-    readonly property bool canReview: task !== null && detail?.pending === true && loose.length === 0 && ["done", "stopped", "tell it to go on", "your turn", "interrupted", "pull request", "ready to send", "approved", "in merge queue", "others wrote"].includes(state_)
+    readonly property bool canReview: task !== null && detail?.pending === true && loose.length === 0 && ["done", "stopped", "tell it to go on", "your turn", "interrupted", "pull request", "ready to send", "approved", "in merge queue", "others wrote", "something is missing"].includes(state_)
     // who stands for a point of the goal
     function vouch(i) {
         const now = i.vouch ?? (i.done ? "agent" : "open");
@@ -215,6 +215,8 @@ Page {
             return { head: "ASKS PERMISSION", text: "It wants to do something and asks you first. Answer in its chat." };
         case "goal suggested":
             return goal.length ? { head: "IT WANTS TO CHANGE THE GOAL", text: [wish?.why || "", report.asks ? "It also asks: " + report.asks : "", Chats.looked(chat)].filter(s => s).join("\n") } : { head: "IT SUGGESTS A GOAL", text: many(wish?.items?.length ?? 0, "point").toLowerCase() + ". Nothing is agreed until you accept it." + (report.asks ? "\nIt also asks: " + report.asks : "") + (Chats.looked(chat) ? "\n" + Chats.looked(chat) : "") };
+        case "something is missing":
+            return { head: "SOMETHING IS STILL MISSING", text: stepsText() };
         case "checks what you did":
             return { head: "THE AGENT CHECKS WHAT YOU DID", text: Chats.line(chat) + ".", calm: true };
         case "has its answer":
@@ -371,11 +373,11 @@ Page {
                     Button { visible: root.state_ === "ready to send"; text: "LOOK AND SEND"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "send"; } }
                     Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }
                     Button { visible: ["waits its turn", "waits for the plan", "goes on soon"].includes(root.state_) || root.state_ === "being corrected" && !!root.report.waits; text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
-                    Button { visible: ["pull request", "approved", "in merge queue", "others wrote"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Agents.web(root.task.account, root.task.url) }
+                    Button { visible: ["pull request", "approved", "in merge queue", "others wrote", "something is missing"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Agents.web(root.task.account, root.task.url) }
                     Button { visible: root.state_ === "next is open" && root.told && !root.chat?.open; text: "OPEN CHAT"; primary: true; onClicked: Chats.resume(root.ident) }
                     Go { visible: root.state_ === "next is open" && root.cleanUp !== ""; anchors.verticalCenter: parent.verticalCenter; text: root.cleanUp; onClicked: root.askClean() }
                     Button { visible: root.state_ === "next is open" && root.canStart && !root.told; text: "START NEXT"; primary: true; onClicked: root.tellIt("Telling the agent", ["begin", root.ident, ...(root.nextLine ? [String(root.nextLine.id)] : [])]) }
-                    Button { visible: root.steps.length > 0 && (["merged", "next is open"].includes(root.state_) || root.state_ === "done" && root.ownIdle); text: "I DID IT"; primary: root.state_ === "merged"; onClicked: root.did(["steps"]) }
+                    Button { visible: root.steps.length > 0 && (["merged", "next is open", "something is missing"].includes(root.state_) || root.state_ === "done" && root.ownIdle); text: "I DID IT"; primary: root.state_ !== "next is open"; onClicked: root.did(["steps"]) }
                     Button { visible: root.state_ === "merged" && root.task !== null; text: root.cleanUp || "DONE WITH IT…"; onClicked: root.cleanUp ? root.askClean() : root.openTask("finish") }
                     Button { visible: root.state_ === "done" && (root.task === null || root.ownIdle); text: "PUT AWAY…"; onClicked: root.form = "away" }
                 }
@@ -1032,7 +1034,7 @@ Page {
             SettingsSection {
                 id: yours
                 readonly property var them: (root.report.claims ?? []).slice(-4).reverse()
-                readonly property bool shown: root.steps.length > 0 && !["merged", "next is open"].includes(root.state_) && !(root.state_ === "done" && root.ownIdle)
+                readonly property bool shown: root.steps.length > 0 && !["merged", "next is open", "something is missing"].includes(root.state_) && !(root.state_ === "done" && root.ownIdle)
                 visible: them.length > 0 || shown
                 title: "WHAT YOU DO"
                 spacing: Tokens.s4

@@ -1568,11 +1568,12 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return task.Interrupted
 	case w.Correct != "" && !w.Owed() && len(w.Awaits) == 0:
 		return task.Stopped
-	case checks && (!open || t.Merged()):
+	case checks && (!open || t.Merged() || t.PR > 0 && t.PRState != "closed" && slices.Contains([]task.State{task.PullRequest, task.Merging}, prStateOf(w, t, time.Now()))):
 		switch {
 		case w.Waits != "" || w.Helped(time.Now()):
 		case sig.Event == "StopFailure":
 			return task.Stopped
+		case w.AsksLead != "" || time.Since(w.Runs) < 30*time.Minute: // the lead answers it, or what it runs wakes it
 		case time.Since(w.Woken) > startWait && time.Since(claimed) > startWait: // nothing makes it look any more
 			return unheard
 		}

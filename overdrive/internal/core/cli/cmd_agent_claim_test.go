@@ -229,3 +229,95 @@ func TestIDidItTakesNothingBack(t *testing.T) {
 	w.do(ExitOK, "work", "did", w.id, "steps")
 	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "still stands: Red or blue?")
 }
+
+// What is missing reaches the owner, also while a newer task waits for others.
+func TestIDidItBesideAPullRequest(t *testing.T) {
+	w := mergedWith(t, "Restart the shop")
+	w.hook("UserPromptSubmit", "prompt", "x")
+	w.built("Two", "two", "none")
+	w.idles()
+	w.edit("two", func(k *task.Task) { k.PR, k.PRState = 7, "open" })
+	w.is("pull request", false)
+	w.do(ExitOK, "work", "did", w.id, "steps")
+	w.idles()
+	w.is("checks what you did", false)
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.hook("StopFailure", "error", "authentication_failed") // nobody would look any more
+	w.idles()
+	w.is("stopped", true)
+	w.says(ExitOK, "", "found", "1", "missing", "--why", "It still runs the old version")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.is("something is missing", true)
+	has(t, w.says(ExitOK, "", "plan"), "something they did is not complete")
+	w.do(ExitOK, "work", "did", w.id, "steps")
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.says(ExitOK, "", "found", "2", "right", "--why", "It runs 1.2")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	w.is("pull request", false)
+}
+
+func TestIDidItWhileOthersBuild(t *testing.T) {
+	w := laterBox(t)
+	hears(t)
+	w.says(ExitOK, "- Fast | a look\n- Small | a look", "goal", "--title", "Fast")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.do(ExitOK, "work", "accept", w.id, "--shown="+w.view().Report.Suggested.ID)
+	w.reads()
+	w.besides()
+	w.says(ExitOK, "", "later", "Half", "--goal", "1", "--apart", "Other files")
+	w.do(ExitOK, "work", "begin", w.id, "2", "--separate", "--anyway")
+	w.idles()
+	for _, p := range w.view().Left.Lines {
+		if p.ID == 2 {
+			w.mergedApart(p.Work, "half")
+		}
+	}
+	w.chats.ChangeWork(w.id, func(k *task.Work) error { k.Lead = true; return nil })
+	w.reads()
+	w.do(ExitOK, "work", "did", w.id, "point", "1")
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.says(ExitOK, "", "found", "1", "missing", "--why", "It takes 4 seconds")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	if s, needs := w.stands(w.id); !needs {
+		t.Error("nobody hears of it: ", s)
+	}
+	if s := w.view().Steps; len(s) != 1 || s[0].Missing != "It takes 4 seconds" {
+		t.Errorf("%+v", s)
+	}
+	w.do(ExitOK, "work", "did", w.id, "steps") // the same button
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.says(ExitOK, "", "found", "2", "right", "--why", "It takes 1 second")
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	w.is("waits for its agents", false)
+}
+
+// It cannot answer yet, and somebody or something else makes it go on.
+func TestIDidItAndTheAgentWaits(t *testing.T) {
+	w := mergedWith(t, "Restart the shop")
+	w.do(ExitOK, "work", "did", w.id, "steps")
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.call(map[string]any{"hook_event_name": "Stop", "session_id": "abc12345-1", "background_tasks": []any{map[string]any{"type": "shell", "command": "sleep 100"}}}, "work", w.chats.Dir(w.id))
+	w.idles()
+	long := func(k *task.Work) error {
+		k.Claims[0].Time, k.Woken = time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)
+		return nil
+	}
+	w.chats.ChangeWork(w.id, long)
+	w.is("checks what you did", false)
+	w.chats.ChangeWork(w.id, func(k *task.Work) error { k.Runs = time.Now().Add(-time.Hour); return nil })
+	w.is("tell it to go on", true)
+}
+
+func TestIDidItAndTheAgentAsksItsLead(t *testing.T) {
+	_, k := ledLooks(t)
+	k.chats.ChangeWork(k.id, func(r *task.Work) error {
+		r.Claims = []task.Claim{{ID: 1, Kind: task.ClaimSteps, Of: "x", Text: "x", Time: time.Now().Add(-time.Hour)}}
+		return nil
+	})
+	k.reads("ask", "--lead", "Where does it run?")
+	k.rest()
+	k.stand("waits for the lead", false)
+}

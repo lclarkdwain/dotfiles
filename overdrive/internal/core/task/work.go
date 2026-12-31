@@ -75,6 +75,7 @@ type Work struct {
 	Corrected  bool        `json:"corrected,omitempty"`  // the lead wrote after it suggested a goal or asked the owner, and it has not answered to that yet
 	Look       *Look       `json:"look,omitempty"`       // the lead looks first at what it asks the owner
 	Direct     bool        `json:"direct,omitempty"`     // what it asks is only for the owner
+	Runs       time.Time   `json:"runs,omitzero"`        // when it ended its turn with something in the background that wakes it
 	Claims     []Claim     `json:"claims,omitempty"`     // what the owner said they did, oldest first
 	Due        []string    `json:"due,omitempty"`        // tasks that were put away while the owner had steps left
 	Settled    []Settled   `json:"settled,omitempty"`    // what the lead answered in place of the owner, oldest first
@@ -1005,6 +1006,9 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 			}
 			// it read that, and what it suggested or asked stands as it is now, unless it still works that out with the lead
 			w.Corrected = w.Corrected && (w.AsksLead != "" || w.Helped(now))
+			if w.Runs = (time.Time{}); h.Waits() {
+				w.Runs = now
+			}
 			if !h.Waits() && !w.Helped(now) {
 				w.May = false // what the owner asked for in this turn is over
 				// it only answered the owner, so what it finished is as it was

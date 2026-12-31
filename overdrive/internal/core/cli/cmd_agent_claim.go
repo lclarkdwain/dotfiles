@@ -13,7 +13,7 @@ import (
 
 // ---- "I did it", and the agent checks
 
-// dueStep is something left for the owner: after a merge, or what is missing for a line of the list.
+// dueStep is something left for the owner: after a merge, or what is missing for a line of the list or a point of the goal.
 type dueStep struct {
 	Kind    string `json:"kind"`
 	Of      string `json:"of"`
@@ -48,6 +48,13 @@ func (env *Env) due(ch task.Chat, w task.Work) []dueStep {
 		of := strconv.Itoa(p.ID)
 		if why := missing(w.ClaimOf(task.ClaimLine, of, p.Person)); p.Person != "" && why != "" {
 			all = append(all, dueStep{Kind: task.ClaimLine, Of: of, Title: p.Text, Text: p.Person, Missing: why})
+		}
+	}
+	look := built(env.later(w))
+	for _, i := range w.Goal {
+		of := strconv.Itoa(i.ID)
+		if why := missing(w.ClaimOf(task.ClaimPoint, of, i.Text)); look[i.ID] && !i.You && !i.Reached() && why != "" {
+			all = append(all, dueStep{Kind: task.ClaimPoint, Of: of, Title: i.Text, Text: i.Text, Missing: why})
 		}
 	}
 	return all

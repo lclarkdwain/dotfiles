@@ -214,6 +214,11 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 		if steps && slices.Contains([]task.State{yourTurn, task.Leading, task.Awaiting}, now) { // of a task that was cleaned up, or for a line
 			now = task.Merged
 		}
+		if now == task.PullRequest || now == task.Merging {
+			if slices.ContainsFunc(due, func(d dueStep) bool { return d.Missing != "" }) {
+				now = task.Lacking
+			}
+		}
 		v.Left = &left
 		v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
 		v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)

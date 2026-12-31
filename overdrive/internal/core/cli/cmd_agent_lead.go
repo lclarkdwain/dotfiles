@@ -66,7 +66,7 @@ func (env *Env) leadState(ch task.Chat, w task.Work, sig task.ChatSignal, now ta
 		if w.Stuck && now == task.Stopped && w.AsksLead == "" && env.willAnswer(ch) {
 			return task.LeadLooks
 		}
-		if w.AsksLead == "" || steps || !slices.Contains([]task.State{task.Stopped, yourTurn, task.Merged, nextUp}, now) {
+		if w.AsksLead == "" || steps && now != task.Checking || !slices.Contains([]task.State{task.Stopped, yourTurn, task.Merged, nextUp, task.Checking}, now) {
 			return now
 		}
 		if sig.Event != "StopFailure" && env.willAnswer(ch) {
