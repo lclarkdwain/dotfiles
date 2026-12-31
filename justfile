@@ -48,6 +48,10 @@ vm-test:
 session-test:
     cd overdrive && go test -tags session -count=1 -timeout 3m -v ./internal/desktop/sessiontest/
 
+# Check the driver against the real Claude Code, after it updates: one small session in DIR, which it has to trust
+agent-contract DIR:
+    cd overdrive && OVERDRIVE_CONTRACT_DIR="{{DIR}}" OVERDRIVE_CONTRACT_RECORD="$PWD/internal/core/claude/testdata/events.jsonl" go test -tags claudecode -count=1 -timeout 15m -v -run TestContract ./internal/core/claude/
+
 # Re-run the Python overdrive-theme on the repo's schemes into tests/golden, then compare the Go port
 golden:
     sh tests/golden/generate.sh

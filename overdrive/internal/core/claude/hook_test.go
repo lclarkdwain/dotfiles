@@ -2,6 +2,9 @@ package claude
 
 import (
 	"encoding/json"
+	"os"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -50,5 +53,32 @@ func TestWhoWrote(t *testing.T) {
 	}
 	if !FromStopHook("<task-notification>\n<summary>Stop hook feedback: x") || FromStopHook("<task-notification>\n<summary>Agent done") {
 		t.Error("FromStopHook")
+	}
+}
+
+// TestRecordedEvents reads events of a real session, as `just agent-contract` recorded them.
+func TestRecordedEvents(t *testing.T) {
+	b, err := os.ReadFile("testdata/events.jsonl")
+	if err != nil {
+		t.Skip("nothing is recorded yet: just agent-contract DIR")
+	}
+	known := []string{EventSessionStart, EventPrompt, EventStop, EventStopFailure, EventPermission, EventSubagentStart, EventSubagentStop}
+	stops := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		h, err := ReadHook([]byte(line))
+		if err != nil || !slices.Contains(known, h.Event) || h.Session == "" || h.CWD == "" || h.File == "" {
+			t.Errorf("%v: %s", err, line)
+		}
+		if h.TurnEnds() {
+			if stops++; h.Last == "" {
+				t.Errorf("a turn that ended without a last message: %s", line)
+			}
+		}
+		if h.Event == EventPrompt && h.Prompt == "" {
+			t.Errorf("a message without words: %s", line)
+		}
+	}
+	if stops == 0 {
+		t.Error("no turn ended in what was recorded")
 	}
 }
