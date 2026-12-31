@@ -1450,7 +1450,7 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		case w.Waits != "" || sig.Time.Before(w.Woken) && time.Since(w.Woken) < startWait:
 			return task.BeingCorrected
 		case sig.Event == "Stop":
-			if len(w.News) > 0 && time.Since(w.WroteTo()) > startWait { // it is woken right after the lead wrote
+			if w.HoldsUp() && time.Since(w.WroteTo()) > startWait { // it is woken right after the lead wrote
 				return unheard
 			}
 			return task.BeingCorrected

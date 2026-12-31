@@ -211,6 +211,26 @@ func TestOneStatusOfOldNews(t *testing.T) {
 	k.stand("tell it to go on", true)
 }
 
+// A decision that is passed on wakes nobody without a task, and what it waits for comes all the same.
+func TestOneStatusWithOtherNews(t *testing.T) {
+	w, k := led(t)
+	hears(t)
+	k.goal("- Prices are right | a test")
+	k.rest()
+	w.says(ExitOK, "", "tell", "1", "Prices are in cents")
+	k.hook("UserPromptSubmit", "prompt", task.NewsText)
+	k.says("object", "They are in euros")
+	k.rest()
+	w.chats.ChangeWork(k.id, func(w *task.Work) error {
+		for i := range w.Messages {
+			w.Messages[i].Time = time.Now().Add(-time.Hour)
+		}
+		w.News = append(w.News, "Another agent decided: one file")
+		return nil
+	})
+	k.stand("being corrected", false)
+}
+
 // When nothing makes it go on, the owner has to know.
 func TestOneStatusWhenItCannotGoOn(t *testing.T) {
 	w, k := ledFull(t)
