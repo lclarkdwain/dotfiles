@@ -187,6 +187,30 @@ func TestOneStatusWhenItCannotGoOn(t *testing.T) {
 	k.stand("stopped", true)
 }
 
+// The lead wrote during its turn, and a turn that ends like this does not bring it the news.
+func TestOneStatusWhenItsTurnIsCutOff(t *testing.T) {
+	for _, c := range []struct{ failure, state string }{{"", "interrupted"}, {"authentication_failed", "stopped"}, {"invalid_request", "stopped"}} {
+		for _, asks := range []bool{false, true} {
+			w, k := led(t)
+			hears(t)
+			k.hook("UserPromptSubmit", "prompt", "x")
+			if asks {
+				k.says("ask", "Red or blue?")
+			} else {
+				k.goal("- Prices are right | a test")
+			}
+			w.says(ExitOK, "", "tell", "1", "Prices are in cents")
+			if c.failure != "" {
+				k.hook("StopFailure", "error", c.failure)
+			}
+			k.stand(c.state, true)
+			// told to go on, it is not cut off any more
+			w.chats.ChangeWork(k.id, func(w *task.Work) error { w.Go(time.Now()); return nil })
+			k.stand("being corrected", false)
+		}
+	}
+}
+
 // One that waits for the owner is not in the line too, unless there is work for it.
 func TestOneStatusTakesNoPlace(t *testing.T) {
 	w, k := ledFull(t)

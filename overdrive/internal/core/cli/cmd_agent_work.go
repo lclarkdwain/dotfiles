@@ -1439,7 +1439,7 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		switch { // when nothing makes it go on by itself, it needs the owner after all
 		case w.Unheard:
 			return unheard
-		case w.Waits != "" || len(w.News) > 0 || sig.Event == "Stop":
+		case w.Waits != "" || sig.Event == "Stop" || sig.Time.Before(w.Woken) && time.Since(w.Woken) < startWait:
 			return task.BeingCorrected
 		case sig.Event == "StopFailure":
 			return task.Stopped
