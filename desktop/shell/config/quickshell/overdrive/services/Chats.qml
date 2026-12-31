@@ -314,6 +314,8 @@ Singleton {
     // a hook runs while its session still counts as busy
     Timer { id: settle; interval: 3000; onTriggered: root.load() }
     // nothing tells when its terminal is closed, or when a session dies
+    // nor when what an agent at rest left running no longer keeps it from being closed
+    Timer { interval: 60000; repeat: true; running: Agents.open && Agents.showing && root.here.some(c => c.runs === "at work" && !root.moves(c)); onTriggered: root.load() }
     Timer { interval: 5000; repeat: true; running: Agents.open && Agents.showing && root.here.some(c => c.open || root.moves(c)); onTriggered: root.load() }
     Timer { interval: 30000; repeat: true; running: root.here.some(c => root.moves(c)); onTriggered: root.load() }
     Component.onCompleted: load()

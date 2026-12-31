@@ -69,6 +69,12 @@ func (w *workBox) restedFor(id string, d time.Duration) {
 
 func ages(t *testing.T, file string, d time.Duration) {
 	t.Helper()
+	dates(t, file, "time", d)
+}
+
+// dates sets one time of a noted event so far back.
+func dates(t *testing.T, file, key string, d time.Duration) {
+	t.Helper()
 	raw, err := os.ReadFile(file)
 	var s map[string]any
 	if err == nil {
@@ -77,7 +83,7 @@ func ages(t *testing.T, file string, d time.Duration) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s["time"] = time.Now().Add(-d)
+	s[key] = time.Now().Add(-d)
 	raw, _ = json.Marshal(s)
 	os.WriteFile(file, raw, 0o600)
 }

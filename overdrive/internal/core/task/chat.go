@@ -45,6 +45,7 @@ type ChatSignal struct {
 	Message  string    `json:"message,omitempty"` // the last one of its agent
 	Asking   string    `json:"asking,omitempty"`  // the question with choices that it shows now
 	Failed   string    `json:"failed,omitempty"`  // why Claude Code cut its last turn off, such as rate_limit
+	Runs     time.Time `json:"runs,omitzero"`     // when it ended its turn with something in the background that wakes it
 }
 
 // Started is a task that came from a chat.
@@ -279,18 +280,19 @@ func (sig ChatSignal) Stand(running State, now time.Time) State {
 // RecordChat writes a hook's event into the chat's folder.
 func RecordChat(dir string, hook []byte, now time.Time) error {
 	var h struct {
-		Event   string `json:"hook_event_name"`
-		Session string `json:"session_id"`
-		Prompt  string `json:"prompt"`
-		Last    string `json:"last_assistant_message"`
-		Error   string `json:"error"`
-		File    string `json:"transcript_path"`
+		Event   string    `json:"hook_event_name"`
+		Session string    `json:"session_id"`
+		Prompt  string    `json:"prompt"`
+		Last    string    `json:"last_assistant_message"`
+		Error   string    `json:"error"`
+		File    string    `json:"transcript_path"`
+		Running []Running `json:"background_tasks"`
 		Dialog
 	}
 	if err := json.Unmarshal(hook, &h); err != nil {
 		return err
 	}
-	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, titleIn(h.File), now)
+	return Chats(filepath.Dir(dir)).record(filepath.Base(dir), h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, titleIn(h.File), WorkHook{Running: h.Running}.Waits(), now)
 }
 
 // titleIn is the name that Claude Code gave a chat, "" without one. It writes it into the chat's file again and again,
@@ -327,7 +329,7 @@ func (s Chats) BeganAs(id string) string {
 	return string(b)
 }
 
-func (s Chats) record(id, event, session, prompt, last, asking, failed, name string, now time.Time) error {
+func (s Chats) record(id, event, session, prompt, last, asking, failed, name string, waits bool, now time.Time) error {
 	c, err := s.Load(id)
 	if err != nil {
 		return err
@@ -340,6 +342,9 @@ func (s Chats) record(id, event, session, prompt, last, asking, failed, name str
 	sig.Name = cmp.Or(name, sig.Name)
 	if event == "Stop" {
 		sig.Message = strings.TrimSpace(last)
+		if sig.Runs = (time.Time{}); waits {
+			sig.Runs = now
+		}
 	}
 	if event == "Stop" && !c.Work {
 		if t, project := drafted(last); t != "" {

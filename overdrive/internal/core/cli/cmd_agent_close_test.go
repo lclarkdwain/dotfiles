@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,9 @@ func TestCloseAnAgent(t *testing.T) {
 			}
 		}
 	}
+	left := func(ago time.Duration) func(*workBox) {
+		return func(w *workBox) { dates(w.t, filepath.Join(w.chats.Dir(w.id), "signal.json"), "runs", ago) }
+	}
 	lists := func(old, new string) func(*workBox) {
 		return func(w *workBox) {
 			now := strings.Replace(w.list(), old, new, 1)
@@ -44,8 +48,8 @@ func TestCloseAnAgent(t *testing.T) {
 		"in its own shell":      {lists(`"background"`, `"interactive"`), runsTerminal, "terminal"},
 		"has a helper":          {works(func(k *task.Work) { k.Helpers = []task.Helper{{Since: time.Now()}} }), runsBusy, "helpers"},
 		"is woken":              {works(func(k *task.Work) { k.Woken = time.Now() }), runsBusy, "about to go on"},
-		"runs something":        {works(func(k *task.Work) { k.Runs = time.Now() }), runsBusy, "still runs"},
-		"left something behind": {works(func(k *task.Work) { k.Runs = time.Now().Add(-time.Hour) }), runsResting, ""},
+		"runs something":        {left(0), runsBusy, "still runs"},
+		"left something behind": {left(time.Hour), runsResting, ""},
 		"does not run":          {func(w *workBox) { w.sessions("[]") }, "", "does not run"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -111,4 +115,47 @@ func TestCloseIsForTheOwner(t *testing.T) {
 	if out := w.calls(); strings.Contains(out, "stop abc12345") {
 		t.Error("an agent closed it")
 	}
+}
+
+// A chat that is no work is closed in the same way, and keeps running what it started.
+func TestCloseAnOrdinaryChat(t *testing.T) {
+	t.Chdir(t.TempDir())
+	b := newTaskBox(t)
+	b.do(ExitOK, "chat", "new", "--project", b.api, "--edits")
+	dir := filepath.Join(b.sb, "home/.local/state/overdrive/chats/api-chat")
+	hook := func(event string, running ...any) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"hook_event_name": event, "session_id": "abc12345-1", "prompt": "x", "background_tasks": running})
+		var out strings.Builder
+		if code := Main([]string{"--root", b.sb, "agent", "hook", "chat", dir}, strings.NewReader(string(raw)), &out, &out); code != ExitOK {
+			t.Fatal(out.String())
+		}
+		b.sessions(`[{"id":"abc12345","pid":7,"sessionId":"abc12345-1","kind":"background","status":"idle"}]`)
+	}
+	is := func(runs string, closes bool) {
+		t.Helper()
+		if v := b.chatList("--all")[0]; v.Runs != runs {
+			t.Errorf("runs %q, want %q", v.Runs, runs)
+		}
+		b.calls()
+		want := ExitOK
+		if !closes {
+			want = ExitRefused
+		}
+		b.do(want, "chat", "close", "api-chat")
+		if out := b.calls(); strings.Contains(out, "stop abc12345") != closes {
+			t.Error("closed: ", out)
+		}
+	}
+	hook("UserPromptSubmit")
+	for _, left := range []map[string]any{{"type": "shell", "command": "just test"}, {"type": "subagent"}} {
+		hook("Stop", left)
+		is(runsBusy, false)
+		hook("UserPromptSubmit") // and interrupted
+		is(runsBusy, false)
+	}
+	dates(t, filepath.Join(dir, "signal.json"), "runs", time.Hour)
+	is(runsResting, true)
+	hook("Stop")
+	is(runsResting, true)
 }

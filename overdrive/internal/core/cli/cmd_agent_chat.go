@@ -225,7 +225,7 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 			}
 		}
 		v.Left = &left
-		if v.Runs == runsResting && holdsOpen(w) != "" {
+		if v.Runs == runsResting && holdsOpen(sig, w) != "" {
 			v.Runs = runsBusy
 		}
 		v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
@@ -233,6 +233,9 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 		if now == task.Reviewing && latest != nil {
 			v.Quiet, noticed = latest.Quiet, latest.noticed
 		}
+	}
+	if !ch.Work && v.Runs == runsResting && holdsOpen(sig, task.Work{}) != "" {
+		v.Runs = runsBusy
 	}
 	if !ch.Work && l.listed[ch.Account] {
 		now := sig.Stand(task.State(v.State), time.Now())

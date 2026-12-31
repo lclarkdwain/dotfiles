@@ -37,14 +37,14 @@ func runState(s *claude.Session, attached map[string]bool) string {
 	return runsBusy
 }
 
-// holdsOpen is why a work at rest is not closed: something of it still goes on, or it is being woken. "" when nothing does.
-func holdsOpen(w task.Work) string {
+// holdsOpen is why a chat at rest is not closed: something of it still goes on, or it is being woken. "" when nothing does.
+func holdsOpen(sig task.ChatSignal, w task.Work) string {
 	switch {
 	case w.Helped(time.Now()):
 		return "its helpers still work"
 	case time.Since(w.Woken) < startWait:
 		return "it is about to go on with something new"
-	case time.Since(w.Runs) < leftRest:
+	case time.Since(sig.Runs) < leftRest:
 		return "something that it started still runs"
 	}
 	return ""
@@ -58,14 +58,14 @@ func (env *Env) closeChat(c *agent.Config, ch task.Chat, sig task.ChatSignal) (w
 		return "", err
 	}
 	defer unlock()
+	w := task.Work{}
 	if ch.Work {
-		w, err := env.chats().Work(ch.ID)
-		if err != nil {
+		if w, err = env.chats().Work(ch.ID); err != nil {
 			return "", err
 		}
-		if why := holdsOpen(w); why != "" {
-			return why, nil
-		}
+	}
+	if why := holdsOpen(sig, w); why != "" {
+		return why, nil
 	}
 	if now, _ := env.chats().Signal(ch.ID); now.Event != sig.Event || !now.Time.Equal(sig.Time) {
 		return "it just did something", nil

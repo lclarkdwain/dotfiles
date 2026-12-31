@@ -307,7 +307,7 @@ func TestIDidItAndTheAgentWaits(t *testing.T) {
 	}
 	w.chats.ChangeWork(w.id, long)
 	w.is("checks what you did", false)
-	w.chats.ChangeWork(w.id, func(k *task.Work) error { k.Runs = time.Now().Add(-time.Hour); return nil })
+	dates(t, filepath.Join(w.chats.Dir(w.id), "signal.json"), "runs", time.Hour)
 	w.is("tell it to go on", true)
 }
 

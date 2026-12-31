@@ -1573,7 +1573,7 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		case w.Waits != "" || w.Helped(time.Now()):
 		case sig.Event == "StopFailure":
 			return task.Stopped
-		case w.AsksLead != "" || time.Since(w.Runs) < 30*time.Minute: // the lead answers it, or what it runs wakes it
+		case w.AsksLead != "" || time.Since(sig.Runs) < 30*time.Minute: // the lead answers it, or what it runs wakes it
 		case time.Since(w.Woken) > startWait && time.Since(claimed) > startWait: // nothing makes it look any more
 			return unheard
 		}
