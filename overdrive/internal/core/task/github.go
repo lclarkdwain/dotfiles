@@ -124,9 +124,22 @@ func (g GitHub) Approved() bool {
 // Settled reports that it is approved or in the merge queue, and that nothing asks for new commits. They would cancel the
 // approval, or take it out of the queue.
 func (g GitHub) Settled() bool {
-	in := g.Queue != nil && !g.Queue.Stuck
-	return g.State == "open" && (in || g.Queue == nil && g.Review == "approved") && !g.Clash && !g.Behind && g.CI != "failed" && (g.Out == nil || g.Out.byHand())
+	if g.State != "open" || g.Clash {
+		return false
+	}
+	if g.Queue != nil { // GitHub took it as it is, also with a check that failed, and tests it with the newest main itself
+		return !g.Queue.Stuck
+	}
+	return g.Review == "approved" && !g.Behind && g.CI != "failed" && (g.Out == nil || g.Out.byHand())
 }
+
+// wantsMain reports that only an up-to-date branch is merged, and that nothing else is in the way.
+func (g GitHub) wantsMain() bool {
+	return g.Behind && g.Review == "approved" && !g.Clash && g.Queue == nil
+}
+
+// TellsMain reports that a finding tells the agent already to take in the branch it goes into.
+func (g GitHub) TellsMain() bool { return g.Clash || g.wantsMain() }
 
 // Pushed forgets what was found out about the commit before: it does not count for this one.
 func (g *GitHub) Pushed(head string) {
@@ -614,7 +627,7 @@ func (w *Work) TakeGitHub(url string, g GitHub, talk Discussion, known bool, now
 	}
 	about("pushed", !known, Finding{Text: "The branch on GitHub has commits that are not here. Fetch it, look at what they are, and merge them into your branch. Do not rebase."}, url, "They are here now")
 	about("clash", g.Clash, Finding{Text: "Your branch and the branch it goes into changed the same lines. Fetch the newest one, merge it into your branch and solve it there. Do not rebase."}, url, "It fits again")
-	about("behind", g.Behind && g.Review == "approved" && !g.Clash, Finding{Text: "Your pull request is approved, but this project merges only a branch that has the newest " + cmp.Or(g.Base, "main branch") + ". Take that into your branch, the way this project does it, and test again. Do not rebase."}, url, "It has the newest now")
+	about("behind", g.wantsMain(), Finding{Text: "Your pull request is approved, but this project merges only a branch that has the newest " + cmp.Or(g.Base, "main branch") + ". Take that into your branch, the way this project does it, and test again. Do not rebase."}, url, "It has the newest now")
 	// it stays the last event after new commits, so it is told once for each time
 	thrown := ""
 	if g.Out != nil && !g.Out.byHand() {

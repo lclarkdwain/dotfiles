@@ -169,7 +169,7 @@ func (env *Env) sparedNoMore(w *task.Work, t *task.Task, g task.GitHub) bool {
 		return false
 	}
 	w.Spared = false
-	if g.Clash || g.Behind && g.Review == "approved" || env.notTakenIn(*w, t, env.headOf(t)) == "" { // the first two are findings
+	if g.TellsMain() || env.notTakenIn(*w, t, env.headOf(t)) == "" {
 		return false
 	}
 	w.News = append(w.News, fmt.Sprintf(task.BesideMerged+"other agents' work was merged into %[1]s while your pull request %[2]s was approved or in the merge queue, so you were not told. It stands differently now. Take the newest %[1]s into your branch, the way this project does it, look whether both still fit together, and test again. Only then say that you are finished.", t.Base, t.URL))

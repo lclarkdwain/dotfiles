@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"overdrive/internal/core/task"
 )
@@ -163,6 +164,33 @@ func TestHarmlessSendWhereMainIsAsked(t *testing.T) {
 	h.rest()
 	h.look()
 	h.w.is("ready to send", true)
+}
+
+// GitHub took it into the queue as it is, so neither of these is a reason to push.
+func TestHarmlessSendInTheQueue(t *testing.T) {
+	h := newHub(t)
+	h.review, h.queue = "APPROVED", inQueue
+	h.look()
+	h.takesIn("others")
+	h.rest()
+	h.w.calls()
+	for why, change := range map[string]func(){
+		"behind":         func() { h.status = "BEHIND" },
+		"a failed check": func() { h.checks = []string{check("optional", "COMPLETED", "FAILURE", time.Now())} },
+	} {
+		h.status, h.checks = "", nil
+		change()
+		h.look()
+		if g := h.task().GitHub; g == nil || !g.Settled() || why == "a failed check" && g.CI != "failed" {
+			t.Errorf("%s: %+v", why, g)
+		}
+		if u := h.task().Update; u.any() || u.Held != 1 {
+			t.Errorf("%s: %+v", why, u)
+		}
+		if n := h.w.newsOf(h.w.id); strings.Contains(n, "newest main") {
+			t.Error(n)
+		}
+	}
 }
 
 func TestReportedOnce(t *testing.T) {
