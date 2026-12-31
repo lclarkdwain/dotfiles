@@ -108,7 +108,7 @@ func (env *Env) leadState(ch task.Chat, w task.Work, sig task.ChatSignal, now ta
 // corrected reports whether what an agent suggested or asked the owner may still change after what its lead wrote. It asks
 // the owner again when the lead does not answer it, or is gone.
 func (env *Env) corrected(ch task.Chat, w task.Work) bool {
-	if !w.Corrected || len(w.News) > 0 {
+	if !w.Corrected || w.HoldsUp() { // it has not read what the lead wrote
 		return w.Corrected
 	}
 	if sig, _ := env.chats().Signal(ch.ID); sig.Event != "Stop" {

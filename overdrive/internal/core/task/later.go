@@ -345,6 +345,7 @@ func (w *Work) unbegin() {
 		w.Begun = nil
 		if !w.Owed() {
 			w.Leave() // it waited its turn for that only
+			w.Unheard = false
 		}
 	}
 }

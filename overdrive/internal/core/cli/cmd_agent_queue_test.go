@@ -74,10 +74,11 @@ func TestLeadParksWhatWaitsToStart(t *testing.T) {
 		n, err := k.Plan(task.Planned{Text: "A table of prices"}, nil)
 		k.Begin(n, "The owner started the next task")
 		k.Wait(task.Queued, time.Time{}, time.Now())
+		k.Unheard = true
 		return err
 	})
 	w.says(ExitOK, "", "later", "--park", "1.1", "--why", "Not now")
-	if r := k.work(); r.Begun != nil || r.Waits != "" || len(r.News) != 1 {
+	if r := k.work(); r.Begun != nil || r.Waits != "" || r.Unheard || len(r.News) != 1 {
 		t.Errorf("%+v %q %q", r.Begun, r.Waits, r.News)
 	}
 }
@@ -95,6 +96,42 @@ func TestLeadParksOnlyItsOwnAgents(t *testing.T) {
 	w.says(ExitUsage, "", "later", "--drop", "1.1", "--why", "x")
 	if k.asideOf(1) != nil {
 		t.Error("parked")
+	}
+}
+
+// The news of it wakes nobody, so it must not count as one that the agent is about to deal with.
+func TestLeadParksAndTheGoalStays(t *testing.T) {
+	for _, asks := range []bool{false, true} {
+		w, k := led(t)
+		hears(t)
+		k.says("later", "A table of prices", "--needs", "none")
+		id, state := "", "question"
+		if asks {
+			k.says("ask", "Red or blue?")
+		} else {
+			id, state = k.goal("- Prices are right | a test"), "goal suggested"
+		}
+		k.rest()
+		w.says(ExitOK, "", "tell", "1", "Prices are in cents")
+		k.hook("UserPromptSubmit", "prompt", task.NewsText)
+		k.says("object", "They are in euros")
+		k.rest()
+		k.stand("being corrected", false)
+		w.hook("UserPromptSubmit", "prompt", task.NewsText)
+		w.hook("Stop", "last_assistant_message", "x")
+		w.hook("Stop", "last_assistant_message", "x")
+		k.stand(state, true) // the lead gave up
+		w.do(ExitOK, "work", "aside", k.id, "1", "parked")
+		k.stand(state, true)
+		w.do(ExitOK, "work", "aside", k.id, "1", "back")
+		k.stand(state, true)
+		w.says(ExitOK, "", "later", "--park", "1.1", "--why", "Not now")
+		k.stand(state, true)
+		w.says(ExitOK, "", "later", "--back", "1.1")
+		k.stand(state, true)
+		if !asks {
+			w.do(ExitOK, "work", "accept", k.id, "--shown", id)
+		}
 	}
 }
 
