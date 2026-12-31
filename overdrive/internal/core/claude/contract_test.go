@@ -177,14 +177,14 @@ func TestContract(t *testing.T) {
 
 	if out := os.Getenv("OVERDRIVE_CONTRACT_RECORD"); out != "" {
 		raw, _ := eventsIn(t, events)
-		home, _ := os.UserHomeDir()
 		account := filepath.Dir(filepath.Dir(filepath.Dir(stop.File)))
 		// nothing of the computer or the account goes into the repository
 		// Claude Code names its own folders after the path, with - for every other character
 		dashed := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(dir, "-")
-		clean := strings.NewReplacer(dashed, "-work", stop.File, "/account/projects/-work/"+scrubbedID+".jsonl", dir, "/work", account, "/account", home, "/home-folder", s.SessionID, scrubbedID, id, scrubbedID[:len(id)])
+		clean := strings.NewReplacer(dashed, "-work", stop.File, "/account/projects/-work/"+scrubbedID+".jsonl", dir, "/work", account, "/account", s.SessionID, scrubbedID, id, scrubbedID[:len(id)])
 		_ = os.MkdirAll(filepath.Dir(out), 0o755)
-		if err := os.WriteFile(out, []byte(clean.Replace(strings.Join(raw, "\n"))+"\n"), 0o644); err != nil {
+		text := regexp.MustCompile(`/home/[^/"]+`).ReplaceAllString(clean.Replace(strings.Join(raw, "\n")), "/home-folder")
+		if err := os.WriteFile(out, []byte(text+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("recorded %d events in %s: read them before you commit them", len(raw), out)
