@@ -32,13 +32,15 @@ Page {
     // what was agreed to leave for now, and what is not needed any more
     readonly property var parked: Chats.parked(chat)
     readonly property var dropped: (rest.aside ?? []).filter(l => l.state === "dropped")
-    // the line that is about to be parked or dropped: the form is "aside:NUMBER:HOW"
-    readonly property var putting: form.startsWith("aside:") ? [...lines.filter(l => l.state === "open"), ...parked].find(l => String(l.id) === form.split(":")[1]) ?? null : null
-    readonly property bool parks: form.endsWith(":parked")
+    // the line that is about to be parked or dropped: the form is "aside:NUMBER:HOW:WORK". The board also has the lists of other agents
+    readonly property string puttingOf: form.startsWith("aside:") ? form.split(":")[3] : ident
+    readonly property var puttingLeft: puttingOf === ident ? rest : Chats.find(puttingOf)?.left ?? null
+    readonly property var putting: form.startsWith("aside:") ? [...puttingLeft?.lines ?? [], ...puttingLeft?.aside ?? []].filter(l => ["open", "parked"].includes(l.state)).find(l => String(l.id) === form.split(":")[1]) ?? null : null
+    readonly property bool parks: form.split(":")[2] === "parked"
     onPuttingChanged: if (putting === null && form.startsWith("aside:")) form = ""
-    function askAside(n, how) {
+    function askAside(n, how, of = ident) {
         contentY = -topMargin;
-        form = "aside:" + n + ":" + how;
+        form = "aside:" + n + ":" + how + ":" + of;
     }
     // the line that is asked about
     readonly property var apart: form.startsWith("apart:") ? [...lines, ...parked].find(l => ["open", "parked"].includes(l.state) && l.check !== "waits" && String(l.id) === form.slice(6)) ?? null : null
@@ -210,7 +212,7 @@ Page {
         case "waits its turn":
             if (report.start && !report.first && whole?.report?.paused)
                 return { head: "HELD BACK", text: whole.away ? "You paused new starts, and the lead is put away. Start it here, or open the lead's chat and let it go on." : "You paused new starts. It starts when you let the lead go on.", calm: true };
-            return { head: "WAITS ITS TURN", text: "Enough others work now. It starts by itself when one is done.", calm: true };
+            return { head: "WAITS ITS TURN", text: (chat?.place === 1 ? "It is next in the queue. " : chat?.place ? "It is number " + chat.place + " in the queue. " : "") + "Enough others work now. It starts by itself when one is done.", calm: true };
         case "waits for its helpers":
             return { head: "ITS HELPERS ARE AT WORK", text: "There is news for it. It hears of it when they are done, as they would be cut off otherwise.", calm: true };
         case "a line needs your yes":
@@ -545,7 +547,7 @@ Page {
         title: root.parks ? "PARK THIS TASK?" : "DROP THIS TASK?"
         onVisibleChanged: { why.text = ""; until.text = ""; }
         function send() {
-            root.tellIt(root.parks ? "Parking it" : "Dropping it", ["aside", root.ident, String(root.putting.id), root.parks ? "parked" : "dropped", ...(why.text.trim() ? ["--why=" + why.text.trim()] : []), ...(root.parks && until.text.trim() ? ["--until=" + until.text.trim()] : [])]);
+            root.tellIt(root.parks ? "Parking it" : "Dropping it", ["aside", root.puttingOf, String(root.putting.id), root.parks ? "parked" : "dropped", ...(why.text.trim() ? ["--why=" + why.text.trim()] : []), ...(root.parks && until.text.trim() ? ["--until=" + until.text.trim()] : [])]);
         }
         Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; font.bold: true; text: Redact.mask(root.putting?.text ?? "") }
         Repeater {
@@ -706,7 +708,7 @@ Page {
                         id: step
                         required property var modelData
                         width: parent.width
-                        Txt { width: parent.width; wrapMode: Text.Wrap; text: step.modelData.what.toUpperCase() + "  " + step.modelData.line + "  " + Redact.mask(step.modelData.text) }
+                        Txt { width: parent.width; wrapMode: Text.Wrap; text: step.modelData.what.toUpperCase() + "  " + (step.modelData.line ? step.modelData.line + "  " : "") + Redact.mask(step.modelData.text) }
                         Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(step.modelData.why) + "  ·  " + Agents.ago(step.modelData.time) }
                         Txt { visible: !!step.modelData.was; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: starts.all ? 20 : 2; elide: Text.ElideRight; color: Theme.muted; text: "Before: " + Redact.mask(step.modelData.was ?? "") }
                         Txt { visible: !!step.modelData.waits; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "It waited for " + Redact.mask(step.modelData.waited ?? "") + ", now for " + Redact.mask(step.modelData.waits ?? "") }
@@ -728,8 +730,8 @@ Page {
                     still: root.busy !== "" || !!root.chat?.away
                     onStart: n => { root.contentY = -root.topMargin; root.form = "apart:" + n; }
                     onCheck: n => root.tellIt("Asking the agent", ["vet", root.ident, String(n)])
-                    onAside: (n, how) => root.askAside(n, how)
-                    onBack: n => root.tellIt("Putting it back", ["aside", root.ident, String(n), "back"])
+                    onAside: (n, how, of) => root.askAside(n, how, of || root.ident)
+                    onBack: (n, of) => root.tellIt("Putting it back", ["aside", of || root.ident, String(n), "back"])
                     onAgree: (n, rev) => root.tellIt("Telling the lead", ["agree", root.ident, String(n), "--shown=" + rev])
                 }
                 Repeater {

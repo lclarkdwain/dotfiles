@@ -72,18 +72,13 @@ func (env *Env) mustWait(c *agent.Config, ch task.Chat, anyway bool) (string, er
 	if w, err := env.chats().Work(ch.ID); err == nil && env.leads(ch.ID, w) {
 		return "", nil // it builds nothing, so it takes no place
 	}
-	if k, err := env.chats().Work(ch.ID); err == nil && k.Start != "" && !k.First {
-		// also when the lead does not lead any more, or was put away: only the owner ends a pause
-		if all := env.family(ch); len(all) > 0 && all[0].ID != ch.ID {
-			w, err := env.chats().Work(all[0].ID)
-			if err != nil {
-				return "", err
-			}
-			if w.Paused && all[0].Away {
-				return wait(task.Queued, time.Time{}, "You paused new starts and put the lead away, so this one waits. Start it on its page, or open the lead's chat and let it go on.")
-			} else if w.Paused {
-				return wait(task.Queued, time.Time{}, "You paused new starts, so this one waits until you let the lead go on.")
-			}
+	if k, err := env.chats().Work(ch.ID); err == nil {
+		if lead, err := env.heldBack(ch, k); err != nil {
+			return "", err
+		} else if lead != nil && lead.Away {
+			return wait(task.Queued, time.Time{}, "You paused new starts and put the lead away, so this one waits. Start it on its page, or open the lead's chat and let it go on.")
+		} else if lead != nil {
+			return wait(task.Queued, time.Time{}, "You paused new starts, so this one waits until you let the lead go on.")
 		}
 	}
 	// one that waits for the owner has nothing to do, so it does not wait for a place too
@@ -115,10 +110,52 @@ func (env *Env) mustWait(c *agent.Config, ch task.Chat, anyway bool) (string, er
 	return "", nil
 }
 
+// heldBack gives the one that leads when the owner paused new starts, and this one was not started yet. Also when it does not
+// lead any more, or was put away: only the owner ends a pause.
+func (env *Env) heldBack(ch task.Chat, w task.Work) (*task.Chat, error) {
+	if w.Start == "" || w.First {
+		return nil, nil
+	}
+	all := env.family(ch)
+	if len(all) == 0 || all[0].ID == ch.ID {
+		return nil, nil
+	}
+	if first, err := env.chats().Work(all[0].ID); err != nil || !first.Paused {
+		return nil, err
+	}
+	return &all[0], nil
+}
+
+// places numbers the views whose agents wait until fewer others work, in the order in which they start, and marks those that
+// are at work then.
+func (env *Env) places(l *looking, views []chatView) {
+	if !slices.ContainsFunc(views, func(v chatView) bool { return v.Report != nil && v.Report.Waits == task.Queued }) {
+		return
+	}
+	line, busy := map[string]int{}, env.busyIn(l.c, l.sessions, "")
+	for _, ch := range env.waiting() {
+		w, err := env.chats().Work(ch.ID)
+		if err != nil || w.Waits != task.Queued {
+			continue
+		}
+		if held, err := env.heldBack(ch, w); err == nil && held == nil {
+			line[ch.ID] = len(line) + 1
+		}
+	}
+	for i := range views {
+		views[i].Place, views[i].Busy, views[i].most = line[views[i].ID], busy[views[i].ID], l.c.AtOnce()
+	}
+}
+
 // atWork are the works and tasks that have an agent or a reviewer at work, without the work but. What cannot be told
 // does not count.
 func (env *Env) atWork(c *agent.Config, but string) map[string]bool {
-	known, busy := map[string][]claude.Session{}, map[string]bool{}
+	return env.busyIn(c, map[string][]claude.Session{}, but)
+}
+
+// busyIn is atWork with the sessions that are known already, by account.
+func (env *Env) busyIn(c *agent.Config, known map[string][]claude.Session, but string) map[string]bool {
+	busy := map[string]bool{}
 	sessions := func(account string) []claude.Session {
 		if _, done := known[account]; !done {
 			known[account], _ = env.claudeSessions(c, account)

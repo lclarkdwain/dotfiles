@@ -331,7 +331,9 @@ func markText(p task.Planned, before string) string {
 // asideText says that a line is parked or dropped, by whom and why.
 func asideText(a task.Aside) string {
 	s := a.How + " by "
-	if a.Agent {
+	if a.Lead {
+		s += "the lead"
+	} else if a.Agent {
 		s += "its agent"
 	} else {
 		s += "the owner"
@@ -599,6 +601,63 @@ func (env *Env) workAside(ch task.Chat, n int, how, why, until, because string) 
 	return env.Out.Finish(ExitOK, nil)
 }
 
+// workAsideOf is the lead parking a line on the list of one of its agents, such as 8.1, or putting it back.
+func (env *Env) workAsideOf(ch task.Chat, line, how, why, until, because string) int {
+	why, until = strings.TrimSpace(why), strings.TrimSpace(until)
+	if how != asideBack && why == "" {
+		return env.taskFail(ExitUsage, errors.New("say why, as the owner sees that: --why \"What you agreed\""))
+	}
+	if w, err := env.chats().Work(ch.ID); err != nil || !w.Lead {
+		return env.taskFail(ExitRefused, cmp.Or(err, errors.New("only the lead of a work parks lines on the list of another agent. Your own have a number without a dot")))
+	}
+	at := strings.LastIndexByte(line, '.')
+	n, _ := strconv.Atoi(line[at+1:])
+	of, ok := named(env.members(ch), line[:at])
+	if !ok || of.you || of.Away || n < 1 {
+		return env.taskFail(ExitRefused, fmt.Errorf("no agent at work has a line %s. The numbers are in the plan: %s", line, planHow))
+	}
+	text := ""
+	if err := env.chats().ChangeWork(of.ID, func(w *task.Work) error {
+		if i := slices.IndexFunc(w.Later, func(p task.Planned) bool { return p.ID == n }); i >= 0 {
+			text = w.Later[i].Text
+		}
+		if err := env.putAside(w, n, how, task.Aside{Why: why, Until: until, Lead: true}); err != nil {
+			return err
+		}
+		w.News = append(w.News, listNews(w, n, "the lead"))
+		return nil
+	}); err != nil {
+		return env.taskFail(ExitRefused, err)
+	}
+	what := how
+	if how == asideBack {
+		what = "taken up"
+	}
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+		if w.Approved {
+			w.Did(task.Change{What: what, Text: line + " " + text, Time: time.Now(), Why: cmp.Or(strings.TrimSpace(because), why)})
+		}
+		return nil
+	}); err != nil {
+		env.Out.Note("warning", "%v", err)
+	}
+	if how == asideBack {
+		env.Out.Printf("line %s, %q, is on the list of %s again. It hears of that with its next message\n", line, text, of.name)
+	} else {
+		env.Out.Printf("line %s, %q, is parked on the list of %s, which hears of that with its next message. The owner sees that and why, and can take it back\n", line, text, of.name)
+	}
+	return env.Out.Finish(ExitOK, nil)
+}
+
+// listNews tells an agent what somebody else did with a line of its list.
+func listNews(w *task.Work, n int, who string) string {
+	p := w.Later[slices.IndexFunc(w.Later, func(p task.Planned) bool { return p.ID == n })]
+	if p.Aside == nil {
+		return task.AboutList + fmt.Sprintf("%s put line %d back on it: %s. Nothing is to be done for it now: the owner starts it.", who, n, p.Text)
+	}
+	return task.AboutList + fmt.Sprintf("line %d, %q, was %s. Do not start it.", n, p.Text, asideText(*p.Aside))
+}
+
 func points(all []int) string {
 	return strings.TrimPrefix(strings.TrimPrefix(numbers(all), "lines "), "line ")
 }
@@ -724,6 +783,8 @@ func workPut(env *Env, args []string) int {
 				said = "was " + asideText(*p.Aside)
 			}
 			w.News = append(w.News, task.AboutStarts+fmt.Sprintf("Line %d, %q, %s", n, p.Text, said))
+		} else {
+			w.News = append(w.News, listNews(w, n, "the owner"))
 		}
 		return nil
 	})
@@ -755,7 +816,7 @@ func (env *Env) changeList(id string, change func(w *task.Work) error) int {
 	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
 		before := len(w.News)
 		err := change(w)
-		tell = w.Starts() || len(w.News) > before
+		tell = w.Starts() || slices.ContainsFunc(w.News[min(before, len(w.News)):], func(s string) bool { return !strings.HasPrefix(s, task.AboutList) })
 		return err
 	}); err != nil {
 		return env.taskFail(ExitRefused, err)

@@ -68,6 +68,9 @@ type chatView struct {
 	Name   string     `json:"name,omitempty"`  // what its agent is called, see nameOf
 	Line   string     `json:"line,omitempty"`  // the number in it
 	Board  []boardRow `json:"board,omitempty"` // of a lead
+	Place  int        `json:"place,omitempty"` // in the line of those that wait until fewer others work; 1 is next
+	Busy   bool       `json:"busy,omitempty"`  // it is at work, which is noted only while others wait
+	most   int        // how many may work at once
 	latest *taskView
 	steps  bool // something is left for the owner to do after a merge
 }
@@ -112,6 +115,7 @@ func chatList(env *Env, args []string) int {
 		}
 		views = append(views, v)
 	}
+	env.places(l, views)
 	for i := range views {
 		if r := views[i].Report; r != nil && r.Lead {
 			views[i].Board = env.board(l, views[i].Chat, views)

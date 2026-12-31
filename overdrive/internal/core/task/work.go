@@ -184,8 +184,13 @@ const reported = "From the separate agent of "
 
 // Owed reports whether something waits for the agent besides such news.
 func (w *Work) Owed() bool {
-	return slices.ContainsFunc(w.News, func(s string) bool { return !strings.HasPrefix(s, reported) && !strings.HasPrefix(s, AboutLead) })
+	return slices.ContainsFunc(w.News, func(s string) bool {
+		return !strings.HasPrefix(s, reported) && !strings.HasPrefix(s, AboutLead) && !strings.HasPrefix(s, AboutList)
+	})
 }
+
+// AboutList begins the news that somebody else parked a line of an agent's list, or put it back. It wakes nobody.
+const AboutList = "Your list changed: "
 
 // BesideMerged begins the news of a merge that the agent has to take in.
 const BesideMerged = "Merged beside you: "
@@ -194,7 +199,7 @@ const BesideMerged = "Merged beside you: "
 // this one asked the owner is still open.
 func (w *Work) leavesQuestion() bool {
 	return len(w.News) > 0 && !slices.ContainsFunc(w.News, func(s string) bool {
-		return !slices.ContainsFunc([]string{reported, BesideMerged, SameFiles, FromLead, AboutLead, GivenBack, AboutStarts}, func(by string) bool { return strings.HasPrefix(s, by) })
+		return !slices.ContainsFunc([]string{reported, BesideMerged, SameFiles, FromLead, AboutLead, GivenBack, AboutStarts, AboutList}, func(by string) bool { return strings.HasPrefix(s, by) })
 	})
 }
 

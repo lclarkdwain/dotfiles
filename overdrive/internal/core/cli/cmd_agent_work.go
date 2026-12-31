@@ -79,7 +79,7 @@ func workReport(env *Env, sub string, args []string) int {
 	fl := env.Flags("agent work " + sub)
 	changed, alike := new(string), new(bool)
 	line, points, drop, edit := new(string), new(string), new(int), new(int)
-	park, back, until := new(int), new(int), new(string)
+	park, back, until := new(string), new(string), new(string)
 	every, toLead, settled, asked := new(bool), new(bool), new(bool), new(bool)
 	still, other, anyway, because := new(bool), new(bool), new(bool), new(string)
 	forget, unwait, needs, beside, parts, person := new(bool), new(string), new(string), new(string), new(string), new(string)
@@ -126,8 +126,8 @@ func workReport(env *Env, sub string, args []string) int {
 		because = fl.String("because", "", "why you change a list that the owner approved")
 		person = fl.String("person", "", "who has to say or do something first, and what, or none")
 		drop = fl.Int("drop", 0, "this line is not needed, or was a mistake")
-		park = fl.Int("park", 0, "leave this line for now, as you agreed with the owner")
-		back = fl.Int("back", 0, "put a parked or dropped line on the list again")
+		park = fl.String("park", "", "leave this line for now, as you agreed with the owner; for a lead also one of another agent, such as 8.1")
+		back = fl.String("back", "", "put a parked or dropped line on the list again; for a lead also one of another agent")
 		until = fl.String("until", "", "when to look at a parked line again")
 		forget = fl.Bool("forget", false, "forget what did not fit on the full list")
 		edit = fl.Int("change", 0, "change this line; what is not given stays")
@@ -161,7 +161,7 @@ func workReport(env *Env, sub string, args []string) int {
 	}
 	text := strings.TrimSpace(strings.Join(words, " "))
 	fromStdin := usage != "" && strings.Contains(usage, "<<")
-	if (text == "") != (fromStdin || sub == "show" || sub == "plan" || sub == "role" || sub == "review" || *drop > 0 || *park > 0 || *back > 0) && sub != "check" && *edit == 0 && !*forget && *unwait == "" && !*settled {
+	if (text == "") != (fromStdin || sub == "show" || sub == "plan" || sub == "role" || sub == "review" || *drop > 0 || *park != "" || *back != "") && sub != "check" && *edit == 0 && !*forget && *unwait == "" && !*settled {
 		return wrong()
 	}
 	if err := env.sshWritable(); err != nil {
@@ -234,8 +234,8 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 		given := map[string]bool{}
 		fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
-		for how, n := range map[string]int{task.PlanDropped: *drop, task.PlanParked: *park, asideBack: *back} {
-			if n == 0 {
+		for how, line := range map[string]string{task.PlanDropped: strconv.Itoa(*drop), task.PlanParked: *park, asideBack: *back} {
+			if line == "" || how == task.PlanDropped && *drop == 0 {
 				continue
 			}
 			for f := range given { // one thing at a time
@@ -243,7 +243,14 @@ func workReport(env *Env, sub string, args []string) int {
 					return wrong()
 				}
 			}
-			if n < 0 || text != "" {
+			if text != "" {
+				return wrong()
+			}
+			if strings.Contains(line, ".") {
+				return env.workAsideOf(ch, line, how, *why, *until, *because)
+			}
+			n, _ := strconv.Atoi(line)
+			if n < 1 {
 				return wrong()
 			}
 			return env.workAside(ch, n, how, *why, *until, *because)

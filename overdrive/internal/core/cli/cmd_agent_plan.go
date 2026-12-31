@@ -146,6 +146,7 @@ func (env *Env) planText(ch task.Chat, all bool) (string, error) {
 		sig, _ := env.chats().Signal(m.ID)
 		views = append(views, env.standing(l, m.Chat, sig))
 	}
+	env.places(l, views)
 	var b strings.Builder
 	fmt.Fprintf(&b, "The plan of %q, as it is now. Overdrive keeps it.", cmp.Or(first.work.Title, first.ID))
 	if len(first.work.Goal) > 0 {

@@ -43,6 +43,48 @@ Page {
     }
     Group { title: "NEEDS YOU"; sign: Theme.head; them: root.shown[0] }
     Group { title: "WORKING"; them: root.shown[1] }
+    SettingsSection {
+        id: queue
+        readonly property int busy: Chats.places.length
+        visible: Chats.queue.length > 0
+        sign: Theme.muted
+        title: "THE QUEUE"
+        spacing: Tokens.s2
+        Txt {
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: Theme.muted
+            text: (queue.busy === 1 ? "1 agent is" : queue.busy + " agents are") + " at work" + (queue.busy ? ": " + Redact.mask(Chats.places.map(c => c.title).join(", ")) : "") + ". At most " + root.atOnce + " may at the same time, which you can change below. These start by themselves, in this order."
+        }
+        Repeater {
+            model: Chats.queue
+            Item {
+                id: next
+                required property var modelData
+                readonly property int most: Chats.parentOf(modelData)?.report?.most ?? 0
+                width: parent.width
+                height: Math.max(who.height, first.height)
+                Txt { id: nth; anchors.verticalCenter: parent.verticalCenter; width: Tokens.px(28); font.pixelSize: Tokens.row; font.bold: true; color: next.modelData.place === 1 ? Theme.accent : Theme.muted; text: next.modelData.place }
+                Column {
+                    id: who
+                    anchors.left: nth.right
+                    anchors.right: first.left
+                    anchors.rightMargin: Tokens.s4
+                    anchors.verticalCenter: parent.verticalCenter
+                    Txt { width: parent.width; elide: Text.ElideRight; font.pixelSize: Tokens.row; text: Redact.mask(next.modelData.title) }
+                    Txt { width: parent.width; elide: Text.ElideRight; role: "caption"; text: [(next.modelData.name ?? "").toUpperCase(), next.modelData.place === 1 ? "NEXT" : "", next.modelData.state === "waits its turn" ? "" : Chats.say(next.modelData), next.most ? "ITS LEAD MAY HAVE " + next.most + " AT WORK" : ""].filter(s => s).join("  ·  ") }
+                }
+                Button {
+                    id: first
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "START IT NOW"
+                    enabled: !Tasks.busy["chat:next"]
+                    onClicked: Tasks.run("chat:next", "Starting", ["go", next.modelData.id, "--anyway"], "work")
+                }
+            }
+        }
+    }
     Group { title: "WAITING"; sign: Theme.muted; them: root.shown[2] }
     Group { title: "YOUR TURN, WHEN YOU LIKE"; sign: Theme.muted; them: root.shown[3] }
     Group { title: "DONE"; sign: Theme.muted; them: root.shown[4] }

@@ -47,7 +47,10 @@ type boardRow struct {
 	Why    string    `json:"why,omitempty"`  // it was parked or dropped
 	Since  time.Time `json:"since,omitzero"` // when it last changed
 	// on the list of the work whose board this is
-	Own  int          `json:"own,omitempty"`
+	Own int `json:"own,omitempty"`
+	// on the list of another agent: its work, and the number there
+	List string       `json:"list,omitempty"`
+	Nth  int          `json:"nth,omitempty"`
 	plan task.Planned // the zero one without a line
 }
 
@@ -250,6 +253,8 @@ func (env *Env) board(l *looking, ch task.Chat, known []chatView) []boardRow {
 			}
 			if i == 0 {
 				row.Own = p.ID
+			} else {
+				row.List, row.Nth = m.ID, p.ID
 			}
 			began[p.Task] = true
 			who, apart := m, p.Work != ""
@@ -368,6 +373,9 @@ func (r boardRow) says(v chatView) string {
 	}
 	if r.State == string(task.Merged) && !v.steps {
 		s = "merged"
+	}
+	if r.State == string(task.Queued) && v.Place > 0 {
+		s += fmt.Sprintf(", as number %d in the queue (at most %d work at the same time)", v.Place, v.most)
 	}
 	if w := v.Report; w != nil {
 		switch task.State(r.State) {

@@ -47,6 +47,7 @@ type Aside struct {
 	Why   string    `json:"why,omitempty"`
 	Until string    `json:"until,omitempty"` // when to look at a parked one again
 	Agent bool      `json:"agent,omitempty"` // the agent did it, as agreed in the chat; else the owner
+	Lead  bool      `json:"lead,omitempty"`  // the same, but the lead of the whole work
 	Time  time.Time `json:"time"`
 }
 
@@ -270,7 +271,7 @@ func (w *Work) PutAside(id int, a Aside, lines []Planned) error {
 		return fmt.Errorf("line %d is being built. Discard its task first, or let it finish", id)
 	case lines[at].State == PlanDone:
 		return fmt.Errorf("line %d is done", id)
-	case a.How == PlanDropped && a.Agent && w.Later[i].Yours:
+	case a.How == PlanDropped && (a.Agent || a.Lead) && w.Later[i].Yours:
 		return errors.New("the owner wrote that line, so only they drop it, on this work's page. You can park it once you agreed on that")
 	}
 	w.Later[i].Aside = &a
@@ -342,6 +343,9 @@ func (w *Work) unbegin() {
 	if w.Begun != nil {
 		w.News = slices.DeleteFunc(w.News, func(s string) bool { return s == w.Begun.Text })
 		w.Begun = nil
+		if !w.Owed() {
+			w.Leave() // it waited its turn for that only
+		}
 	}
 }
 

@@ -85,7 +85,7 @@ Singleton {
     // what a parked or dropped line says about that
     function asideText(l: var): string {
         const a = l?.aside ?? ({});
-        return (a.agent ? "The agent noted this, as you agreed" : "You did this") + (a.why ? ": " + a.why : "") + (a.until ? ". Look at it again: " + a.until : "");
+        return (a.lead ? "The lead noted this, as you agreed" : a.agent ? "The agent noted this, as you agreed" : "You did this") + (a.why ? ": " + a.why : "") + (a.until ? ". Look at it again: " + a.until : "");
     }
     // nothing of the list and the goal is left. One without either only says that nobody noted more
     function allDone(c: var): bool {
@@ -131,7 +131,7 @@ Singleton {
         case "agent suggested": return r.lead_why ? "It suggests to lead, and to have others build: " + r.lead_why : "It suggests a separate agent: " + (r.wants ?? []).map(w => w.title).join(", ");
         case "question": return r.asks || c.asks || "";
         case "in review": return "A fresh reviewer checks the result";
-        case "waits its turn": return r.start && !r.first && parentOf(c)?.report?.paused ? "Held back, as you paused new starts" : "Starts by itself when fewer others work";
+        case "waits its turn": return r.start && !r.first && parentOf(c)?.report?.paused ? "Held back, as you paused new starts" : (c.place === 1 ? "Next in the queue. " : c.place ? "Number " + c.place + " in the queue. " : "") + "Starts by itself when fewer others work";
         case "waits for its helpers": return "Goes on when its helpers are done";
         case "waits for somebody else": return "Goes on when " + r.awaits.map(a => "#" + a.url.split("/").pop()).join(" and ") + (r.awaits.length === 1 ? " is" : " are") + " merged or closed";
         case "stopped": return first(r.asks_lead ? "It asked the lead and got no answer: " + r.asks_lead : c.failed ? failure(c) : c.message);
@@ -193,6 +193,10 @@ Singleton {
         running: root.inLine.length > 0
         onTriggered: if (root.inLine.some(c => !c.report.waits_until || Date.parse(c.report.waits_until) < Date.now())) Tasks.run("chat:next", "Starting", ["next"], "work")
     }
+    // who waits until fewer others work, in the order in which they start
+    readonly property var queue: works.filter(c => c.place).sort((a, b) => a.place - b.place)
+    // who is at work, which is noted only while somebody is in the queue
+    readonly property var places: works.filter(c => c.busy)
     // a chat that was looked at is only there
     function doing(c: var): string {
         return c && (c.report || busy(c) || c.needs_you) ? say(c) : "";

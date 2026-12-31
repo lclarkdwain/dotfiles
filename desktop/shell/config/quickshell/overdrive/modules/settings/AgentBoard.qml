@@ -15,8 +15,9 @@ Column {
     property bool still: false
     signal start(int line)
     signal check(int line)
-    signal aside(int line, string how)
-    signal back(int line)
+    // of is the work whose list it is on, "" for this one
+    signal aside(int line, string how, string of)
+    signal back(int line, string of)
     signal agree(int line, int rev)
 
     // the groups that are folded and shown
@@ -28,7 +29,8 @@ Column {
 
     // after a merge a line is not there any more, and its words are not needed
     function details(row: var): var {
-        return row.own ? lines.find(l => l.id === row.own) ?? null : null;
+        const left = row.list ? Chats.find(row.list)?.left : null;
+        return row.own ? lines.find(l => l.id === row.own) ?? null : left ? [...left.lines ?? [], ...left.aside ?? []].find(l => l.id === row.nth) ?? null : null;
     }
     // the second line: who has it, how it stands, and what it waits for
     function says(row: var): string {
@@ -71,6 +73,9 @@ Column {
                     readonly property var line: root.details(modelData)
                     readonly property string key: (modelData.line ?? "") + modelData.title
                     readonly property bool unfolded: root.open === key
+                    // on the list of another agent, whose page has the rest
+                    readonly property bool others: !!modelData.list
+                    readonly property int nth: modelData.own ?? modelData.nth ?? 0
                     width: group.width
                     height: words.height + 2 * Tokens.s3
                     navigable: true
@@ -95,17 +100,18 @@ Column {
                                 Txt { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: Redact.mask(row.line?.why ?? "") }
                                 Txt { visible: !!row.line?.parts; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "May change: " + Redact.mask(row.line?.parts ?? "") }
                                 Txt { visible: !!row.line?.apart; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: "Fits beside the rest: " + Redact.mask(row.line?.apart ?? "") }
-                                Txt { visible: !!row.line?.goal?.length; role: "caption"; text: "FOR THE GOAL: " + (row.line?.goal ?? []).map(n => root.goal.findIndex(i => i.id === n) + 1).filter(n => n > 0).map(n => "POINT " + n).join(", ") }
+                                Txt { visible: !row.others && !!row.line?.goal?.length; role: "caption"; text: "FOR THE GOAL: " + (row.line?.goal ?? []).map(n => root.goal.findIndex(i => i.id === n) + 1).filter(n => n > 0).map(n => "POINT " + n).join(", ") }
                                 Row {
                                     visible: !root.still
                                     spacing: Tokens.s5
                                     Word { visible: row.modelData.yes === true; text: "YES, BUILD IT"; onClicked: root.agree(row.modelData.own, row.line?.rev ?? 0) }
-                                    Word { visible: row.line?.check === "waits" && !row.modelData.yes; text: "CHECK AGAIN"; onClicked: root.check(row.modelData.own) }
-                                    Word { visible: !group.aside && !!row.line?.person && row.line?.check !== "waits" && !row.modelData.yes; text: "START ANYWAY…"; onClicked: root.start(row.modelData.own) }
-                                    Word { visible: group.modelData === "parked" && row.line?.check !== "waits"; text: "START…"; onClicked: root.start(row.modelData.own) }
-                                    Word { visible: !group.aside; text: "PARK…"; onClicked: root.aside(row.modelData.own, "parked") }
-                                    Word { visible: group.modelData !== "dropped"; text: "DROP…"; onClicked: root.aside(row.modelData.own, "dropped") }
-                                    Word { visible: group.aside; text: "TAKE IT BACK"; onClicked: root.back(row.modelData.own) }
+                                    Word { visible: !row.others && row.line?.check === "waits" && !row.modelData.yes; text: "CHECK AGAIN"; onClicked: root.check(row.modelData.own) }
+                                    Word { visible: !row.others && !group.aside && !!row.line?.person && row.line?.check !== "waits" && !row.modelData.yes; text: "START ANYWAY…"; onClicked: root.start(row.modelData.own) }
+                                    Word { visible: !row.others && group.modelData === "parked" && row.line?.check !== "waits"; text: "START…"; onClicked: root.start(row.modelData.own) }
+                                    Word { visible: !group.aside; text: "PARK…"; onClicked: root.aside(row.nth, "parked", row.modelData.list ?? "") }
+                                    Word { visible: group.modelData !== "dropped"; text: "DROP…"; onClicked: root.aside(row.nth, "dropped", row.modelData.list ?? "") }
+                                    Word { visible: row.others; text: "OPEN ITS AGENT"; onClicked: Agents.page = "chat:" + row.modelData.list }
+                                    Word { visible: group.aside; text: "TAKE IT BACK"; onClicked: root.back(row.nth, row.modelData.list ?? "") }
                                 }
                             }
                         }
