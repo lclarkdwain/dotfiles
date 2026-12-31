@@ -171,6 +171,44 @@ func TestOneStatusWhenItCannotBeWoken(t *testing.T) {
 		t.Fatal("it was woken")
 	}
 	k.stand("tell it to go on", true)
+
+	// neither does the owner get it going
+	w.do(ExitFailed, "work", "go", k.id)
+	k.stand("tell it to go on", true)
+	w.chats.ChangeWork(k.id, func(w *task.Work) error { w.Unheard = false; w.Wait(task.Queued, time.Time{}, time.Now()); return nil })
+	k.stand("being corrected", false)
+	w.do(ExitFailed, "work", "go", k.id, "--anyway")
+	k.stand("tell it to go on", true)
+}
+
+func TestOneStatusWhenStoppedWithAHelper(t *testing.T) {
+	w, k := led(t)
+	hears(t)
+	k.goal("- Prices are right | a test")
+	k.hook("SubagentStart", "agent_id", "h1", "agent_type", "Explore")
+	k.rest()
+	w.says(ExitOK, "", "tell", "1", "Prices are in cents")
+	w.chats.ChangeWork(k.id, func(w *task.Work) error { w.Wait(task.Helped, time.Time{}, time.Now()); return nil })
+	k.stand("being corrected", false)
+	w.do(ExitOK, "work", "stop", k.id)
+	k.stand("tell it to go on", true)
+}
+
+// However it came to that, news that nobody brings does not stay calm.
+func TestOneStatusOfOldNews(t *testing.T) {
+	w, k := led(t)
+	hears(t)
+	k.goal("- Prices are right | a test")
+	k.rest()
+	w.says(ExitOK, "", "tell", "1", "Prices are in cents")
+	k.stand("being corrected", false)
+	w.chats.ChangeWork(k.id, func(w *task.Work) error {
+		for i := range w.Messages {
+			w.Messages[i].Time = time.Now().Add(-time.Hour)
+		}
+		return nil
+	})
+	k.stand("tell it to go on", true)
 }
 
 // When nothing makes it go on, the owner has to know.

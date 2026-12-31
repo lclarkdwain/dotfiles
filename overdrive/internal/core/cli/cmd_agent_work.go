@@ -1012,6 +1012,14 @@ func workAllow(env *Env, args []string) int {
 // terminal is left alone, as going on with it from here would end it there. When enough others work or the plan is used up,
 // it waits, unless anyway.
 func (env *Env) wake(c *agent.Config, ch task.Chat, anyway bool) (string, error) {
+	how, err := env.wakeNow(c, ch, anyway)
+	if err != nil { // nothing tries it again, so the owner has to see it
+		err = errors.Join(err, env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Forgotten(); return nil }))
+	}
+	return how, err
+}
+
+func (env *Env) wakeNow(c *agent.Config, ch task.Chat, anyway bool) (string, error) {
 	// two at once would both see the last free place
 	unlock, err := env.lockWaking()
 	if err != nil {
@@ -1166,7 +1174,7 @@ func workStop(env *Env, args []string) int {
 		return env.taskFail(ExitFailed, err)
 	}
 	// the shell reads it again
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Helpers = nil; w.Leave(); return nil }); err != nil {
+	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Helpers = nil; w.Leave(); w.Forgotten(); return nil }); err != nil {
 		return env.taskFail(ExitFailed, err)
 	}
 	return env.Out.Finish(ExitOK, nil)
@@ -1439,7 +1447,12 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		switch { // when nothing makes it go on by itself, it needs the owner after all
 		case w.Unheard:
 			return unheard
-		case w.Waits != "" || sig.Event == "Stop" || sig.Time.Before(w.Woken) && time.Since(w.Woken) < startWait:
+		case w.Waits != "" || sig.Time.Before(w.Woken) && time.Since(w.Woken) < startWait:
+			return task.BeingCorrected
+		case sig.Event == "Stop":
+			if len(w.News) > 0 && time.Since(w.WroteTo()) > startWait { // it is woken right after the lead wrote
+				return unheard
+			}
 			return task.BeingCorrected
 		case sig.Event == "StopFailure":
 			return task.Stopped

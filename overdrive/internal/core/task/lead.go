@@ -105,6 +105,19 @@ func (w *Work) WithOwner() bool {
 	return (w.Suggested != nil || w.Asks != "") && !w.Corrected && (len(w.News) == 0 || w.leavesQuestion())
 }
 
+// Forgotten notes that nothing brings it the news that it is held up by, so that the owner sees that.
+func (w *Work) Forgotten() { w.Unheard = w.Unheard || w.Waits == "" && w.HoldsUp() }
+
+// WroteTo is when another agent last wrote to it.
+func (w *Work) WroteTo() (at time.Time) {
+	for _, m := range w.Messages {
+		if !m.Mine {
+			at = m.Time
+		}
+	}
+	return at
+}
+
 // HoldsUp reports whether news that the agent has not read keeps a lead or its agent waiting.
 func (w *Work) HoldsUp() bool {
 	return len(w.News) > 0 && w.Lead && len(w.Unanswered) > 0 || (w.AsksLead != "" || w.Stuck || w.Corrected) && w.answered() || w.Correcting()

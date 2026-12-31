@@ -330,12 +330,7 @@ func (env *Env) wakeWork(id string) error {
 	if err != nil {
 		return err
 	}
-	if _, err = env.wake(c, ch, false); err != nil { // nothing tries it again, so the owner has to see it
-		err = errors.Join(err, env.chats().ChangeWork(id, func(w *task.Work) error {
-			w.Unheard = w.Unheard || w.Waits == "" && w.HoldsUp()
-			return nil
-		}))
-	}
+	_, err = env.wake(c, ch, false)
 	return err
 }
 
