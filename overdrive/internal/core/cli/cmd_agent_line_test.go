@@ -97,7 +97,7 @@ func TestPlanUsedUp(t *testing.T) {
 	acc := w.view().Account
 	dir := filepath.Join(w.sb, "home/.local/state/overdrive/agent-limits")
 	reset := time.Now().Add(time.Hour).Unix()
-	if _, err := agent.SaveLimits(dir, acc, agent.Limits{FiveHour: &agent.Window{Used: 97, ResetsAt: reset}}, time.Now()); err != nil {
+	if _, err := agent.SaveLimits(dir, acc, agent.Limits{FiveHour: &agent.Window{Used: 97, ResetsAt: reset}}, agent.Source{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	w.hook("StopFailure", "error", "rate_limit", "last_assistant_message", "API Error")

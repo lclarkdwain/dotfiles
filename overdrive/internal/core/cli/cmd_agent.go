@@ -231,16 +231,24 @@ func (env *Env) limitsDir() string {
 func limitsLine(l agent.Limits, now time.Time) string {
 	var parts []string
 	var seen int64
+	for _, w := range []*agent.Window{l.FiveHour, l.SevenDay} {
+		if w != nil {
+			seen = max(seen, w.Seen)
+		}
+	}
 	add := func(name string, w *agent.Window) {
 		if w == nil {
 			return
 		}
-		seen = max(seen, w.Seen)
 		if w.ResetsAt <= now.Unix() {
 			parts = append(parts, name+" reset since")
 			return
 		}
-		parts = append(parts, fmt.Sprintf("%s %d%%, resets %s", name, w.Used, time.Unix(w.ResetsAt, 0).Format("Jan 2 15:04")))
+		part := fmt.Sprintf("%s %d%%, resets %s", name, w.Used, time.Unix(w.ResetsAt, 0).Format("Jan 2 15:04"))
+		if seen-w.Seen > 3600 { // else the newer window would make an old number look new
+			part += " (seen " + time.Unix(w.Seen, 0).Format("Jan 2 15:04") + ")"
+		}
+		parts = append(parts, part)
 	}
 	add("5h", l.FiveHour)
 	add("week", l.SevenDay)
@@ -295,7 +303,10 @@ func agentLimits(env *Env, args []string) int {
 		o.Printf("would save the limits of %s\n", name)
 		return o.Finish(ExitOK, nil)
 	}
-	changed, err := agent.SaveLimits(env.limitsDir(), name, agent.Limits{FiveHour: five, SevenDay: week}, time.Now())
+	// in variables, so that a status line that is newer than this program still saves
+	from := agent.Source{Session: os.Getenv("OVERDRIVE_LIMITS_SESSION")}
+	from.Asked, _ = strconv.ParseInt(os.Getenv("OVERDRIVE_LIMITS_ASKED"), 10, 64)
+	changed, err := agent.SaveLimits(env.limitsDir(), name, agent.Limits{FiveHour: five, SevenDay: week}, from, time.Now())
 	if err != nil {
 		return fail(err)
 	}

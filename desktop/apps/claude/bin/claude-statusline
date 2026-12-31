@@ -46,7 +46,7 @@ fi
 # defaults cover a payload jq cannot parse.
 cwd='' model='' effort='' fast='' session='' vim='' agent='' pr_num='' pr_url='' pr_state=''
 wt='' wt_path='' wt_from='' repo_name=''
-ctx_pct='' ctx_used='' ctx_size='' rl5_pct='' rl5_at='' rl7_pct='' rl7_at=''
+ctx_pct='' ctx_used='' ctx_size='' rl5_pct='' rl5_at='' rl7_pct='' rl7_at='' sid='' api_ms=''
 cache_on='' cache_warm='' cache_exp='' cost=0 dur_ms='' added='' removed=''
 eval "$(printf '%s' "$payload" | jq -r '
   def s: if . == null then "" else tostring end;
@@ -73,6 +73,8 @@ eval "$(printf '%s' "$payload" | jq -r '
     rl5_at:     (.rate_limits.five_hour.resets_at | i),
     rl7_pct:    (.rate_limits.seven_day.used_percentage | i),
     rl7_at:     (.rate_limits.seven_day.resets_at | i),
+    sid:        .session_id,
+    api_ms:     (.cost.total_api_duration_ms | i),
     cache_on:   (if .prompt_cache.caching_observed then "1" else null end),
     cache_warm: (if .prompt_cache.warm then "1" else null end),
     cache_exp:  (.prompt_cache.expires_at | i),
@@ -85,6 +87,8 @@ eval "$(printf '%s' "$payload" | jq -r '
 
 # For the agents window. An `overdrive` without this command must not cost the status line.
 if [[ -n ${OVERDRIVE_ACCOUNT:-} && -n $rl5_pct$rl7_pct ]]; then
+  # the time spent asking Claude grows only when this chat asks again: an idle one repeats old numbers
+  OVERDRIVE_LIMITS_SESSION=${api_ms:+$sid} OVERDRIVE_LIMITS_ASKED=$api_ms \
   overdrive agent limits save "$OVERDRIVE_ACCOUNT" "${rl5_at:+$rl5_pct}" "${rl5_pct:+$rl5_at}" \
     "${rl7_at:+$rl7_pct}" "${rl7_pct:+$rl7_at}" </dev/null >/dev/null 2>&1 || :
 fi
