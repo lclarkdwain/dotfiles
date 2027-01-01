@@ -1,5 +1,5 @@
-// An action that is only a word. Several in a row are cells of one thin frame, whose lines cross and run past each
-// other as the session menu's do, so that two do not read as one; alone it is a plain word
+// An action that is only a word. Several in a row stand apart by one thin line between them, so that two do not
+// read as one, and the pointer fills the one under it. No box: a list of five rows would be five boxes
 import QtQuick
 import qs.components
 import qs.theme
@@ -25,9 +25,8 @@ ListRow {
     readonly property bool cell: led || followed
     // half of the gap to a neighbour belongs to the cell
     readonly property real gap: (parent?.spacing ?? 0) / 2
-    readonly property real pad: cell ? Tokens.s4 : Tokens.s2
+    readonly property real pad: cell ? Tokens.s3 : Tokens.s2
     readonly property color line: Qt.alpha(Theme.muted, 0.4)
-    readonly property real past: Tokens.px(3)
 
     width: word.implicitWidth + 2 * pad
     height: Tokens.px(24)
@@ -39,12 +38,8 @@ ListRow {
         width: go.width - x + (go.followed ? go.gap : 0)
         height: parent.height
         Rectangle { anchors.fill: parent; color: Qt.alpha(go.risky ? Theme.warn : Theme.accent, go.hovered ? 0.1 : 0) }
-        // over and under, past the ends of the row
-        Rectangle { x: go.led ? 0 : -go.past; width: parent.width - x + (go.followed ? 0 : go.past); height: 1; color: go.line }
-        Rectangle { x: go.led ? 0 : -go.past; y: parent.height - 1; width: parent.width - x + (go.followed ? 0 : go.past); height: 1; color: go.line }
-        // the line before it, and the one that ends the row
-        Rectangle { y: -go.past; width: 1; height: parent.height + 2 * go.past; color: go.line }
-        Rectangle { visible: !go.followed; x: parent.width - 1; y: -go.past; width: 1; height: parent.height + 2 * go.past; color: go.line }
+        // one thin line between it and the word before
+        Rectangle { visible: go.led; anchors.verticalCenter: parent.verticalCenter; width: 1; height: Tokens.px(12); color: go.line }
     }
     Txt {
         id: word
