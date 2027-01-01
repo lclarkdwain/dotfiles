@@ -127,7 +127,7 @@ func chatWork(env *Env, args []string) int {
 		env.Out.Note("warning", "the project's folder has changes that are not committed (%s); they stay there, and the work starts without them", n)
 	}
 	// each step can be done again when a later one fails
-	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	err = env.chats().ChangeWorkAs(ch.ID, "made from a chat", func(w *task.Work) error {
 		w.Start, w.Said = fmt.Sprintf(becomesWork, bot.Role, loose), []string{sig.Question}
 		return nil
 	})

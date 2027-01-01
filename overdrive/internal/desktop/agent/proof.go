@@ -69,7 +69,7 @@ func (env *Env) workHead(v *taskView) string {
 
 // saveProof notes a result, unless the item changed since the command was read.
 func (env *Env) saveProof(chat string, was task.Item, p task.Proof) error {
-	return env.chats().ChangeWork(chat, func(w *task.Work) error {
+	return env.chats().ChangeWorkAs(chat, "proof ran", func(w *task.Work) error {
 		i := slices.IndexFunc(w.Goal, func(i task.Item) bool { return i.Line() == was.Line() })
 		if i < 0 {
 			return errors.New("the goal changed while its command ran")
@@ -290,7 +290,7 @@ func (env *Env) handReview(id string, in []byte) error {
 	}
 	sig, _ := env.tasks().ReviewSignal(id)
 	news := false
-	if err := env.chats().ChangeWork(t.Chat, func(w *task.Work) error { news = w.Hand(*t.Review, sig, time.Now()); return nil }); err != nil || !news {
+	if err := env.chats().ChangeWorkAs(t.Chat, "review handed over", func(w *task.Work) error { news = w.Hand(*t.Review, sig, time.Now()); return nil }); err != nil || !news {
 		return err
 	}
 	return wakeLater(env, env.chats().Dir(t.Chat))
@@ -356,7 +356,7 @@ func workSeen(env *Env, args []string) int {
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
 	head := env.headOf(env.workTaskOf(ch.ID))
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "owner saw a point", func(w *task.Work) error {
 		look := built(env.later(*w))
 		i := slices.IndexFunc(w.Goal, func(i task.Item) bool { return i.ID == n && (i.You || look[n]) })
 		if i < 0 {

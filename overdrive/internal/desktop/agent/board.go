@@ -104,7 +104,7 @@ func (env *Env) numbered(id string) error {
 		return nil
 	}
 	n := 0
-	if err := env.chats().ChangeWork(from.ID, func(up *task.Work) error {
+	if err := env.chats().ChangeWorkAs(from.ID, "agent numbered on the list", func(up *task.Work) error {
 		if numberIn(*up, w, id) == 0 { // else it is the one above that has none
 			n = up.OwnLine(cmp.Or(w.Title, id), id)
 		}

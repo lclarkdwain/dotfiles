@@ -231,7 +231,7 @@ func (env *Env) workTell(ch task.Chat, text string, asked bool, settles string) 
 			say += "\nYour task is merged, so make a new one for this now: overdrive agent work task --title \"A short name\". If nothing has to change after all, say why with finished."
 		}
 	}
-	if err := env.chats().ChangeWork(to, func(k *task.Work) error {
+	if err := env.chats().ChangeWorkAs(to, "told by the lead", func(k *task.Work) error {
 		text := say
 		k.Answered()
 		if settles != "" {
@@ -262,7 +262,7 @@ func (env *Env) workTell(ch task.Chat, text string, asked bool, settles string) 
 	}); err != nil {
 		return "", err
 	}
-	if err := env.chats().ChangeWork(ch.ID, func(k *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "lead told an agent", func(k *task.Work) error {
 		k.Passed++
 		k.Settle(to)
 		k.Wrote(task.Message{Time: now, With: to, Mine: true, Text: what, Owner: asked})
@@ -306,7 +306,7 @@ func (env *Env) workObject(ch task.Chat, why string, still, other bool) (say str
 		return "", errors.New("the lead has not answered any objection of yours. Object first, without --still")
 	} else if still {
 		asks := o.ForOwner(why)
-		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+		if err := env.chats().ChangeWorkAs(ch.ID, "objected", func(w *task.Work) error {
 			w.Asks, w.AsksLead, w.Finished, w.Stuck, w.Keep, w.Objection, w.Direct = asks, "", "", false, 0, nil, true
 			if w.Suggested == nil {
 				w.Look = nil
@@ -335,7 +335,7 @@ func (env *Env) toLead(ch task.Chat, w task.Work, what string, how tone) error {
 		return tooMany(w.Passed)
 	}
 	now := time.Now()
-	if err := env.chats().ChangeWork(lead.ID, func(k *task.Work) error {
+	if err := env.chats().ChangeWorkAs(lead.ID, "asked by an agent", func(k *task.Work) error {
 		if asks {
 			k.Owes(ch.ID)
 		}
@@ -344,7 +344,7 @@ func (env *Env) toLead(ch task.Chat, w task.Work, what string, how tone) error {
 	}); err != nil {
 		return err
 	}
-	if err := env.chats().ChangeWork(ch.ID, func(k *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "asked the lead", func(k *task.Work) error {
 		k.Passed++
 		if asks {
 			k.AsksLead, k.Finished, k.Stuck, k.Keep = what, "", false, 0
@@ -459,7 +459,7 @@ func workPromote(env *Env, args []string) int {
 		}
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
-	if err := env.chats().ChangeWork(ch.ID, change); err != nil {
+	if err := env.chats().ChangeWorkAs(ch.ID, "made lead", change); err != nil {
 		return env.taskFail(cli.ExitRefused, err)
 	}
 	if *off && news != "" {
@@ -488,7 +488,7 @@ func (env *Env) questionsBack(lead task.Chat) {
 		if w, err := env.chats().Work(o.ID); err != nil || w.AsksLead == "" {
 			continue
 		}
-		if err := env.chats().ChangeWork(o.ID, func(w *task.Work) error {
+		if err := env.chats().ChangeWorkAs(o.ID, "question back to the owner", func(w *task.Work) error {
 			w.Asks, w.AsksLead, w.Objection = cmp.Or(w.Asks, w.AsksLead), "", nil
 			return nil
 		}); err != nil {
@@ -518,7 +518,7 @@ func (env *Env) beginLed(c *accounts.Config, ch task.Chat, w task.Work, n int) i
 	if env.Global.DryRun {
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "line got an agent", func(w *task.Work) error {
 		if !slices.Contains(w.News, text) {
 			w.News = append(w.News, text)
 		}

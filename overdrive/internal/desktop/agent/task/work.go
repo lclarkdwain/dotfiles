@@ -618,6 +618,12 @@ func (s Chats) ChangeWork(id string, change func(w *Work) error) error {
 	return s.changeWork(id, func(w *Work) (*Event, error) { return nil, change(w) })
 }
 
+// ChangeWorkAs is ChangeWork for something that has a name and no Rule yet: the event says what happened, and holds
+// the fields that it set.
+func (s Chats) ChangeWorkAs(id, what string, change func(w *Work) error) error {
+	return s.changeWork(id, func(w *Work) (*Event, error) { return &Event{Kind: what}, change(w) })
+}
+
 // changeWork is ChangeWork for a change that says what happened. Without an event, the fields that changed are it.
 func (s Chats) changeWork(id string, change func(w *Work) (*Event, error)) error {
 	var unlock func()
@@ -640,7 +646,7 @@ func (s Chats) changeWork(id string, change func(w *Work) (*Event, error)) error
 		return err
 	}
 	b := mustJSON(w)
-	if e == nil && bytes.Equal(before, b) {
+	if (e == nil || e.Data == nil) && bytes.Equal(before, b) {
 		return nil // nothing happened: no event, and nobody is told of a change
 	}
 	// the event first: a work that was saved without one would be taken over as if somebody else wrote it

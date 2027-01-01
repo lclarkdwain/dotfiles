@@ -79,7 +79,7 @@ func (env *Env) reportOver(t *task.Task, what string, merged bool) {
 		}()
 	}
 	if first, ok := env.firstOf(ch); ok && merged {
-		if err := env.chats().ChangeWork(first.ID, func(w *task.Work) error { // the owner merged it, so they are there
+		if err := env.chats().ChangeWorkAs(first.ID, "heard how a separate task ended", func(w *task.Work) error { // the owner merged it, so they are there
 			if w.Lead {
 				w.Passed, w.Started = 0, 0
 			}
@@ -198,7 +198,7 @@ func (env *Env) goSoon(id, failed, commit string) error {
 	if err != nil || task.Hopeless(failed) {
 		return err
 	}
-	return env.chats().ChangeWork(id, func(w *task.Work) error {
+	return env.chats().ChangeWorkAs(id, "goes on after an error", func(w *task.Work) error {
 		if now := time.Now(); env.pushable(ch, *w) && w.Push(commit) {
 			w.GoSoon(cmp.Or(failed, "unknown"), now.Add(failWait), now)
 		}
@@ -260,7 +260,7 @@ func (env *Env) stillRests(id, at string) error {
 		return err
 	}
 	pushed := false
-	if err := env.chats().ChangeWork(id, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(id, "reported stuck", func(w *task.Work) error {
 		if pushed = env.pushable(ch, *w) && w.Push(env.headOf(t)); pushed {
 			w.News = append(w.News, task.GoOnText(""))
 		}

@@ -49,7 +49,7 @@ func (env *Env) maySmall(ch task.Chat, w task.Work, title, parts string, anyway 
 		return nil
 	}
 	if fresh {
-		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+		if err := env.chats().ChangeWorkAs(ch.ID, "small task weighed", func(w *task.Work) error {
 			w.Clash, w.ClashHeard = clash, false
 			return nil
 		}); err != nil {

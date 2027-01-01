@@ -76,7 +76,7 @@ func (env *Env) lookSeen(w task.Work) error {
 		if k, e := env.chats().Work(id); e != nil || k.Look == nil || !k.Look.Seen.IsZero() {
 			continue
 		}
-		err = errors.Join(err, env.chats().ChangeWork(id, func(k *task.Work) error {
+		err = errors.Join(err, env.chats().ChangeWorkAs(id, "lead saw the questions", func(k *task.Work) error {
 			if k.Look != nil && k.Look.Seen.IsZero() {
 				k.Look.Seen = time.Now()
 			}
@@ -106,7 +106,7 @@ func (env *Env) lookOver(w task.Work) error {
 		if how == "" || how == task.Looking {
 			continue
 		}
-		err = errors.Join(err, env.chats().ChangeWork(id, func(k *task.Work) error {
+		err = errors.Join(err, env.chats().ChangeWorkAs(id, "look of the lead over", func(k *task.Work) error {
 			if k.Look != nil {
 				k.Look.Given = how
 			}
@@ -188,7 +188,7 @@ func (env *Env) workAdvise(ch task.Chat, text string) (who string, err error) {
 		return "", fmt.Errorf("nobody builds %q. The numbers are in the plan: %s", to, planHow)
 	}
 	waits := false
-	if err := env.chats().ChangeWork(of.ID, func(k *task.Work) error {
+	if err := env.chats().ChangeWorkAs(of.ID, "lead advised", func(k *task.Work) error {
 		if !k.AsksOwner() {
 			return errors.New("it asks the owner nothing now")
 		}
@@ -267,7 +267,7 @@ func workOverrule(env *Env, args []string) int {
 func (env *Env) overrule(c *accounts.Config, ch task.Chat, n int, instead string) int {
 	var s task.Settled
 	t := env.workTaskOf(ch.ID)
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
+	if err := env.chats().ChangeWorkAs(ch.ID, "owner overruled the lead", func(w *task.Work) (err error) {
 		if s, err = w.Overrule(n, instead); err != nil {
 			return err
 		}

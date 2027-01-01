@@ -522,7 +522,7 @@ func workReport(env *Env, sub string, args []string) int {
 	case what != nil:
 		happened = chats.Happen(ch.ID, now, what)
 	default:
-		happened = chats.ChangeWork(ch.ID, func(w *task.Work) error {
+		happened = chats.ChangeWorkAs(ch.ID, "agent said "+sub, func(w *task.Work) error {
 			if strings.Contains(say, endTurn) {
 				w.Keep = 0
 			}
@@ -856,7 +856,7 @@ func (env *Env) workTask(ch task.Chat, title, goal, line, parts string, anyway b
 			err = env.chats().Start(ch.ID, task.Started{Task: t.ID})
 		}
 		if err == nil {
-			err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+			err = env.chats().ChangeWorkAs(ch.ID, "task made", func(w *task.Work) error {
 				called = w.Title
 				w.Title, w.Reported, w.Adopt, w.Correct = cmp.Or(w.Title, title), t.From, "", ""
 				w.GotFrom, w.GaveBack, w.HandOver = "", false, false // that was about the task before
@@ -989,7 +989,7 @@ func (env *Env) workAnswer(sub string, args []string, answer func(ch task.Chat, 
 	if env.Global.DryRun {
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
-	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	err = env.chats().ChangeWorkAs(ch.ID, "goal answered", func(w *task.Work) error {
 		w.Answered()
 		text, err := answer(ch, w, *shown)
 		if err == nil && w.Asks != "" {
@@ -1033,7 +1033,7 @@ func workAllow(env *Env, args []string) int {
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
 	changed := false
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "main folder allowed or not", func(w *task.Work) error {
 		if changed = w.Main == *off; !changed {
 			return nil
 		}
@@ -1164,7 +1164,7 @@ func (env *Env) sameRules(c *accounts.Config, ch task.Chat) bool {
 
 // callWork wakes an agent through what waits in its session, and is false when it did not take in its news.
 func (env *Env) callWork(ch task.Chat, keep int) (bool, error) {
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "called", func(w *task.Work) error {
 		w.Go(time.Now())
 		w.Called, w.Keep = true, keep
 		return nil

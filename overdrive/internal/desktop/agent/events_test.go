@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"overdrive/internal/core/cli"
+	"strings"
 )
 
 func TestWorkEvents(t *testing.T) {
@@ -37,4 +38,18 @@ func TestStopTellsTheListsWhenTheWorkIsAsItWas(t *testing.T) {
 		t.Error("the lists were not told of a stop")
 	}
 	has(t, w.do(cli.ExitOK, "work", "events", w.id), "stopped", "they make the work as it is saved")
+}
+
+// TestEveryChangeHasAName keeps the events readable: a command says what happened, with a Rule or at least a name.
+func TestEveryChangeHasAName(t *testing.T) {
+	files, _ := filepath.Glob("*.go")
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		if !strings.HasSuffix(f, "_test.go") && strings.Contains(string(b), ".ChangeWork(") {
+			t.Errorf("%s changes a work without saying what happened: Happen, Happens or ChangeWorkAs", f)
+		}
+	}
+	if len(files) < 30 {
+		t.Fatal("found only ", files)
+	}
 }

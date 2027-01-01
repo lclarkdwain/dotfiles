@@ -250,7 +250,7 @@ func (env *Env) hitLimit(id string) error {
 	if until.IsZero() {
 		until = now.Add(limitWait)
 	}
-	return env.chats().ChangeWork(id, func(w *task.Work) error {
+	return env.chats().ChangeWorkAs(id, "hit a limit of the plan", func(w *task.Work) error {
 		const text = "A limit of the owner's Claude plan cut you off. It should be over now, so go on where you were."
 		if !slices.Contains(w.News, text) {
 			w.News = append(w.News, text)
@@ -348,7 +348,7 @@ func workStart(env *Env, args []string) int {
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
 	next := task.Chat{Repo: ch.Repo, Account: ch.Account, Work: true, From: ch.ID, Created: time.Now().Truncate(time.Second)}
-	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	err = env.chats().ChangeWorkAs(ch.ID, "separate agent started", func(w *task.Work) error {
 		want, err := w.TakeWant(shown)
 		if err != nil {
 			return err
@@ -399,7 +399,7 @@ func workDrop(env *Env, args []string) int {
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
 	tell := false
-	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	err := env.chats().ChangeWorkAs(ch.ID, "separate agent refused", func(w *task.Work) error {
 		want, err := w.TakeWant(shown)
 		if err == nil {
 			tell = w.Finished == "" && w.Asks == ""

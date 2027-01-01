@@ -48,7 +48,7 @@ func (env *Env) workBuild(ch task.Chat, n int, why string) (say string, err erro
 	}
 	next := task.Chat{Repo: ch.Repo, Account: ch.Account, Work: true, From: ch.ID, Created: time.Now().Truncate(time.Second)}
 	title := ""
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "lead started a line", func(w *task.Work) error {
 		lines := env.checked(ch, *w)
 		p, err := env.mayBuild(ch, *w, lines, n)
 		if err != nil {
@@ -222,7 +222,7 @@ func (env *Env) showStartable(id string) error {
 	if key == w.Startable {
 		return nil
 	}
-	return env.chats().ChangeWork(id, func(w *task.Work) error {
+	return env.chats().ChangeWorkAs(id, "startable lines told", func(w *task.Work) error {
 		if w.Startable = key; key != "" {
 			w.News = append(w.News, task.AboutStarts+"These lines wait for nothing, so you can start them:"+text+"\nLook whether each one fits beside what is being built, and start it: "+buildHow+"\nWhen one has to wait after all, note for what (later --change NUMBER --needs or --person, with --because). Then end your turn.")
 		}
@@ -408,7 +408,7 @@ func (env *Env) changeLead(id string, change func(w *task.Work) (news string, er
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
 	news := ""
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
+	if err := env.chats().ChangeWorkAs(ch.ID, "owner changed the lead", func(w *task.Work) (err error) {
 		if news, err = change(w); err != nil || news == "" {
 			return err
 		}

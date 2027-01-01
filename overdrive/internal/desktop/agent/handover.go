@@ -118,7 +118,7 @@ func (env *Env) giveAway(ch task.Chat, text, points string) (string, error) {
 		return "", err
 	}
 	next, n := task.Chat{Repo: ch.Repo, Account: ch.Account, Work: true, From: ch.ID, Created: time.Now().Truncate(time.Second)}, 0
-	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	err = env.chats().ChangeWorkAs(ch.ID, "task given away", func(w *task.Work) error {
 		if !w.Lead {
 			return errors.New("only a lead hands its task over")
 		}
@@ -150,7 +150,7 @@ func (env *Env) giveAway(ch task.Chat, text, points string) (string, error) {
 			n = w.OwnLine(t.Title, next.ID)
 			i = len(w.Later) - 1
 		}
-		if err := env.chats().ChangeWork(next.ID, func(k *task.Work) error {
+		if err := env.chats().ChangeWorkAs(next.ID, "task taken over", func(k *task.Work) error {
 			k.Line, k.First, k.GotFrom = n, true, ch.ID
 			k.Take(w, p.Goal, time.Now())
 			return nil
@@ -205,8 +205,8 @@ func (env *Env) giveBack(ch task.Chat, text string) (string, error) {
 		}
 	}
 	// the lead's first, as everywhere: two that wait for each other would never end
-	err = env.chats().ChangeWork(lead.ID, func(w *task.Work) error {
-		return env.chats().ChangeWork(ch.ID, func(k *task.Work) error {
+	err = env.chats().ChangeWorkAs(lead.ID, "task came back", func(w *task.Work) error {
+		return env.chats().ChangeWorkAs(ch.ID, "task given back", func(k *task.Work) error {
 			began := k.Start == ""
 			if began {
 				if err := calm(k); err != nil {
@@ -411,7 +411,7 @@ func workHand(env *Env, args []string) int {
 	} else if w.GotFrom != "" {
 		news = task.AboutLead + backNews
 	}
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "owner wants a handover", func(w *task.Work) error {
 		w.HandOver = !*off
 		w.News = slices.DeleteFunc(w.News, isHandNews)
 		w.News = append(w.News, news)

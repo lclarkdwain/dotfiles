@@ -57,8 +57,8 @@ func TestAWorkIsWhatItsEventsMake(t *testing.T) {
 		t.Fatal(got)
 	}
 	all, _ := s.Events(id)
-	if all[0].By != "work now" || string(all[2].Data) != `{"finished":"it is built","now":null}` {
-		t.Errorf("the first: by %q; the third: %s", all[0].By, all[2].Data)
+	if all[0].By != "work now" || string(all[2].Set) != `{"finished":"it is built","now":null}` {
+		t.Errorf("the first: by %q; the third: %s", all[0].By, all[2].Set)
 	}
 	saved, _ := s.Work(id)
 	made, err := Replay(all)
@@ -87,7 +87,7 @@ func TestAWorkIsWhatItsEventsMake(t *testing.T) {
 	all, _ = s.Events(id)
 
 	// an event that no longer makes what it made is named
-	all[2].Data = json.RawMessage(`{"finished":"something else"}`)
+	all[2].Set = json.RawMessage(`{"finished":"something else"}`)
 	if _, err := Replay(all); err == nil || !strings.Contains(err.Error(), "event 3 (changed") {
 		t.Errorf("a changed event: %v", err)
 	}

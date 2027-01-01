@@ -74,7 +74,7 @@ func (env *Env) keepDue(t *task.Task) error {
 	if !t.Work || !t.Merged() || nothingLeft.MatchString(text) {
 		return nil
 	}
-	return env.chats().ChangeWork(t.Chat, func(w *task.Work) error {
+	return env.chats().ChangeWorkAs(t.Chat, "owner steps kept", func(w *task.Work) error {
 		if !w.ClaimOf(task.ClaimSteps, t.ID, text).Good() && !slices.Contains(w.Due, t.ID) {
 			w.Due = append(w.Due, t.ID)
 		}
@@ -110,7 +110,7 @@ func workDid(env *Env, args []string) int {
 	}
 	now, checks := time.Now(), true
 	head := env.headOf(env.workTaskOf(ch.ID))
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "owner says done", func(w *task.Work) error {
 		switch kind {
 		case task.ClaimSteps:
 			none := true
@@ -177,7 +177,7 @@ func seen(i *task.Item, head, text string, now time.Time) {
 // workFound is what an agent says about it.
 func (env *Env) workFound(ch task.Chat, n int, how, why string) error {
 	head, now := env.headOf(env.workTaskOf(ch.ID)), time.Now()
-	return env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	return env.chats().ChangeWorkAs(ch.ID, "agent checked what the owner did", func(w *task.Work) error {
 		c, err := w.Find(n, how, why)
 		if err != nil || !c.Good() {
 			return err

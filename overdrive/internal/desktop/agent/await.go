@@ -67,7 +67,7 @@ func (env *Env) workWait(ch task.Chat, text, why, drop string) int {
 		env.Out.Printf("it is %s already, so there is nothing to wait for\n", state)
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "waits for a pull request", func(w *task.Work) error {
 		w.Keep = 0
 		return w.WaitFor(task.Awaited{URL: url, Title: title, Why: why, Since: time.Now()})
 	}); err != nil {
@@ -126,7 +126,7 @@ func workUnwait(env *Env, args []string) int {
 	if env.Global.DryRun {
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "owner ended a wait", func(w *task.Work) error {
 		err := w.Unwait(args[1])
 		if err == nil {
 			w.News = append(w.News, "The owner does not want you to wait for "+args[1]+" any more. Go on without it, or ask them when that is not possible.")

@@ -47,7 +47,7 @@ func (env *Env) beside(ch task.Chat) (them []neighbour) {
 
 // tell gives a neighbour news. One without a task hears of it with its next turn.
 func (env *Env) tell(n neighbour, change func(w *task.Work)) error {
-	if err := env.chats().ChangeWork(n.ID, func(w *task.Work) error { change(w); return nil }); err != nil {
+	if err := env.chats().ChangeWorkAs(n.ID, "heard from beside", func(w *task.Work) error { change(w); return nil }); err != nil {
 		return err
 	}
 	if n.Task == nil {

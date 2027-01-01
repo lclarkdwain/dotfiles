@@ -104,7 +104,7 @@ func (env *Env) lookPR(t *task.Task) (g task.GitHub, news bool, err error) {
 	if g.State != "open" {
 		return g, false, nil
 	}
-	err = env.chats().ChangeWork(t.Chat, func(w *task.Work) error {
+	err = env.chats().ChangeWorkAs(t.Chat, "github read", func(w *task.Work) error {
 		news = w.TakeGitHub(t.URL, g, talk, env.hasCommit(t, g.Head), time.Now()) || news
 		if note != "" {
 			w.News = append(w.News, note)
@@ -710,7 +710,7 @@ func (env *Env) sendReplies(t *task.Task, replies []prReply, sent *[]string, sto
 		return cli.ExitFailed, err
 	}
 	note := func(ids ...int) error {
-		return env.chats().ChangeWork(t.Chat, func(w *task.Work) error {
+		return env.chats().ChangeWorkAs(t.Chat, "replies sent", func(w *task.Work) error {
 			for i := range w.Findings {
 				if p := &w.Findings[i]; p.GitHub != nil && slices.Contains(ids, p.ID) {
 					p.GitHub.Sent = true
@@ -812,7 +812,7 @@ func workHear(env *Env, args []string) int {
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
 	news := false
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
+	if err := env.chats().ChangeWorkAs(ch.ID, "owner judged a comment", func(w *task.Work) (err error) {
 		news, err = w.HearPoint(id, !*not, read, time.Now())
 		return err
 	}); err != nil {

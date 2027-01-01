@@ -185,7 +185,7 @@ func (env *Env) noteShare(work, t string, s sharing, early bool, say func(files 
 	if w.Shares(t, s.Task, s.Files, early); fmt.Sprint(w.SameFiles) == old {
 		return nil, nil // this runs often, and mostly there is nothing new
 	}
-	err = env.chats().ChangeWork(work, func(w *task.Work) error {
+	err = env.chats().ChangeWorkAs(work, "same files noted", func(w *task.Work) error {
 		w.DropShares(func(id string) bool {
 			o, err := env.tasks().Load(id)
 			return err == nil && o.Closed == "" && !o.Merged()

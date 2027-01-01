@@ -459,7 +459,7 @@ func (env *Env) workLater(ch task.Chat, text, why, goal, needs, beside, parts, p
 		}
 		return p
 	}
-	err = env.chats().ChangeWork(ch.ID, func(w *task.Work) (err error) {
+	err = env.chats().ChangeWorkAs(ch.ID, "agent changed the list", func(w *task.Work) (err error) {
 		if edit > 0 {
 			id = edit
 			over, was := env.overOf(ch, env.later(*w)), wordsOf(w, edit)
@@ -575,7 +575,7 @@ func (env *Env) workAside(ch task.Chat, n int, how, why, until, because string) 
 		return env.taskFail(cli.ExitUsage, errors.New("say why, as the owner sees that: --why \"What you agreed\""))
 	}
 	var open []int
-	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	err := env.chats().ChangeWorkAs(ch.ID, "line put aside", func(w *task.Work) error {
 		text, before := "", env.uncovered(*w)
 		if i := slices.IndexFunc(w.Later, func(p task.Planned) bool { return p.ID == n }); i >= 0 {
 			text = w.Later[i].Text
@@ -620,7 +620,7 @@ func (env *Env) workAsideOf(ch task.Chat, line, how, why, until, because string)
 		return env.taskFail(cli.ExitRefused, fmt.Errorf("no agent at work has a line %s. The numbers are in the plan: %s", line, planHow))
 	}
 	text := ""
-	if err := env.chats().ChangeWork(of.ID, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(of.ID, "line of an agent put aside", func(w *task.Work) error {
 		if i := slices.IndexFunc(w.Later, func(p task.Planned) bool { return p.ID == n }); i >= 0 {
 			text = w.Later[i].Text
 		}
@@ -636,7 +636,7 @@ func (env *Env) workAsideOf(ch task.Chat, line, how, why, until, because string)
 	if how == asideBack {
 		what = "taken up"
 	}
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "lead put a line aside", func(w *task.Work) error {
 		if w.Approved {
 			w.Did(task.Change{What: what, Text: line + " " + text, Time: time.Now(), Why: cmp.Or(strings.TrimSpace(because), why)})
 		}
@@ -816,7 +816,7 @@ func (env *Env) changeList(id string, change func(w *task.Work) error) int {
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
 	tell := false
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
+	if err := env.chats().ChangeWorkAs(ch.ID, "owner changed the list", func(w *task.Work) error {
 		before := len(w.News)
 		err := change(w)
 		tell = w.Starts() || slices.ContainsFunc(w.News[min(before, len(w.News)):], func(s string) bool { return !strings.HasPrefix(s, task.AboutList) })
@@ -904,7 +904,7 @@ func workBegin(env *Env, args []string) int {
 		}
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
-	if err := env.chats().ChangeWork(ch.ID, begin); err != nil {
+	if err := env.chats().ChangeWorkAs(ch.ID, "next task begun", begin); err != nil {
 		return env.taskFail(cli.ExitRefused, err)
 	}
 	how, err := env.wake(c, ch, false)
@@ -964,7 +964,7 @@ func workVet(env *Env, args []string) int {
 		}
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
-	if err := env.chats().ChangeWork(ch.ID, ask); err != nil {
+	if err := env.chats().ChangeWorkAs(ch.ID, "asked whether a line is apart", ask); err != nil {
 		return env.taskFail(cli.ExitRefused, err)
 	}
 	how, err := env.wake(c, ch, false)
@@ -1019,7 +1019,7 @@ func (env *Env) beginApart(c *accounts.Config, ch task.Chat, n int, anyway bool)
 		}
 		return env.Out.Finish(cli.ExitOK, nil)
 	}
-	if err := env.chats().ChangeWork(ch.ID, change); err != nil {
+	if err := env.chats().ChangeWorkAs(ch.ID, "line given to a separate agent", change); err != nil {
 		return env.taskFail(cli.ExitRefused, err)
 	}
 	return env.startApart(c, next)
@@ -1125,7 +1125,7 @@ func (env *Env) nextText(ch task.Chat, w task.Work, want int) (int, string, erro
 
 // undone puts a task on the list again that was cleaned up before its work was taken out. One with a line is open by itself.
 func (env *Env) undone(t *task.Task) error {
-	return env.chats().ChangeWork(t.Chat, func(w *task.Work) error {
+	return env.chats().ChangeWorkAs(t.Chat, "task back on the list", func(w *task.Work) error {
 		w.News = append(w.News, "The owner took the work of your earlier task \""+t.Title+"\" out of "+t.Base+" again. It is on their list of what is still to do. Do not start on it by yourself.")
 		if slices.ContainsFunc(w.Later, func(p task.Planned) bool { return p.Task == t.ID }) {
 			return nil

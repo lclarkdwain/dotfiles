@@ -27,7 +27,8 @@ type Event struct {
 	Kind string          `json:"kind"`
 	By   string          `json:"by,omitempty"` // the command that changed it
 	Data json.RawMessage `json:"data,omitempty"`
-	Sum  string          `json:"sum"` // of the work after it
+	Set  json.RawMessage `json:"set,omitempty"` // the fields it set, null for one it emptied, when no Rule makes them
+	Sum  string          `json:"sum"`           // of the work after it
 }
 
 const (
@@ -35,8 +36,7 @@ const (
 	KindTaken = "taken over"
 	// KindHook holds a Heard: what Claude Code said of the session.
 	KindHook = "hook"
-	// KindChanged holds the fields that a command set, null for one it emptied. Each kind of change that gets a
-	// name and a Rule leaves this one.
+	// KindChanged is a change that nothing named.
 	KindChanged = "changed"
 )
 
@@ -75,13 +75,17 @@ func Replay(all []Event) (w Work, err error) {
 			w = Work{}
 			err = json.Unmarshal(e.Data, &w)
 		case KindChanged:
-			w, err = w.set(e.Data)
+			w, err = w.set(e.fields())
 		case KindHook:
 			var in Heard
 			if err = json.Unmarshal(e.Data, &in); err == nil {
 				w.onHook(in, e.At)
 			}
 		default:
+			if e.Set != nil {
+				w, err = w.set(e.Set)
+				break
+			}
 			read, known := rules[e.Kind]
 			if !known {
 				err = errors.New("unknown kind")
@@ -206,16 +210,21 @@ func (s Chats) note(id string, before, after []byte, e *Event) error {
 	if known := ok && last.Sum == sum(before); !known && (ok || string(before) != "{}") {
 		add = append(add, Event{At: time.Now(), Kind: KindTaken, By: By, Data: before, Sum: sum(before)})
 	}
-	switch {
-	case e != nil:
+	if e == nil {
+		e = &Event{Kind: KindChanged}
+	}
+	if e.Data == nil { // no Rule makes it
+		if bytes.Equal(before, after) {
+			e = nil
+		} else if e.Set, err = changedFields(before, after); err != nil {
+			return err
+		} else if e.At.IsZero() {
+			e.At = time.Now()
+		}
+	}
+	if e != nil {
 		e.By, e.Sum = By, sum(after)
 		add = append(add, *e)
-	case !bytes.Equal(before, after):
-		fields, err := changedFields(before, after)
-		if err != nil {
-			return err
-		}
-		add = append(add, Event{At: time.Now(), Kind: KindChanged, By: By, Data: fields, Sum: sum(after)})
 	}
 	if len(add) == 0 {
 		return nil
@@ -273,15 +282,24 @@ func (e Event) What() string {
 		var in Heard
 		_ = json.Unmarshal(e.Data, &in)
 		return in.Hook.Event
-	case KindChanged:
-		var set map[string]json.RawMessage
-		_ = json.Unmarshal(e.Data, &set)
-		return strings.Join(slices.Sorted(maps.Keys(set)), " ")
 	case KindTaken:
 		return ""
+	}
+	if fields := e.fields(); e.Set != nil || e.Kind == KindChanged {
+		var set map[string]json.RawMessage
+		_ = json.Unmarshal(fields, &set)
+		return "set " + strings.Join(slices.Sorted(maps.Keys(set)), " ")
 	}
 	if text := string(e.Data); len(text) > 70 {
 		return text[:70] + "…"
 	}
 	return string(e.Data)
+}
+
+// fields are what it set. They were in Data before other changes than KindChanged had names.
+func (e Event) fields() json.RawMessage {
+	if e.Set != nil {
+		return e.Set
+	}
+	return e.Data
 }
