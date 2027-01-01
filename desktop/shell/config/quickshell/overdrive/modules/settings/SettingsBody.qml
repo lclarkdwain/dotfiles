@@ -26,6 +26,10 @@ FocusScope {
     property Component foot: null
     signal closeRequested
     signal picked(int index)
+    // a group with a fold key can be shut: then its first keep pages show, the current one, and a line that says what
+    // else is in it. folds is what the user chose for each key; without a choice the group's own shut counts
+    property var folds: ({})
+    signal folded(string key, bool shut)
 
     readonly property var pages: groups.reduce((all, g) => all.concat(g.pages), [])
     readonly property var page: pages[current] ?? null
@@ -308,12 +312,19 @@ FocusScope {
                         required property var modelData
                         width: list.width
                         spacing: Tokens.s1
+                        readonly property string fold: modelData.fold ?? ""
+                        readonly property int keep: modelData.keep ?? 0
+                        readonly property var kept: modelData.pages.slice(0, keep).map(p => root.key(p))
+                        readonly property bool folds: fold !== "" && modelData.pages.length > keep
+                        readonly property bool shut: folds && (root.folds[fold] ?? modelData.shut === true)
                         Txt { topPadding: Tokens.s4; bottomPadding: Tokens.s2; role: "label"; text: group.modelData.name; visible: text !== ""; color: group.modelData.tone ?? Theme.muted }
-                        Repeater {
-                            model: group.modelData.pages
+                        Component {
+                            id: pageRow
                             NavRow {
                                 required property var modelData
                                 readonly property int pageIndex: root.pages.findIndex(p => root.key(p) === root.key(modelData))
+                                // the page that is shown stays in sight
+                                visible: !group.shut || active || group.kept.includes(root.key(modelData))
                                 text: modelData.label ?? modelData.name
                                 sub: modelData.status ?? ""
                                 tone: modelData.tone ?? Theme.muted
@@ -326,6 +337,10 @@ FocusScope {
                                 onClicked: root.picked(pageIndex)
                             }
                         }
+                        Repeater { model: group.modelData.pages.slice(0, group.keep); delegate: pageRow }
+                        FoldRow { visible: group.folds && (group.shut || group.keep <= 1); shut: group.shut; text: group.modelData.summary ?? ""; onClicked: root.folded(group.fold, !group.shut) }
+                        Repeater { model: group.modelData.pages.slice(group.keep); delegate: pageRow }
+                        FoldRow { visible: group.folds && !group.shut && group.keep > 1; shut: false; onClicked: root.folded(group.fold, true) }
                     }
                 }
 
@@ -430,6 +445,24 @@ FocusScope {
         color: "transparent"
     }
 
+    // the line that shuts a group or opens it
+    component FoldRow: ListRow {
+        id: foldRow
+        property bool shut: false
+        property string text: ""
+        width: parent ? parent.width : 0
+        height: Tokens.px(24)
+        navigable: true
+        Txt {
+            x: Tokens.s3 + Tokens.s4
+            width: parent.width - x
+            anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideRight
+            role: "caption"
+            color: foldRow.hovered ? Theme.bright : Theme.muted
+            text: foldRow.shut ? "+  " + foldRow.text : "−  FOLD"
+        }
+    }
     component NavRow: ListRow {
         id: row
         property string text

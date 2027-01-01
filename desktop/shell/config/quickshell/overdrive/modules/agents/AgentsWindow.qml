@@ -66,6 +66,8 @@ Scope {
                     anchors.fill: parent
                     shown: tear.shown
                     groups: Agents.groups
+                    folds: Agents.folds
+                    onFolded: (key, shut) => Agents.setFold(key, shut)
                     current: Agents.index
                     heading: "// AGENTS"
                     tag: "AGT-01"

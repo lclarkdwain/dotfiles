@@ -62,19 +62,40 @@ Singleton {
             sub: Redact.mask((c.repo.split("/").pop() || c.account + " account") + " / chat"), words: "" };
     }
 
+    // ---- what the list at the side folds away, so that it does not grow with every work and chat
+    // what the user shut or opened, by the key of the group: kept while the shell runs
+    property var folds: ({})
+    function setFold(key: string, shut: bool): void {
+        folds = Object.assign({}, folds, { [key]: shut });
+    }
+    readonly property var elsewhere: quiet.filter(c => !projects.some(p => p.path === c.project))
+    readonly property var chats: Chats.list.filter(c => !c.report && (!c.away || "chat:" + c.id === page))
+    // merged with nothing left to do, and part of nothing that still goes on
+    function finished(c: var): bool {
+        return c.state === "merged" && !c.needs_you && !c.away && !Chats.restParked(c) && !Chats.parentOf(c) && !quiet.some(o => Chats.parentOf(o)?.id === c.id);
+    }
+    function sum(works: var): string {
+        const n = works.length, you = works.filter(c => c.needs_you).length, busy = works.filter(c => !c.needs_you && Chats.moves(c)).length;
+        return [n + (n === 1 ? " WORK" : " WORKS"), you ? you + (you === 1 ? " NEEDS YOU" : " NEED YOU") : "", busy ? busy + " AT WORK" : ""].filter(t => t).join("  ·  ");
+    }
     readonly property var groups: [
         { name: "", pages: [
             ...(projects.length ? [{ id: "overview", file: "AgentOverviewPage", name: "OVERVIEW", code: "=", note: needing.length ? needing.length + " !" : "", sub: needing.length ? needing.length + (needing.length === 1 ? " needs you" : " need you") : "nothing needs you", words: "all work agents limit" }] : []),
             ...(projects.length ? [{ id: "newwork", file: "AgentNewWorkPage", name: "NEW WORK", code: "+", sub: "", words: "start agent claude chat" }] : []),
             ...(accounts.length ? [{ id: "newchat", file: "AgentNewChatPage", name: "NEW CHAT", code: "+", sub: "", words: "ask question claude" }] : [])
         ] },
-        { name: "PROJECTS", pages: projects.reduce((all, p, i) => all.concat([{
-            id: "project:" + p.path, file: "AgentProjectPage", name: Redact.mask(p.name.toUpperCase()), code: String(i + 1).padStart(2, "0"),
-            note: p.account.toUpperCase() || "NO ACCOUNT", sub: "project / " + (p.account || "no") + " account"
-        }, ...Chats.tree(quiet.filter(c => c.project === p.path)).reduce(workPages, []), ...calm.filter(t => t.project === p.path).map(taskPage)]), []) },
-        { name: "OTHER WORK", pages: Chats.tree(quiet.filter(c => !projects.some(p => p.path === c.project))).reduce(workPages, []) },
+        // a project and its works fold to the project and a line that says what is in it; its finished works apart
+        ...projects.reduce((all, p, i) => {
+            const own = quiet.filter(c => c.project === p.path), over = own.filter(finished), rest = own.filter(c => !over.includes(c));
+            return all.concat([{ name: i === 0 ? "PROJECTS" : "", fold: "project:" + p.path, keep: 1, shut: rest.length > 6 && !rest.some(c => c.needs_you), summary: sum(rest), pages: [{
+                id: "project:" + p.path, file: "AgentProjectPage", name: Redact.mask(p.name.toUpperCase()), code: String(i + 1).padStart(2, "0"),
+                note: p.account.toUpperCase() || "NO ACCOUNT", sub: "project / " + (p.account || "no") + " account"
+            }, ...Chats.tree(rest).reduce(workPages, []), ...calm.filter(t => t.project === p.path).map(taskPage)] },
+            { name: "", fold: "done:" + p.path, keep: 0, shut: true, summary: over.length + " DONE", pages: Chats.tree(over).reduce(workPages, []) }]);
+        }, []),
+        { name: "OTHER WORK", fold: "other", keep: 0, shut: elsewhere.length > 6 && !elsewhere.some(c => c.needs_you), summary: sum(elsewhere), pages: Chats.tree(elsewhere).reduce(workPages, []) },
         { name: "OTHER TASKS", pages: calm.filter(t => !projects.some(p => p.path === t.project)).map(taskPage) },
-        { name: "CHATS", pages: Chats.list.filter(c => !c.report && (!c.away || "chat:" + c.id === page)).map(chatPage) },
+        { name: "CHATS", fold: "chats", keep: 5, shut: true, summary: (chats.length - 5) + " MORE", pages: chats.map(chatPage) },
         { name: "SETUP", pages: [
             { id: "accounts", file: "AgentAccountsPage", name: "AGENT ACCOUNTS", sub: "", words: "claude login folder work personal" },
             { id: "add", file: "AgentAddPage", name: "ADD PROJECT", sub: "", words: "new repository folder" }
