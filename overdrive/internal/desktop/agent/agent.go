@@ -36,7 +36,7 @@ func cmdAgent(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
 		"list": agentList, "which": agentWhich, "run": agentRun, "open": agentOpen,
 		"account": agentAccount, "folder": agentFolder, "project": agentProject, "worktree": agentWorktree, "settings": agentSettings,
-		"task": agentTask, "chat": agentChat, "work": agentWork, "hook": agentHook, "limits": agentLimits, "tidy": agentTidy, "usage": agentUsed,
+		"task": agentTask, "chat": agentChat, "work": agentWork, "hook": agentHook, "limits": agentLimits, "tidy": agentTidy, "usage": agentUsed, "daemon": agentDaemon,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {

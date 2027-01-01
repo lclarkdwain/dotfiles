@@ -332,8 +332,7 @@ func TestTidyClosesReviewers(t *testing.T) {
 
 // Claude Code's background service may have been started by an earlier round and still run. In the same control group as the
 // next round, it would make that one look like an agent's.
-func TestTidyByTimer(t *testing.T) {
-	unit, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "desktop", "session", "units", "overdrive-agent-tidy.service")) // before the box changes the folder
+func TestTidyByTheDaemon(t *testing.T) {
 	w := newWorkBox(t)
 	proc := t.TempDir()
 	add := func(pid int, group string, args ...string) {
@@ -352,7 +351,9 @@ func TestTidyByTimer(t *testing.T) {
 	add(os.Getpid(), "second.scope", "overdrive", "agent", "tidy")
 	w.do(cli.ExitOK, "tidy")
 
-	if err != nil || !strings.Contains(string(unit), "\nExecStart=/usr/bin/systemd-run --user --scope ") {
-		t.Error("the timer does not give each round a scope of its own: ", err)
+	for job := range daemonJobs {
+		if got := strings.Join(daemonCommand("/usr/bin/overdrive", "", job), " "); !strings.HasPrefix(got, "systemd-run --user --scope ") || !strings.HasSuffix(got, " /usr/bin/overdrive "+strings.Join(daemonJobs[job], " ")) {
+			t.Error("the daemon does not give each round a scope of its own: ", got)
+		}
 	}
 }

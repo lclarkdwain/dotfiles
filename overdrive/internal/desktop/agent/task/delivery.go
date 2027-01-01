@@ -34,3 +34,9 @@ func (w Work) Delivery(lastHook, now time.Time) Delivery {
 	}
 	return NothingToTell
 }
+
+// ToldInVain reports whether Overdrive started the agent or sent it on, nothing answered in time, and it holds
+// somebody up, which nobody has noted yet. The daemon's timer asks this; NotWoken notes it.
+func (w Work) ToldInVain(lastHook, now time.Time) bool {
+	return !w.Woken.IsZero() && lastHook.Before(w.Woken) && !w.JustWoken(now) && !w.Unheard && w.Waits == "" && w.HoldsUp()
+}

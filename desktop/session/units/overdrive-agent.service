@@ -1,0 +1,19 @@
+[Unit]
+Description=Overdrive agent daemon: starts the agents that wait, and tidies up after them
+PartOf=graphical-session.target
+After=graphical-session.target
+# A crash loop stops after five tries in ten minutes; nothing else depends on it.
+StartLimitBurst=5
+StartLimitIntervalSec=600
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/overdrive agent daemon
+Restart=on-failure
+RestartSec=5
+# It holds nothing between its rounds, so this is far above what it needs: a leak ends it, and not the desktop.
+MemoryMax=256M
+MemorySwapMax=0
+
+[Install]
+WantedBy=graphical-session.target

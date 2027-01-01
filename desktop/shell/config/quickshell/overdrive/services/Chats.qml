@@ -217,14 +217,6 @@ Singleton {
         return i.parked && !good ? { tone: Theme.dim, fill: false } : i.stale ? { tone: Theme.muted, fill: false } : good ? { tone: Theme.accent, fill: true } : ["failed", "not met"].includes(i.vouch) ? { tone: Theme.alert, fill: false }
             : ["agent", "you"].includes(i.vouch) ? { tone: Theme.warn, fill: false } : { tone: Theme.dim, fill: false };
     }
-    // those that Overdrive starts by itself. A hook says when a place is free; this covers the rest, such as the end of a limit
-    readonly property var inLine: works.filter(c => c.report.waits)
-    Timer {
-        interval: 60000
-        repeat: true
-        running: root.inLine.length > 0
-        onTriggered: if (root.inLine.some(c => !c.report.waits_until || Date.parse(c.report.waits_until) < Date.now())) Tasks.run("chat:next", "Starting", ["next"], "work")
-    }
     // who waits until fewer others work, in the order in which they start
     readonly property var queue: works.filter(c => c.place).sort((a, b) => a.place - b.place)
     // who is at work, which is noted only while somebody is in the queue

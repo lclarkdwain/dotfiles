@@ -29,3 +29,27 @@ func TestDelivery(t *testing.T) {
 		t.Error("the moment after a start is not a minute")
 	}
 }
+
+func TestToldInVain(t *testing.T) {
+	now := time.Now()
+	told := Work{Woken: now.Add(-2 * StartWait), News: []string{OwnerDid + " the steps"}}
+	waits, noted, fresh := told, told, told
+	waits.Waits, noted.Unheard, fresh.Woken = Queued, true, now
+	for name, c := range map[string]struct {
+		w    Work
+		hook time.Time
+		want bool
+	}{
+		"nothing answered":           {told, now.Add(-time.Hour), true},
+		"it answered":                {told, now, false},
+		"it may still answer":        {fresh, now.Add(-time.Hour), false},
+		"it waits, and is tried":     {waits, now.Add(-time.Hour), false},
+		"noted already":              {noted, now.Add(-time.Hour), false},
+		"never started by Overdrive": {Work{News: told.News}, now.Add(-time.Hour), false},
+		"nobody is held up by it":    {Work{Woken: told.Woken}, now.Add(-time.Hour), false},
+	} {
+		if got := c.w.ToldInVain(c.hook, now); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
