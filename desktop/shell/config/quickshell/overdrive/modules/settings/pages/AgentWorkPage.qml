@@ -122,7 +122,7 @@ Page {
     property bool menu: false
     property bool showDropped: false
 
-    loading: busy !== "" || task !== null && detail === null || chat?.slim === true
+    loading: busy !== "" || task !== null && detail === null || chat?.slim === true || task?.slim === true
     toast: Tasks.ended[Agents.page]?.text ?? Chats.error
     toastBad: Tasks.ended[Agents.page]?.bad ?? true
     inForm: form !== "" || menu

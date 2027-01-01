@@ -909,3 +909,36 @@ func TestMergeQueueOnlyWhereItIsKnown(t *testing.T) {
 	h.look()
 	h.w.is("approved", true)
 }
+
+// The lists get a task without the texts of its page; the page that is shown gets its tasks whole.
+func TestListsGetASlimTask(t *testing.T) {
+	h := newHub(t)
+	h.checks = []string{check("test", "COMPLETED", "FAILURE", time.Now())}
+	h.look()
+	of := func(args ...string) taskView {
+		t.Helper()
+		var env struct{ Data []taskView }
+		if err := json.Unmarshal([]byte(h.w.do(cli.ExitOK, append([]string{"task", "list", "--json"}, args...)...)), &env); err != nil || len(env.Data) != 1 {
+			t.Fatal(err, len(env.Data))
+		}
+		return env.Data[0]
+	}
+	whole, less := of(), of("--slim")
+	if whole.Slim || whole.GitHub == nil || len(whole.GitHub.Checks) == 0 || whole.PRText == "" {
+		t.Fatalf("%+v", whole.GitHub)
+	}
+	if !less.Slim || less.PRText != "" || len(less.GitHub.Checks) != 0 || less.GitHub.Text != "" {
+		t.Errorf("%+v", less.GitHub)
+	}
+	if less.State != whole.State || less.NeedsYou != whole.NeedsYou || less.GitHub.CI != whole.GitHub.CI || less.GitHub.Head != whole.GitHub.Head || less.Goal != whole.Goal {
+		t.Error("a slim task stands differently")
+	}
+	for _, id := range []string{whole.ID, h.w.id} {
+		if v := of("--full", id); v.Slim || len(v.GitHub.Checks) == 0 || v.PRText != whole.PRText {
+			t.Errorf("--full %s: not whole", id)
+		}
+	}
+	if v := of("--full", "another"); !v.Slim {
+		t.Error("the page of another got it whole")
+	}
+}

@@ -120,6 +120,18 @@ func TestListsGetASlimWork(t *testing.T) {
 		}
 	}
 
+	for _, file := range []string{"services/Chats.qml", "services/Tasks.qml", "services/Agents.qml", "modules/settings/TaskRow.qml", "modules/settings/pages/AgentOverviewPage.qml", "modules/settings/pages/AgentProjectPage.qml", "modules/settings/AgentBoard.qml", "modules/bar/Workspaces.qml"} {
+		text, err := os.ReadFile(shell + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range slimLeaves {
+			if regexp.MustCompile(`\.` + field + `\b`).Match(text) {
+				t.Errorf("%s reads %q of a task, which a list does not get: taskView.slim", file, field)
+			}
+		}
+	}
+
 	w := newWorkBox(t)
 	w.says(cli.ExitOK, "", "ask", "Red or blue?")
 	w.hook("Stop", "last_assistant_message", "x")

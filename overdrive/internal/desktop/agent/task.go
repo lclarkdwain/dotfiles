@@ -486,6 +486,7 @@ func taskRetry(env *Env, args []string) int {
 type taskView struct {
 	task.Task
 	State    task.State `json:"state"`
+	Slim     bool       `json:"slim,omitempty"`     // without what only its page shows: see slim
 	Merge    bool       `json:"merge"`              // it may go into Base without a pull request
 	MergeAs  string     `json:"merge_as,omitempty"` // how, unless the owner picks another way
 	Project  string     `json:"project"`            // as the accounts file spells its folder
@@ -506,6 +507,34 @@ type taskView struct {
 	GitHub *task.GitHub `json:"github,omitempty"`
 	Update *prUpdate    `json:"update,omitempty"`
 	Doing  *task.Doing  `json:"doing,omitempty"` // a step that runs, also while its agent is at work
+}
+
+// slimLeaves are the fields that slim empties, as the lists name them.
+var slimLeaves = []string{"pull_request_text", "checks", "based", "told", "unchecked", "replies", "tests", "old_text"}
+
+// slim is the task as a list needs it: how it stands, without the texts that only its page and its work's show.
+func (v taskView) slim() taskView {
+	v.Slim, v.PRText = true, ""
+	if v.GitHub != nil {
+		g := *v.GitHub
+		g.Text, g.Checks, g.Based, g.Told = "", nil, task.Proposal{}, task.Proposal{}
+		v.GitHub = &g
+	}
+	if v.Review != nil {
+		r := *v.Review
+		r.Message, r.Unchecked, r.Tests = "", nil, nil
+		r.Findings = slices.Clone(r.Findings)
+		for i := range r.Findings {
+			r.Findings[i].Where, r.Findings[i].Text = "", ""
+		}
+		v.Review = &r
+	}
+	if v.Update != nil {
+		u := *v.Update
+		u.Text, u.OldText, u.Replies = "", "", nil
+		v.Update = &u
+	}
+	return v
 }
 
 // sessionsOf lists the sessions of the accounts these tasks use; nil for one that cannot be told.
@@ -641,6 +670,8 @@ func taskList(env *Env, args []string) int {
 	fl := env.Flags("agent task list")
 	all := fl.Bool("all", false, "finished and discarded ones too")
 	prs := fl.Bool("pr", false, "ask GitHub how their pull requests stand")
+	full := fl.String("full", "", "a task, or a work, whose tasks are given whole, as its page needs them; of the others only what a list shows")
+	slim := fl.Bool("slim", false, "of every task only what a list shows")
 	if code, ok := cli.Parse(fl, args); !ok {
 		return code
 	}
@@ -667,7 +698,11 @@ func taskList(env *Env, args []string) int {
 	sessions := env.sessionsOf(c, tasks)
 	views := []taskView{}
 	for _, t := range tasks {
-		views = append(views, env.view(c, t, sessions))
+		v := env.view(c, t, sessions)
+		if (*full != "" || *slim) && t.ID != *full && t.Chat != *full {
+			v = v.slim()
+		}
+		views = append(views, v)
 	}
 	slices.SortStableFunc(views, func(a, b taskView) int {
 		if a.NeedsYou == b.NeedsYou {

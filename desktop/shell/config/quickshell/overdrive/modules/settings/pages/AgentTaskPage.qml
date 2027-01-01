@@ -101,7 +101,7 @@ Page {
         }
     }
 
-    loading: busy !== "" || detail === null
+    loading: busy !== "" || detail === null || task?.slim === true
     toast: Tasks.ended[ident]?.text ?? Tasks.error
     toastBad: Tasks.ended[ident]?.bad ?? true
     inForm: form !== ""

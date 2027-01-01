@@ -84,12 +84,17 @@ Singleton {
     // ---- reading
     property string raw: ""
     property bool again: false
+    // the page that is shown gets its tasks whole; the others only what a list shows, which is a third of it
+    readonly property string shown: Agents.open && /^(task|chat):/.test(Agents.page) ? Agents.page.slice(5) : ""
+    onShownChanged: load(false)
+    // a program from before the merge does not know how to leave something out
+    property bool whole: false
     function load(prs: bool): void {
         if (listP.running) {
             again = true;
             return;
         }
-        listP.command = ["overdrive", "--json", "agent", "task", "list", "--all", ...(prs ? ["--pr"] : [])];
+        listP.command = ["overdrive", "--json", "agent", "task", "list", "--all", ...(prs ? ["--pr"] : []), ...(whole ? [] : shown ? ["--full", shown] : ["--slim"])];
         listP.running = true;
     }
 
@@ -104,6 +109,12 @@ Singleton {
 
     function took(text: string): void {
         const env = Agents.parse(text);
+        // 2 is how it refuses a flag
+        if (env?.exit === 2 && !whole) {
+            whole = true;
+            Qt.callLater(() => root.load(false));
+            return;
+        }
         if (!env || env.exit !== 0) {
             error = Agents.errorsOf(env);
             return;
