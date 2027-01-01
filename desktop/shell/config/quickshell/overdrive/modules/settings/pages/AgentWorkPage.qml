@@ -851,8 +851,8 @@ Page {
                             Go { visible: root.leads && line.modelData.state === "open" && line.modelData.check !== "waits" && root.busy === "" && root.report.begun?.line !== line.modelData.id && !root.chat?.away; text: "START…"; onClicked: { root.contentY = -root.topMargin; root.form = "apart:" + line.modelData.id; } }
                             Go { visible: line.modelData.state === "open" && !!line.modelData.person && root.busy === "" && !root.chat?.away && (line.claim === null || !!line.claim.found); text: "I DID IT"; onClicked: root.did(["line", String(line.modelData.id)]) }
                             Go { visible: line.modelData.state === "open" && root.busy === ""; text: "PARK…"; onClicked: root.askAside(line.modelData.id, "parked") }
-                            Go { visible: line.modelData.state === "open" && root.busy === ""; text: "DROP…"; onClicked: root.askAside(line.modelData.id, "dropped") }
-                            Go { visible: line.modelData.state !== "open" && root.busy === ""; text: "REMOVE"; onClicked: root.tellIt("Removing it", ["remove", root.ident, String(line.modelData.id)]) }
+                            Go { visible: line.modelData.state === "open" && root.busy === ""; risky: true; text: "DROP…"; onClicked: root.askAside(line.modelData.id, "dropped") }
+                            Go { visible: line.modelData.state !== "open" && root.busy === ""; risky: true; text: "REMOVE"; onClicked: root.tellIt("Removing it", ["remove", root.ident, String(line.modelData.id)]) }
                         }
                     }
                 }
@@ -1304,7 +1304,7 @@ Page {
             spacing: Tokens.s4
             Go { visible: asideLine.modelData.state === "parked" && root.busy === "" && !root.told && root.unmerged.length === 0 && !root.working && !root.chat?.away; text: "START IT"; onClicked: root.tellIt("Telling the agent", ["begin", root.ident, String(asideLine.modelData.id)]) }
             Go { visible: root.busy === ""; text: "TAKE IT BACK"; onClicked: root.tellIt("Putting it back", ["aside", root.ident, String(asideLine.modelData.id), "back"]) }
-            Go { visible: root.busy === "" && asideLine.modelData.state === "parked"; text: "DROP…"; onClicked: root.askAside(asideLine.modelData.id, "dropped") }
+            Go { visible: root.busy === "" && asideLine.modelData.state === "parked"; risky: true; text: "DROP…"; onClicked: root.askAside(asideLine.modelData.id, "dropped") }
         }
     }
     component Entry: ListRow {
@@ -1333,15 +1333,6 @@ Page {
         Txt { id: value; x: Tokens.px(92); width: parent.width - x; horizontalAlignment: Text.AlignRight; wrapMode: Text.Wrap; color: parent.warns ? Theme.warn : Theme.fg; text: parent.text }
     }
     // an action that is only a word
-    component Go: ListRow {
-        id: go
-        property alias text: word.text
-        property color tone: Theme.accent
-        width: word.implicitWidth
-        height: Tokens.px(20)
-        navigable: true
-        Txt { id: word; anchors.verticalCenter: parent.verticalCenter; role: "caption"; font.bold: true; color: go.hovered ? Theme.bright : go.tone }
-    }
     component Term: Item {
         id: term
         property var item: null

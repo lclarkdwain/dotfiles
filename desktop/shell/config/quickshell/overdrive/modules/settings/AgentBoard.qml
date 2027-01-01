@@ -112,15 +112,15 @@ Column {
                                 Row {
                                     visible: !root.still
                                     spacing: Tokens.s5
-                                    Word { visible: row.modelData.yes === true; text: "YES, BUILD IT"; onClicked: root.agree(row.modelData.own, row.line?.rev ?? 0) }
-                                    Word { visible: !row.others && row.line?.check === "waits" && !row.modelData.yes; text: "CHECK AGAIN"; onClicked: root.check(row.modelData.own) }
-                                    Word { visible: !row.others && !group.aside && !!row.line?.person && (row.claim === null || !!row.claim.found); text: "I DID IT"; onClicked: root.did(row.modelData.own) }
-                                    Word { visible: !row.others && !group.aside && !!row.line?.person && row.line?.check !== "waits" && !row.modelData.yes; text: "START ANYWAY…"; onClicked: root.start(row.modelData.own) }
-                                    Word { visible: !row.others && group.modelData === "parked" && row.line?.check !== "waits"; text: "START…"; onClicked: root.start(row.modelData.own) }
-                                    Word { visible: !group.aside; text: "PARK…"; onClicked: root.aside(row.nth, "parked", row.modelData.list ?? "") }
-                                    Word { visible: group.modelData !== "dropped"; text: "DROP…"; onClicked: root.aside(row.nth, "dropped", row.modelData.list ?? "") }
-                                    Word { visible: row.others; text: "OPEN ITS AGENT"; onClicked: Agents.page = "chat:" + row.modelData.list }
-                                    Word { visible: group.aside; text: "TAKE IT BACK"; onClicked: root.back(row.nth, row.modelData.list ?? "") }
+                                    Go { visible: row.modelData.yes === true; text: "YES, BUILD IT"; onClicked: root.agree(row.modelData.own, row.line?.rev ?? 0) }
+                                    Go { visible: !row.others && row.line?.check === "waits" && !row.modelData.yes; text: "CHECK AGAIN"; onClicked: root.check(row.modelData.own) }
+                                    Go { visible: !row.others && !group.aside && !!row.line?.person && (row.claim === null || !!row.claim.found); text: "I DID IT"; onClicked: root.did(row.modelData.own) }
+                                    Go { visible: !row.others && !group.aside && !!row.line?.person && row.line?.check !== "waits" && !row.modelData.yes; text: "START ANYWAY…"; onClicked: root.start(row.modelData.own) }
+                                    Go { visible: !row.others && group.modelData === "parked" && row.line?.check !== "waits"; text: "START…"; onClicked: root.start(row.modelData.own) }
+                                    Go { visible: !group.aside; text: "PARK…"; onClicked: root.aside(row.nth, "parked", row.modelData.list ?? "") }
+                                    Go { visible: group.modelData !== "dropped"; risky: true; text: "DROP…"; onClicked: root.aside(row.nth, "dropped", row.modelData.list ?? "") }
+                                    Go { visible: row.others; text: "OPEN ITS AGENT"; onClicked: Agents.page = "chat:" + row.modelData.list }
+                                    Go { visible: group.aside; text: "TAKE IT BACK"; onClicked: root.back(row.nth, row.modelData.list ?? "") }
                                 }
                             }
                         }
@@ -131,10 +131,10 @@ Column {
                         anchors.right: parent.right
                         y: Tokens.s3
                         readonly property bool asks: row.modelData.yes === true && !!row.modelData.own && !root.still
-                        width: starts ? go.width : asks ? read.width : when.width
+                        width: starts ? starter.width : asks ? read.width : when.width
                         height: Tokens.px(20)
-                        Word { id: go; visible: end.starts; text: "START…"; onClicked: root.start(row.modelData.own) }
-                        Word { id: read; visible: end.asks; text: row.unfolded ? "FOLD" : "READ IT"; onClicked: root.open = row.unfolded ? "" : row.key }
+                        Go { id: starter; visible: end.starts; text: "START…"; onClicked: root.start(row.modelData.own) }
+                        Go { id: read; visible: end.asks; text: row.unfolded ? "FOLD" : "READ IT"; onClicked: root.open = row.unfolded ? "" : row.key }
                         Txt { id: when; visible: !end.starts && !end.asks; y: Tokens.px(2); role: "caption"; text: row.modelData.since ? Agents.ago(row.modelData.since) : "" }
                     }
                 }
@@ -142,12 +142,4 @@ Column {
         }
     }
 
-    component Word: ListRow {
-        id: word
-        property alias text: said.text
-        width: said.implicitWidth
-        height: Tokens.px(20)
-        navigable: true
-        Txt { id: said; anchors.verticalCenter: parent.verticalCenter; role: "caption"; font.bold: true; color: word.hovered ? Theme.bright : Theme.accent }
-    }
 }

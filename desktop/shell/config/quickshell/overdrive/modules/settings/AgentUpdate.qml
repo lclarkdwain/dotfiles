@@ -214,12 +214,4 @@ Column {
             opacity: one.on ? 1 : 0.4
         }
     }
-    component Go: ListRow {
-        id: go
-        property alias text: word.text
-        width: word.implicitWidth
-        height: Tokens.px(20)
-        navigable: true
-        Txt { id: word; anchors.verticalCenter: parent.verticalCenter; role: "caption"; font.bold: true; color: go.hovered ? Theme.bright : Theme.accent }
-    }
 }

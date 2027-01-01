@@ -198,16 +198,6 @@ Page {
         Txt { width: parent.width; wrapMode: Text.Wrap; role: "caption"; text: "THE LINE ON A BAR IS HOW MUCH OF ITS TIME HAS PASSED. NUMBERS COME FROM OPEN CHATS, OLD ONES ARE DIM" }
     }
 
-    // an action that is only a word
-    component Go: ListRow {
-        id: go
-        property alias text: word.text
-        property color tone: Theme.accent
-        width: word.implicitWidth
-        height: Tokens.px(20)
-        navigable: true
-        Txt { id: word; anchors.verticalCenter: parent.verticalCenter; role: "caption"; font.bold: true; color: go.hovered ? Theme.bright : go.tone }
-    }
     component Square: Rectangle {
         property var how: ({})
         width: Tokens.px(9)
