@@ -53,6 +53,6 @@ func sandboxEnv(t *testing.T, dir string) (*Env, *strings.Builder) {
 	}
 	var out strings.Builder
 	g := &cli.Global{Root: dir}
-	return &Env{&cli.Env{Ctx: context.Background(), Global: g, Roots: r, Run: cli.NewRunner(), Stdin: strings.NewReader(""),
+	return &Env{Env: &cli.Env{Ctx: context.Background(), Global: g, Roots: r, Run: cli.NewRunner(), Stdin: strings.NewReader(""),
 		Stdout: &out, Stderr: io.Discard, Out: cli.NewOutput("agent", g, &out, io.Discard)}}, &out
 }

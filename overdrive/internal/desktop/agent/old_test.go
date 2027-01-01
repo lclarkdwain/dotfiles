@@ -15,7 +15,7 @@ import (
 
 // A task without the talk around it: the tests about tasks alone make a work with this command, which only they have.
 func init() {
-	cli.Register(cli.Command{Name: "make-task", Run: func(env *cli.Env, args []string) int { return makeTask(&Env{env}, args) }})
+	cli.Register(cli.Command{Name: "make-task", Run: func(env *cli.Env, args []string) int { return makeTask(&Env{Env: env}, args) }})
 }
 
 func makeTask(env *Env, args []string) int {

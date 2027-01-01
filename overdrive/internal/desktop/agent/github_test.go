@@ -942,3 +942,25 @@ func TestListsGetASlimTask(t *testing.T) {
 		t.Error("the page of another got it whole")
 	}
 }
+
+// A list asks git once for all the branches of a project, and gets of each what it got by asking for it alone.
+func TestAListReadsTheBranchesOnce(t *testing.T) {
+	h := newHub(t)
+	repo := filepath.Join(h.w.sb, "home/company/api")
+	env, slow := h.w.env(), h.w.env()
+	defer env.listing()()
+	for _, ref := range []string{"refs/heads/task/coupons", "refs/heads/main", "refs/heads/task/none", "refs/heads/main^1", "refs/remotes/origin/main"} {
+		got, bad := env.cleanGit("-C", repo, "rev-parse", "-q", "--verify", ref)
+		want, err := slow.cleanGit("-C", repo, "rev-parse", "-q", "--verify", ref)
+		if got != want || (bad == nil) != (err == nil) {
+			t.Errorf("%s: %q %v, alone %q %v", ref, got, bad, want, err)
+		}
+	}
+	if at := env.heads[repo]["task/coupons"]; len(at) != 40 {
+		t.Errorf("the branches were not read: %v", env.heads)
+	}
+	// where git cannot tell, each question is asked as before
+	if _, err := env.cleanGit("-C", t.TempDir(), "rev-parse", "-q", "--verify", "refs/heads/main"); err == nil {
+		t.Error("a folder without a project has a branch")
+	}
+}

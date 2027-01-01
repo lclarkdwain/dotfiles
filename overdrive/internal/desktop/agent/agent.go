@@ -20,16 +20,21 @@ import (
 	"overdrive/internal/core/browser"
 	"overdrive/internal/core/cli"
 	"overdrive/internal/core/fsops"
+	"overdrive/internal/core/run"
 	"overdrive/internal/desktop/agent/accounts"
 	"overdrive/internal/desktop/agent/claude"
 	"overdrive/internal/desktop/agent/task"
 )
 
 // Env is a command's environment, with what this component adds to it.
-type Env struct{ *cli.Env }
+type Env struct {
+	*cli.Env
+	// heads are the branches of each project as one reading gave them, for a command that only lists: see listing
+	heads map[string]map[string]string
+}
 
 func init() {
-	cli.Register(cli.Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, open, account, folder, project, worktree, task, chat, work, settings, limits, tidy)", Run: func(env *cli.Env, args []string) int { return cmdAgent(&Env{env}, args) }})
+	cli.Register(cli.Command{Name: "agent", Summary: "accounts for coding agents such as Claude Code: which folder uses which, and starting one on it (list, which, run, open, account, folder, project, worktree, task, chat, work, settings, limits, tidy)", Run: func(env *cli.Env, args []string) int { return cmdAgent(&Env{Env: env}, args) }})
 }
 
 func cmdAgent(env *Env, args []string) int {
@@ -152,7 +157,42 @@ func (env *Env) cleanEnv() []string {
 }
 
 func (env *Env) cleanGit(args ...string) (string, error) {
+	if env.heads != nil && len(args) == 6 && args[0] == "-C" && slices.Equal(args[2:5], []string{"rev-parse", "-q", "--verify"}) {
+		if ref, ok := strings.CutPrefix(args[5], "refs/heads/"); ok && !strings.ContainsAny(ref, "^~@{:") {
+			if all, ok := env.headsOf(args[1]); ok {
+				if at := all[ref]; at != "" {
+					return at + "\n", nil
+				}
+				return "", &run.ExitError{Cmd: "env", Code: 1}
+			}
+		}
+	}
 	return env.Run.Output(env.Ctx, "env", slices.Concat(env.cleanEnv(), []string{"git"}, args)...)
+}
+
+// listing has a command that changes no branch ask git once for all the branches of a project, where it would ask
+// for each by itself: a list asked about fifty of them, which was most of its time.
+func (env *Env) listing() (over func()) {
+	env.heads = map[string]map[string]string{}
+	return task.Remember()
+}
+
+func (env *Env) headsOf(repo string) (map[string]string, bool) {
+	if all, ok := env.heads[repo]; ok {
+		return all, all != nil
+	}
+	out, err := env.Run.Output(env.Ctx, "env", slices.Concat(env.cleanEnv(), []string{"git", "-C", repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads"})...)
+	var all map[string]string
+	if err == nil {
+		all = map[string]string{}
+		for line := range strings.Lines(out) {
+			if at, ref, ok := strings.Cut(strings.TrimSpace(line), " refs/heads/"); ok {
+				all[ref] = at
+			}
+		}
+	}
+	env.heads[repo] = all // nil where git could not tell, so that each question is asked as before
+	return all, all != nil
 }
 
 func (env *Env) locate(dir string) accounts.Place { return accounts.Locate(env.cleanGit, dir) }

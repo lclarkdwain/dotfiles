@@ -687,6 +687,9 @@ func taskList(env *Env, args []string) int {
 	if !*all {
 		tasks = slices.DeleteFunc(tasks, func(t task.Task) bool { return t.Closed != "" })
 	}
+	if !*prs { // following pushes and fetches
+		defer env.listing()()
+	}
 	if *prs {
 		env.followAll(c, tasks)
 		for i, t := range tasks {

@@ -52,7 +52,7 @@ func TestMergedPRs(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &ghFake{}
-	env := &Env{&cli.Env{Roots: roots, Run: fake}}
+	env := &Env{Env: &cli.Env{Roots: roots, Run: fake}}
 	place := accounts.Place{Repo: "/repo", Git: "git@github.com:o/r.git"}
 	fake.out = `{"data":{"repository":{"c0":{"associatedPullRequests":{"nodes":[{"number":1,"merged":true,"baseRefName":"main","headRefOid":"aa"}]}},
 		"c1":{"associatedPullRequests":{"nodes":[{"number":2,"merged":true,"baseRefName":"other","headRefOid":"bb"},{"number":3,"merged":false,"baseRefName":"main","headRefOid":"bb"},{"number":4,"merged":true,"baseRefName":"main","headRefOid":"later"}]}},

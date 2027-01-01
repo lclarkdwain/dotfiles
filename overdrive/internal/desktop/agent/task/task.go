@@ -18,8 +18,13 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"reflect"
+
+	"sync"
+
 	"overdrive/internal/core/fsops"
 	"overdrive/internal/desktop/agent/claude"
+	"sync/atomic"
 )
 
 // Step is what still has to happen before the agent can work there. It is written before it is done, so a
@@ -180,6 +185,7 @@ func (s Store) Save(t Task) error {
 	if err := fsops.WriteFile(filepath.Join(s.Dir(t.ID), "task.toml"), b, 0o600); err != nil {
 		return err
 	}
+	remembered.Delete(filepath.Join(s.Dir(t.ID), "task.toml"))
 	return s.changed()
 }
 
@@ -257,7 +263,24 @@ func (s Store) Load(id string) (Task, error) {
 	if !idRE.MatchString(id) {
 		return t, fmt.Errorf("%q is not a task's name", id)
 	}
-	b, err := os.ReadFile(filepath.Join(s.Dir(id), "task.toml"))
+	file := filepath.Join(s.Dir(id), "task.toml")
+	if was, ok := remembered.Load(file); remembering.Load() && ok {
+		if CheckEvents {
+			if now, err := s.read(file, id); err != nil || !reflect.DeepEqual(now, was) {
+				panic(fmt.Sprintf("task %s is not as a list remembers it (%v): somebody changed what Load gave, or wrote it past Save", id, err))
+			}
+		}
+		return was.(Task), nil
+	}
+	t, err := s.read(file, id)
+	if err == nil && remembering.Load() {
+		remembered.Store(file, t)
+	}
+	return t, err
+}
+
+func (s Store) read(file, id string) (t Task, err error) {
+	b, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return t, fmt.Errorf("there is no task %s", id)
 	}
@@ -265,6 +288,21 @@ func (s Store) Load(id string) (Task, error) {
 		err = toml.Unmarshal(b, &t)
 	}
 	return t, err
+}
+
+var (
+	remembering atomic.Bool
+	remembered  sync.Map // the file of a task to the Task
+)
+
+// Remember has Load read each task once until forget is called, for a command that only lists: one list read the tasks
+// three thousand times. Nothing that Load gave may be changed in place meanwhile, which the tests check.
+func Remember() (forget func()) {
+	remembering.Store(true)
+	return func() {
+		remembering.Store(false)
+		remembered.Clear()
+	}
 }
 
 // All are the tasks, newest first. One that cannot be read is an error among them, not the end.

@@ -101,6 +101,7 @@ func chatList(env *Env, args []string) int {
 		return code
 	}
 	o := env.Out
+	defer env.listing()()
 	c, err := env.agentConfig()
 	if err != nil {
 		return env.taskFail(cli.ExitFailed, err)

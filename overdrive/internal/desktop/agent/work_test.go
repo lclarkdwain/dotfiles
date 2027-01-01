@@ -520,7 +520,7 @@ func TestWorkAwayWithItsTasks(t *testing.T) {
 // Its agent hears of news by itself, so nothing asks the owner to write "go on".
 func TestOpenChatTexts(t *testing.T) {
 	w := newWorkBox(t)
-	bot, err := (&Env{&cli.Env{}}).workBot()
+	bot, err := (&Env{Env: &cli.Env{}}).workBot()
 	if err != nil {
 		t.Fatal(err)
 	}
