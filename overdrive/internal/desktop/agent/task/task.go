@@ -474,9 +474,7 @@ const (
 const YourTurn State = "your turn"
 
 // NeedsYou reports whether the task waits for the user.
-func (s State) NeedsYou() bool {
-	return !slices.Contains([]State{Starting, Working, Reviewing, Unknown, PullRequest, Finished, Discarded, Unchanged, Queued, Limited, Helped, Merging, Awaiting, AskedLead, LeadFirst, Answered, Checking, BeingCorrected, Leading, Soon, LeadLooks}, s)
-}
+func (s State) NeedsYou() bool { return s.Move() == Owner }
 
 // Now is a task's state. sessions is nil when Claude Code's list could not be read.
 func (t Task) Now(sig Signal, signalled bool, sessions []claude.Session) State {

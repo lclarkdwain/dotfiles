@@ -1479,18 +1479,25 @@ func (env *Env) signalOf(t task.Task) (task.Signal, bool) {
 
 // The states of a work, besides those of a task.
 const (
-	goalSuggested task.State = "goal suggested"
-	agentWanted   task.State = "agent suggested"
-	yourTurn                 = task.YourTurn
-	nextUp        task.State = "next is open"     // no task is unfinished, and something is left
-	unheard       task.State = "tell it to go on" // see Work.Unheard
-	// with an open pull request
-	feedback    task.State = "feedback" // it has news from GitHub that its agent did not take in
-	hearing     task.State = "news from github"
-	readyToSend task.State = "ready to send"
-	mayMerge    task.State = "approved"
-	othersWrote task.State = "others wrote" // see task.Point.Held
+	goalSuggested = task.GoalSuggested
+	agentWanted   = task.AgentWanted
+	yourTurn      = task.YourTurn
+	nextUp        = task.NextUp
+	unheard       = task.Unheard
+	feedback      = task.Feedback
+	hearing       = task.Hearing
+	readyToSend   = task.ReadyToSend
+	mayMerge      = task.MayMerge
+	othersWrote   = task.OthersWrote
 )
+
+// moveOf is who has to act for a work that stands so. steps says that the owner has something left to do after a merge.
+func moveOf(now task.State, steps bool) task.Who {
+	if now == task.Merged && !steps {
+		return task.Nobody
+	}
+	return now.Move()
+}
 
 // workState is how a work stands. ses is what its session does; t its latest task.
 // over says that its tasks are merged and put away or that the rest is parked, so nothing of them waits for the owner; more that no task is

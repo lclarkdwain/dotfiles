@@ -5,8 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"overdrive/internal/core/cli"
 	"strings"
+
+	"slices"
+
+	"overdrive/internal/core/cli"
+	"overdrive/internal/desktop/agent/task"
 )
 
 func TestWorkEvents(t *testing.T) {
@@ -70,5 +74,27 @@ func TestHowAWorkStandsReadsNoClock(t *testing.T) {
 		if strings.Contains(rule, clock) {
 			t.Errorf("how a work stands asks the clock with %s): take the time it is given", clock)
 		}
+	}
+}
+
+// TestEveryStateSaysWhoseMoveItIs: a state that nobody wrote down would count as the owner's by default.
+func TestEveryStateSaysWhoseMoveItIs(t *testing.T) {
+	all := append(statesIn(t, "task"), statesIn(t, ".")...)
+	if len(all) < 40 {
+		t.Fatal("found only ", all)
+	}
+	plan := append(slices.Clone(task.PlanStates), boardGroups...) // of a line of a list, which is not how a work stands
+	for _, s := range all {
+		if !task.State(s).HasMove() && !slices.Contains(plan, s) {
+			t.Errorf("nobody wrote down whose move it is when something stands as %q: task/move.go", s)
+		}
+	}
+	for state, steps := range map[task.State]bool{task.Merged: true} {
+		if moveOf(state, steps) != task.Owner || moveOf(state, !steps) != task.Nobody {
+			t.Errorf("a merged work is the owner's only while they have steps left")
+		}
+	}
+	if task.Hearing.NeedsYou() || !task.Question.NeedsYou() || task.Queued.Move() != task.Overdrive || task.AskedLead.Move() != task.Lead {
+		t.Error("the moves are not what they were")
 	}
 }

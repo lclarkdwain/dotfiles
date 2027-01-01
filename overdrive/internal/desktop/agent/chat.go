@@ -64,6 +64,7 @@ type chatView struct {
 	Message  string    `json:"message,omitempty"` // its agent's last one
 	NeedsYou bool      `json:"needs_you,omitempty"`
 	// a piece of work
+	Move   task.Who   `json:"move,omitempty"` // who has to act
 	Report *task.Work `json:"report,omitempty"`
 	Asked  string     `json:"asked,omitempty"` // what the owner said first
 	Left   *leftView  `json:"left,omitempty"`
@@ -229,7 +230,8 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 			v.Runs = runsBusy
 		}
 		v.Title, v.Report, v.Asked, v.Message, v.State = cmp.Or(w.Title, v.Title), &w, sig.Question, sig.Message, string(now)
-		v.NeedsYou = now.NeedsYou() && now != yourTurn && now != hearing && !ch.Away && !(now == task.Merged && !steps)
+		v.Move = moveOf(now, steps)
+		v.NeedsYou = v.Move == task.Owner && now != yourTurn && !ch.Away
 		if now == task.Reviewing && latest != nil {
 			v.Quiet, noticed = latest.Quiet, latest.noticed
 		}
