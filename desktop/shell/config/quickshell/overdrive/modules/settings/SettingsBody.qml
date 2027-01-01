@@ -344,15 +344,18 @@ FocusScope {
                                     code: entry.modelData.code ?? ""
                                     note: entry.modelData.note ?? ""
                                     active: entry.active
+                                    // the page a group folds under shuts and opens it
+                                    toggle: group.folds && group.keep === 1 && entry.inSight && group.kept.includes(root.key(entry.modelData)) ? (group.shut ? "shut" : "open") : ""
+                                    onToggled: root.folded(group.fold, !group.shut)
                                     onClicked: root.picked(entry.pageIndex)
                                 }
                                 FoldRow { visible: entry.after !== null && entry.inSight; shut: entry.afterShut; text: entry.after?.summary ?? ""; onClicked: root.folded(entry.after.key, !entry.afterShut) }
                             }
                         }
                         Repeater { model: group.modelData.pages.slice(0, group.keep); delegate: pageRow }
-                        FoldRow { visible: group.folds && (group.shut || group.keep <= 1); shut: group.shut; text: group.modelData.summary ?? ""; onClicked: root.folded(group.fold, !group.shut) }
+                        FoldRow { visible: group.folds && (group.shut || group.keep === 0); shut: group.shut; plain: group.keep === 1; text: group.modelData.summary ?? ""; onClicked: root.folded(group.fold, !group.shut) }
                         Repeater { model: group.modelData.pages.slice(group.keep); delegate: pageRow }
-                        FoldRow { visible: group.folds && !group.shut && group.keep > 1; shut: false; onClicked: root.folded(group.fold, true) }
+                        FoldRow { visible: group.folds && !group.shut && group.keep > 1; shut: false; text: "SHOW FEWER"; onClicked: root.folded(group.fold, true) }
                     }
                 }
 
@@ -462,6 +465,8 @@ FocusScope {
         id: foldRow
         property bool shut: false
         property string text: ""
+        // under a row that has the sign itself
+        property bool plain: false
         width: parent ? parent.width : 0
         height: Tokens.px(24)
         navigable: true
@@ -472,7 +477,7 @@ FocusScope {
             elide: Text.ElideRight
             role: "caption"
             color: foldRow.hovered ? Theme.bright : Theme.muted
-            text: foldRow.shut ? "+  " + foldRow.text : "−  FOLD"
+            text: (foldRow.plain ? "" : foldRow.shut ? "+  " : "−  ") + foldRow.text
         }
     }
     component NavRow: ListRow {
@@ -488,6 +493,9 @@ FocusScope {
         property bool under: false
         // a square on that line
         property string mark: ""
+        // "open" or "shut": it folds what is under it, with a sign of its own to press
+        property string toggle: ""
+        signal toggled
         width: parent ? parent.width : 0
         height: under ? Tokens.px(35) : sub || code ? Tokens.px(40) : Tokens.px(30)
         navigable: true
@@ -543,10 +551,21 @@ FocusScope {
                 Txt { x: Tokens.px(16); anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: Tokens.s2; role: "caption"; color: parent.tone; text: row.code }
             }
         }
+        ListRow {
+            id: sign
+            visible: row.toggle !== ""
+            anchors.right: parent.right
+            width: Tokens.px(26)
+            height: parent.height
+            z: 1
+            navigable: visible
+            onClicked: row.toggled()
+            Txt { anchors.centerIn: parent; anchors.verticalCenterOffset: Tokens.s2; font.pixelSize: Tokens.row; color: sign.hovered ? Theme.bright : Theme.muted; text: row.toggle === "shut" ? "+" : "−" }
+        }
         Txt {
             id: noteText
             anchors.right: parent.right
-            anchors.rightMargin: Tokens.s4
+            anchors.rightMargin: Tokens.s4 + (row.toggle !== "" ? sign.width - Tokens.s2 : 0)
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: Tokens.s2
             role: "caption"
@@ -557,7 +576,7 @@ FocusScope {
             x: row.under || row.code ? Tokens.px(40) : row.inset ? Tokens.px(20) : Tokens.s5
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: row.code ? Tokens.s2 : 0
-            width: parent.width - x - Tokens.s3 - (row.note ? noteText.width + Tokens.s4 : 0)
+            width: parent.width - x - Tokens.s3 - (row.note ? noteText.width + Tokens.s4 : 0) - (row.toggle !== "" ? sign.width - Tokens.s2 : 0)
             Txt {
                 width: parent.width
                 elide: Text.ElideRight
