@@ -462,3 +462,29 @@ func TestLeadCannotBeWoken(t *testing.T) {
 		})
 	}
 }
+
+// An agent that suggests to lead asks the owner for it as well. Saying yes or no answers that.
+func TestAnsweringTheLeadSuggestionSettlesItsQuestion(t *testing.T) {
+	for _, how := range [][]string{nil, {"--no"}} {
+		w := newWorkBox(t)
+		w.says(cli.ExitOK, "", "lead", "It grew to three parts")
+		w.says(cli.ExitOK, "", "ask", "Please accept that I lead this work")
+		w.hook("Stop", "last_assistant_message", "x")
+		if w.work().Asks == "" {
+			t.Fatal("the question is not noted")
+		}
+		w.do(cli.ExitOK, append([]string{"work", "promote", w.id}, how...)...)
+		if k := w.work(); k.Asks != "" || k.Lead != (how == nil) {
+			t.Errorf("%v: it still asks %q, lead %v", how, k.Asks, k.Lead)
+		}
+		has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "You also asked the owner: Please accept that I lead this work", "ask it again")
+	}
+
+	// a question that stood before the owner made it the lead by themselves is another matter
+	w := newWorkBox(t)
+	w.says(cli.ExitOK, "", "ask", "Which database?")
+	w.do(cli.ExitOK, "work", "promote", w.id)
+	if w.work().Asks == "" {
+		t.Error("a question about something else was dropped")
+	}
+}

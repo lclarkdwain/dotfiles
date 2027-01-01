@@ -445,6 +445,14 @@ func workPromote(env *Env, args []string) int {
 				news += fmt.Sprintf("\n\nYour own task %q is not merged yet, so finish that first.", t.Title)
 			}
 		}
+		// what it asked when it suggested this is most often only this, and the owner has answered it now
+		if w.LeadWhy != "" && w.Asks != "" {
+			w.Answered()
+			news += "\n\nYou also asked the owner: " + w.Asks + "\nIf this does not answer it, ask it again."
+			if w.Asks = ""; w.Suggested == nil {
+				w.Look = nil
+			}
+		}
 		w.LeadWhy = ""
 		if !*no {
 			w.Lead = !*off
