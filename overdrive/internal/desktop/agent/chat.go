@@ -147,16 +147,15 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 	if v.Runs = runState(s, l.attached); !l.listed[ch.Account] {
 		v.Runs = runsUnknown
 	}
+	ses := task.SessionOf(s, l.listed[ch.Account], sig.Event)
 	if s != nil && s.PID > 0 {
 		v.Open = !s.Background() || l.attached[s.ID]
-		if s.WaitingFor == claude.Asks {
-			v.State, v.Asks = string(task.Question), sig.Asking
-		} else if s.Waiting() {
-			v.State = string(task.Permission)
-		} else if s.Busy() {
-			v.State = string(task.Working)
-			v.Quiet, noticed = env.quietSince(c, ch.Account, sig.Session, sig.Time, sig.Event)
-		}
+	}
+	switch v.State = string(ses.State()); ses {
+	case task.SessionAsks:
+		v.Asks = sig.Asking
+	case task.SessionWorking:
+		v.Quiet, noticed = env.quietSince(c, ch.Account, sig.Session, sig.Time, sig.Event)
 	}
 	from, _ := env.started(ch.ID)
 	for _, st := range slices.Backward(from) {
@@ -205,7 +204,7 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 		if w.Look != nil {
 			w.Look.How = env.lookOf(l, ch, w)
 		}
-		now := workState(w, sig, v.State, l.listed[ch.Account], latest, latest == nil && left.Merged > 0 || parked, !unfinished && left.more(), time.Now())
+		now := workState(w, sig, ses, latest, latest == nil && left.Merged > 0 || parked, !unfinished && left.more(), time.Now())
 		if (now == task.Merged || now == yourTurn) && w.Finished != "" && len(v.Tasks) > 0 && (!parked || steps) {
 			// an older task is not what its agent speaks of
 			if t, err := env.tasks().Load(v.Tasks[0]); err == nil && t.Closed == string(task.Unchanged) {

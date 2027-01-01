@@ -1492,18 +1492,19 @@ const (
 	othersWrote task.State = "others wrote" // see task.Point.Held
 )
 
-// workState is how a work stands. running is what its session does, "" at rest; t its latest task.
+// workState is how a work stands. ses is what its session does; t its latest task.
 // over says that its tasks are merged and put away or that the rest is parked, so nothing of them waits for the owner; more that no task is
 // unfinished, and something is still to do.
-func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *taskView, over, more bool, now time.Time) task.State {
+func workState(w task.Work, sig task.ChatSignal, ses task.Session, t *taskView, over, more bool, now time.Time) task.State {
 	since := func(t time.Time) time.Duration { return now.Sub(t) }
 	telling := w.Delivery(sig.Time, now) == task.Telling || w.Unheard && sig.Time.Before(w.Woken) && w.JustWoken(now)
 	open := t != nil && t.Closed == ""
 	claimed, checks := w.Checks()
+	rested, failed := ses == task.SessionResting, ses == task.SessionFailed
 	switch {
-	case running != "":
-		return task.State(running)
-	case !told:
+	case ses.Runs():
+		return ses.State()
+	case ses == task.SessionUnknown:
 		return task.Unknown
 	case w.Corrected && (w.Suggested != nil || w.Asks != ""):
 		switch { // when nothing makes it go on by itself, it needs the owner after all
@@ -1511,12 +1512,12 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 			return unheard
 		case w.Waits != "" || telling:
 			return task.BeingCorrected
-		case sig.Event == claude.EventStop:
+		case rested:
 			if w.HoldsUp() && since(w.WroteTo()) > task.StartWait { // it is woken right after the lead wrote
 				return unheard
 			}
 			return task.BeingCorrected
-		case sig.Event == claude.EventStopFailure:
+		case failed:
 			return task.Stopped
 		}
 		return task.Interrupted
@@ -1529,7 +1530,7 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return goalSuggested
 	case w.Asks != "":
 		return task.Question
-	case w.HasAnswer() && w.Waits == "" && sig.Event == claude.EventStop:
+	case w.HasAnswer() && w.Waits == "" && rested:
 		if w.Unheard || !w.JustWoken(now) && since(w.WroteTo()) > task.StartWait { // it is woken right after the answer
 			return unheard
 		}
@@ -1549,14 +1550,14 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return unheard
 	case len(w.Wants) > 0 || w.LeadWhy != "":
 		return agentWanted
-	case sig.Event != claude.EventStop && sig.Event != claude.EventStopFailure:
+	case !rested && !failed:
 		return task.Interrupted
 	case w.Correct != "" && !w.Owed() && len(w.Awaits) == 0:
 		return task.Stopped
 	case checks && (!open || t.Merged() || t.PR > 0 && t.PRState != "closed" && slices.Contains([]task.State{task.PullRequest, task.Merging}, prStateOf(w, t, now))):
 		switch {
 		case w.Waits != "" || w.Helped(now):
-		case sig.Event == claude.EventStopFailure:
+		case failed:
 			return task.Stopped
 		case w.AsksLead != "" || since(sig.Runs) < 30*time.Minute: // the lead answers it, or what it runs wakes it
 		case !w.JustWoken(now) && since(claimed) > task.StartWait: // nothing makes it look any more
