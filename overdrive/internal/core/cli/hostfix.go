@@ -147,7 +147,7 @@ func (env *Env) fixHostAgainst(s *setup, u *updateRun, dir string, keep func(str
 	if err != nil {
 		return u.finish(ExitFailed, "loading the incoming modules: "+err.Error()), true
 	}
-	path := env.hostPath()
+	path := env.HostPath()
 	old, err := os.ReadFile(path)
 	if err != nil {
 		return u.finish(ExitFailed, err.Error()), true
@@ -161,7 +161,7 @@ func (env *Env) fixHostAgainst(s *setup, u *updateRun, dir string, keep func(str
 	}
 	o := env.Out
 	o.Printf("the incoming commits rename or remove what the host file names:\n%s\n", indent(strings.Join(changes, "\n")))
-	ok, err := env.askYes("host-fix", question, true)
+	ok, err := env.AskYes("host-fix", question, true)
 	if err != nil {
 		return u.finish(ExitRefused, err.Error()+"; "+declined), true
 	}

@@ -414,7 +414,7 @@ func taskMerge(env *Env, args []string) int {
 		}
 		how := cmp.Or(*as, d.MergeAs)
 		name := cmp.Or(d.PRTitle, t.Title)
-		o.Printf("%s\n\n", o.paint(cyan, name))
+		o.Printf("%s\n\n", o.Paint(Cyan, name))
 		for _, l := range d.Commits {
 			o.Printf("  %s\n", l)
 		}
@@ -426,13 +426,13 @@ func taskMerge(env *Env, args []string) int {
 			o.Printf("would merge %s into %s, %s\n", t.Branch, t.Base, strings.TrimPrefix(mergeSays[how], "each "))
 			return ExitOK, nil
 		}
-		if ok, err := env.askYes("merge", fmt.Sprintf("Merge %s into %s, here and on the remote?", t.Branch, t.Base), false); err != nil {
+		if ok, err := env.AskYes("merge", fmt.Sprintf("Merge %s into %s, here and on the remote?", t.Branch, t.Base), false); err != nil {
 			return ExitRefused, err
 		} else if !ok {
 			return ExitInterrupted, errors.New("nothing changed")
 		}
 
-		env.event("fetch", "Reading the newest %s", t.Base)
+		env.Event("fetch", "Reading the newest %s", t.Base)
 		m, err := env.readMain(t)
 		if err != nil {
 			return ExitRefused, err
@@ -491,7 +491,7 @@ func taskMerge(env *Env, args []string) int {
 		_, is := in("cat-file", "-e", head+":.gitmodules")
 		submodules := was == nil || is == nil
 		if t.Untested && !hook && check != "" && !submodules {
-			env.event("check", "Running the project's check on the newest %s and this work together", t.Base)
+			env.Event("check", "Running the project's check on the newest %s and this work together", t.Base)
 			if err := env.checkCombined(c, t, check, head, "its newest work and this task's do not pass the check together"); errors.Is(err, context.Canceled) {
 				return ExitInterrupted, err
 			} else if err != nil {
@@ -513,9 +513,9 @@ func taskMerge(env *Env, args []string) int {
 			return ExitFailed, err
 		}
 		if hook {
-			env.event("push", "Running the project's checks and pushing %s", t.Base)
+			env.Event("push", "Running the project's checks and pushing %s", t.Base)
 		} else if m.remote {
-			env.event("push", "Pushing %s", t.Base)
+			env.Event("push", "Pushing %s", t.Base)
 		}
 		// from the worktree: a check before the push then runs on what is merged
 		if err := env.moveMain(t, m, commit, func() error {
@@ -586,12 +586,12 @@ func taskUndo(env *Env, args []string) int {
 			env.Out.Printf("would take %s out of %s again\n", t.ID, t.Base)
 			return ExitOK, nil
 		}
-		if ok, err := env.askYes("undo", fmt.Sprintf("Take this task's work out of %s again, here and on the remote?", t.Base), false); err != nil {
+		if ok, err := env.AskYes("undo", fmt.Sprintf("Take this task's work out of %s again, here and on the remote?", t.Base), false); err != nil {
 			return ExitRefused, err
 		} else if !ok {
 			return ExitInterrupted, errors.New("nothing changed")
 		}
-		env.event("fetch", "Reading the newest %s", t.Base)
+		env.Event("fetch", "Reading the newest %s", t.Base)
 		m, err := env.readMain(t)
 		if err != nil {
 			return ExitRefused, err
@@ -615,7 +615,7 @@ func taskUndo(env *Env, args []string) int {
 		if err != nil {
 			return ExitFailed, err
 		}
-		env.event("push", "Pushing %s", t.Base)
+		env.Event("push", "Pushing %s", t.Base)
 		// a check before the push would look at the main folder, which still has the work
 		if err := env.moveMain(t, m, commit, func() error {
 			t.Landed, t.Before, t.Tip, t.Undone = "", "", "", commit

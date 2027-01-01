@@ -116,13 +116,13 @@ func moduleList(env *Env, args []string) int {
 	for _, r := range rows {
 		state := fmt.Sprintf("%-8s", r.State)
 		if r.State == "enabled" {
-			state = o.paint(green, state)
+			state = o.Paint(Green, state)
 		} else {
-			state = o.paint(dim, state)
+			state = o.Paint(Dim, state)
 		}
 		line := fmt.Sprintf("%s %-34s %s", state, r.ID, r.Summary)
 		if r.Reason != "" {
-			line += o.paint(dim, " ("+r.Reason+")")
+			line += o.Paint(Dim, " ("+r.Reason+")")
 		}
 		o.Printf("%s\n", line)
 	}
@@ -177,7 +177,7 @@ func moduleInfoCmd(env *Env, args []string) int {
 	})
 
 	o := env.Out
-	o.Printf("%s  %s\n", m.ID, o.paint(dim, mi.State+" · "+mi.Scope))
+	o.Printf("%s  %s\n", m.ID, o.Paint(Dim, mi.State+" · "+mi.Scope))
 	field := func(name string, vals []string) {
 		if len(vals) > 0 {
 			o.Printf("  %-12s %s\n", name, strings.Join(vals, ", "))

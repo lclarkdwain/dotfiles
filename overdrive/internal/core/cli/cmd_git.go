@@ -48,7 +48,7 @@ func gitIdentity(env *Env, args []string) int {
 		return o.Finish(ExitUsage, nil)
 	}
 	if *reset {
-		if err := env.sshWritable(); err != nil {
+		if err := env.SSHWritable(); err != nil {
 			return env.RefuseOrFail(err)
 		}
 		local := filepath.Join(gitDir, "config.local")
@@ -67,7 +67,7 @@ func gitIdentity(env *Env, args []string) int {
 		}
 	}
 	if *name != "" || *email != "" {
-		if err := env.sshWritable(); err != nil {
+		if err := env.SSHWritable(); err != nil {
 			return env.RefuseOrFail(err)
 		}
 		local := filepath.Join(gitDir, "config.local")
@@ -96,10 +96,10 @@ func gitIdentity(env *Env, args []string) int {
 			v     gitValue
 		}{{"name ", data.Name}, {"email", data.Email}} {
 			if row.v.From == "" {
-				o.Printf("%s  %s\n", row.label, o.paint(yellow, "unset"))
+				o.Printf("%s  %s\n", row.label, o.Paint(Yellow, "unset"))
 				continue
 			}
-			o.Printf("%s  %s  %s\n", row.label, row.v.Value, o.paint(dim, "from "+row.v.From))
+			o.Printf("%s  %s  %s\n", row.label, row.v.Value, o.Paint(Dim, "from "+row.v.From))
 		}
 		for alias, e := range data.Identities {
 			o.Printf("       %s for remotes through %s\n", e, alias)

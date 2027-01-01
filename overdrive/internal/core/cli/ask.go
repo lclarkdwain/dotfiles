@@ -11,11 +11,11 @@ import (
 
 // errNoAnswer ends a command that needs an answer nobody can give: no terminal and no --json
 // client, or a client that closed stdin. Nothing further is changed (ADR 0019).
-var errNoAnswer = errors.New("needs an answer: run it in a terminal, or with --json from a client that answers")
+var ErrNoAnswer = errors.New("needs an answer: run it in a terminal, or with --json from a client that answers")
 
 // question is one thing a command asks midway. Choices, when given, are the only answers taken;
 // Default is what an empty answer means.
-type question struct {
+type Question struct {
 	ID      string   `json:"ask"`
 	Prompt  string   `json:"prompt"`
 	Choices []string `json:"choices,omitempty"`
@@ -25,7 +25,7 @@ type question struct {
 // ask puts a question to the user. With --json it prints the question as one JSON line and reads
 // one line {"answer": "..."} from stdin, and the command's final result is then one line too;
 // in a terminal it prompts; otherwise it fails with errNoAnswer.
-func (env *Env) ask(q question) (string, error) {
+func (env *Env) Ask(q Question) (string, error) {
 	if env.answers == nil {
 		env.answers = bufio.NewReader(env.Stdin)
 	}
@@ -35,7 +35,7 @@ func (env *Env) ask(q question) (string, error) {
 		fmt.Fprintf(env.Stdout, "%s\n", b)
 		line, err := env.answers.ReadString('\n')
 		if err != nil && line == "" {
-			return "", errNoAnswer
+			return "", ErrNoAnswer
 		}
 		var a struct {
 			Answer *string `json:"answer"`
@@ -46,7 +46,7 @@ func (env *Env) ask(q question) (string, error) {
 		return env.checkAnswer(q, *a.Answer)
 	}
 	if !IsTTY(env.Stdin) {
-		return "", errNoAnswer
+		return "", ErrNoAnswer
 	}
 	for {
 		prompt := q.Prompt
@@ -59,7 +59,7 @@ func (env *Env) ask(q question) (string, error) {
 		fmt.Fprintf(env.Stdout, "%s ", prompt)
 		line, err := env.answers.ReadString('\n')
 		if err != nil && line == "" {
-			return "", errNoAnswer
+			return "", ErrNoAnswer
 		}
 		a, err := env.checkAnswer(q, strings.TrimSpace(line))
 		if err == nil {
@@ -69,7 +69,7 @@ func (env *Env) ask(q question) (string, error) {
 	}
 }
 
-func (env *Env) checkAnswer(q question, a string) (string, error) {
+func (env *Env) checkAnswer(q Question, a string) (string, error) {
 	if a == "" {
 		a = q.Default
 	}
@@ -80,7 +80,7 @@ func (env *Env) checkAnswer(q question, a string) (string, error) {
 }
 
 // askYes asks a yes/no question through ask; --yes answers yes.
-func (env *Env) askYes(id, prompt string, def bool) (bool, error) {
+func (env *Env) AskYes(id, prompt string, def bool) (bool, error) {
 	if env.Global.Yes {
 		return true, nil
 	}
@@ -88,12 +88,12 @@ func (env *Env) askYes(id, prompt string, def bool) (bool, error) {
 	if def {
 		d = "y"
 	}
-	a, err := env.ask(question{ID: id, Prompt: prompt, Choices: []string{"y", "n"}, Default: d})
+	a, err := env.Ask(Question{ID: id, Prompt: prompt, Choices: []string{"y", "n"}, Default: d})
 	return a == "y", err
 }
 
 // event reports progress: one JSON line under --json while a command streams, else text.
-func (env *Env) event(kind, format string, args ...any) {
+func (env *Env) Event(kind, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	if env.Out.JSON() {
 		env.Out.stream = true

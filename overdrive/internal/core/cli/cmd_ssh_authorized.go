@@ -35,11 +35,11 @@ func sshAuthorized(env *Env, args []string) int {
 			o.Printf("no authorized keys: nobody can log in here with a key\n")
 		}
 		for _, e := range es {
-			who := o.paint(dim, "yours: "+e.Comment)
+			who := o.Paint(Dim, "yours: "+e.Comment)
 			if e.Ours() {
-				who = e.Device + o.paint(dim, "  added "+e.Added)
+				who = e.Device + o.Paint(Dim, "  added "+e.Added)
 			}
-			o.Printf("%-20s %s  %s\n", e.Type, o.paint(dim, e.Fingerprint), who)
+			o.Printf("%-20s %s  %s\n", e.Type, o.Paint(Dim, e.Fingerprint), who)
 		}
 	}
 	return o.Finish(ExitOK, es)
@@ -55,7 +55,7 @@ func sshAuthorize(env *Env, args []string) int {
 	if code, ok := Parse(fs, reorderFlags(fs, args)); !ok {
 		return code
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.RefuseOrFail(err)
 	}
 	o := env.Out
@@ -93,10 +93,10 @@ func sshAuthorize(env *Env, args []string) int {
 		}
 		k, err := ssh.ParsePubKey(l)
 		if err != nil {
-			env.event("skipped", "skipped a key: %v", err)
+			env.Event("skipped", "skipped a key: %v", err)
 			continue
 		}
-		ok, err := env.askYes("key", fmt.Sprintf("Let %s log in here with %s %s?", *device, k.Type, k.Fingerprint), *github == "")
+		ok, err := env.AskYes("key", fmt.Sprintf("Let %s log in here with %s %s?", *device, k.Type, k.Fingerprint), *github == "")
 		if err != nil {
 			return env.RefuseOrFail(err)
 		}
@@ -109,9 +109,9 @@ func sshAuthorize(env *Env, args []string) int {
 		}
 		if did {
 			added = append(added, k.Fingerprint)
-			env.event("added", "added %s for %s", k.Fingerprint, *device)
+			env.Event("added", "added %s for %s", k.Fingerprint, *device)
 		} else {
-			env.event("added", "%s is already authorized", k.Fingerprint)
+			env.Event("added", "%s is already authorized", k.Fingerprint)
 		}
 	}
 	if len(added) > 0 {
@@ -131,7 +131,7 @@ func sshRevoke(env *Env, args []string) int {
 		fmt.Fprintln(env.Errw(), "overdrive ssh revoke: give one DEVICE")
 		return ExitUsage
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.RefuseOrFail(err)
 	}
 	device, file := fs.Arg(0), env.authorizedFile()
@@ -143,7 +143,7 @@ func sshRevoke(env *Env, args []string) int {
 	for _, e := range es {
 		if e.Device == device {
 			n++
-			env.event("plan", "  %s %s added %s", e.Type, e.Fingerprint, e.Added)
+			env.Event("plan", "  %s %s added %s", e.Type, e.Fingerprint, e.Added)
 		}
 	}
 	if n == 0 {

@@ -88,7 +88,7 @@ func cmdLogs(env *Env, args []string) int {
 	}
 	data.Command = append([]string{"journalctl"}, a...)
 	if env.Roots.Sandbox || env.Global.DryRun {
-		o.Printf("%s %s\n", o.paint(dim, "not run:"), strings.Join(data.Command, " "))
+		o.Printf("%s %s\n", o.Paint(Dim, "not run:"), strings.Join(data.Command, " "))
 		return o.Finish(ExitOK, data)
 	}
 	return env.Passthrough("journalctl", a...)

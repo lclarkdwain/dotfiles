@@ -129,7 +129,7 @@ func chatList(env *Env, args []string) int {
 		if v.Repo != "" {
 			where = filepath.Base(v.Repo)
 		}
-		o.Printf("%s\n  %s\n", v.Title, o.paint(dim, v.ID+"  "+where+"  "+v.Account))
+		o.Printf("%s\n  %s\n", v.Title, o.Paint(Dim, v.ID+"  "+where+"  "+v.Account))
 	}
 	if len(views) == 0 {
 		o.Printf("no chats\n")
@@ -510,7 +510,7 @@ func (env *Env) becomeChat(c *agent.Config, account, dir, settings string, rules
 			}
 		}
 	}
-	if mark && isTerminal(env.Stderr) {
+	if mark && IsTerminal(env.Stderr) {
 		fmt.Fprint(env.Stderr, terminalMark(account, c.Accounts[account].Background, os.Getenv("TERM_PROGRAM")))
 	}
 	if err := execClaude(show, environ); err != nil {
@@ -585,7 +585,7 @@ func chatAway(env *Env, args []string) int {
 		return env.Out.Finish(ExitOK, nil)
 	}
 	if *clean && len(open) > 0 {
-		if ok, err := env.askYes("clean", "Put it away, and remove the worktrees and branches of its merged tasks, here and on the remote?", false); err != nil {
+		if ok, err := env.AskYes("clean", "Put it away, and remove the worktrees and branches of its merged tasks, here and on the remote?", false); err != nil {
 			return env.taskFail(ExitRefused, err)
 		} else if !ok {
 			return env.taskFail(ExitInterrupted, errors.New("nothing changed"))
@@ -660,7 +660,7 @@ func workClean(env *Env, args []string) int {
 	if env.Global.DryRun {
 		return env.Out.Finish(ExitOK, nil)
 	}
-	if ok, err := env.askYes("clean", "Remove the worktrees and branches of these merged tasks ("+strconv.Itoa(len(merged))+"), here and on the remote?", false); err != nil {
+	if ok, err := env.AskYes("clean", "Remove the worktrees and branches of these merged tasks ("+strconv.Itoa(len(merged))+"), here and on the remote?", false); err != nil {
 		return env.taskFail(ExitRefused, err)
 	} else if !ok {
 		return env.taskFail(ExitInterrupted, errors.New("nothing changed"))

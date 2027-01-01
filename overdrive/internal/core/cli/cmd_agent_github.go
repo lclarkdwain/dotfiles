@@ -533,25 +533,25 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 
 	o := env.Out
 	if push {
-		o.Printf("%s\n", o.paint(cyan, "Push "+count(len(u.Commits), "commit")))
+		o.Printf("%s\n", o.Paint(Cyan, "Push "+count(len(u.Commits), "commit")))
 		for _, l := range u.Commits {
 			o.Printf("  %s\n", l)
 		}
 		o.Printf("%s\n", d.Looked.Text)
 	}
 	if u.Title != "" {
-		o.Printf("%s\n%s\n\n%s\n", o.paint(cyan, "New description"), u.Title, u.Text)
+		o.Printf("%s\n%s\n\n%s\n", o.Paint(Cyan, "New description"), u.Title, u.Text)
 	}
 	for _, r := range u.Replies {
 		if r.Text != "" {
-			o.Printf("%s\n%s\n", o.paint(cyan, "Reply to "+r.To), r.Text)
+			o.Printf("%s\n%s\n", o.Paint(Cyan, "Reply to "+r.To), r.Text)
 		}
 	}
 	if len(u.Ask) > 0 {
-		o.Printf("%s\n", o.paint(cyan, "Ask for a review again: "+strings.Join(u.Ask, ", ")))
+		o.Printf("%s\n", o.Paint(Cyan, "Ask for a review again: "+strings.Join(u.Ask, ", ")))
 	}
 	if len(u.Again) > 0 {
-		o.Printf("%s\n", o.paint(cyan, "Ask for a review again if the approval does not count after the push: "+strings.Join(u.Again, ", ")))
+		o.Printf("%s\n", o.Paint(Cyan, "Ask for a review again if the approval does not count after the push: "+strings.Join(u.Again, ", ")))
 	}
 	for _, m := range u.Mentions {
 		o.Note("warning", "%s says that an AI made it", m)
@@ -571,7 +571,7 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 		o.Printf("would send this to %s\n", t.URL)
 		return ExitOK, nil
 	}
-	if ok, err := env.askYes("pr", "Send this to "+t.URL+"?", false); err != nil {
+	if ok, err := env.AskYes("pr", "Send this to "+t.URL+"?", false); err != nil {
 		return ExitRefused, err
 	} else if !ok {
 		return ExitInterrupted, errors.New("nothing was sent")
@@ -599,7 +599,7 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 		return ExitFailed, err
 	}
 	if push {
-		env.event("push", "Pushing %s", count(len(u.Commits), "commit"))
+		env.Event("push", "Pushing %s", count(len(u.Commits), "commit"))
 		// the commit that was read, also when the branch went on
 		if code, err := env.pushCommit(c, t, u.head); err != nil {
 			if code == ExitInterrupted {
@@ -614,7 +614,7 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 		sent = append(sent, count(len(u.Commits), "commit"))
 	}
 	if u.Title != "" {
-		env.event("description", "Changing the description")
+		env.Event("description", "Changing the description")
 		if _, err := env.prAPI(t, "PATCH", "pulls/"+strconv.Itoa(t.PR), "-f", "title="+u.Title, "-f", "body="+u.Text); err != nil {
 			return stop("the description was not changed", err)
 		}
@@ -627,7 +627,7 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 		return code, err
 	}
 	if len(u.Again) > 0 {
-		env.event("cleared", "Looking whether the approval still counts")
+		env.Event("cleared", "Looking whether the approval still counts")
 		if now, err := env.afterPush(t, u.head, u.Again); err != nil {
 			o.Note("warning", "could not see whether the approval still counts, so nobody was asked for that; the page offers it when it does not: %v", err)
 		} else {
@@ -647,7 +647,7 @@ func (env *Env) sendUpdate(c *agent.Config, t *task.Task, how prSend) (int, erro
 		}
 	}
 	if len(u.Ask) > 0 {
-		env.event("ask", "Asking for a review")
+		env.Event("ask", "Asking for a review")
 		var who []string
 		for _, w := range u.Ask {
 			who = append(who, "-f", "reviewers[]="+w)
@@ -703,7 +703,7 @@ func (env *Env) sendReplies(t *task.Task, replies []prReply, sent *[]string, sto
 	if len(replies) == 0 {
 		return ExitOK, nil
 	}
-	env.event("replies", "Sending %s", count(len(replies), "answer"))
+	env.Event("replies", "Sending %s", count(len(replies), "answer"))
 	w, err := env.chats().Work(t.Chat)
 	if err != nil {
 		return ExitFailed, err

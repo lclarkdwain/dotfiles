@@ -131,7 +131,7 @@ func themeList(env *Env, args []string) int {
 	d := themeListData{Schemes: env.schemeNames(), Current: env.selectedScheme()}
 	for _, n := range d.Schemes {
 		if n == d.Current {
-			env.Out.Printf("%s\n", env.Out.paint(green, "* "+n))
+			env.Out.Printf("%s\n", env.Out.Paint(Green, "* "+n))
 		} else {
 			env.Out.Printf("  %s\n", n)
 		}

@@ -35,17 +35,17 @@ type sshGitHubData struct {
 }
 
 // ghPick is the account to work with: --account, else gh's active one.
-func (env *Env) ghPick(account string) (ghAccount, error) {
-	accounts := env.ghAccounts()
+func (env *Env) ghPick(account string) (GHAccount, error) {
+	accounts := env.GHAccounts()
 	if len(accounts) == 0 {
-		return ghAccount{}, errors.New("gh is not signed in to github.com (gh auth login)")
+		return GHAccount{}, errors.New("gh is not signed in to github.com (gh auth login)")
 	}
 	for _, a := range accounts {
 		if (account == "" && a.Active) || a.Login == account {
 			return a, nil
 		}
 	}
-	return ghAccount{}, fmt.Errorf("gh is not signed in to %s", account)
+	return GHAccount{}, fmt.Errorf("gh is not signed in to %s", account)
 }
 
 // ghAPI calls the GitHub API as one account, its token in gh's environment only.
@@ -66,7 +66,7 @@ func (env *Env) ghAPI(login string, args ...string) (string, error) {
 	return out, err
 }
 
-func hasScope(a ghAccount, scopes ...string) bool {
+func hasScope(a GHAccount, scopes ...string) bool {
 	for _, s := range strings.Split(a.Scopes, ",") {
 		if slices.Contains(scopes, strings.TrimSpace(s)) {
 			return true
@@ -76,7 +76,7 @@ func hasScope(a ghAccount, scopes ...string) bool {
 }
 
 // refreshHint is how to grant a scope: gh refreshes only its active account.
-func refreshHint(a ghAccount, scope string) string {
+func refreshHint(a GHAccount, scope string) string {
 	cmd := "gh auth refresh -h github.com -s " + scope
 	if !a.Active {
 		return "gh auth switch -u " + a.Login + ", then " + cmd + ", then switch back"
@@ -85,7 +85,7 @@ func refreshHint(a ghAccount, scope string) string {
 }
 
 // githubKeys lists an account's authentication and, when the login may, signing keys.
-func (env *Env) githubKeys(a ghAccount) ([]ghKey, []string, error) {
+func (env *Env) githubKeys(a GHAccount) ([]ghKey, []string, error) {
 	var keys []ghKey
 	var missing []string
 	kinds := []struct{ kind, path, scope string }{
@@ -164,7 +164,7 @@ func sshGitHub(env *Env, args []string) int {
 	if !o.JSON() {
 		o.Printf("%s\n", a.Login)
 		for _, k := range keys {
-			where := o.paint(dim, "not on this machine")
+			where := o.Paint(Dim, "not on this machine")
 			if k.Local != "" {
 				where = k.Local
 				if len(k.Aliases) > 0 {
@@ -176,7 +176,7 @@ func sshGitHub(env *Env, args []string) int {
 				used = "used " + k.LastUsed.Local().Format("2006-01-02")
 			}
 			o.Printf("  %-10d %-14s %s\n", k.ID, k.Kind, k.Title)
-			o.Printf("             %s  %s  %s\n", o.paint(dim, k.Fingerprint), o.paint(dim, used), where)
+			o.Printf("             %s  %s  %s\n", o.Paint(Dim, k.Fingerprint), o.Paint(Dim, used), where)
 		}
 		for _, s := range missing {
 			o.Note("info", "gh's login cannot read the %s keys; to let it: %s", map[string]string{"admin:public_key": "authentication", "admin:ssh_signing_key": "signing"}[s], refreshHint(a, s))
@@ -199,7 +199,7 @@ func sshGitHubRemove(env *Env, args []string) int {
 		fmt.Fprintln(env.Errw(), "overdrive ssh github remove: give one key ID or fingerprint")
 		return ExitUsage
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.RefuseOrFail(err)
 	}
 	a, err := env.ghPick(*account)
@@ -219,7 +219,7 @@ func sshGitHubRemove(env *Env, args []string) int {
 	return env.githubRemove(a, keys[i], *confirm, *force)
 }
 
-func (env *Env) githubRemove(a ghAccount, k ghKey, confirm string, force bool) int {
+func (env *Env) githubRemove(a GHAccount, k ghKey, confirm string, force bool) int {
 	id, err := env.githubDelete(a, k, confirm, force)
 	if err != nil {
 		return env.RefuseOrFail(err)
@@ -228,7 +228,7 @@ func (env *Env) githubRemove(a ghAccount, k ghKey, confirm string, force bool) i
 }
 
 // githubDelete removes one key after the typed ID; it returns the backup holding the public key.
-func (env *Env) githubDelete(a ghAccount, k ghKey, confirm string, force bool) (string, error) {
+func (env *Env) githubDelete(a GHAccount, k ghKey, confirm string, force bool) (string, error) {
 	scope := map[string]string{"authentication": "admin:public_key", "signing": "admin:ssh_signing_key"}[k.Kind]
 	if !hasScope(a, scope) {
 		return "", fmt.Errorf("gh's login for %s cannot remove %s keys; to let it: %s", a.Login, k.Kind, refreshHint(a, scope))
@@ -237,7 +237,7 @@ func (env *Env) githubDelete(a ghAccount, k ghKey, confirm string, force bool) (
 		return "", fmt.Errorf("this machine signs in with that key (%s); nothing changed (--force to remove it anyway)", strings.Join(k.Aliases, ", "))
 	}
 	id := strconv.FormatInt(k.ID, 10)
-	env.event("plan", "Removing %s key %q (%s) from %s", k.Kind, k.Title, k.Fingerprint, a.Login)
+	env.Event("plan", "Removing %s key %q (%s) from %s", k.Kind, k.Title, k.Fingerprint, a.Login)
 	if err := env.typed(confirm, id, "This removes the key from GitHub"); err != nil {
 		return "", err
 	}
@@ -255,17 +255,17 @@ func (env *Env) githubDelete(a ghAccount, k ghKey, confirm string, force bool) (
 	}
 	path := map[string]string{"authentication": "user/keys/", "signing": "user/ssh_signing_keys/"}[k.Kind] + id
 	if env.Roots.Sandbox {
-		env.event("removed", "sandbox: DELETE %s not sent", path)
+		env.Event("removed", "sandbox: DELETE %s not sent", path)
 	} else if _, err := env.ghAPI(a.Login, "-X", "DELETE", path); err != nil {
 		return "", fmt.Errorf("GitHub refused: %v", err)
 	}
-	env.event("removed", "removed %q from %s; its public key is in backup %s", k.Title, a.Login, m.ID)
+	env.Event("removed", "removed %q from %s; its public key is in backup %s", k.Title, a.Login, m.ID)
 	return m.ID, nil
 }
 
 // githubFind looks for a key by fingerprint on every account gh can read keys for.
-func (env *Env) githubFind(fp string) (ghAccount, ghKey, bool) {
-	for _, a := range env.ghAccounts() {
+func (env *Env) githubFind(fp string) (GHAccount, ghKey, bool) {
+	for _, a := range env.GHAccounts() {
 		keys, _, err := env.githubKeys(a)
 		if err != nil {
 			continue
@@ -276,5 +276,5 @@ func (env *Env) githubFind(fp string) (ghAccount, ghKey, bool) {
 			}
 		}
 	}
-	return ghAccount{}, ghKey{}, false
+	return GHAccount{}, ghKey{}, false
 }

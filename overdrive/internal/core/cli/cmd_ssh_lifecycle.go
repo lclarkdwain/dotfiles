@@ -64,7 +64,7 @@ func sshPassphrase(env *Env, args []string) int {
 		fmt.Fprintln(env.Errw(), "overdrive ssh passphrase: give one ALIAS")
 		return ExitUsage
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.RefuseOrFail(err)
 	}
 	if env.Out.JSON() || !IsTTY(env.Stdin) {
@@ -124,7 +124,7 @@ func sshRotate(env *Env, args []string) int {
 	}
 	o, alias, dir := env.Out, fs.Arg(0), env.sshDir()
 	fail := func(err error) int { return env.RefuseOrFail(err) }
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return fail(err)
 	}
 	if _, ok := ssh.IdentityFileOf(dir, alias); !ok {
@@ -143,14 +143,14 @@ func sshRotate(env *Env, args []string) int {
 	} else if o.JSON() || !IsTTY(env.Stdin) {
 		return fail(errors.New("a new key needs a terminal for its passphrase; run it in one, or pass --key PATH"))
 	}
-	env.event("plan", "Rotating %s (%s):", alias, s.Describe())
+	env.Event("plan", "Rotating %s (%s):", alias, s.Describe())
 	if *keyArg == "" {
-		env.event("plan", "  1. a new ed25519 key %s", env.Roots.ContractVars(newKey))
+		env.Event("plan", "  1. a new ed25519 key %s", env.Roots.ContractVars(newKey))
 	}
-	env.event("plan", "  2. added to %s, then tested; the alias keeps the old key until the test passes", s.HostName)
-	env.event("plan", "  3. the alias switched to the new key (backed up first)")
-	env.event("plan", "  4. the old key retired: you remove it from the host; its files go only if you say so")
-	if ok, err := env.askYes("go", "Rotate it?", true); err != nil || !ok {
+	env.Event("plan", "  2. added to %s, then tested; the alias keeps the old key until the test passes", s.HostName)
+	env.Event("plan", "  3. the alias switched to the new key (backed up first)")
+	env.Event("plan", "  4. the old key retired: you remove it from the host; its files go only if you say so")
+	if ok, err := env.AskYes("go", "Rotate it?", true); err != nil || !ok {
 		return fail(errors.New("cancelled; nothing changed"))
 	}
 	if *keyArg == "" {
@@ -175,14 +175,14 @@ func sshRotate(env *Env, args []string) int {
 	}
 	defer os.Remove(tmp)
 	for passed := false; !passed; {
-		next, err := env.ask(question{ID: "test", Prompt: "Once the new key is added, test it?", Choices: []string{"test", "later"}, Default: "test"})
+		next, err := env.Ask(Question{ID: "test", Prompt: "Once the new key is added, test it?", Choices: []string{"test", "later"}, Default: "test"})
 		if err != nil || next != "test" {
 			o.Note("info", "%s", keep)
 			return o.Finish(ExitOK, map[string]string{"alias": alias, "new_key": env.Roots.ContractVars(newKey), "switched": "no"})
 		}
 		var detail string
 		passed, _, detail = env.sshTestWith(tmp, alias)
-		env.event("tested", "new key: %s", detail)
+		env.Event("tested", "new key: %s", detail)
 	}
 	own := filepath.Join(dir, ssh.OwnFile)
 	m, err := ssh.Backup(env.sshBackups(), "rotate "+alias, []string{own}, func(string) bool { return false }, time.Now())
@@ -196,7 +196,7 @@ func sshRotate(env *Env, args []string) int {
 		_ = ssh.RestoreFile(env.sshBackups(), m.ID, m.Files[0], true)
 		return fail(fmt.Errorf("after switching: %s; switched back, %s", detail, keep))
 	}
-	env.event("switched", "%s now uses %s", alias, env.Roots.ContractVars(newKey))
+	env.Event("switched", "%s now uses %s", alias, env.Roots.ContractVars(newKey))
 	data := map[string]string{"alias": alias, "new_key": env.Roots.ContractVars(newKey), "old_key": env.Roots.ContractVars(old), "switched": "yes", "backup": m.ID}
 	oldPub, _ := os.ReadFile(old + ".pub")
 	fp, _ := env.Run.Output(env.Ctx, "ssh-keygen", "-l", "-f", old+".pub")
@@ -204,7 +204,7 @@ func sshRotate(env *Env, args []string) int {
 	if f := strings.Fields(fp); len(f) > 1 {
 		oldFP = f[1]
 	}
-	ghAcc, ghK, onGitHub := ghAccount{}, ghKey{}, false
+	ghAcc, ghK, onGitHub := GHAccount{}, ghKey{}, false
 	if s.HostName == "github.com" {
 		ghAcc, ghK, onGitHub = env.githubFind(oldFP)
 	}
@@ -213,15 +213,15 @@ func sshRotate(env *Env, args []string) int {
 			o.Note("warn", "the old key stays on %s: %v; overdrive ssh github remove %d --account %s", ghAcc.Login, err, ghK.ID, ghAcc.Login)
 		}
 	} else if page, ok := keyPages[s.HostName]; ok {
-		env.event("retire", "Remove the old key from %s: %s (%s)", s.HostName, strings.Replace(page, "/new", "", 1), strings.TrimSpace(fp))
+		env.Event("retire", "Remove the old key from %s: %s (%s)", s.HostName, strings.Replace(page, "/new", "", 1), strings.TrimSpace(fp))
 	} else {
-		env.event("retire", "Remove this line from ~/.ssh/authorized_keys on %s:\n%s", s.HostName, strings.TrimSpace(string(oldPub)))
+		env.Event("retire", "Remove this line from ~/.ssh/authorized_keys on %s:\n%s", s.HostName, strings.TrimSpace(string(oldPub)))
 	}
 	if users := env.keyUsers(old, alias); len(users) > 0 {
 		o.Note("info", "the old key's files stay: still used by %s", strings.Join(users, ", "))
 		return o.Finish(ExitOK, data)
 	}
-	if del, err := env.ask(question{ID: "old", Prompt: fmt.Sprintf("Delete the old key files? (a copy is kept %d days)", int(ssh.KeepPrivate.Hours()/24)), Choices: []string{"delete", "keep"}, Default: "keep"}); err == nil && del == "delete" {
+	if del, err := env.Ask(Question{ID: "old", Prompt: fmt.Sprintf("Delete the old key files? (a copy is kept %d days)", int(ssh.KeepPrivate.Hours()/24)), Choices: []string{"delete", "keep"}, Default: "keep"}); err == nil && del == "delete" {
 		if _, err := ssh.Backup(env.sshBackups(), "rotate "+alias+": old key", []string{old, old + ".pub"}, func(p string) bool { return p == old }, time.Now()); err != nil {
 			o.Note("warn", "old key kept: backing it up failed: %v", err)
 			return o.Finish(ExitOK, data)

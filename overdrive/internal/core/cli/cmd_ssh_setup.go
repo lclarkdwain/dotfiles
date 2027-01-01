@@ -36,7 +36,7 @@ type sshSetupData struct {
 }
 
 // sshWritable allows writes to the real ~/.ssh only where Overdrive is set up (a host file).
-func (env *Env) sshWritable() error {
+func (env *Env) SSHWritable() error {
 	if env.Roots.Sandbox {
 		return nil
 	}
@@ -68,13 +68,13 @@ func sshSetup(env *Env, args []string) int {
 		o.Note("error", "%v", err)
 		return o.Finish(ExitFailed, nil)
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return fail(err)
 	}
 	name := fs.Arg(0)
 	var err error
 	if name == "" {
-		if name, err = env.ask(question{ID: "name", Prompt: "Name for this identity (e.g. personal, work):"}); err != nil {
+		if name, err = env.Ask(Question{ID: "name", Prompt: "Name for this identity (e.g. personal, work):"}); err != nil {
 			return fail(err)
 		}
 	}
@@ -82,7 +82,7 @@ func sshSetup(env *Env, args []string) int {
 		return fail(fmt.Errorf("name %q: use lower-case letters, digits and dashes", name))
 	}
 	if *host == "" {
-		if *host, err = env.ask(question{ID: "host", Prompt: "Host:", Default: "github.com"}); err != nil {
+		if *host, err = env.Ask(Question{ID: "host", Prompt: "Host:", Default: "github.com"}); err != nil {
 			return fail(err)
 		}
 	}
@@ -94,7 +94,7 @@ func sshSetup(env *Env, args []string) int {
 			if u, err := user.Current(); err == nil {
 				def = u.Username
 			}
-			if *login, err = env.ask(question{ID: "user", Prompt: "User to log in as:", Default: def}); err != nil {
+			if *login, err = env.Ask(Question{ID: "user", Prompt: "User to log in as:", Default: def}); err != nil {
 				return fail(err)
 			}
 		}
@@ -132,18 +132,18 @@ func sshSetup(env *Env, args []string) int {
 	if err != nil {
 		return fail(err)
 	}
-	env.event("plan", "This writes:")
+	env.Event("plan", "This writes:")
 	if newKey {
-		env.event("plan", "  a new ed25519 key  %s", env.Roots.ContractVars(keyPath))
+		env.Event("plan", "  a new ed25519 key  %s", env.Roots.ContractVars(keyPath))
 	}
-	env.event("plan", "  in %s:\n%s", env.Roots.ContractVars(filepath.Join(dir, ssh.OwnFile)), indent(strings.TrimRight(id.Block(), "\n")))
+	env.Event("plan", "  in %s:\n%s", env.Roots.ContractVars(filepath.Join(dir, ssh.OwnFile)), indent(strings.TrimRight(id.Block(), "\n")))
 	if !own || !all {
-		env.event("plan", "  in %s, the lines that make ssh read it: %q at the top, %q at the end", env.Roots.ContractVars(config), ssh.IncludeOwn, ssh.IncludeAll)
+		env.Event("plan", "  in %s, the lines that make ssh read it: %q at the top, %q at the end", env.Roots.ContractVars(config), ssh.IncludeOwn, ssh.IncludeAll)
 	}
 	if *email != "" {
-		env.event("plan", "  git email %s for repositories whose remote uses %s", *email, *alias)
+		env.Event("plan", "  git email %s for repositories whose remote uses %s", *email, *alias)
 	}
-	if ok, err := env.askYes("go", "Set this up?", true); err != nil || !ok {
+	if ok, err := env.AskYes("go", "Set this up?", true); err != nil || !ok {
 		if err == nil {
 			err = errors.New("cancelled; nothing written")
 		}
@@ -182,7 +182,7 @@ func sshSetup(env *Env, args []string) int {
 		o.Note("warn", "%v", err)
 	}
 	for {
-		next, err := env.ask(question{ID: "test", Prompt: "Once the key is added, test it?", Choices: []string{"test", "later"}, Default: "test"})
+		next, err := env.Ask(Question{ID: "test", Prompt: "Once the key is added, test it?", Choices: []string{"test", "later"}, Default: "test"})
 		if err != nil || next != "test" {
 			o.Note("info", "test it later with: overdrive ssh test %s", *alias)
 			break
@@ -190,10 +190,10 @@ func sshSetup(env *Env, args []string) int {
 		ok, who, detail := env.sshTest(*alias)
 		if ok {
 			data.Tested, data.Account = true, who
-			env.event("tested", "%s", detail)
+			env.Event("tested", "%s", detail)
 			break
 		}
-		env.event("failed", "%s", detail)
+		env.Event("failed", "%s", detail)
 	}
 	return o.Finish(ExitOK, data)
 }
@@ -219,7 +219,7 @@ func (env *Env) trustHost(host string, port int) (string, error) {
 		return "known", nil
 	}
 	if env.Roots.Sandbox {
-		env.event("hostkey", "sandbox: %s's host key not fetched", host)
+		env.Event("hostkey", "sandbox: %s's host key not fetched", host)
 		return "skipped", nil
 	}
 	k, err := ssh.Scan(env.Ctx, env.Run, host, port)
@@ -232,7 +232,7 @@ func (env *Env) trustHost(host string, port int) (string, error) {
 	case conflict != "":
 		return "", fmt.Errorf("%s presents %s %s, but %s; not trusted. If the host really changed its key, check it out of band", host, k.Type, k.Fingerprint, conflict)
 	case how == "":
-		yes, err := env.askYes("hostkey", fmt.Sprintf("%s presents %s %s. Trust it?", host, k.Type, k.Fingerprint), false)
+		yes, err := env.AskYes("hostkey", fmt.Sprintf("%s presents %s %s. Trust it?", host, k.Type, k.Fingerprint), false)
 		if err != nil || !yes {
 			return "", fmt.Errorf("%s's host key not trusted; nothing added to known_hosts", host)
 		}
@@ -241,7 +241,7 @@ func (env *Env) trustHost(host string, port int) (string, error) {
 			return "", err
 		}
 	default:
-		env.event("hostkey", "%s's host key matches the %s fingerprint", host, how)
+		env.Event("hostkey", "%s's host key matches the %s fingerprint", host, how)
 	}
 	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -252,14 +252,14 @@ func (env *Env) trustHost(host string, port int) (string, error) {
 	return how, err
 }
 
-type ghAccount struct {
+type GHAccount struct {
 	Login  string `json:"login"`
 	Active bool   `json:"active"`
 	Scopes string `json:"scopes"`
 }
 
 // ghAccounts lists the GitHub accounts gh is signed in to.
-func (env *Env) ghAccounts() []ghAccount {
+func (env *Env) GHAccounts() []GHAccount {
 	if !env.Run.LookPath("gh") {
 		return nil
 	}
@@ -268,7 +268,7 @@ func (env *Env) ghAccounts() []ghAccount {
 		return nil
 	}
 	var st struct {
-		Hosts map[string][]ghAccount `json:"hosts"`
+		Hosts map[string][]GHAccount `json:"hosts"`
 	}
 	if json.Unmarshal([]byte(out), &st) != nil {
 		return nil
@@ -285,17 +285,17 @@ func (env *Env) offerKey(id ssh.Identity, pub, name, account string) error {
 	}
 	if !ssh.GitHost(id.HostName) {
 		if env.Roots.Sandbox {
-			env.event("addkey", "sandbox: ssh-copy-id not run")
+			env.Event("addkey", "sandbox: ssh-copy-id not run")
 			return nil
 		}
-		env.event("addkey", "Adding the key with ssh-copy-id; it logs in to %s once the usual way", id.HostName)
+		env.Event("addkey", "Adding the key with ssh-copy-id; it logs in to %s once the usual way", id.HostName)
 		if code := env.Passthrough("ssh-copy-id", "-i", pub, id.Alias); code != ExitOK {
 			return fmt.Errorf("ssh-copy-id exited %d", code)
 		}
 		return nil
 	}
 	if id.HostName == "github.com" {
-		if accounts := env.ghAccounts(); len(accounts) > 0 {
+		if accounts := env.GHAccounts(); len(accounts) > 0 {
 			choices := []string{}
 			for _, a := range accounts {
 				choices = append(choices, a.Login)
@@ -303,17 +303,17 @@ func (env *Env) offerKey(id ssh.Identity, pub, name, account string) error {
 			choices = append(choices, "page")
 			pick := account
 			if pick == "" {
-				if pick, err = env.ask(question{ID: "account", Prompt: "Add the key with gh to which GitHub account? (page: add it yourself in the browser)", Choices: choices}); err != nil {
+				if pick, err = env.Ask(Question{ID: "account", Prompt: "Add the key with gh to which GitHub account? (page: add it yourself in the browser)", Choices: choices}); err != nil {
 					return err
 				}
 			}
-			if i := slices.IndexFunc(accounts, func(a ghAccount) bool { return a.Login == pick }); i >= 0 {
+			if i := slices.IndexFunc(accounts, func(a GHAccount) bool { return a.Login == pick }); i >= 0 {
 				if !strings.Contains(accounts[i].Scopes, "admin:public_key") && !strings.Contains(accounts[i].Scopes, "write:public_key") {
-					env.event("addkey", "gh's login for %s cannot add keys; to let it: gh auth refresh -h github.com -s admin:public_key (as %s)", pick, pick)
+					env.Event("addkey", "gh's login for %s cannot add keys; to let it: gh auth refresh -h github.com -s admin:public_key (as %s)", pick, pick)
 				} else if err := env.ghAddKey(pick, pub, name); err == nil {
 					return nil
 				} else {
-					env.event("addkey", "gh could not add it: %v", err)
+					env.Event("addkey", "gh could not add it: %v", err)
 				}
 			} else if pick != "page" {
 				return fmt.Errorf("gh is not signed in to %s", pick)
@@ -321,13 +321,13 @@ func (env *Env) offerKey(id ssh.Identity, pub, name, account string) error {
 		}
 	}
 	page, text := keyPages[id.HostName], strings.TrimSpace(string(key))
-	if env.Run.LookPath("wl-copy") && env.launch("wl-copy", "--", text) == nil {
-		env.event("addkey", "The public key is on the clipboard; sign in if asked, then paste it at %s", page)
+	if env.Run.LookPath("wl-copy") && env.Launch("wl-copy", "--", text) == nil {
+		env.Event("addkey", "The public key is on the clipboard; sign in if asked, then paste it at %s", page)
 	} else {
-		env.event("addkey", "Copy this public key and paste it at %s:\n\n%s\n", page, text)
+		env.Event("addkey", "Copy this public key and paste it at %s:\n\n%s\n", page, text)
 	}
-	if err := env.launch("xdg-open", page); err != nil {
-		env.event("addkey", "could not open the page: %v", err)
+	if err := env.Launch("xdg-open", page); err != nil {
+		env.Event("addkey", "could not open the page: %v", err)
 	}
 	return nil
 }
@@ -335,7 +335,7 @@ func (env *Env) offerKey(id ssh.Identity, pub, name, account string) error {
 // ghAddKey adds a key to one GitHub account, with that account's token in gh's environment.
 func (env *Env) ghAddKey(login, pub, name string) error {
 	if env.Roots.Sandbox {
-		env.event("addkey", "sandbox: gh ssh-key add not run for %s", login)
+		env.Event("addkey", "sandbox: gh ssh-key add not run for %s", login)
 		return nil
 	}
 	wr, ok := env.Run.(run.WithEnv)
@@ -350,7 +350,7 @@ func (env *Env) ghAddKey(login, pub, name string) error {
 	if _, err := wr.OutputEnv(env.Ctx, []string{"GH_TOKEN=" + strings.TrimSpace(token)}, "gh", "ssh-key", "add", pub, "--title", h+" "+name); err != nil {
 		return err
 	}
-	env.event("addkey", "gh added the key to %s", login)
+	env.Event("addkey", "gh added the key to %s", login)
 	return nil
 }
 
@@ -443,11 +443,11 @@ func sshCopy(env *Env, args []string) int {
 			continue
 		}
 		text := strings.TrimSpace(string(key))
-		copied := env.Run.LookPath("wl-copy") && env.launch("wl-copy", "--", text) == nil
+		copied := env.Run.LookPath("wl-copy") && env.Launch("wl-copy", "--", text) == nil
 		if !env.Out.JSON() {
 			env.Out.Printf("%s\n", text)
 			if copied {
-				env.Out.Printf("%s\n", env.Out.paint(dim, "copied to the clipboard"))
+				env.Out.Printf("%s\n", env.Out.Paint(Dim, "copied to the clipboard"))
 			}
 		}
 		return env.Out.Finish(ExitOK, map[string]string{"alias": fs.Arg(0), "key": text, "file": env.Roots.ContractVars(f + ".pub")})

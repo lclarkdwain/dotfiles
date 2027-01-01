@@ -127,11 +127,11 @@ func printSSHList(env *Env, d sshListData) {
 		if k.InAgent {
 			agent = "  in agent"
 		}
-		o.Printf("%s %s  %s %d  %s%s\n", label, filepath.Base(k.Path), k.Type, k.Bits, o.paint(dim, k.Fingerprint), agent)
-		pass := map[string]string{"yes": "passphrase", "no": o.paint(yellow, "no passphrase"), "unknown": "passphrase unknown"}[k.Passphrase]
-		o.Printf("           %s  %s\n", pass, o.paint(dim, "file dated "+k.FileDate))
+		o.Printf("%s %s  %s %d  %s%s\n", label, filepath.Base(k.Path), k.Type, k.Bits, o.Paint(Dim, k.Fingerprint), agent)
+		pass := map[string]string{"yes": "passphrase", "no": o.Paint(Yellow, "no passphrase"), "unknown": "passphrase unknown"}[k.Passphrase]
+		o.Printf("           %s  %s\n", pass, o.Paint(Dim, "file dated "+k.FileDate))
 		if k.Weakness != "" {
-			o.Printf("           %s\n", o.paint(yellow, k.Weakness))
+			o.Printf("           %s\n", o.Paint(Yellow, k.Weakness))
 		}
 	}
 	if len(d.Aliases) == 0 {
@@ -146,16 +146,16 @@ func printSSHList(env *Env, d sshListData) {
 		if a.Owned {
 			owner = "overdrive"
 		}
-		o.Printf("%s %s  %s  %s\n", label, a.Name, a.Settings.Describe(), o.paint(dim, owner))
+		o.Printf("%s %s  %s  %s\n", label, a.Name, a.Settings.Describe(), o.Paint(Dim, owner))
 		if a.NoKeyFile {
-			o.Printf("           %s\n", o.paint(yellow, "no key file found (agent only, or moved?)"))
+			o.Printf("           %s\n", o.Paint(Yellow, "no key file found (agent only, or moved?)"))
 		}
 		if a.LastTest != nil {
 			res := "passed"
 			if !a.LastTest.OK {
-				res = o.paint(yellow, "failed")
+				res = o.Paint(Yellow, "failed")
 			}
-			o.Printf("           last test %s %s\n", res, o.paint(dim, a.LastTest.Time.Local().Format("2006-01-02 15:04")))
+			o.Printf("           last test %s %s\n", res, o.Paint(Dim, a.LastTest.Time.Local().Format("2006-01-02 15:04")))
 		}
 		switch len(a.Repos) {
 		case 0:

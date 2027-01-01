@@ -101,10 +101,10 @@ func (env *Env) reachRepo(url string) (string, error) {
 		return "", fmt.Errorf("can't reach %s: %v", url, err)
 	}
 	for {
-		env.event("refused", "Can't reach %s: access denied.", url)
+		env.Event("refused", "Can't reach %s: access denied.", url)
 		aliases := env.aliasesFor(r.Host)
 		choices := append(slices.Clone(aliases), "new", "cancel")
-		pick, err := env.ask(question{ID: "identity", Prompt: fmt.Sprintf("Use an SSH identity for %s? (%s, new: set up a new identity, cancel)", r.Host, strings.Join(aliases, ", ")), Choices: choices})
+		pick, err := env.Ask(Question{ID: "identity", Prompt: fmt.Sprintf("Use an SSH identity for %s? (%s, new: set up a new identity, cancel)", r.Host, strings.Join(aliases, ", ")), Choices: choices})
 		if err != nil {
 			return "", err
 		}
@@ -122,10 +122,10 @@ func (env *Env) reachRepo(url string) (string, error) {
 		}
 		u := through(r, pick)
 		if err := try(u); err != nil {
-			env.event("refused", "%s cannot reach it either", pick)
+			env.Event("refused", "%s cannot reach it either", pick)
 			continue
 		}
-		env.event("reached", "reached it through %s", pick)
+		env.Event("reached", "reached it through %s", pick)
 		return u, nil
 	}
 }

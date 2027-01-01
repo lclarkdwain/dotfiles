@@ -60,7 +60,7 @@ func (env *Env) ownerOnly() error {
 	if err := notAgent(); err != nil {
 		return err
 	}
-	return env.sshWritable()
+	return env.SSHWritable()
 }
 
 func (env *Env) taskFail(code int, err error) int {
@@ -285,7 +285,7 @@ func (env *Env) finishStart(c *agent.Config, t *task.Task) int {
 		if t.Step != s.step {
 			continue
 		}
-		env.event(string(s.step), "%s", s.say)
+		env.Event(string(s.step), "%s", s.say)
 		t.Problem = ""
 		if err := s.do(); err != nil {
 			t.Problem = err.Error()
@@ -678,15 +678,15 @@ func taskList(env *Env, args []string) int {
 		return 1
 	})
 	for _, v := range views {
-		color := cyan
+		color := Cyan
 		if v.NeedsYou {
-			color = yellow
+			color = Yellow
 		}
 		state := string(v.State)
 		if !v.Quiet.IsZero() {
 			state += ", quiet since " + v.Quiet.Local().Format("15:04")
 		}
-		o.Printf("%s  %s\n  %s\n", o.paint(color, state), v.Title, o.paint(dim, v.ID+"  "+filepath.Base(v.Repo)+"  "+v.Account))
+		o.Printf("%s  %s\n  %s\n", o.Paint(color, state), v.Title, o.Paint(Dim, v.ID+"  "+filepath.Base(v.Repo)+"  "+v.Account))
 	}
 	if len(views) == 0 {
 		o.Printf("no tasks\n")
@@ -800,7 +800,7 @@ func (env *Env) detail(c *agent.Config, t task.Task) taskDetail {
 		d.Uncommitted = append(d.Uncommitted, lines(out)...)
 	}
 	d.Since, d.Until, d.Pending = env.span(t)
-	if h, err := manifest.LoadHost(env.hostPath()); err == nil && h.Checkout != "" {
+	if h, err := manifest.LoadHost(env.HostPath()); err == nil && h.Checkout != "" {
 		d.Live = agent.Real(agent.Expand(h.Checkout, env.Roots.Home)) == t.Repo
 	}
 	if out, err := env.cleanGit("-C", t.Repo, "log", "--no-merges", "--format=%h %s", d.Since+".."+d.Until, "--"); err == nil {
@@ -846,7 +846,7 @@ func taskShow(env *Env, args []string) int {
 	if ch, err := env.chats().Load(t.Chat); err == nil && t.Work {
 		d.Shared = slices.DeleteFunc(env.sharedWith(ch, &t), func(s sharing) bool { return len(s.Files) == 0 })
 	}
-	o.Printf("%s  %s\n%s\n\n  folder  %s\n  branch  %s\n", o.paint(cyan, string(d.State)), t.Title, t.Goal, agent.Short(t.Worktree, env.Roots.Home), t.Branch)
+	o.Printf("%s  %s\n%s\n\n  folder  %s\n  branch  %s\n", o.Paint(Cyan, string(d.State)), t.Title, t.Goal, agent.Short(t.Worktree, env.Roots.Home), t.Branch)
 	if t.After != "" {
 		o.Printf("  follows %s\n", t.After)
 	}
@@ -878,10 +878,10 @@ func taskShow(env *Env, args []string) int {
 		}
 	}
 	if t.Plan != "" {
-		o.Printf("\n%s\n%s\n", o.paint(cyan, "approved plan"), t.Plan)
+		o.Printf("\n%s\n%s\n", o.Paint(Cyan, "approved plan"), t.Plan)
 	}
 	for i, c := range t.Changes {
-		o.Printf("\n%s\n%s\n", o.paint(cyan, fmt.Sprintf("your change %d", i+1)), c)
+		o.Printf("\n%s\n%s\n", o.Paint(Cyan, fmt.Sprintf("your change %d", i+1)), c)
 	}
 	if d.Review != nil {
 		env.printReview(d.Review)
@@ -937,7 +937,7 @@ func taskChat(env *Env, args []string) int {
 		return env.taskFail(ExitFailed, err)
 	}
 	environ, _ := c.Environ(os.Environ(), t.Account, env.Roots.Home)
-	if *mark && isTerminal(env.Stderr) {
+	if *mark && IsTerminal(env.Stderr) {
 		fmt.Fprint(env.Stderr, terminalMark(t.Account, c.Accounts[t.Account].Background, os.Getenv("TERM_PROGRAM")))
 	}
 	if err := execClaude(claude.Attach(t.Review.Session), environ); err != nil {
@@ -972,11 +972,11 @@ var sshRemote = regexp.MustCompile(`^(?:ssh://)?([^/@:]+@[^/@:]+)(?::([0-9]+)/)?
 // pushesAs is the GitHub account to use for a repository, "" for gh's active one: the only one, or
 // the repository's address does not tell.
 func (env *Env) pushesAs(repo string) (string, error) {
-	if login, ok := env.pushLogins[repo]; ok {
+	if login, ok := env.PushLogins[repo]; ok {
 		return login, nil
 	}
 	login := ""
-	if accounts := env.ghAccounts(); len(accounts) > 1 {
+	if accounts := env.GHAccounts(); len(accounts) > 1 {
 		url, _ := env.cleanGit("-C", repo, "remote", "get-url", "--push", "origin")
 		if m := sshRemote.FindStringSubmatch(strings.TrimSpace(url)); m != nil {
 			args := []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"}
@@ -991,16 +991,16 @@ func (env *Env) pushesAs(repo string) (string, error) {
 			if !ok {
 				return "", fmt.Errorf("gh has %d GitHub accounts, and %s did not say which one this project pushes as", len(accounts), m[1])
 			}
-			if !slices.ContainsFunc(accounts, func(a ghAccount) bool { return a.Login == who }) {
+			if !slices.ContainsFunc(accounts, func(a GHAccount) bool { return a.Login == who }) {
 				return "", fmt.Errorf("this project pushes as %s, and gh is not signed in to that account: gh auth login", who)
 			}
 			login = who
 		}
 	}
-	if env.pushLogins == nil {
-		env.pushLogins = map[string]string{}
+	if env.PushLogins == nil {
+		env.PushLogins = map[string]string{}
 	}
-	env.pushLogins[repo] = login
+	env.PushLogins[repo] = login
 	return login, nil
 }
 
@@ -1130,7 +1130,7 @@ func taskPR(env *Env, args []string) int {
 		text := cmp.Or(*body, d.PRText, strings.TrimSpace(t.Goal+"\n\n"+d.Message))
 		name := cmp.Or(*title, d.PRTitle, t.Title)
 		o := env.Out
-		o.Printf("%s\n\n%s\n\n", o.paint(cyan, name), text)
+		o.Printf("%s\n\n%s\n\n", o.Paint(Cyan, name), text)
 		for _, l := range d.Commits {
 			o.Printf("  %s\n", l)
 		}
@@ -1139,7 +1139,7 @@ func taskPR(env *Env, args []string) int {
 			o.Printf("would push %s and open a pull request into %s\n", t.Branch, t.Base)
 			return ExitOK, nil
 		}
-		if ok, err := env.askYes("pr", fmt.Sprintf("Push %s and open this pull request into %s?", t.Branch, t.Base), false); err != nil {
+		if ok, err := env.AskYes("pr", fmt.Sprintf("Push %s and open this pull request into %s?", t.Branch, t.Base), false); err != nil {
 			return ExitRefused, err
 		} else if !ok {
 			return ExitInterrupted, errors.New("nothing was sent")
@@ -1258,13 +1258,13 @@ func taskFinish(env *Env, args []string) int {
 			env.Out.Printf("would put %s away\n", t.ID)
 			return ExitOK, nil
 		case *clean:
-			if ok, err := env.askYes("clean", fmt.Sprintf("Put it away, and remove %s and the branch %s, here and on the remote?", folder, t.Branch), false); err != nil {
+			if ok, err := env.AskYes("clean", fmt.Sprintf("Put it away, and remove %s and the branch %s, here and on the remote?", folder, t.Branch), false); err != nil {
 				return ExitRefused, err
 			} else if !ok {
 				return ExitInterrupted, errors.New("nothing changed")
 			}
 		case !t.Merged():
-			if ok, err := env.askYes("finish", "Its work is not merged. Put it away all the same? The worktree and branch stay.", false); err != nil {
+			if ok, err := env.AskYes("finish", "Its work is not merged. Put it away all the same? The worktree and branch stay.", false); err != nil {
 				return ExitRefused, err
 			} else if !ok {
 				return ExitInterrupted, errors.New("nothing changed")
@@ -1430,7 +1430,7 @@ func taskDiscard(env *Env, args []string) int {
 		if env.Global.DryRun {
 			return ExitOK, nil
 		}
-		if ok, err := env.askYes("discard", "Discard the task "+t.ID+"?", false); err != nil {
+		if ok, err := env.AskYes("discard", "Discard the task "+t.ID+"?", false); err != nil {
 			return ExitRefused, err
 		} else if !ok {
 			return ExitInterrupted, errors.New("nothing changed")

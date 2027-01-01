@@ -73,7 +73,7 @@ func agentWorktreeList(env *Env, args []string) int {
 	for _, n := range r.Notes {
 		o.Note("warning", "%s", n)
 	}
-	color := map[worktree.Group]string{worktree.Unsaved: red, worktree.InProgress: cyan, worktree.Unknown: yellow, worktree.Safe: green}
+	color := map[worktree.Group]string{worktree.Unsaved: Red, worktree.InProgress: Cyan, worktree.Unknown: Yellow, worktree.Safe: Green}
 	for _, g := range worktree.Groups {
 		n := 0
 		for _, t := range r.Trees {
@@ -84,7 +84,7 @@ func agentWorktreeList(env *Env, args []string) int {
 		if n == 0 {
 			continue
 		}
-		o.Printf("%s\n", o.paint(color[g], fmt.Sprintf("%s  %d", worktreeTitles[g], n)))
+		o.Printf("%s\n", o.Paint(color[g], fmt.Sprintf("%s  %d", worktreeTitles[g], n)))
 		for _, t := range r.Trees {
 			if t.Group != g {
 				continue
@@ -100,7 +100,7 @@ func agentWorktreeList(env *Env, args []string) int {
 			if env.Global.Verbose == 0 {
 				why = why[:min(1, len(why))]
 			}
-			o.Printf("  %s  %s\n", at, o.paint(dim, strings.Join(why, "; ")))
+			o.Printf("  %s  %s\n", at, o.Paint(Dim, strings.Join(why, "; ")))
 		}
 	}
 	if len(r.Trees) == 0 {
@@ -186,7 +186,7 @@ func agentWorktreeRemove(env *Env, args []string) int {
 	if err := notAgent(); err != nil {
 		return fail(ExitRefused, err)
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.RefuseOrFail(err)
 	}
 	dir := "."
@@ -223,7 +223,7 @@ func agentWorktreeRemove(env *Env, args []string) int {
 	for _, t := range r.Trees {
 		if t.Group == worktree.Safe {
 			chosen = append(chosen, t)
-			o.Printf("  %s  %s\n", agent.Short(t.Path, env.Roots.Home), o.paint(dim, strings.Join(t.Reasons, "; ")))
+			o.Printf("  %s  %s\n", agent.Short(t.Path, env.Roots.Home), o.Paint(Dim, strings.Join(t.Reasons, "; ")))
 			if t.PR > 0 {
 				merged[t.Head] = t.PR
 			}
@@ -243,7 +243,7 @@ func agentWorktreeRemove(env *Env, args []string) int {
 		o.Printf("would remove %d; their branches stay\n", len(chosen))
 		return o.Finish(ExitOK, d)
 	}
-	if ok, err := env.askYes("remove", fmt.Sprintf("Remove these %d? Their branches stay.", len(chosen)), false); err != nil {
+	if ok, err := env.AskYes("remove", fmt.Sprintf("Remove these %d? Their branches stay.", len(chosen)), false); err != nil {
 		return fail(ExitRefused, err)
 	} else if !ok {
 		return fail(ExitInterrupted, errors.New("nothing removed"))
@@ -272,7 +272,7 @@ func agentWorktreeRemove(env *Env, args []string) int {
 			continue
 		}
 		d.Removed = append(d.Removed, t.Path)
-		env.event("removed", "removed %d of %d  %s", i+1, len(chosen), agent.Short(t.Path, env.Roots.Home))
+		env.Event("removed", "removed %d of %d  %s", i+1, len(chosen), agent.Short(t.Path, env.Roots.Home))
 	}
 	o.Printf("%d removed; their branches stay. Disk space comes back once no snapshot holds the files.\n", len(d.Removed))
 	if len(d.Kept) > 0 {

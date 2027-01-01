@@ -48,7 +48,7 @@ func hostShow(env *Env, args []string) int {
 	if s == nil {
 		return code
 	}
-	d := hostShowData{File: env.Roots.ContractVars(env.hostPath()), Profile: s.host.Profile, Mode: s.host.Mode, Checkout: s.host.Checkout,
+	d := hostShowData{File: env.Roots.ContractVars(env.HostPath()), Profile: s.host.Profile, Mode: s.host.Mode, Checkout: s.host.Checkout,
 		Enable: append([]string{}, s.host.Enable...), Disable: append([]string{}, s.host.Disable...), Extensions: []string{},
 		Hardware: env.hardware(s), Detected: s.host.Hardware == nil}
 	for name := range s.repo.Profiles {
@@ -70,7 +70,7 @@ func hostShow(env *Env, args []string) int {
 	if d.Detected {
 		src = "detected"
 	}
-	field("hardware", fmt.Sprintf("gpu %v · %s · %s · root %s · battery %s  %s", h.GPU, orNone(h.Chassis), orNone(h.Vendor), orNone(h.RootFS), strconv.FormatBool(h.Battery), o.paint(dim, "("+src+")")))
+	field("hardware", fmt.Sprintf("gpu %v · %s · %s · root %s · battery %s  %s", h.GPU, orNone(h.Chassis), orNone(h.Vendor), orNone(h.RootFS), strconv.FormatBool(h.Battery), o.Paint(Dim, "("+src+")")))
 	for n := range s.host.Extensions {
 		d.Extensions = append(d.Extensions, n)
 	}

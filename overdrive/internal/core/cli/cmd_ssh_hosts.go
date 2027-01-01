@@ -95,13 +95,13 @@ func sshHosts(env *Env, args []string) int {
 		for _, h := range out {
 			name := h.Name
 			if name == "" {
-				name = o.paint(dim, "hashed, unknown")
+				name = o.Paint(Dim, "hashed, unknown")
 			}
-			note := o.paint(dim, h.Trust)
+			note := o.Paint(Dim, h.Trust)
 			if h.Conflict != "" {
-				note = o.paint(yellow, "does not match: "+h.Conflict)
+				note = o.Paint(Yellow, "does not match: "+h.Conflict)
 			}
-			o.Printf("%-28s %-20s %s  %s\n", name, h.Type, o.paint(dim, h.Fingerprint), note)
+			o.Printf("%-28s %-20s %s  %s\n", name, h.Type, o.Paint(Dim, h.Fingerprint), note)
 		}
 	}
 	return o.Finish(ExitOK, out)
@@ -127,7 +127,7 @@ func sshHostsForget(env *Env, args []string) int {
 	if !ok {
 		return code
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.RefuseOrFail(err)
 	}
 	file, name := filepath.Join(env.sshDir(), "known_hosts"), ssh.KnownName(host, port)
@@ -144,7 +144,7 @@ func sshHostsForget(env *Env, args []string) int {
 	if n == 0 {
 		return env.RefuseOrFail(fmt.Errorf("known_hosts has no entry for %s", name))
 	}
-	if ok, err := env.askYes("go", fmt.Sprintf("Forget %d known_hosts entries for %s?", n, name), true); err != nil || !ok {
+	if ok, err := env.AskYes("go", fmt.Sprintf("Forget %d known_hosts entries for %s?", n, name), true); err != nil || !ok {
 		return env.RefuseOrFail(errors.New("cancelled; nothing changed"))
 	}
 	m, err := ssh.Backup(env.sshBackups(), "forget "+name, []string{file}, func(string) bool { return false }, time.Now())
@@ -167,7 +167,7 @@ func sshHostsVerify(env *Env, args []string) int {
 	if !ok {
 		return code
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.RefuseOrFail(err)
 	}
 	if env.Roots.Sandbox {

@@ -36,7 +36,7 @@ func newOutput(command string, g *Global, stdout, stderr io.Writer) *Output {
 	return &Output{command: command, g: g, stdout: stdout, stderr: stderr}
 }
 
-func isTerminal(w io.Writer) bool {
+func IsTerminal(w io.Writer) bool {
 	f, ok := w.(*os.File)
 	if !ok {
 		return false
@@ -101,16 +101,16 @@ func (o *Output) Finish(code int, data any) int {
 }
 
 const (
-	red    = "\x1b[31m"
-	yellow = "\x1b[33m"
-	cyan   = "\x1b[36m"
-	green  = "\x1b[32m"
-	dim    = "\x1b[2m"
+	Red    = "\x1b[31m"
+	Yellow = "\x1b[33m"
+	Cyan   = "\x1b[36m"
+	Green  = "\x1b[32m"
+	Dim    = "\x1b[2m"
 	reset  = "\x1b[0m"
 )
 
-func (o *Output) paint(color, s string) string {
-	if o.g.NoColor || os.Getenv("NO_COLOR") != "" || !isTerminal(o.stdout) {
+func (o *Output) Paint(color, s string) string {
+	if o.g.NoColor || os.Getenv("NO_COLOR") != "" || !IsTerminal(o.stdout) {
 		return s
 	}
 	return color + s + reset

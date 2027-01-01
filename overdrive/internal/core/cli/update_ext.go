@@ -28,7 +28,7 @@ type pull struct {
 // no terminal, not for an SSH passphrase either (unless the user chose their own ssh command).
 func (env *Env) gitEnv() []string {
 	e := []string{"env", "GIT_TERMINAL_PROMPT=0"}
-	if f, ok := env.Stdin.(*os.File); (!ok || !isTerminal(f)) && os.Getenv("GIT_SSH_COMMAND") == "" {
+	if f, ok := env.Stdin.(*os.File); (!ok || !IsTerminal(f)) && os.Getenv("GIT_SSH_COMMAND") == "" {
 		e = append(e, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
 	}
 	return e

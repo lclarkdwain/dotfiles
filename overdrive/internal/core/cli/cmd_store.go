@@ -200,9 +200,9 @@ func storeSearch(env *Env, args []string) int {
 		tag := ""
 		switch {
 		case a.Installed:
-			tag = o.paint(green, " installed")
+			tag = o.Paint(Green, " installed")
 		case row.Module != "":
-			tag = o.paint(yellow, " also in "+row.Module)
+			tag = o.Paint(Yellow, " also in "+row.Module)
 		}
 		about := a.Version
 		if a.Source == store.Flatpak {
@@ -214,7 +214,7 @@ func storeSearch(env *Env, args []string) int {
 		if a.AUR != nil {
 			about += ", " + aurStanding(a.AUR)
 		}
-		o.Printf("%s %s%s\n    %s\n", title, o.paint(dim, about), tag, a.Summary)
+		o.Printf("%s %s%s\n    %s\n", title, o.Paint(Dim, about), tag, a.Summary)
 	}
 	if total == 0 {
 		o.Printf("nothing found\n")
@@ -634,7 +634,7 @@ func storeList(env *Env, args []string) int {
 		if r.Source != store.Arch {
 			name = r.Source + ":" + r.Name
 		}
-		env.Out.Printf("%s %s %s\n", name, r.Current, env.Out.paint(dim, "since "+r.Installed.Local().Format("2006-01-02")))
+		env.Out.Printf("%s %s %s\n", name, r.Current, env.Out.Paint(Dim, "since "+r.Installed.Local().Format("2006-01-02")))
 	}
 	if len(rows) == 0 {
 		env.Out.Printf("no apps installed from the store\n")

@@ -60,7 +60,7 @@ func (env *Env) changeAgents(edit func(c *agent.Config) (done string, err error)
 		}
 		return o.Finish(code, nil)
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.RefuseOrFail(err)
 	}
 	unlock, err := fsops.Lock(filepath.Join(env.Roots.State, "overdrive", "agents.lock"))
@@ -178,7 +178,7 @@ func agentList(env *Env, args []string) int {
 	limits, browsers := map[string]agent.Limits{}, env.browsers()
 	for _, n := range c.Names() {
 		a := c.Accounts[n]
-		o.Printf("%s  %s\n", o.paint(cyan, n), claudeOr(a))
+		o.Printf("%s  %s\n", o.Paint(Cyan, n), claudeOr(a))
 		if l := agent.ReadLimits(env.limitsDir(), n); l != (agent.Limits{}) {
 			limits[n] = l
 			o.Printf("  limits   %s\n", limitsLine(l, time.Now()))
@@ -289,7 +289,7 @@ func agentLimits(env *Env, args []string) int {
 		o.Note("error", "%v", err)
 		return o.Finish(ExitRefused, nil)
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.RefuseOrFail(err)
 	}
 	c, err := env.agentConfig()
@@ -368,14 +368,14 @@ func agentWhich(env *Env, args []string) int {
 		o.Note("warning", "%s, which wins over the account's login", w)
 	}
 	if d.Account == "" {
-		o.Printf("%s  %s\n", o.paint(yellow, "no account"), d.Why)
+		o.Printf("%s  %s\n", o.Paint(Yellow, "no account"), d.Why)
 		for _, cl := range d.Clues {
 			o.Printf("  %s: %s\n", cl.Account, cl.Why)
 		}
 		return o.Finish(ExitFailed, d)
 	}
 	d.Claude = c.Accounts[d.Account].Claude
-	o.Printf("%s  %s\n", o.paint(cyan, d.Account), d.Why)
+	o.Printf("%s  %s\n", o.Paint(Cyan, d.Account), d.Why)
 	o.Printf("  Claude Code  %s\n", claudeOr(c.Accounts[d.Account]))
 	return o.Finish(ExitOK, d)
 }
@@ -470,7 +470,7 @@ func agentRun(env *Env, args []string) int {
 	if s := env.sharedSettings(c); s != "" {
 		rest = append(claude.WithSettings(s), rest...)
 	}
-	if *mark && !env.Global.DryRun && isTerminal(env.Stderr) {
+	if *mark && !env.Global.DryRun && IsTerminal(env.Stderr) {
 		fmt.Fprint(env.Stderr, terminalMark(name, c.Accounts[name].Background, os.Getenv("TERM_PROGRAM")))
 	}
 	return start(rest, environ)
@@ -524,7 +524,7 @@ func (env *Env) chooseAccount(c *agent.Config, a agent.Answer, pick string) (str
 		}
 	}
 	noTerminal := func(err error) error {
-		if errors.Is(err, errNoAnswer) {
+		if errors.Is(err, ErrNoAnswer) {
 			return fmt.Errorf("%s, and there is no terminal to ask on", a.Why)
 		}
 		return err
@@ -533,7 +533,7 @@ func (env *Env) chooseAccount(c *agent.Config, a agent.Answer, pick string) (str
 		if pick != "" && len(against) > 0 {
 			return "", fmt.Errorf("this belongs to %s (%s), not %s, and there is no terminal to ask on", against[0].Account, against[0].Why, pick)
 		}
-		return "", noTerminal(errNoAnswer)
+		return "", noTerminal(ErrNoAnswer)
 	}
 	if a.Account == "" {
 		fmt.Fprintf(env.Stderr, "%s\n", a.Why)
@@ -543,14 +543,14 @@ func (env *Env) chooseAccount(c *agent.Config, a agent.Answer, pick string) (str
 	}
 	if pick != "" {
 		// never answered by --yes: this is the one question that keeps the accounts apart
-		s, err := env.ask(question{ID: "account", Prompt: "Use " + pick + " this time?", Choices: []string{"y", "n"}, Default: "n"})
+		s, err := env.Ask(Question{ID: "account", Prompt: "Use " + pick + " this time?", Choices: []string{"y", "n"}, Default: "n"})
 		if err != nil || s != "y" {
 			return "", noTerminal(err)
 		}
 		return pick, nil
 	}
 	for {
-		s, err := env.ask(question{ID: "account", Prompt: "Account for this time (" + strings.Join(c.Names(), ", ") + "; Enter cancels):"})
+		s, err := env.Ask(Question{ID: "account", Prompt: "Account for this time (" + strings.Join(c.Names(), ", ") + "; Enter cancels):"})
 		if err != nil || s == "" {
 			return "", noTerminal(err)
 		}
@@ -769,7 +769,7 @@ func (env *Env) confirmMoves(before, after map[string]string) error {
 	if !moved {
 		return nil
 	}
-	if ok, err := env.askYes("move", "Change them?", false); err != nil {
+	if ok, err := env.AskYes("move", "Change them?", false); err != nil {
 		return err
 	} else if !ok {
 		return errors.New("nothing changed")
@@ -836,7 +836,7 @@ func agentProject(env *Env, args []string) int {
 					p.Accepted = append(p.Accepted, cl.Key)
 				}
 				if len(against) > 0 {
-					if ok, err := env.askYes("mismatch", "Use "+*account+" for "+short+" all the same?", false); err != nil {
+					if ok, err := env.AskYes("mismatch", "Use "+*account+" for "+short+" all the same?", false); err != nil {
 						return "", err
 					} else if !ok {
 						return "", errors.New("nothing changed")

@@ -184,7 +184,7 @@ func (env *Env) printPermissions(ps []store.Permission) {
 	for _, p := range ps {
 		mark := " "
 		if p.Broad {
-			mark = env.Out.paint(yellow, "!")
+			mark = env.Out.Paint(Yellow, "!")
 		}
 		env.Out.Printf(" %s %s\n", mark, p.Text)
 	}

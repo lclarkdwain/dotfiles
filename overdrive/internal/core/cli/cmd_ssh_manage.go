@@ -72,7 +72,7 @@ func (env *Env) typed(given, name, what string) error {
 	if given != "" {
 		return fmt.Errorf("--confirm %s does not match %s", given, name)
 	}
-	a, err := env.ask(question{ID: "confirm", Prompt: fmt.Sprintf("%s. Type %s to go on:", what, name)})
+	a, err := env.Ask(Question{ID: "confirm", Prompt: fmt.Sprintf("%s. Type %s to go on:", what, name)})
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func sshRemove(env *Env, args []string) int {
 		fmt.Fprintln(env.Errw(), "overdrive ssh remove: --destroy goes with --key")
 		return ExitUsage
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return fail(err)
 	}
 	alias, dir := fs.Arg(0), env.sshDir()
@@ -140,27 +140,27 @@ func sshRemove(env *Env, args []string) int {
 			return fail(fmt.Errorf("the key is still in use; nothing changed (--force to delete it anyway):\n  %s", strings.Join(users, "\n  ")))
 		}
 	}
-	env.event("plan", "This removes:")
-	env.event("plan", "  Host %s from %s", alias, env.Roots.ContractVars(own))
+	env.Event("plan", "This removes:")
+	env.Event("plan", "  Host %s from %s", alias, env.Roots.ContractVars(own))
 	if fileExists(filepath.Join(gitDir, "identities", alias)) {
-		env.event("plan", "  the git email for remotes through %s", alias)
+		env.Event("plan", "  the git email for remotes through %s", alias)
 	}
 	for _, k := range keys {
-		env.event("plan", "  the key %s and its .pub", env.Roots.ContractVars(k))
+		env.Event("plan", "  the key %s and its .pub", env.Roots.ContractVars(k))
 	}
 	switch {
 	case *destroy:
-		env.event("plan", "with no backup of the key: it is gone for good (home snapshots may still hold copies)")
+		env.Event("plan", "with no backup of the key: it is gone for good (home snapshots may still hold copies)")
 	case *withKey:
-		env.event("plan", "backed up first; the key's copy is kept %d days", int(ssh.KeepPrivate.Hours()/24))
+		env.Event("plan", "backed up first; the key's copy is kept %d days", int(ssh.KeepPrivate.Hours()/24))
 	default:
-		env.event("plan", "backed up first")
+		env.Event("plan", "backed up first")
 	}
 	if *withKey {
 		if err := env.typed(*confirm, alias, "This deletes a private key"); err != nil {
 			return fail(err)
 		}
-	} else if ok, err := env.askYes("go", "Remove it?", true); err != nil || !ok {
+	} else if ok, err := env.AskYes("go", "Remove it?", true); err != nil || !ok {
 		return fail(errors.New("cancelled; nothing changed"))
 	}
 
@@ -196,7 +196,7 @@ func sshRemove(env *Env, args []string) int {
 	if !o.JSON() {
 		o.Printf("removed %s\n", strings.Join(data.Removed, ", "))
 		if m.ID != "" {
-			o.Printf("%s\n", o.paint(dim, "backup "+m.ID+": overdrive ssh restore "+m.ID))
+			o.Printf("%s\n", o.Paint(Dim, "backup "+m.ID+": overdrive ssh restore "+m.ID))
 		}
 	}
 	if len(keys) > 0 {
@@ -228,9 +228,9 @@ func sshRestore(env *Env, args []string) int {
 					note := ""
 					switch {
 					case f.Stored == "":
-						note = o.paint(dim, "  (key copy pruned)")
+						note = o.Paint(Dim, "  (key copy pruned)")
 					case f.Private:
-						note = o.paint(dim, "  (private key)")
+						note = o.Paint(Dim, "  (private key)")
 					}
 					o.Printf("    %s%s\n", env.Roots.ContractVars(f.Original), note)
 				}
@@ -241,7 +241,7 @@ func sshRestore(env *Env, args []string) int {
 		}
 		return o.Finish(ExitOK, ms)
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.RefuseOrFail(err)
 	}
 	i := slices.IndexFunc(ms, func(m ssh.Manifest) bool { return m.ID == fs.Arg(0) })
@@ -255,17 +255,17 @@ func sshRestore(env *Env, args []string) int {
 		_, err := os.Lstat(f.Original)
 		switch {
 		case f.Stored == "":
-			env.event("plan", "  %s: pruned, cannot come back", where)
+			env.Event("plan", "  %s: pruned, cannot come back", where)
 		case err == nil && f.Private:
-			env.event("plan", "  %s: exists now, left alone", where)
+			env.Event("plan", "  %s: exists now, left alone", where)
 		case err == nil:
 			replace = append(replace, f.Original)
-			env.event("plan", "  %s: replaces the current one (backed up first)", where)
+			env.Event("plan", "  %s: replaces the current one (backed up first)", where)
 		default:
-			env.event("plan", "  %s: put back", where)
+			env.Event("plan", "  %s: put back", where)
 		}
 	}
-	if ok, err := env.askYes("go", "Restore "+m.ID+"?", true); err != nil || !ok {
+	if ok, err := env.AskYes("go", "Restore "+m.ID+"?", true); err != nil || !ok {
 		return env.RefuseOrFail(errors.New("cancelled; nothing changed"))
 	}
 	if _, err := ssh.Backup(env.sshBackups(), "before restore "+m.ID, replace, func(string) bool { return false }, time.Now()); err != nil {
@@ -300,7 +300,7 @@ func sshAdopt(env *Env, args []string) int {
 		return ExitUsage
 	}
 	o := env.Out
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.RefuseOrFail(err)
 	}
 	alias, dir := fs.Arg(0), env.sshDir()
@@ -337,11 +337,11 @@ func sshAdopt(env *Env, args []string) int {
 	if err != nil {
 		return env.RefuseOrFail(err)
 	}
-	env.event("plan", "This moves from %s to %s:\n%s", env.Roots.ContractVars(from), env.Roots.ContractVars(own), indent(strings.TrimRight(strings.Join(lines[b.Start:b.End], ""), "\n")))
+	env.Event("plan", "This moves from %s to %s:\n%s", env.Roots.ContractVars(from), env.Roots.ContractVars(own), indent(strings.TrimRight(strings.Join(lines[b.Start:b.End], ""), "\n")))
 	if !hasOwn || !hasAll {
-		env.event("plan", "  and adds the Include lines to %s", env.Roots.ContractVars(config))
+		env.Event("plan", "  and adds the Include lines to %s", env.Roots.ContractVars(config))
 	}
-	if ok, err := env.askYes("go", "Adopt it?", true); err != nil || !ok {
+	if ok, err := env.AskYes("go", "Adopt it?", true); err != nil || !ok {
 		return env.RefuseOrFail(errors.New("cancelled; nothing changed"))
 	}
 	m, err := ssh.Backup(env.sshBackups(), "adopt "+alias, []string{from, config, own}, func(string) bool { return false }, time.Now())

@@ -32,7 +32,7 @@ func init() {
 // output is needed. A sandbox prints it instead; tests replace it.
 var stepExec = func(env *Env, argv []string, capture bool) (string, error) {
 	if env.Roots.Sandbox {
-		env.Out.Printf("%s %s\n", env.Out.paint(dim, "sandbox, not run:"), strings.Join(argv, " "))
+		env.Out.Printf("%s %s\n", env.Out.Paint(Dim, "sandbox, not run:"), strings.Join(argv, " "))
 		return "", nil
 	}
 	run := env.trusted(argv)
@@ -151,7 +151,7 @@ func updateCheck(env *Env) int {
 		o.Printf(", kernel")
 	}
 	if st.Stale {
-		o.Printf(" %s", o.paint(yellow, "(stale)"))
+		o.Printf(" %s", o.Paint(Yellow, "(stale)"))
 	}
 	o.Printf("\nnews:   %d unread\n", st.System.NewsUnread)
 	o.Printf("overdrive: %s", st.Overdrive.Current)
@@ -167,7 +167,7 @@ func updateCheck(env *Env) int {
 				parts = append(parts, fmt.Sprintf("%s %d", e.Name, e.Incoming))
 				extIncoming += e.Incoming
 			} else {
-				parts = append(parts, e.Name+" "+o.paint(yellow, "not checked"))
+				parts = append(parts, e.Name+" "+o.Paint(Yellow, "not checked"))
 			}
 		}
 		o.Printf("extensions: %s\n", strings.Join(parts, ", "))
@@ -528,7 +528,7 @@ func (env *Env) newsGate(path string, ack bool) (int, string) {
 		return ExitOK, ""
 	}
 	for _, it := range unread {
-		o.Printf("%s  %s\n  %s\n", it.Published.Local().Format("2006-01-02"), it.Title, o.paint(dim, it.Link))
+		o.Printf("%s  %s\n  %s\n", it.Published.Local().Format("2006-01-02"), it.Title, o.Paint(Dim, it.Link))
 	}
 	if !ack && !env.Global.Yes && !env.Global.DryRun && IsTTY(env.Stdin) {
 		if !env.confirm("Read the news above? Go on with the update?") {
@@ -765,10 +765,10 @@ func (env *Env) applyPending(s *setup, data resolved) int {
 	o.Printf("nothing to pull or build, but not everything is deployed:\n")
 	env.printActions(p)
 	if desktop {
-		o.Printf("%s %s\n", o.paint(opColor(engine.OpUpdate), "update "), env.Roots.ContractVars(env.desktopPath()))
+		o.Printf("%s %s\n", o.Paint(opColor(engine.OpUpdate), "update "), env.Roots.ContractVars(env.desktopPath()))
 	}
 	for _, t := range templates {
-		o.Printf("%s %s %s\n", o.paint(opColor(engine.OpCreate), "render "), env.Roots.ContractVars(t.Dest), o.paint(dim, t.module))
+		o.Printf("%s %s %s\n", o.Paint(opColor(engine.OpCreate), "render "), env.Roots.ContractVars(t.Dest), o.Paint(Dim, t.module))
 	}
 	if env.Global.DryRun {
 		return o.Finish(ExitOK, data.applyData)

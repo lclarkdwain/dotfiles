@@ -66,17 +66,17 @@ func cmdDoctor(env *Env, args []string) int {
 		}
 		title := f.Title
 		if f.Dismissed {
-			title += o.paint(dim, " (dismissed)")
+			title += o.Paint(Dim, " (dismissed)")
 		}
 		if f.FirstSeen != nil {
-			title += o.paint(dim, " ("+since(*f.FirstSeen, now)+")")
+			title += o.Paint(Dim, " ("+since(*f.FirstSeen, now)+")")
 		}
 		o.Printf("%s %-26s %s\n", o.severity(f.Severity), f.ID, title)
 		if f.Detail != "" {
 			o.Printf("%s\n", indent(f.Detail))
 		}
 		if f.Remedy != "" && f.Severity != doctor.OK {
-			o.Printf("%s\n", indent(o.paint(dim, "→ "+f.Remedy)))
+			o.Printf("%s\n", indent(o.Paint(Dim, "→ "+f.Remedy)))
 		}
 	}
 	c := rep.Counts
@@ -206,7 +206,7 @@ func (env *Env) doctorFix(denv *doctor.Env, rep doctor.Report) int {
 		case unattended:
 			continue
 		case env.Roots.Sandbox:
-			o.Printf("%s\n", o.paint(dim, "    sandbox, not run"))
+			o.Printf("%s\n", o.Paint(Dim, "    sandbox, not run"))
 			continue
 		case !env.confirm("Run it?"):
 			continue
@@ -251,7 +251,7 @@ func doctorDismissal(env *Env, sub string, args []string) int {
 	switch sub {
 	case "dismissed":
 		for _, d := range st.Dismissed {
-			o.Printf("%-26s %s %s\n", d.ID, d.Title, o.paint(dim, d.DismissedAt.Local().Format("2006-01-02 15:04")))
+			o.Printf("%-26s %s %s\n", d.ID, d.Title, o.Paint(Dim, d.DismissedAt.Local().Format("2006-01-02 15:04")))
 		}
 		if len(st.Dismissed) == 0 {
 			o.Printf("nothing dismissed\n")
@@ -326,7 +326,7 @@ func doctorHistory(env *Env, args []string) int {
 				o.Printf("open:\n")
 			}
 			open++
-			o.Printf("  %s %-26s %s %s\n", o.severity(h.Severity), h.ID, h.Title, o.paint(dim, "since "+h.FirstSeen.Local().Format(day)))
+			o.Printf("  %s %-26s %s %s\n", o.severity(h.Severity), h.ID, h.Title, o.Paint(Dim, "since "+h.FirstSeen.Local().Format(day)))
 		}
 	}
 	for _, h := range st.History {
@@ -336,7 +336,7 @@ func doctorHistory(env *Env, args []string) int {
 			}
 			cleared++
 			o.Printf("  %s %-26s %s %s\n", o.severity(h.Severity), h.ID, h.Title,
-				o.paint(dim, h.FirstSeen.Local().Format(day)+" → "+h.ClearedAt.Local().Format(day)))
+				o.Paint(Dim, h.FirstSeen.Local().Format(day)+" → "+h.ClearedAt.Local().Format(day)))
 		}
 	}
 	if open+cleared == 0 {
@@ -348,13 +348,13 @@ func doctorHistory(env *Env, args []string) int {
 func (o *Output) severity(s doctor.Severity) string {
 	switch s {
 	case doctor.Error:
-		return o.paint(red, "ERROR")
+		return o.Paint(Red, "ERROR")
 	case doctor.Warn:
-		return o.paint(yellow, "WARN ")
+		return o.Paint(Yellow, "WARN ")
 	case doctor.Info:
-		return o.paint(cyan, "INFO ")
+		return o.Paint(Cyan, "INFO ")
 	}
-	return o.paint(green, "OK   ")
+	return o.Paint(Green, "OK   ")
 }
 
 func indent(s string) string {

@@ -47,7 +47,7 @@ func sshPair(env *Env, args []string) int {
 	if code, ok := Parse(fs, reorderFlags(fs, args)); !ok {
 		return code
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.RefuseOrFail(err)
 	}
 	if *allow {
@@ -135,14 +135,14 @@ func (env *Env) pairAllow() int {
 	defer ln.Close()
 	end := time.Now().Add(ssh.PairWindow)
 	_ = ln.(*net.TCPListener).SetDeadline(end)
-	env.event("code", "Pairing code: %s %s\nOn the other machine: overdrive ssh pair %s.local   (open for %d minutes)", code[:3], code[3:], device, int(ssh.PairWindow.Minutes()))
+	env.Event("code", "Pairing code: %s %s\nOn the other machine: overdrive ssh pair %s.local   (open for %d minutes)", code[:3], code[3:], device, int(ssh.PairWindow.Minutes()))
 	srv := ssh.PairServer{
 		Code: code, HostKey: "ssh-ed25519 " + k.Key, User: u.Username, Device: device,
 		Show: func(number, peer, dev string) {
-			env.event("number", "%s at %s asks to log in here as %s.\nNumber: %s", dev, peer, u.Username, number)
+			env.Event("number", "%s at %s asks to log in here as %s.\nNumber: %s", dev, peer, u.Username, number)
 		},
 		Confirm: func() bool {
-			ok, err := env.askYes("confirm", "Does the other machine show the same number, and may it log in here?", false)
+			ok, err := env.AskYes("confirm", "Does the other machine show the same number, and may it log in here?", false)
 			return err == nil && ok
 		},
 		Authorize: func(clientKey, dev string) error {
@@ -174,7 +174,7 @@ func (env *Env) pairAllow() int {
 			return o.Finish(ExitOK, map[string]string{"user": u.Username, "device": device})
 		case errors.Is(err, ssh.ErrWrongCode):
 			wrong++
-			env.event("wrong", "a connection from %s gave a wrong code", c.RemoteAddr())
+			env.Event("wrong", "a connection from %s gave a wrong code", c.RemoteAddr())
 		default:
 			return env.RefuseOrFail(fmt.Errorf("pairing ended: %w", err))
 		}
@@ -189,7 +189,7 @@ func (env *Env) machinesKey(device string) (string, error) {
 		if env.Out.JSON() || !IsTTY(env.Stdin) {
 			return "", errors.New("the first pairing makes a key and needs a terminal for its passphrase")
 		}
-		env.event("key", "Making %s, the key for your machines", env.Roots.ContractVars(key))
+		env.Event("key", "Making %s, the key for your machines", env.Roots.ContractVars(key))
 		if code := env.Passthrough("ssh-keygen", "-t", "ed25519", "-a", "100", "-f", key, "-C", device+"-machines"); code != ExitOK {
 			return "", errors.New("ssh-keygen did not make the key")
 		}
@@ -211,7 +211,7 @@ func (env *Env) pairWith(host string) int {
 	if err != nil {
 		return env.RefuseOrFail(err)
 	}
-	code, err := env.ask(question{ID: "code", Prompt: "The pairing code the other machine shows:"})
+	code, err := env.Ask(Question{ID: "code", Prompt: "The pairing code the other machine shows:"})
 	if err != nil {
 		return env.RefuseOrFail(err)
 	}
@@ -225,7 +225,7 @@ func (env *Env) pairWith(host string) int {
 	}
 	res, err := ssh.PairClient{Code: strings.ReplaceAll(code, " ", ""), ClientKey: pub, Device: device,
 		Type: func() (string, error) {
-			return env.ask(question{ID: "number", Prompt: "Type the number the other machine shows:"})
+			return env.Ask(Question{ID: "number", Prompt: "Type the number the other machine shows:"})
 		}}.Pair(c)
 	if err != nil {
 		return env.RefuseOrFail(err)
@@ -233,9 +233,9 @@ func (env *Env) pairWith(host string) int {
 	if err := env.writePeer(host, res); err != nil {
 		return env.RefuseOrFail(fmt.Errorf("%w; the other machine already lets this one in: write the alias by hand, or `overdrive ssh revoke %s` there", err, device))
 	}
-	env.event("paired", "paired: `ssh %s` logs in to %s as %s", res.Device, res.Device, res.User)
+	env.Event("paired", "paired: `ssh %s` logs in to %s as %s", res.Device, res.Device, res.User)
 	if ok, _, detail := env.sshTest(res.Device); ok {
-		env.event("tested", "%s", detail)
+		env.Event("tested", "%s", detail)
 	} else {
 		o.Note("warn", "the first login did not work yet: %s", detail)
 	}

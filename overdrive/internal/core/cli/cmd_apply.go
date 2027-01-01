@@ -186,9 +186,9 @@ func (env *Env) printActions(p *engine.Plan) (keep int) {
 				continue
 			}
 		}
-		o.Printf("%s %s %s\n", o.paint(opColor(a.Op), fmt.Sprintf("%-7s", a.Op)), a.Path, o.paint(dim, a.Module))
+		o.Printf("%s %s %s\n", o.Paint(opColor(a.Op), fmt.Sprintf("%-7s", a.Op)), a.Path, o.Paint(Dim, a.Module))
 		if a.Reason != "" {
-			o.Printf("%s\n", indent(o.paint(dim, a.Reason)))
+			o.Printf("%s\n", indent(o.Paint(Dim, a.Reason)))
 		}
 	}
 	return keep
@@ -199,7 +199,7 @@ func (env *Env) deploy(s *setup, data *applyData, preview bool) int {
 	o, p := env.Out, data.Plan
 	for _, f := range data.Filtered {
 		if env.Global.Verbose > 0 {
-			o.Printf("%s %s (%s)\n", o.paint(dim, "skip   "), f.Module, f.Reason)
+			o.Printf("%s %s (%s)\n", o.Paint(Dim, "skip   "), f.Module, f.Reason)
 		}
 	}
 	keep := env.printActions(p)
@@ -262,14 +262,14 @@ func (env *Env) previewExtras(data *applyData, desk *manifest.Desktop, repo *man
 	o := env.Out
 	if env.desktopChanged(desk) {
 		data.Also = append(data.Also, env.Roots.ContractVars(env.desktopPath()))
-		o.Printf("%s %s\n", o.paint(opColor(engine.OpUpdate), "update "), env.Roots.ContractVars(env.desktopPath()))
+		o.Printf("%s %s\n", o.Paint(opColor(engine.OpUpdate), "update "), env.Roots.ContractVars(env.desktopPath()))
 	}
 	for _, t := range env.newTemplates(res) {
 		data.Also = append(data.Also, env.Roots.ContractVars(t.Dest))
-		o.Printf("%s %s %s\n", o.paint(opColor(engine.OpCreate), "render "), env.Roots.ContractVars(t.Dest), o.paint(dim, t.module))
+		o.Printf("%s %s %s\n", o.Paint(opColor(engine.OpCreate), "render "), env.Roots.ContractVars(t.Dest), o.Paint(Dim, t.module))
 	}
 	if data.AUR = env.missingPackages(extensionAUR(repo, res)); len(data.AUR) > 0 {
-		o.Printf("%s paru -S %s %s\n", o.paint(opColor(engine.OpCreate), "offer  "), strings.Join(data.AUR, " "), o.paint(dim, "(AUR, asked before installing)"))
+		o.Printf("%s paru -S %s %s\n", o.Paint(opColor(engine.OpCreate), "offer  "), strings.Join(data.AUR, " "), o.Paint(Dim, "(AUR, asked before installing)"))
 	}
 }
 
@@ -329,7 +329,7 @@ func (env *Env) enableUserUnits(r *engine.Result, packaged []string) error {
 	}
 	for _, s := range steps {
 		if env.Roots.Sandbox {
-			env.Out.Printf("%s systemctl %s\n", env.Out.paint(dim, "sandbox, not run:"), strings.Join(s, " "))
+			env.Out.Printf("%s systemctl %s\n", env.Out.Paint(Dim, "sandbox, not run:"), strings.Join(s, " "))
 			continue
 		}
 		if _, err := env.Run.Output(env.Ctx, "systemctl", s...); err != nil {
@@ -348,7 +348,7 @@ func (env *Env) dropGoneUnits(gone []string) error {
 	}
 	for _, verb := range []string{"stop", "reset-failed"} {
 		if env.Roots.Sandbox {
-			env.Out.Printf("%s systemctl --user %s %s\n", env.Out.paint(dim, "sandbox, not run:"), verb, strings.Join(gone, " "))
+			env.Out.Printf("%s systemctl --user %s %s\n", env.Out.Paint(Dim, "sandbox, not run:"), verb, strings.Join(gone, " "))
 		} else {
 			_, _ = env.Run.Output(env.Ctx, "systemctl", append([]string{"--user", verb}, gone...)...)
 		}
@@ -373,13 +373,13 @@ func (env *Env) dropGoneUnits(gone []string) error {
 func opColor(op engine.Op) string {
 	switch op {
 	case engine.OpBlocked:
-		return red
+		return Red
 	case engine.OpBackup, engine.OpRemove:
-		return yellow
+		return Yellow
 	case engine.OpKeep:
-		return dim
+		return Dim
 	}
-	return green
+	return Green
 }
 
 // loadRepo reads the host file and the module tree it points at.

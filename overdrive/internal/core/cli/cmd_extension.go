@@ -53,7 +53,7 @@ func (env *Env) extensionByName(arg string) string {
 	if strings.ContainsRune(arg, os.PathSeparator) || arg == "." || arg == ".." {
 		return arg
 	}
-	h, err := manifest.LoadHost(env.hostPath())
+	h, err := manifest.LoadHost(env.HostPath())
 	if err != nil {
 		return arg
 	}

@@ -40,7 +40,7 @@ type hostChangeData struct {
 // hostEdit turns the current host file into the new one and says what it changed, one line each.
 type hostEdit func(s *setup, data []byte) (out []byte, changes []string, err error)
 
-func (env *Env) hostPath() string { return filepath.Join(env.Roots.Config, "overdrive", "host.toml") }
+func (env *Env) HostPath() string { return filepath.Join(env.Roots.Config, "overdrive", "host.toml") }
 
 // changeHost runs ADR 0020's steps for one host-file edit: check against the repo, plan, ask,
 // back up and write, then apply (rebuilding packages when the set of them moves).
@@ -55,7 +55,7 @@ func (env *Env) changeHost(edit hostEdit, planOnly, noApply bool) int {
 		o.Note("error", "%v", err)
 		return o.Finish(ExitRefused, nil)
 	}
-	path := env.hostPath()
+	path := env.HostPath()
 	old, err := os.ReadFile(path)
 	if err != nil {
 		return fail(err)
@@ -116,7 +116,7 @@ func (env *Env) changeHost(edit hostEdit, planOnly, noApply bool) int {
 	}
 	list := func(label string, items []string) {
 		if len(items) > 0 {
-			o.Printf("%s %s\n", o.paint(dim, label), strings.Join(items, " "))
+			o.Printf("%s %s\n", o.Paint(Dim, label), strings.Join(items, " "))
 		}
 	}
 	list("turns on: ", d.On)
@@ -130,7 +130,7 @@ func (env *Env) changeHost(edit hostEdit, planOnly, noApply bool) int {
 			keep++
 			continue
 		}
-		o.Printf("%s %s %s\n", o.paint(opColor(a.Op), fmt.Sprintf("%-7s", a.Op)), a.Path, o.paint(dim, a.Module))
+		o.Printf("%s %s %s\n", o.Paint(opColor(a.Op), fmt.Sprintf("%-7s", a.Op)), a.Path, o.Paint(Dim, a.Module))
 	}
 	// --no-apply writes the host file only: the extras wait for the next apply, which lists them
 	d.Also, d.AUR = []string{}, []string{}
@@ -160,7 +160,7 @@ func (env *Env) changeHost(edit hostEdit, planOnly, noApply bool) int {
 	if noApply {
 		q = "Write the host file?"
 	}
-	ok, err := env.askYes("apply", q, true)
+	ok, err := env.AskYes("apply", q, true)
 	if err != nil {
 		return fail(err)
 	}

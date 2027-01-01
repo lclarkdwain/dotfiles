@@ -93,7 +93,7 @@ func (env *Env) viewReview(t task.Task, sessions []claude.Session) *reviewView {
 
 func (env *Env) printReview(r *reviewView) {
 	o := env.Out
-	o.Printf("\n%s\n", o.paint(cyan, "review of "+short(r.Commit)+": "+string(r.State)))
+	o.Printf("\n%s\n", o.Paint(Cyan, "review of "+short(r.Commit)+": "+string(r.State)))
 	if r.Stale {
 		o.Printf("  out of date: the branch changed after it\n")
 	}
@@ -210,7 +210,7 @@ func taskReview(env *Env, args []string) int {
 			o.Printf("would start a reviewer on %s, with %s\n", t.Branch, t.Account)
 			return ExitOK, nil
 		}
-		if ok, err := env.askYes("review", fmt.Sprintf("Start a reviewer on %s? It uses the plan of %s.", t.Branch, t.Account), false); err != nil {
+		if ok, err := env.AskYes("review", fmt.Sprintf("Start a reviewer on %s? It uses the plan of %s.", t.Branch, t.Account), false); err != nil {
 			return ExitRefused, err
 		} else if !ok {
 			return ExitInterrupted, errors.New("nothing was started")
@@ -297,7 +297,7 @@ func (env *Env) runTests(c *agent.Config, t *task.Task, w task.Work, head string
 			env.warnEnv(loaded, "the commands")
 			e = &loaded
 		}
-		env.event("check", "Running %s", command)
+		env.Event("check", "Running %s", command)
 		out, failed, changed := env.runOn(*e, t, head, command)
 		if env.Ctx.Err() != nil {
 			return p, env.Ctx.Err()

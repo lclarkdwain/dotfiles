@@ -168,7 +168,7 @@ func workReport(env *Env, sub string, args []string) int {
 	if (text == "") != (fromStdin || sub == "show" || sub == "plan" || sub == "role" || sub == "review" || *drop > 0 || *park != "" || *back != "") && sub != "check" && *edit == 0 && !*forget && *unwait == "" && !*settled {
 		return wrong()
 	}
-	if err := env.sshWritable(); err != nil {
+	if err := env.SSHWritable(); err != nil {
 		return env.taskFail(ExitRefused, err)
 	}
 	chats := env.chats()

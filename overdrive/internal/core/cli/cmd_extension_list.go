@@ -56,9 +56,9 @@ func extensionList(env *Env, args []string) int {
 	for _, r := range rows {
 		state := fmt.Sprintf("%d modules", len(r.Modules))
 		if !r.Cloned {
-			state = o.paint(yellow, "not cloned yet: overdrive apply clones it")
+			state = o.Paint(Yellow, "not cloned yet: overdrive apply clones it")
 		} else if r.Incoming > 0 {
-			state += o.paint(yellow, fmt.Sprintf(", %d incoming", r.Incoming))
+			state += o.Paint(Yellow, fmt.Sprintf(", %d incoming", r.Incoming))
 		}
 		o.Printf("%-12s %s  %s\n", r.Name, env.Roots.ContractVars(r.Path), state)
 	}

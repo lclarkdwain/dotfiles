@@ -205,7 +205,7 @@ func (env *Env) prove(c *agent.Config, t *task.Task, head string, anyway bool) (
 		if later[i.ID] || i.Run == "" || i.Passed != nil && i.Passed.OK && i.Passed.Commit == head {
 			continue
 		}
-		env.event("proof", "Checking point %d of the goal", i.ID)
+		env.Event("proof", "Checking point %d of the goal", i.ID)
 		err := env.checkCombined(c, t, i.Run, head, fmt.Sprintf("point %d of the goal is not proven", i.ID), env.noPush(t)...)
 		if errors.Is(err, context.Canceled) {
 			return ExitInterrupted, err

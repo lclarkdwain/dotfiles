@@ -81,7 +81,7 @@ type Env struct {
 	// extensions and extSkipped: how many the host lists, and why each lenient load skipped one
 	extensions int
 	extSkipped []string
-	pushLogins map[string]string // per repository, the GitHub account git pushes as
+	PushLogins map[string]string // per repository, the GitHub account git pushes as
 	updating   bool              // overdrive update: may write while keys are skipped, to get past them
 	Ctx        context.Context
 	Global     *Global

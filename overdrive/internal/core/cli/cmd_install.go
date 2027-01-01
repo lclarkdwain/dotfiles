@@ -71,7 +71,7 @@ func cmdInstall(env *Env, args []string) int {
 		if f.Severity != doctor.OK || env.Global.Verbose > 0 {
 			o.Printf("%s %s\n", o.severity(f.Severity), f.Title)
 			if f.Remedy != "" && f.Severity != doctor.OK {
-				o.Printf("%s\n", indent(o.paint(dim, "→ "+f.Remedy)))
+				o.Printf("%s\n", indent(o.Paint(Dim, "→ "+f.Remedy)))
 			}
 		}
 	}
@@ -202,7 +202,7 @@ func cmdInstall(env *Env, args []string) int {
 	}
 	for _, st := range data.Steps {
 		if env.Roots.Sandbox {
-			o.Printf("%s %s\n", o.paint(dim, "sandbox, not run:"), st)
+			o.Printf("%s %s\n", o.Paint(Dim, "sandbox, not run:"), st)
 			continue
 		}
 		if f := strings.Fields(st); f[0] == "git" && f[1] == "clone" {

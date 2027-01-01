@@ -124,10 +124,10 @@ func agentOpen(env *Env, args []string) int {
 		o.Printf("would run: %s\n", strings.Join(command, " "))
 		return o.Finish(ExitOK, nil)
 	}
-	err = env.launch(command[0], command[1:]...)
+	err = env.Launch(command[0], command[1:]...)
 	if command[0] != "xdg-open" && (errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)) {
 		trouble = command[0] + " is not installed any more"
-		err = env.launch("xdg-open", address)
+		err = env.Launch("xdg-open", address)
 	}
 	if err != nil {
 		return fail(ExitFailed, fmt.Errorf("the page could not be opened: %w", err))

@@ -22,7 +22,7 @@ func (s sandboxIPC) Output(ctx context.Context, name string, args ...string) (st
 	if name == "magick" || (name == "hyprctl" && len(args) > 0 && args[0] == "-j") {
 		return s.inner.Output(ctx, name, args...)
 	}
-	s.out.Printf("%s %s %s\n", s.out.paint(dim, "sandbox, not run:"), name, strings.Join(args, " "))
+	s.out.Printf("%s %s %s\n", s.out.Paint(Dim, "sandbox, not run:"), name, strings.Join(args, " "))
 	return "", nil
 }
 
@@ -38,7 +38,7 @@ func (env *Env) IPC() run.Runner {
 
 // launch starts a session helper that may leave a process behind (wl-copy serving the clipboard,
 // a browser) with no pipes, so nothing waits on it; it reports a quick failure. In a sandbox it prints.
-func (env *Env) launch(name string, args ...string) error {
+func (env *Env) Launch(name string, args ...string) error {
 	if env.Roots.Sandbox {
 		_, err := env.IPC().Output(env.Ctx, name, args...)
 		return err

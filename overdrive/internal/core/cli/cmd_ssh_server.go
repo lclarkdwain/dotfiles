@@ -150,14 +150,14 @@ func sshServer(env *Env, args []string) int {
 		case !d.Names:
 			o.Printf("off: enable system/optional/mdns (find machines by name) or system/optional/sshd (server mode), then overdrive apply\n")
 		case !d.Installed:
-			o.Printf("sshd     %s\navahi    %s\n", o.paint(dim, "off (system/optional/sshd)"), d.Avahi)
+			o.Printf("sshd     %s\navahi    %s\n", o.Paint(Dim, "off (system/optional/sshd)"), d.Avahi)
 		default:
 			o.Printf("sshd     %s\navahi    %s\n", d.SSHD, d.Avahi)
 		}
 		if d.Names {
 			names := "on: this machine answers as its hostname.local"
 			if !d.MDNSNames {
-				names = o.paint(yellow, "off: overdrive ssh server names")
+				names = o.Paint(Yellow, "off: overdrive ssh server names")
 			}
 			o.Printf("names    %s\n", names)
 		}
@@ -170,7 +170,7 @@ func sshServer(env *Env, args []string) int {
 			if c.Home {
 				mark = "  home"
 			}
-			state := o.paint(dim, "inactive")
+			state := o.Paint(Dim, "inactive")
 			if c.Device != "" {
 				state = "on " + c.Device
 			}
@@ -178,9 +178,9 @@ func sshServer(env *Env, args []string) int {
 		}
 		switch {
 		case d.Installed && !d.Reachable:
-			o.Printf("%s\n", o.paint(yellow, "not reachable now: no home network is up (overdrive ssh server home add)"))
+			o.Printf("%s\n", o.Paint(Yellow, "not reachable now: no home network is up (overdrive ssh server home add)"))
 		case d.Names && !d.Reachable:
-			o.Printf("%s\n", o.paint(dim, ".local names work on home networks only; none is up"))
+			o.Printf("%s\n", o.Paint(Dim, ".local names work on home networks only; none is up"))
 		}
 	}
 	if d.Installed && d.Laptop {
@@ -210,7 +210,7 @@ func sshServerHome(env *Env, args []string) int {
 			if c.Home {
 				home = append(home, c)
 				if !o.JSON() {
-					o.Printf("%s  %s\n", c.Name, o.paint(dim, c.UUID))
+					o.Printf("%s  %s\n", c.Name, o.Paint(Dim, c.UUID))
 				}
 			}
 		}
@@ -257,7 +257,7 @@ func sshServerHome(env *Env, args []string) int {
 		if fileExists(env.Roots.SysPath(sshdDropIn)) {
 			what = "sshd and pairing will be reachable from it"
 		}
-		ok, err := env.askYes("go", fmt.Sprintf("Mark %q as a home network? %s", c.Name, what), true)
+		ok, err := env.AskYes("go", fmt.Sprintf("Mark %q as a home network? %s", c.Name, what), true)
 		if err != nil || !ok {
 			return env.RefuseOrFail(errors.New("cancelled; nothing changed"))
 		}
