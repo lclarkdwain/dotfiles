@@ -22,3 +22,19 @@ func TestWorkEvents(t *testing.T) {
 	has(t, w.do(cli.ExitOK, "work", "events", w.id), "taken over", "they make the work as it is saved")
 	w.do(cli.ExitUsage, "work", "events")
 }
+
+// A stop changes nothing of a work that did not wait for anything, and the lists still have to read again.
+func TestStopTellsTheListsWhenTheWorkIsAsItWas(t *testing.T) {
+	w := newWorkBox(t)
+	w.hook("Stop", "last_assistant_message", "x")
+	told := func() string {
+		b, _ := os.ReadFile(string(w.chats) + ".changed")
+		return string(b)
+	}
+	was := told()
+	w.do(cli.ExitOK, "work", "stop", w.id)
+	if told() == was {
+		t.Error("the lists were not told of a stop")
+	}
+	has(t, w.do(cli.ExitOK, "work", "events", w.id), "stopped", "they make the work as it is saved")
+}

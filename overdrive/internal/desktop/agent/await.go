@@ -45,7 +45,7 @@ func (env *Env) readOther(repo, url string) (state, title string, err error) {
 // workWait is an agent that names a pull request it waits for, or does not wait any more.
 func (env *Env) workWait(ch task.Chat, text, why, drop string) int {
 	if drop != "" {
-		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { return w.Unwait(drop) }); err != nil {
+		if err := env.chats().Happens(ch.ID, time.Now(), task.Unwaited{URL: drop}); err != nil {
 			return env.taskFail(cli.ExitFailed, err)
 		}
 		env.Out.Printf("you do not wait for it any more\n")
@@ -98,7 +98,7 @@ func (env *Env) followOthers() {
 			if state == "open" {
 				continue
 			}
-			if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { return w.Over(a.URL, state) }); err == nil {
+			if err := env.chats().Happens(ch.ID, time.Now(), task.WaitOver{URL: a.URL, State: state}); err == nil {
 				news = true
 			}
 		}

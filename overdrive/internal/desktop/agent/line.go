@@ -40,12 +40,12 @@ func (env *Env) lockWaking() (func(), error) {
 
 // goOn notes that a work's agent starts now, so that it counts before Claude Code says it is busy.
 func (env *Env) goOn(ch task.Chat, start func() error) error {
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Go(time.Now()); return nil }); err != nil {
+	if err := env.chats().Happens(ch.ID, time.Now(), task.GoesOn{}); err != nil {
 		return err
 	}
 	err := start()
 	if err != nil {
-		err = errors.Join(err, env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Woken = time.Time{}; return nil }))
+		err = errors.Join(err, env.chats().Happens(ch.ID, time.Now(), task.NotStarted{}))
 	}
 	return err
 }
@@ -57,7 +57,7 @@ func (env *Env) mustWait(c *accounts.Config, ch task.Chat, anyway bool) (string,
 	}
 	now := time.Now()
 	wait := func(why task.State, until time.Time, how string) (string, error) {
-		return how, env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Wait(why, until, now); return nil })
+		return how, env.chats().Happens(ch.ID, now, task.Waiting{Why: why, Until: until})
 	}
 	if w, err := env.chats().Work(ch.ID); err == nil && w.Waits == task.Soon && w.Until.After(now) {
 		return wait(task.Soon, w.Until, "An error cut it off. It goes on by itself in a moment.")
@@ -93,7 +93,7 @@ func (env *Env) mustWait(c *accounts.Config, ch task.Chat, anyway bool) (string,
 	}
 	full := func(how string) (string, error) {
 		if k.WithOwner() {
-			return "It waits for you, and hears this with your answer.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Leave(); return nil })
+			return "It waits for you, and hears this with your answer.", env.chats().Happens(ch.ID, time.Now(), task.LeftLine{})
 		}
 		return wait(task.Queued, time.Time{}, how)
 	}
@@ -360,7 +360,7 @@ func workStart(env *Env, args []string) int {
 		w.News = append(w.News, "The owner started a separate agent for \""+want.Title+"\". Leave that to it.")
 		// each separate agent has a line, as its number is its name
 		n := w.OwnLine(want.Title, next.ID)
-		return env.chats().ChangeWork(next.ID, func(k *task.Work) error { k.Line, k.First = n, true; return nil })
+		return env.chats().Happens(next.ID, time.Now(), task.OnLine{Line: n, First: true})
 	})
 	if err != nil {
 		return env.taskFail(cli.ExitRefused, err)

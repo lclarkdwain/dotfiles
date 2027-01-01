@@ -239,7 +239,7 @@ func (env *Env) giveBack(ch task.Chat, text string) (string, error) {
 				// its agent belongs to this list from now on, which also names it
 				if of, err := env.chats().Load(p.Work); err == nil {
 					of.From = lead.ID
-					if err := errors.Join(env.chats().Save(of), env.chats().ChangeWork(of.ID, func(o *task.Work) error { o.Line = lines[p.ID]; return nil })); err != nil {
+					if err := errors.Join(env.chats().Save(of), env.chats().Happens(of.ID, time.Now(), task.OnLine{Line: lines[p.ID]})); err != nil {
 						env.Out.Note("warning", "%s: %v", of.ID, err)
 					}
 				}

@@ -1010,7 +1010,7 @@ func (env *Env) beginApart(c *accounts.Config, ch task.Chat, n int, anyway bool)
 		}
 		w.Apart(n, next.ID, true)
 		w.Passed, w.Started = 0, 0
-		return env.chats().ChangeWork(next.ID, func(k *task.Work) error { k.Line, k.First = n, true; return nil })
+		return env.chats().Happens(next.ID, time.Now(), task.OnLine{Line: n, First: true})
 	}
 	if env.Global.DryRun {
 		w, err := env.chats().Work(ch.ID)
@@ -1146,5 +1146,5 @@ func (env *Env) forgetTask(t *task.Task) error {
 	if err != nil {
 		out = "" // what the agent said in it still goes
 	}
-	return env.chats().ChangeWork(t.Chat, func(w *task.Work) error { w.Forget(t.ID, strings.Fields(out)); return nil })
+	return env.chats().Happens(t.Chat, time.Now(), task.Forgot{Task: t.ID, Commits: strings.Fields(out)})
 }

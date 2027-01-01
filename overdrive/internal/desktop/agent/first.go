@@ -42,13 +42,13 @@ func (env *Env) reportAs(ch task.Chat, what string, wake bool) {
 		name, _ := env.nameOf(ch)
 		text := w.Report(cmp.Or(w.Title, ch.ID), name, what, cmp.Or(to.Title, first.ID))
 		if text != "" {
-			if err := env.chats().ChangeWork(first.ID, func(w *task.Work) error { w.News = append(w.News, text); return nil }); err != nil {
+			if err := env.chats().Happens(first.ID, time.Now(), task.News{Text: text}); err != nil {
 				return err
 			}
 		}
 		n := len(w.Decisions)
 		if n != w.Shared {
-			if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Shared = n; return nil }); err != nil {
+			if err := env.chats().Happens(ch.ID, time.Now(), task.Shares{Decisions: n}); err != nil {
 				return err
 			}
 		}
@@ -133,10 +133,10 @@ func (env *Env) leadHelps(ch task.Chat, w task.Work, what, said string) error {
 		return env.reportStuck(ch, w, what)
 	}
 	// first, as a lead owes nothing to one that goes on
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Stuck, w.Told = true, nil; return nil }); err != nil {
+	if err := env.chats().Happens(ch.ID, time.Now(), task.IsStuck{}); err != nil {
 		return err
 	}
-	if err := env.chats().ChangeWork(lead.ID, func(k *task.Work) error { k.Owes(ch.ID); return nil }); err != nil {
+	if err := env.chats().Happens(lead.ID, time.Now(), task.OwesAnswer{Work: ch.ID}); err != nil {
 		return err
 	}
 	what = strings.TrimSuffix(strings.TrimSuffix(what, " The owner sees that and can let it go on."), " The owner sees that.")
@@ -163,7 +163,7 @@ func (env *Env) settled(id string) error {
 	}
 	for _, o := range w.Unanswered {
 		if k, err := env.chats().Work(o); err == nil && k.AsksLead == "" && !k.Stuck && !k.WantsLook() {
-			if err := env.chats().ChangeWork(id, func(w *task.Work) error { w.Settle(o); return nil }); err != nil {
+			if err := env.chats().Happens(id, time.Now(), task.Settles{Work: o}); err != nil {
 				return err
 			}
 		}
@@ -213,7 +213,7 @@ func (env *Env) reportStuck(ch task.Chat, w task.Work, what string) error {
 	if w.Stuck {
 		what = ""
 	} else if what != "" {
-		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Stuck, w.Told = true, nil; return nil }); err != nil {
+		if err := env.chats().Happens(ch.ID, time.Now(), task.IsStuck{}); err != nil {
 			return err
 		}
 	}

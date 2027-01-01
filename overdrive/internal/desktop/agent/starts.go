@@ -63,7 +63,7 @@ func (env *Env) workBuild(ch task.Chat, n int, why string) (say string, err erro
 		w.Apart(n, next.ID, false)
 		w.Started++
 		w.Did(task.Change{Time: time.Now(), Line: n, What: "started", Text: p.Text, Why: why, Goal: p.Goal})
-		return env.chats().ChangeWork(next.ID, func(k *task.Work) error { k.Line = n; return nil })
+		return env.chats().Happens(next.ID, time.Now(), task.OnLine{Line: n})
 	}); err != nil {
 		return "", err
 	}

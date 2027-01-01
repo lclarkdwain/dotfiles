@@ -33,10 +33,10 @@ func (env *Env) leadLooks(ch task.Chat, what string) (bool, error) {
 		return false, nil
 	}
 	now := time.Now()
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Look = &task.Look{Since: now}; return nil }); err != nil {
+	if err := env.chats().Happens(ch.ID, now, task.LookBegan{}); err != nil {
 		return false, err
 	}
-	if err := env.chats().ChangeWork(lead.ID, func(w *task.Work) error { w.Owes(ch.ID); return nil }); err != nil {
+	if err := env.chats().Happens(lead.ID, now, task.OwesAnswer{Work: ch.ID}); err != nil {
 		return false, err
 	}
 	n := cmp.Or(env.lineOf(ch), ch.ID)
@@ -59,7 +59,7 @@ func (env *Env) lookAgain(id, since string) error {
 		if err != nil || w.Look == nil || !w.Look.Since.Equal(at) || !w.AsksOwner() {
 			return err
 		}
-		if err := env.chats().ChangeWork(id, func(*task.Work) error { return nil }); err != nil {
+		if err := env.chats().Changed(); err != nil {
 			return err
 		}
 	}
@@ -203,7 +203,7 @@ func (env *Env) workAdvise(ch task.Chat, text string) (who string, err error) {
 	if waits {
 		return of.name, nil // for an answer to something else
 	}
-	return of.name, env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Settle(of.ID); return nil })
+	return of.name, env.chats().Happens(ch.ID, time.Now(), task.Settles{Work: of.ID})
 }
 
 // ownerDid tells the lead, with its next turn, what the owner did with one of its agents. It owes that one nothing any more,
@@ -215,7 +215,7 @@ func (env *Env) ownerDid(ch task.Chat, what string) {
 	}
 	w, err := env.chats().Work(ch.ID)
 	if err == nil && !w.AsksOwner() && w.AsksLead == "" && !w.Stuck {
-		err = env.chats().ChangeWork(lead.ID, func(k *task.Work) error { k.Settle(ch.ID); return nil })
+		err = env.chats().Happens(lead.ID, time.Now(), task.Settles{Work: ch.ID})
 	}
 	if err != nil {
 		env.Out.Note("warning", "%v", err)

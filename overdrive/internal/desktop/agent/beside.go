@@ -140,7 +140,7 @@ func (env *Env) mergedBeside(t *task.Task) {
 			continue
 		}
 		if env.leftAlone(n.Task) { // not worth its approval, see sparedNoMore
-			if err := env.chats().ChangeWork(n.ID, func(w *task.Work) error { w.TakeIn, w.Spared = at, true; return nil }); err != nil {
+			if err := env.chats().Happens(n.ID, time.Now(), task.SparedTakeIn{Commit: at}); err != nil {
 				env.Out.Note("warning", "%v", err)
 			}
 			continue

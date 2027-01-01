@@ -373,7 +373,7 @@ func (env *Env) suggestLead(ch task.Chat, why string) error {
 	if err := env.canLead(ch); err != nil {
 		return err
 	}
-	return env.chats().ChangeWork(ch.ID, func(w *task.Work) error { return w.SuggestLead(why) })
+	return env.chats().Happens(ch.ID, time.Now(), task.WantsToLead{Why: why})
 }
 
 // canLead refuses a second lead for the same thing.

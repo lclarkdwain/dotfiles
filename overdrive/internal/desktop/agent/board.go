@@ -112,7 +112,7 @@ func (env *Env) numbered(id string) error {
 	}); err != nil || n == 0 {
 		return err
 	}
-	return env.chats().ChangeWork(id, func(w *task.Work) error { w.Line = n; return nil })
+	return env.chats().Happens(id, time.Now(), task.OnLine{Line: n})
 }
 
 // nameOf is what the agent of a work is called, and the number in that: the kind from what it may do, the number from its

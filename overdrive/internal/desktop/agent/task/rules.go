@@ -173,3 +173,301 @@ type Wanted struct {
 
 func (Wanted) Kind() string                       { return "wanted" }
 func (r Wanted) Apply(w *Work, _ time.Time) error { return w.Want(r.Title, r.Text) }
+
+func init() {
+	known[News]()
+	known[GoesOn]()
+	known[NotStarted]()
+	known[Waiting]()
+	known[LeftLine]()
+	known[HelpersWork]()
+	known[NotWoken]()
+	known[OwnerStopped]()
+	known[CallHeard]()
+	known[OnLine]()
+	known[Shares]()
+	known[IsStuck]()
+	known[OwesAnswer]()
+	known[Settles]()
+	known[LookBegan]()
+	known[Adopts]()
+	known[SparedTakeIn]()
+	known[TurnMayEnd]()
+	known[ReviewStarted]()
+	known[Unwaited]()
+	known[WaitOver]()
+	known[Forgot]()
+	known[WantsToLead]()
+	known[ToldFinished]()
+	known[Opened]()
+}
+
+// News: something the agent does not know yet, which it hears with its next turn.
+type News struct {
+	Text string `json:"text"`
+}
+
+func (News) Kind() string { return "news" }
+func (r News) Apply(w *Work, _ time.Time) error {
+	w.News = append(w.News, r.Text)
+	return nil
+}
+
+// GoesOn: Overdrive starts the agent or sends it on now.
+type GoesOn struct{}
+
+func (GoesOn) Kind() string { return "goes on" }
+func (GoesOn) Apply(w *Work, at time.Time) error {
+	w.Go(at)
+	return nil
+}
+
+// NotStarted: that did not work.
+type NotStarted struct{}
+
+func (NotStarted) Kind() string { return "not started" }
+func (NotStarted) Apply(w *Work, _ time.Time) error {
+	w.Woken = time.Time{}
+	return nil
+}
+
+// Waiting: Overdrive starts the agent later, see Work.Waits.
+type Waiting struct {
+	Why   State     `json:"why"`
+	Until time.Time `json:"until,omitzero"`
+}
+
+func (Waiting) Kind() string { return "waits" }
+func (r Waiting) Apply(w *Work, at time.Time) error {
+	w.Wait(r.Why, r.Until, at)
+	return nil
+}
+
+// LeftLine: the agent does not wait to be started any more. Why says what it waits for then: "" for nothing that is
+// noted, NoSession for the owner to open its chat, InTerminal for the owner to say it there.
+type LeftLine struct {
+	Why string `json:"why,omitempty"`
+}
+
+const (
+	NoSession  = "no session"
+	InTerminal = "in a terminal"
+)
+
+func (LeftLine) Kind() string { return "left the line" }
+func (r LeftLine) Apply(w *Work, _ time.Time) error {
+	w.Leave()
+	switch r.Why {
+	case NoSession:
+		w.Unheard = w.Unheard || w.HoldsUp()
+	case InTerminal:
+		w.Woken, w.Unheard = time.Time{}, w.Owed() || w.HoldsUp()
+	}
+	return nil
+}
+
+// HelpersWork: the agent hears its news when its helpers are done.
+type HelpersWork struct{}
+
+func (HelpersWork) Kind() string { return "helpers work" }
+func (HelpersWork) Apply(w *Work, at time.Time) error {
+	if w.Waits != Limited || !w.Until.After(at) { // else the end of the limit would be forgotten
+		w.Wait(Helped, time.Time{}, at)
+	}
+	return nil
+}
+
+// NotWoken: the agent could not be told, and nothing tries it again.
+type NotWoken struct{}
+
+func (NotWoken) Kind() string { return "not woken" }
+func (NotWoken) Apply(w *Work, _ time.Time) error {
+	w.Forgotten()
+	return nil
+}
+
+// OwnerStopped: the owner stopped the agent's sessions.
+type OwnerStopped struct{}
+
+func (OwnerStopped) Kind() string { return "stopped" }
+func (OwnerStopped) Apply(w *Work, _ time.Time) error {
+	w.Helpers = nil
+	w.Leave()
+	w.Forgotten()
+	return nil
+}
+
+// CallHeard: what waits in the agent's session woke it.
+type CallHeard struct{}
+
+func (CallHeard) Kind() string { return "call heard" }
+func (CallHeard) Apply(w *Work, _ time.Time) error {
+	w.Called = false
+	return nil
+}
+
+// OnLine: the agent builds this line of its lead's list. First puts it before others that wait.
+type OnLine struct {
+	Line  int  `json:"line"`
+	First bool `json:"first,omitempty"`
+}
+
+func (OnLine) Kind() string { return "on line" }
+func (r OnLine) Apply(w *Work, _ time.Time) error {
+	if w.Line = r.Line; r.First {
+		w.First = true
+	}
+	return nil
+}
+
+// Shares: the work it came from knows this many of its decisions.
+type Shares struct {
+	Decisions int `json:"decisions"`
+}
+
+func (Shares) Kind() string { return "shares" }
+func (r Shares) Apply(w *Work, _ time.Time) error {
+	w.Shared = r.Decisions
+	return nil
+}
+
+// IsStuck: the work it came from was told that this one does not go on.
+type IsStuck struct{}
+
+func (IsStuck) Kind() string { return "stuck" }
+func (IsStuck) Apply(w *Work, _ time.Time) error {
+	w.Stuck, w.Told = true, nil
+	return nil
+}
+
+// OwesAnswer: the agent of that work waits for this lead.
+type OwesAnswer struct {
+	Work string `json:"work"`
+}
+
+func (OwesAnswer) Kind() string { return "owes an answer" }
+func (r OwesAnswer) Apply(w *Work, _ time.Time) error {
+	w.Owes(r.Work)
+	return nil
+}
+
+// Settles: it does not wait for this lead any more.
+type Settles struct {
+	Work string `json:"work"`
+}
+
+func (Settles) Kind() string { return "settles" }
+func (r Settles) Apply(w *Work, _ time.Time) error {
+	w.Settle(r.Work)
+	return nil
+}
+
+// LookBegan: the lead looks first at what the agent asks the owner.
+type LookBegan struct{}
+
+func (LookBegan) Kind() string { return "lead looks" }
+func (LookBegan) Apply(w *Work, at time.Time) error {
+	w.Look = &Look{Since: at}
+	return nil
+}
+
+// Adopts: its first task goes on in this worktree.
+type Adopts struct {
+	Worktree string `json:"worktree"`
+}
+
+func (Adopts) Kind() string { return "adopts" }
+func (r Adopts) Apply(w *Work, _ time.Time) error {
+	w.Adopt = r.Worktree
+	return nil
+}
+
+// SparedTakeIn: its task needs this commit of the main branch, and it is not told, see Work.Spared.
+type SparedTakeIn struct {
+	Commit string `json:"commit"`
+}
+
+func (SparedTakeIn) Kind() string { return "spared a take-in" }
+func (r SparedTakeIn) Apply(w *Work, _ time.Time) error {
+	w.TakeIn, w.Spared = r.Commit, true
+	return nil
+}
+
+// TurnMayEnd: a review of its task runs, so its turn may end.
+type TurnMayEnd struct{}
+
+func (TurnMayEnd) Kind() string { return "turn may end" }
+func (TurnMayEnd) Apply(w *Work, _ time.Time) error {
+	w.Keep = 0
+	return nil
+}
+
+// ReviewStarted: the agent started a review of its task.
+type ReviewStarted struct{}
+
+func (ReviewStarted) Kind() string { return "review started" }
+func (ReviewStarted) Apply(w *Work, _ time.Time) error {
+	w.Reviews++
+	w.Keep = 0
+	return nil
+}
+
+// Unwaited: the agent does not wait for that pull request of somebody else any more.
+type Unwaited struct {
+	URL string `json:"url"`
+}
+
+func (Unwaited) Kind() string                       { return "unwaited" }
+func (r Unwaited) Apply(w *Work, _ time.Time) error { return w.Unwait(r.URL) }
+
+// WaitOver: that pull request is merged or closed.
+type WaitOver struct {
+	URL   string `json:"url"`
+	State string `json:"state"`
+}
+
+func (WaitOver) Kind() string                       { return "wait over" }
+func (r WaitOver) Apply(w *Work, _ time.Time) error { return w.Over(r.URL, r.State) }
+
+// Forgot: a task was put away, and these were its commits.
+type Forgot struct {
+	Task    string   `json:"task"`
+	Commits []string `json:"commits,omitempty"`
+}
+
+func (Forgot) Kind() string { return "forgot a task" }
+func (r Forgot) Apply(w *Work, _ time.Time) error {
+	w.Forget(r.Task, r.Commits)
+	return nil
+}
+
+// WantsToLead: the agent suggests that it leads, and separate agents build.
+type WantsToLead struct {
+	Why string `json:"why"`
+}
+
+func (WantsToLead) Kind() string                       { return "wants to lead" }
+func (r WantsToLead) Apply(w *Work, _ time.Time) error { return w.SuggestLead(r.Why) }
+
+// ToldFinished: the work it came from heard that it is finished.
+type ToldFinished struct {
+	Told FinishTold `json:"told"`
+}
+
+func (ToldFinished) Kind() string { return "told finished" }
+func (r ToldFinished) Apply(w *Work, _ time.Time) error {
+	w.Told = &r.Told
+	return nil
+}
+
+// Opened: Overdrive made the work, with the first message its agent gets.
+type Opened struct {
+	Title  string `json:"title"`
+	Prompt string `json:"prompt"`
+}
+
+func (Opened) Kind() string { return "opened" }
+func (r Opened) Apply(w *Work, _ time.Time) error {
+	w.Title, w.Start = r.Title, r.Prompt
+	return nil
+}

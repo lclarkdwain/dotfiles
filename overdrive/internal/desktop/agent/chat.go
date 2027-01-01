@@ -332,7 +332,7 @@ func chatNew(env *Env, args []string) int {
 		return env.taskFail(cli.ExitFailed, err)
 	}
 	if *in != "" {
-		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Adopt = place.Top; return nil }); err != nil {
+		if err := env.chats().Happens(ch.ID, time.Now(), task.Adopts{Worktree: place.Top}); err != nil {
 			return env.taskFail(cli.ExitFailed, err)
 		}
 	}

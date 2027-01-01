@@ -307,7 +307,7 @@ func (s Chats) Begin(c *Chat, title, prompt string, now time.Time) error {
 	if err := s.New(c); err != nil {
 		return err
 	}
-	if err := s.ChangeWork(c.ID, func(w *Work) error { w.Title, w.Start = title, prompt; return nil }); err != nil {
+	if err := s.Happens(c.ID, now, Opened{Title: title, Prompt: prompt}); err != nil {
 		return err
 	}
 	return s.record(c.ID, "", "", title, "", "", "", "", false, now)

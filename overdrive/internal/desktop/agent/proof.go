@@ -255,7 +255,7 @@ func (env *Env) workReview(ch task.Chat) int {
 	case t.Step != task.Ready || t.Merged():
 		return env.taskFail(cli.ExitRefused, errors.New("there is nothing to review"))
 	case d.Review != nil && (d.Review.State == task.Working || d.Review.State == task.Permission):
-		if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Keep = 0; return nil }); err != nil {
+		if err := env.chats().Happens(ch.ID, time.Now(), task.TurnMayEnd{}); err != nil {
 			return env.taskFail(cli.ExitFailed, err)
 		}
 		return env.taskFail(cli.ExitRefused, errors.New("a reviewer is looking already. "+endTurn))
@@ -271,7 +271,7 @@ func (env *Env) workReview(ch task.Chat) int {
 	if code, err := env.startReview(c, &t, d); err != nil {
 		return env.taskFail(code, err)
 	}
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Reviews++; w.Keep = 0; return nil }); err != nil {
+	if err := env.chats().Happens(ch.ID, time.Now(), task.ReviewStarted{}); err != nil {
 		return env.taskFail(cli.ExitFailed, err)
 	}
 	env.Out.Printf("a reviewer is looking at your commit. Change nothing in the task's folder until you hear what it found; that comes by itself. %s\n", endTurn)

@@ -554,7 +554,7 @@ func workReport(env *Env, sub string, args []string) int {
 			what += "\nNew since it said that before: " + *changed
 		}
 		env.report(ch, what)
-		if err := chats.ChangeWork(ch.ID, func(w *task.Work) error { w.Told = &told; return nil }); err != nil {
+		if err := chats.Happens(ch.ID, now, task.ToldFinished{Told: told}); err != nil {
 			env.Out.Note("warning", "%v", err)
 		}
 	case "goal":
@@ -1068,7 +1068,7 @@ func workAllow(env *Env, args []string) int {
 func (env *Env) wake(c *accounts.Config, ch task.Chat, anyway bool) (string, error) {
 	how, err := env.wakeNow(c, ch, anyway)
 	if err != nil { // nothing tries it again, so the owner has to see it
-		err = errors.Join(err, env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Forgotten(); return nil }))
+		err = errors.Join(err, env.chats().Happens(ch.ID, time.Now(), task.NotWoken{}))
 	}
 	return how, err
 }
@@ -1100,15 +1100,11 @@ func (env *Env) wakeNow(c *accounts.Config, ch task.Chat, anyway bool) (string, 
 	}
 	s := sessionOf(sessions, sig.Session)
 	alone := func(how string) (string, error) {
-		return how, env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Leave(); return nil })
+		return how, env.chats().Happens(ch.ID, time.Now(), task.LeftLine{})
 	}
 	switch {
 	case s == nil:
-		return "The agent hears of it when you open its chat and write to it.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
-			w.Leave()
-			w.Unheard = w.Unheard || w.HoldsUp()
-			return nil
-		})
+		return "The agent hears of it when you open its chat and write to it.", env.chats().Happens(ch.ID, time.Now(), task.LeftLine{Why: task.NoSession})
 	case s.PID > 0 && sig.Event != claude.EventStop && sig.Event != claude.EventStopFailure && (s.Busy() || s.Waiting()):
 		return alone("The agent hears of it as soon as it is done with what it does now.")
 	case s.PID > 0 && (!s.Background() || env.attached()[s.ID]):
@@ -1120,19 +1116,10 @@ func (env *Env) wakeNow(c *accounts.Config, ch task.Chat, anyway bool) (string, 
 				return "The agent goes on.", err
 			}
 		}
-		return "Its chat is open in a terminal. Say there that it can go on.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
-			w.Leave()
-			w.Woken, w.Unheard = time.Time{}, w.Owed() || w.HoldsUp()
-			return nil
-		})
+		return "Its chat is open in a terminal. Say there that it can go on.", env.chats().Happens(ch.ID, time.Now(), task.LeftLine{Why: task.InTerminal})
 	case s.PID > 0 && w.Helped(time.Now()):
 		// the end of a helper starts a turn that brings the news; if not, the line does
-		return "The agent hears of it when its helpers are done.", env.chats().ChangeWork(ch.ID, func(w *task.Work) error {
-			if now := time.Now(); w.Waits != task.Limited || !w.Until.After(now) { // else the end of the limit would be forgotten
-				w.Wait(task.Helped, time.Time{}, now)
-			}
-			return nil
-		})
+		return "The agent hears of it when its helpers are done.", env.chats().Happens(ch.ID, time.Now(), task.HelpersWork{})
 	}
 	if how, err := env.mustWait(c, ch, anyway); how != "" || err != nil {
 		return how, err
@@ -1190,7 +1177,10 @@ func (env *Env) callWork(ch task.Chat, keep int) (bool, error) {
 		}
 	}
 	heard := false
-	err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { heard, w.Called = !w.Called, false; return nil })
+	err := env.chats().Happen(ch.ID, time.Now(), func(w task.Work) (task.Rule, error) {
+		heard = !w.Called
+		return task.CallHeard{}, nil
+	})
 	return heard, err
 }
 
@@ -1210,7 +1200,7 @@ func (env *Env) workNews(t *task.Task, text string) {
 	if !t.Work {
 		return
 	}
-	if err := env.chats().ChangeWork(t.Chat, func(w *task.Work) error { w.News = append(w.News, text); return nil }); err != nil {
+	if err := env.chats().Happens(t.Chat, time.Now(), task.News{Text: text}); err != nil {
 		env.Out.Note("warning", "the agent does not hear of this: %v", err)
 	}
 }
@@ -1227,8 +1217,8 @@ func workStop(env *Env, args []string) int {
 	if err := env.stopSessions(c, ch.Account, sig.Session); err != nil {
 		return env.taskFail(cli.ExitFailed, err)
 	}
-	// the shell reads it again
-	if err := env.chats().ChangeWork(ch.ID, func(w *task.Work) error { w.Helpers = nil; w.Leave(); w.Forgotten(); return nil }); err != nil {
+	// the shell reads it again, also when nothing of the work changed
+	if err := cmp.Or(env.chats().Happens(ch.ID, time.Now(), task.OwnerStopped{}), env.chats().Changed()); err != nil {
 		return env.taskFail(cli.ExitFailed, err)
 	}
 	return env.Out.Finish(cli.ExitOK, nil)
