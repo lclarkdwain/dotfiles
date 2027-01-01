@@ -36,7 +36,7 @@ const (
 	// KindHook holds a Heard: what Claude Code said of the session.
 	KindHook = "hook"
 	// KindChanged holds the fields that a command set, null for one it emptied. Each kind of change that gets a
-	// name and its own data leaves this one.
+	// name and a Rule leaves this one.
 	KindChanged = "changed"
 )
 
@@ -82,7 +82,15 @@ func Replay(all []Event) (w Work, err error) {
 				w.onHook(in, e.At)
 			}
 		default:
-			err = errors.New("unknown kind")
+			read, known := rules[e.Kind]
+			if !known {
+				err = errors.New("unknown kind")
+				break
+			}
+			var r Rule
+			if r, err = read(e.Data); err == nil {
+				err = r.Apply(&w, e.At)
+			}
 		}
 		if err != nil {
 			return w, fmt.Errorf("event %d (%s): %w", n+1, e.Kind, err)
@@ -269,6 +277,11 @@ func (e Event) What() string {
 		var set map[string]json.RawMessage
 		_ = json.Unmarshal(e.Data, &set)
 		return strings.Join(slices.Sorted(maps.Keys(set)), " ")
+	case KindTaken:
+		return ""
 	}
-	return ""
+	if text := string(e.Data); len(text) > 70 {
+		return text[:70] + "…"
+	}
+	return string(e.Data)
 }

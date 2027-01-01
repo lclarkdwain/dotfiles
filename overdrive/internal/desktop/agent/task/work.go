@@ -614,12 +614,11 @@ var workWait = 5 * time.Second
 
 // ChangeWork runs one change at a time. An error keeps things as they were.
 func (s Chats) ChangeWork(id string, change func(w *Work) error) error {
-	return s.changeWork(id, nil, change)
+	return s.changeWork(id, func(w *Work) (*Event, error) { return nil, change(w) })
 }
 
-// changeWork is ChangeWork for what happened as e, which change only carries out: without e, the fields that
-// changed are the event.
-func (s Chats) changeWork(id string, e *Event, change func(w *Work) error) error {
+// changeWork is ChangeWork for a change that says what happened. Without an event, the fields that changed are it.
+func (s Chats) changeWork(id string, change func(w *Work) (*Event, error)) error {
 	var unlock func()
 	for until := time.Now().Add(workWait); ; time.Sleep(20 * time.Millisecond) {
 		var err error
@@ -635,7 +634,8 @@ func (s Chats) changeWork(id string, e *Event, change func(w *Work) error) error
 		return err
 	}
 	before := mustJSON(w)
-	if err := change(&w); err != nil {
+	e, err := change(&w)
+	if err != nil {
 		return err
 	}
 	b := mustJSON(w)
@@ -888,12 +888,12 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 	}
 	in := Heard{Hook: h, Commit: commit, Clean: clean, Idle: idle}
 	in.Hook.Input = nil // large, and nothing here reads it
-	err = s.changeWork(id, &Event{At: now, Kind: KindHook, Data: mustJSON(in)}, func(w *Work) error {
-		var signal bool
+	err = s.changeWork(id, func(w *Work) (*Event, error) {
+		e, signal := &Event{At: now, Kind: KindHook, Data: mustJSON(in)}, false
 		if tell, signal = w.onHook(in, now); !signal {
-			return nil
+			return e, nil
 		}
-		return s.record(id, h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, "", Waits(h), now)
+		return e, s.record(id, h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, "", Waits(h), now)
 	})
 	return h, tell, err
 }

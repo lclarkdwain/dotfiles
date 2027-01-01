@@ -68,6 +68,23 @@ func TestAWorkIsWhatItsEventsMake(t *testing.T) {
 		t.Errorf("the hooks did not do their part: %s", mustJSON(saved))
 	}
 
+	// what has a name is written as what happened
+	for _, r := range []Rule{SaidNow{Text: "tests it"}, Named{Title: "A name"}, Decided{Text: "no cache", Why: "too slow"}, Asked{Text: "which one?", Direct: true}, AskDropped{}, Wanted{Title: "Another", Text: "the docs"}} {
+		if err := s.Happens(id, now, r); err != nil {
+			t.Fatal(r.Kind(), err)
+		}
+	}
+	if err := s.Happens(id, now, Marked{Item: 1, Done: true, Shown: "x"}); err == nil {
+		t.Error("a point of a goal that is not agreed was marked")
+	}
+	if got := kinds(t, s, id); got != "changed, hook, changed, hook, hook, now, named, decided, asked, ask dropped, wanted" {
+		t.Fatal(got)
+	}
+	if w, _ := s.Work(id); w.Title != "A name" || len(w.Decisions) != 1 || !w.Decisions[0].Time.Equal(now) || w.Asks != "" || !w.Direct || len(w.Wants) != 1 {
+		t.Errorf("the rules did not do their part: %s", mustJSON(w))
+	}
+	all, _ = s.Events(id)
+
 	// an event that no longer makes what it made is named
 	all[2].Data = json.RawMessage(`{"finished":"something else"}`)
 	if _, err := Replay(all); err == nil || !strings.Contains(err.Error(), "event 3 (changed") {

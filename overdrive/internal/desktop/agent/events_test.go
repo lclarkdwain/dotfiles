@@ -13,7 +13,7 @@ func TestWorkEvents(t *testing.T) {
 	w.says(cli.ExitOK, "", "now", "reads the code")
 	w.hook("Stop", "last_assistant_message", "x")
 	out := w.do(cli.ExitOK, "work", "events", w.id)
-	has(t, out, "changed", "work now", "hook", "Stop", "they make the work as it is saved")
+	has(t, out, "work now", `{"text":"reads the code"}`, "hook", "Stop", "they make the work as it is saved")
 
 	// something else than these commands writes the work
 	os.WriteFile(filepath.Join(w.chats.Dir(w.id), "work.json"), []byte(`{"now":"theirs"}`), 0o600)

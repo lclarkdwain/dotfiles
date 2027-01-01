@@ -189,6 +189,8 @@ func workReport(env *Env, sub string, args []string) int {
 	leads := false
 	name := strings.TrimSpace(*title)
 	change := func(w *task.Work) error { return nil }
+	var rule task.Rule                            // what happened, for those that have a name for it
+	var what func(w task.Work) (task.Rule, error) // or what makes it, when that depends on the work
 	switch sub {
 	case "goal":
 		say = "the owner sees it in Overdrive now. It counts once they accept it there, and you are told when they did.\nIf nothing is left that does not depend on it: " + endTurn
@@ -271,9 +273,9 @@ func workReport(env *Env, sub string, args []string) int {
 		return env.workWait(ch, text, strings.TrimSpace(*why), *unwait)
 	case "title":
 		say = "the work is called that now"
-		change = func(w *task.Work) error { w.Title = task.FirstLine(text); return nil }
+		rule = task.Named{Title: text}
 	case "now":
-		change = func(w *task.Work) error { w.Now, w.NowAt = text, now; return nil }
+		rule = task.SaidNow{Text: text}
 	case "decided":
 		var told []string
 		if *tell {
@@ -287,13 +289,7 @@ func workReport(env *Env, sub string, args []string) int {
 				say = "noted, and passed on to: " + strings.Join(told, ", ")
 			}
 		}
-		change = func(w *task.Work) error {
-			w.Decisions = append(w.Decisions, task.Decision{Time: now, Text: text, Why: strings.TrimSpace(*why), Told: told})
-			if len(told) > 0 {
-				w.Passed++
-			}
-			return nil
-		}
+		rule = task.Decided{Text: text, Why: strings.TrimSpace(*why), Told: told}
 	case "done", "open":
 		n, err := strconv.Atoi(text)
 		if err != nil || sub == "done" && strings.TrimSpace(*shown) == "" {
@@ -304,7 +300,7 @@ func workReport(env *Env, sub string, args []string) int {
 			in = t.ID
 		}
 		head := env.headOf(t)
-		change = func(w *task.Work) error { return w.Mark(n, sub == "done", strings.TrimSpace(*shown), head, in) }
+		rule = task.Marked{Item: n, Done: sub == "done", Shown: strings.TrimSpace(*shown), Head: head, In: in}
 	case "lead":
 		if err := env.suggestLead(ch, text); err != nil {
 			return env.taskFail(cli.ExitRefused, err)
@@ -363,12 +359,7 @@ func workReport(env *Env, sub string, args []string) int {
 				return wrong()
 			}
 			say = "taken back"
-			change = func(w *task.Work) error {
-				if w.Asks = ""; w.Suggested == nil {
-					w.Look = nil
-				}
-				return nil
-			}
+			rule = task.AskDropped{}
 			break
 		}
 		if *toLead {
@@ -386,14 +377,7 @@ func workReport(env *Env, sub string, args []string) int {
 			return env.Out.Finish(cli.ExitOK, nil)
 		}
 		say = "the owner sees the question. " + endTurn
-		change = func(w *task.Work) error {
-			w.Asks, w.AsksLead, w.Finished, w.Stuck, w.Told = text, "", "", false, nil
-			if w.Direct = *direct; w.Suggested == nil {
-				w.Look = nil
-			}
-			w.AsksAgain()
-			return nil
-		}
+		rule = task.Asked{Text: text, Direct: *direct}
 	case "finished":
 		if w, err := chats.Work(ch.ID); err == nil && env.leads(ch.ID, w) {
 			return env.taskFail(cli.ExitRefused, errors.New("you lead this work, so there is no task to finish. Tell the owner in the chat how it stands. "+endTurn))
@@ -420,27 +404,24 @@ func workReport(env *Env, sub string, args []string) int {
 			before, told = env.saidBefore(ch, w, t, text)
 		}
 		say += ". The owner is told. If something comes after this task, note it first: overdrive agent work later \"A short name\" --why \"Why\". " + endTurn
-		change = func(w *task.Work) error {
-			// once it is merged, what is left is for the task after it
-			if left := w.Left(head, env.planned(*w)); len(left) > 0 && !merged {
-				return errors.New("not finished yet:\n- " + strings.Join(left, "\n- ") + "\nIf a point of the goal is for a later task, note that: overdrive agent work later \"A short name\" --goal NUMBER. If it cannot be done, ask the owner or suggest a change of the goal")
-			}
-			if w.Correcting() {
-				return errors.New("the owner wants something changed that you have not read yet. End your turn now, and it comes. Say finished once that is done as well")
+		what = func(w task.Work) (task.Rule, error) {
+			r := task.SaidFinished{Text: text, Head: head, Merged: merged, Later: env.planned(w)}
+			if err := r.Refused(w); err != nil {
+				return nil, err
 			}
 			if before != nil && leads && before.Text != told.Text && *changed == "" && !*alike {
-				return fmt.Errorf("the lead knows already that you are finished, and you built nothing since. You said: %s\nIf the result, what you could not check or anything else is new to it, say that as well: --changed \"What is new\". If only the words differ: --same", before.Text)
+				return nil, fmt.Errorf("the lead knows already that you are finished, and you built nothing since. You said: %s\nIf the result, what you could not check or anything else is new to it, say that as well: --changed \"What is new\". If only the words differ: --same", before.Text)
 			}
-			w.Finished, w.Asks, w.AsksLead, w.Stuck, w.Correct, w.Objection = text, "", "", false, "", nil
-			w.Now = "" // else it shows again once news takes this back
-			return nil
+			return r, nil
 		}
 	case "separate":
 		if name == "" {
 			return wrong()
 		}
 		say = "the owner sees it in Overdrive and starts that agent, or not. Go on with your own work"
-		change = func(w *task.Work) error { return cmp.Or(env.onlyLead(ch, *w, false), w.Want(name, text)) }
+		what = func(w task.Work) (task.Rule, error) {
+			return task.Wanted{Title: name, Text: text}, env.onlyLead(ch, w, false)
+		}
 	case "send":
 		t := env.workTaskOf(ch.ID)
 		switch {
@@ -534,13 +515,22 @@ func workReport(env *Env, sub string, args []string) int {
 		w.Findings = slices.DeleteFunc(w.Findings, func(p task.Point) bool { return p.Held })
 		return env.Out.Finish(cli.ExitOK, w)
 	}
-	if err := chats.ChangeWork(ch.ID, func(w *task.Work) error {
-		if strings.Contains(say, endTurn) {
-			w.Keep = 0
-		}
-		return change(w)
-	}); err != nil {
-		return env.taskFail(cli.ExitFailed, err)
+	var happened error
+	switch {
+	case rule != nil:
+		happened = chats.Happens(ch.ID, now, rule)
+	case what != nil:
+		happened = chats.Happen(ch.ID, now, what)
+	default:
+		happened = chats.ChangeWork(ch.ID, func(w *task.Work) error {
+			if strings.Contains(say, endTurn) {
+				w.Keep = 0
+			}
+			return change(w)
+		})
+	}
+	if happened != nil {
+		return env.taskFail(cli.ExitFailed, happened)
 	}
 	if same {
 		if t, err := env.endUnchanged(ch, text); err != nil {
