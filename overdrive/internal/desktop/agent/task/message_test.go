@@ -15,6 +15,7 @@ func TestWhatNewsIs(t *testing.T) {
 		FromLead + "use the other table":    {Lead, MsgAnswer, asked},
 		FromLead + "x" + settlesText + "y":  {Lead, MsgAnswer, Work{}},
 		OwnerDid + "the steps":              {Owner, MsgNews, Work{}},
+		OwnerAnswered + "Red?\nBlue":        {Owner, MsgAnswer, Work{}},
 		AboutLead + "you build it":          {Owner, MsgInstruction, Work{}},
 		GivenBack + "go on":                 {Owner, MsgInstruction, Work{}},
 		GoOnText(""):                        {Overdrive, MsgInstruction, Work{}},

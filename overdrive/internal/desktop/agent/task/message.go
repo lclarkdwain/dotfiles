@@ -58,6 +58,8 @@ func (w Work) newsOf(s string) (from Who, kind MsgKind) {
 		return Lead, MsgAnswer
 	case begins(FromLead):
 		return Lead, MsgInstruction
+	case begins(OwnerAnswered):
+		return Owner, MsgAnswer
 	case begins(OwnerDid):
 		return Owner, MsgNews
 	case begins(AboutLead, GivenBack):

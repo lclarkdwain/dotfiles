@@ -182,6 +182,7 @@ func init() {
 	known[LeftLine]()
 	known[HelpersWork]()
 	known[NotWoken]()
+	known[OwnerAnswers]()
 	known[OwnerStopped]()
 	known[CallHeard]()
 	known[OnLine]()
@@ -274,6 +275,30 @@ func (HelpersWork) Apply(w *Work, at time.Time) error {
 	if w.Waits != Limited || !w.Until.After(at) { // else the end of the limit would be forgotten
 		w.Wait(Helped, time.Time{}, at)
 	}
+	return nil
+}
+
+// OwnerAnswered begins the owner's answer to what the agent asked them, when they gave it without writing in its chat.
+const OwnerAnswered = "The owner answers what you asked them: "
+
+// OwnerAnswers: the owner answered the agent's question from their inbox. It is what their own message in its chat
+// does, but for that the agent reads it as news.
+type OwnerAnswers struct {
+	Text string `json:"text"`
+}
+
+func (OwnerAnswers) Kind() string { return "owner answers" }
+func (r OwnerAnswers) Apply(w *Work, _ time.Time) error {
+	if w.Asks == "" {
+		return errors.New("its agent asks you nothing now. To tell it something else, open its chat and write there")
+	}
+	w.Answered()
+	w.News = append(w.News, OwnerAnswered+w.Asks+"\nTheir answer: "+r.Text)
+	if w.Asks = ""; w.Suggested == nil {
+		w.Look = nil
+	}
+	w.Reviews, w.Keep, w.Passed, w.Stuck, w.Pushed, w.Started = 0, 0, 0, false, 0, 0
+	w.hear(r.Text)
 	return nil
 }
 
