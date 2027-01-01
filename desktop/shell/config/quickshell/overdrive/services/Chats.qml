@@ -321,8 +321,9 @@ Singleton {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", ...(edits ? ["--edits"] : []), "--project", Agents.project(project).path]);
     }
     // worktree: one that is there already, to go on in
-    function work(project: string, worktree = ""): void {
-        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", "--work", ...(worktree ? ["--worktree", worktree] : ["--project", Agents.project(project).path])]);
+    // lead: its agent leads from the first message, and does not ask whether it should
+    function work(project: string, worktree = "", lead = false): void {
+        Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", "--work", ...(lead ? ["--lead"] : []), ...(worktree ? ["--worktree", worktree] : ["--project", Agents.project(project).path])]);
     }
     function startOn(account: string): void {
         Jobs.openApart("the chat", [...Config.agentTerminal, "overdrive", "agent", "chat", "new", "--mark", "--account", account]);
