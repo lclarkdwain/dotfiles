@@ -185,8 +185,15 @@ func (s Store) Save(t Task) error {
 
 // changed touches the one file the shell watches to read the tasks again.
 func (s Store) changed() error {
-	return fsops.WriteFile(string(s)+".changed", []byte(time.Now().Format(time.RFC3339Nano)+"\n"), 0o600)
+	err := fsops.WriteFile(string(s)+".changed", []byte(time.Now().Format(time.RFC3339Nano)+"\n"), 0o600)
+	if Nudge != nil {
+		Nudge(filepath.Base(string(s)))
+	}
+	return err
 }
+
+// Nudge tells whoever listens that a store changed: "tasks" or "chats". The command sets it.
+var Nudge func(what string)
 
 // Lock keeps two changes to one task apart.
 func (s Store) Lock(id string) (unlock func(), err error) {

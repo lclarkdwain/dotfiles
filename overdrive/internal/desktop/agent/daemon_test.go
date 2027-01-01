@@ -8,10 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"os"
+
+	"path/filepath"
+
 	"overdrive/internal/core/cli"
 	"overdrive/internal/core/doctor"
 	"overdrive/internal/core/run"
 	"overdrive/internal/desktop/agent/task"
+	"strconv"
 )
 
 // daemonOf is a daemon whose jobs only say that they ran; each holds until let is closed, when it is given.
@@ -208,4 +213,84 @@ func TestDaemonAsksGitHub(t *testing.T) {
 	h.w.is("approved", true)
 	t.Setenv("CLAUDECODE", "1")
 	h.w.do(cli.ExitRefused, "task", "follow")
+}
+
+// A command says through the socket that something changed, and the daemon reads the works then, not in every round.
+func TestDaemonHearsThatSomethingChanged(t *testing.T) {
+	w := newWorkBox(t)
+	env := w.env()
+	env.nudge("chats") // nobody listens, and nothing waits for that
+	heard := make(chan message, 8)
+	l, err := env.listen(func(m message) { heard <- m })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if fi, err := os.Stat(env.socket()); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Error("the socket is the owner's alone: ", fi, err)
+	}
+	if _, err := env.listen(func(message) {}); err == nil || !strings.Contains(err.Error(), "runs already") {
+		t.Error("a second daemon: ", err)
+	}
+	prev := task.Nudge
+	task.Nudge = env.nudge
+	t.Cleanup(func() { task.Nudge = prev })
+	if err := w.chats.Changed(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case m := <-heard:
+		if m.Event != eventChanged || m.Data["what"] != "chats" {
+			t.Error(m)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing arrived")
+	}
+
+	// the works are read once a minute, when a start's time is over, and after a change
+	d, _ := daemonOf(w, nil)
+	var jobs sync.WaitGroup
+	now := time.Now()
+	d.tidied, d.tried, d.asked = now.Add(time.Hour), now.Add(time.Hour), now.Add(time.Hour)
+	d.look(t.Context(), now, &jobs)
+	if !d.reread.Equal(now.Add(time.Minute)) {
+		t.Fatal(d.reread)
+	}
+	d.look(t.Context(), now.Add(time.Second), &jobs)
+	if !d.reread.Equal(now.Add(time.Minute)) {
+		t.Error("read again although nothing changed")
+	}
+	d.changed.Store(true)
+	d.look(t.Context(), now.Add(2*time.Second), &jobs)
+	if !d.reread.Equal(now.Add(time.Minute + 2*time.Second)) {
+		t.Error("a change was not taken up: ", d.reread.Sub(now))
+	}
+	// a start that may still answer is looked at again when its time is over
+	if err := w.chats.ChangeWork(w.id, func(k *task.Work) error { k.Woken = now.Add(3 * time.Second); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	d.changed.Store(true)
+	d.look(t.Context(), now.Add(4*time.Second), &jobs)
+	if want := now.Add(3*time.Second + task.StartWait); !d.reread.Equal(want) {
+		t.Error(d.reread.Sub(now))
+	}
+}
+
+func TestDaemonGoesOnAsTheNewProgram(t *testing.T) {
+	self := filepath.Join(t.TempDir(), "overdrive")
+	os.WriteFile(self, []byte("old"), 0o755)
+	was, _ := os.Stat(self)
+	d := &daemon{self: self, was: was}
+	if d.replaced() {
+		t.Fatal("it is the same")
+	}
+	os.WriteFile(self+".new", []byte("new"), 0o755)
+	os.Rename(self+".new", self) // as a package does
+	if !d.replaced() {
+		t.Error("an update was not noticed")
+	}
+	unit, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "desktop", "session", "units", "overdrive-agent.service"))
+	if err != nil || !strings.Contains(string(unit), "RestartForceExitStatus="+strconv.Itoa(daemonAgain)+"\n") {
+		t.Error("the unit does not start it again: ", err)
+	}
 }

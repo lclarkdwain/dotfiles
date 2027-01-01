@@ -11,6 +11,9 @@ Type=exec
 ExecStart=/usr/bin/overdrive agent daemon
 Restart=on-failure
 RestartSec=5
+# It ends itself so when an update replaced its program, to go on as the new one.
+RestartForceExitStatus=75
+SuccessExitStatus=75
 # It holds nothing between its rounds, so this is far above what it needs: a leak ends it, and not the desktop.
 MemoryMax=256M
 MemorySwapMax=0

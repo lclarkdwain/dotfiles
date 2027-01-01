@@ -40,7 +40,7 @@ func cmdAgent(env *Env, args []string) int {
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
-			task.By = commandWords(args)
+			task.By, task.Nudge = commandWords(args), env.nudge
 			return f(env, args[1:])
 		}
 	}
