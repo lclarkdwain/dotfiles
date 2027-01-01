@@ -1,4 +1,8 @@
-summary = "Game development: Godot, Blender, Krita, Audacity, RenderDoc, Git LFS"
+summary = "Game development: Godot with Android export, Blender, Krita, Audacity, RenderDoc, Git LFS"
 
+# Godot's Android export wants JDK 17 and adb; the editor fetches the Android SDK itself.
 [packages]
-repo = ["git-lfs", "godot", "blender", "krita", "audacity", "renderdoc", "vulkan-tools"]
+repo = [
+  "git-lfs", "godot", "blender", "krita", "audacity", "renderdoc", "vulkan-tools",
+  "jdk17-openjdk", "android-tools",
+]
