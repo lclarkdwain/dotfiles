@@ -181,6 +181,9 @@ func agentList(env *Env, args []string) int {
 	if len(c.Accounts) == 0 {
 		o.Printf("no accounts yet: overdrive agent account add NAME --claude DIR\n")
 	}
+	if len(c.Accounts) > 0 {
+		o.Printf("models  a lead: %s; its builders: %s; a reviewer: %s\n", modelSays(c.Models.Model("lead", "")), modelSays(c.Models.Model("builder", "")), modelSays(c.Models.Model("reviewer", "")))
+	}
 	limits, browsers := map[string]accounts.Limits{}, env.browsers()
 	for _, n := range c.Names() {
 		a := c.Accounts[n]

@@ -288,3 +288,27 @@ func TestQuestionOfALeadStays(t *testing.T) {
 		t.Error("gone")
 	}
 }
+
+// A lead and the agents that build its lines think with what is set for each, and other works with their account's.
+func TestModelOfALeadAndItsBuilders(t *testing.T) {
+	w := starting(t, "One", "Two")
+	w.says(cli.ExitOK, "", "later", "--change", "1", "--parts", "./src/shop/")
+	w.says(cli.ExitOK, "", "later", "--change", "2", "--parts", "./docs/")
+	w.calls()
+	has(t, w.builds("1", "Nothing else is built"), "Builder 1 gets line 1")
+	has(t, w.calls(), "--model opus") // a builder's default
+
+	has(t, w.do(cli.ExitOK, "list"), "models  a lead: the model of its account; its builders: opus; a reviewer: the model of its account")
+	w.do(cli.ExitUsage, "work", "model", "builder")
+	w.do(cli.ExitRefused, "work", "model", "planner", "opus")
+	w.says(cli.ExitRefused, "", "model", "builder", "fable") // only the owner
+	has(t, w.do(cli.ExitOK, "work", "model", "builder", "sonnet"), "a builder uses sonnet")
+	has(t, w.do(cli.ExitOK, "work", "model", "lead", "fable"), "a lead uses fable")
+	w.calls()
+	has(t, w.builds("2", "It changes other files"), "gets line 2")
+	if c := w.calls(); !strings.Contains(c, "--model sonnet") || strings.Contains(c, "--model opus") {
+		t.Errorf("the second builder: %s", c)
+	}
+	has(t, w.do(cli.ExitOK, "work", "model", "builder", "account"), "a builder uses the model of its account")
+	has(t, w.do(cli.ExitOK, "work", "model", "builder", "default"), "a builder uses opus")
+}

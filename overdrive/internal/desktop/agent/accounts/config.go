@@ -28,6 +28,61 @@ type Config struct {
 	Projects       []Project          `toml:"projects,omitempty" json:"projects"`
 	// Together is how many agents Overdrive lets work at the same time; 0 is DefaultTogether.
 	Together int `toml:"together,omitempty" json:"together,omitempty"`
+	// Models are what the agents that Overdrive starts think with, by what they do.
+	Models Models `toml:"models,omitempty" json:"models,omitzero"`
+}
+
+// Models names a model of Claude Code for each kind of agent: an alias such as opus, or a full name. "" is the
+// kind's default, and AccountModel what the account itself is set to.
+type Models struct {
+	Lead     string `toml:"lead,omitempty" json:"lead,omitempty"`         // it plans, and answers the others
+	Builder  string `toml:"builder,omitempty" json:"builder,omitempty"`   // it builds one line of a lead's list
+	Reviewer string `toml:"reviewer,omitempty" json:"reviewer,omitempty"` // it looks at a task with fresh eyes
+}
+
+const (
+	AccountModel = "account"
+	// DefaultBuilder is enough for one task with a clear proof, and uses less of the plan than the strongest one.
+	DefaultBuilder = "opus"
+)
+
+// ModelKinds are the kinds of agent that Models names.
+var ModelKinds = []string{"lead", "builder", "reviewer"}
+
+func (m *Models) of(kind string) *string {
+	return map[string]*string{"lead": &m.Lead, "builder": &m.Builder, "reviewer": &m.Reviewer}[kind]
+}
+
+// Set names the model of a kind; "" is its default again.
+func (m *Models) Set(kind, model string) error {
+	p := m.of(kind)
+	if p == nil {
+		return fmt.Errorf("%q is no kind of agent: %s", kind, strings.Join(ModelKinds, ", "))
+	}
+	if !modelName.MatchString(model) {
+		return fmt.Errorf("%q is no name of a model", model)
+	}
+	*p = model
+	return nil
+}
+
+var modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._\[\]-]*$|^$`)
+
+// Model is what an agent of that kind is started with: "" leaves it to the account. own is what its role file says,
+// which counts before a default and after what is set here.
+func (m Models) Model(kind, own string) string {
+	set := *m.of(kind)
+	switch {
+	case set == AccountModel:
+		return ""
+	case set != "":
+		return set
+	case own != "":
+		return own
+	case kind == "builder":
+		return DefaultBuilder
+	}
+	return ""
 }
 
 const (
@@ -143,6 +198,11 @@ func (c *Config) Validate(home string) error {
 	}
 	var errs []error
 	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	for _, kind := range ModelKinds {
+		if name := *c.Models.of(kind); !modelName.MatchString(name) {
+			bad("models.%s = %q: that is no name of a model", kind, name)
+		}
+	}
 	unique := func(what string) func(string) {
 		seen := map[string]bool{}
 		return func(p string) {

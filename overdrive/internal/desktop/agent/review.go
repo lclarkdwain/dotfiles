@@ -264,7 +264,7 @@ func (env *Env) startReview(c *accounts.Config, t *task.Task, d taskDetail) (int
 		return cli.ExitFailed, err
 	}
 	if err = env.writeReviewerSettings(c, t); err == nil {
-		t.Review.Session, err = env.launchBot(c, t, claude.Start{Name: reviewerName(t), Settings: env.tasks().ReviewerSettings(t.ID), Mode: bot.Mode, Model: bot.Model, Role: bot.Role, Prompt: prompt, Alone: true})
+		t.Review.Session, err = env.launchBot(c, t, claude.Start{Name: reviewerName(t), Settings: env.tasks().ReviewerSettings(t.ID), Mode: bot.Mode, Model: c.Models.Model("reviewer", bot.Model), Role: bot.Role, Prompt: prompt, Alone: true})
 	}
 	if err != nil {
 		t.Review = nil

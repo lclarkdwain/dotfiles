@@ -28,13 +28,13 @@ func agentWork(env *Env, args []string) int {
 	if len(args) > 0 && slices.Contains(claude.AgentWork, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
-	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "aside": workPut, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait, "vet": workVet, "promote": workPromote, "run": workRun, "agree": workAgree, "most": workMost, "hand": workHand, "overrule": workOverrule, "did": workDid, "events": workEvents}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "aside": workPut, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait, "vet": workVet, "promote": workPromote, "run": workRun, "agree": workAgree, "most": workMost, "hand": workHand, "overrule": workOverrule, "did": workDid, "events": workEvents, "model": workModel}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return cli.UnknownSub(env.Env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "aside", "begin", "next", "together", "allow", "hear", "unwait", "vet", "promote", "run", "agree", "most", "hand", "overrule", "did", "events"})...)
+	return cli.UnknownSub(env.Env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "aside", "begin", "next", "together", "allow", "hear", "unwait", "vet", "promote", "run", "agree", "most", "hand", "overrule", "did", "events", "model"})...)
 }
 
 // ---- for the agent
@@ -1283,11 +1283,23 @@ func (env *Env) workArgs(c *accounts.Config, ch task.Chat) ([]byte, []string, er
 	if err != nil {
 		return nil, nil, err
 	}
-	argv := slices.Concat(claude.WithName(chatName(ch.ID)), claude.WithMode(bot.Mode), claude.WithRole(bot.Role), claude.WithModel(bot.Model))
+	argv := slices.Concat(claude.WithName(chatName(ch.ID)), claude.WithMode(bot.Mode), claude.WithRole(bot.Role), claude.WithModel(env.modelOf(c, ch, bot.Model)))
 	if ch.Copy != "" { // a copy keeps the options it is not given, and a chat that only reads leaves out the account's own
 		argv = append(argv, claude.WithSources(claude.AllSettings)...)
 	}
 	return b, argv, nil
+}
+
+// modelOf is the model for a work's agent: what is set for a lead or for one that builds a line of a lead, else what
+// its role file says.
+func (env *Env) modelOf(c *accounts.Config, ch task.Chat, own string) string {
+	if w, err := env.chats().Work(ch.ID); err == nil && env.leads(ch.ID, w) {
+		return c.Models.Model("lead", own)
+	}
+	if _, _, ok := env.leadOf(ch); ok {
+		return c.Models.Model("builder", own)
+	}
+	return own
 }
 
 func (env *Env) workBot() (task.Bot, error) {

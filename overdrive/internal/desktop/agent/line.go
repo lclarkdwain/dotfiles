@@ -17,6 +17,7 @@ import (
 	"overdrive/internal/desktop/agent/accounts"
 	"overdrive/internal/desktop/agent/claude"
 	"overdrive/internal/desktop/agent/task"
+	"strings"
 )
 
 // ---- several agents at once: how many work, and who waits (ADR 0027)
@@ -291,6 +292,33 @@ func workTogether(env *Env, args []string) int {
 		c.Together = n
 		return "at most " + count(n, "agent") + " at work at the same time; the others wait", nil
 	})
+}
+
+// workModel sets what the agents of one kind think with. It counts for those that start or go on afterwards.
+func workModel(env *Env, args []string) int {
+	if len(args) != 2 {
+		return env.agentUsage("work model " + strings.Join(accounts.ModelKinds, " | ") + " MODEL | default | " + accounts.AccountModel + "\nMODEL is a name that Claude Code knows, such as opus or sonnet. " + accounts.AccountModel + " leaves it to the account's own setting.")
+	}
+	if err := env.ownerOnly(); err != nil {
+		return env.taskFail(cli.ExitRefused, err)
+	}
+	kind, model := args[0], args[1]
+	if model == "default" {
+		model = ""
+	}
+	return env.changeAgents(func(c *accounts.Config) (string, error) {
+		if err := c.Models.Set(kind, model); err != nil {
+			return "", err
+		}
+		return "a " + kind + " uses " + modelSays(c.Models.Model(kind, "")) + ", from its next start or turn on", nil
+	})
+}
+
+func modelSays(model string) string {
+	if model == "" {
+		return "the model of its account"
+	}
+	return model
 }
 
 // ---- separate agents
