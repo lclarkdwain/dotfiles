@@ -28,13 +28,13 @@ func agentWork(env *Env, args []string) int {
 	if len(args) > 0 && slices.Contains(claude.AgentWork, args[0]) {
 		return workReport(env, args[0], args[1:])
 	}
-	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "aside": workPut, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait, "vet": workVet, "promote": workPromote, "run": workRun, "agree": workAgree, "most": workMost, "hand": workHand, "overrule": workOverrule, "did": workDid, "events": workEvents, "model": workModel}
+	subs := map[string]func(*Env, []string) int{"accept": workAccept, "keep": workKeep, "go": workGo, "seen": workSeen, "stop": workStop, "clean": workClean, "start": workStart, "drop": workDrop, "add": workAdd, "remove": workRemove, "aside": workPut, "begin": workBegin, "next": workNext, "together": workTogether, "allow": workAllow, "hear": workHear, "unwait": workUnwait, "vet": workVet, "promote": workPromote, "run": workRun, "agree": workAgree, "most": workMost, "hand": workHand, "overrule": workOverrule, "did": workDid, "events": workEvents, "messages": workMessages, "model": workModel}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
 			return f(env, args[1:])
 		}
 	}
-	return cli.UnknownSub(env.Env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "aside", "begin", "next", "together", "allow", "hear", "unwait", "vet", "promote", "run", "agree", "most", "hand", "overrule", "did", "events", "model"})...)
+	return cli.UnknownSub(env.Env, "agent work", args, slices.Concat(claude.AgentWork, []string{"accept", "keep", "go", "seen", "stop", "clean", "start", "drop", "add", "remove", "aside", "begin", "next", "together", "allow", "hear", "unwait", "vet", "promote", "run", "agree", "most", "hand", "overrule", "did", "events", "messages", "model"})...)
 }
 
 // ---- for the agent

@@ -68,7 +68,10 @@ func (s Chats) Events(id string) (all []Event, err error) {
 
 // Replay makes the work of its events. An event after which the work is not what was written then is an error that
 // names it: the rule for its kind changed, or reads something that is not in the event.
-func Replay(all []Event) (w Work, err error) {
+func Replay(all []Event) (w Work, err error) { return replay(all, nil) }
+
+// replay calls each with every event and the work after it.
+func replay(all []Event, each func(Event, Work)) (w Work, err error) {
 	for n, e := range all {
 		switch e.Kind {
 		case KindTaken:
@@ -107,6 +110,9 @@ func Replay(all []Event) (w Work, err error) {
 		w = Work{}
 		if err := json.Unmarshal(text, &w); err != nil {
 			return w, err
+		}
+		if each != nil {
+			each(e, w)
 		}
 	}
 	return w, nil
@@ -251,12 +257,13 @@ func (s Chats) note(id string, before, after []byte, e *Event) error {
 	if err != nil {
 		return err
 	}
-	if w, err := Replay(all); err != nil {
+	w, err := Replay(all)
+	if err != nil {
 		return err
 	} else if !bytes.Equal(mustJSON(w), after) {
 		return errors.New("the events of " + id + " do not make the work that was saved")
 	}
-	return nil
+	return messagesHold(all, w)
 }
 
 // Hold reads a work's events and reports whether they make the work that is saved.
