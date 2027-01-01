@@ -53,3 +53,22 @@ func TestEveryChangeHasAName(t *testing.T) {
 		t.Fatal("found only ", files)
 	}
 }
+
+// TestHowAWorkStandsReadsNoClock keeps the rule a function of what it is given: the same work at the same time stands
+// the same, so it can be tested with the events of a real session and run again later.
+func TestHowAWorkStandsReadsNoClock(t *testing.T) {
+	b, err := os.ReadFile("work.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rule, ok := strings.Cut(string(b), "\nfunc workState(")
+	rule, _, _ = strings.Cut(rule, "\n// ---- ")
+	if !ok || !strings.Contains(rule, "func prStateOf(") {
+		t.Fatal("the rule is not where it was")
+	}
+	for _, clock := range []string{"time.Now(", "time.Since(", "time.Until("} {
+		if strings.Contains(rule, clock) {
+			t.Errorf("how a work stands asks the clock with %s): take the time it is given", clock)
+		}
+	}
+}

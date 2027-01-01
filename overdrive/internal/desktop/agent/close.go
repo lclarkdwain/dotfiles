@@ -43,7 +43,7 @@ func holdsOpen(sig task.ChatSignal, w task.Work) string {
 	switch {
 	case w.Helped(time.Now()):
 		return "its helpers still work"
-	case time.Since(w.Woken) < startWait:
+	case w.JustWoken(time.Now()):
 		return "it is about to go on with something new"
 	case time.Since(sig.Runs) < leftRest:
 		return "something that it started still runs"

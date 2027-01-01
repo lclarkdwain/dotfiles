@@ -155,7 +155,7 @@ func (env *Env) lookOf(l *looking, ch task.Chat, w task.Work) string {
 
 // cutOff reports whether an agent is in the middle of a turn that nothing runs any more.
 func (env *Env) cutOff(l *looking, ch task.Chat, w task.Work, sig task.ChatSignal) bool {
-	if sig.Event == claude.EventStop || sig.Event == claude.EventStopFailure || time.Since(w.Woken) < startWait {
+	if sig.Event == claude.EventStop || sig.Event == claude.EventStopFailure || w.JustWoken(time.Now()) {
 		return false
 	}
 	s := sessionOf(env.listed(l, ch.Account), sig.Session)

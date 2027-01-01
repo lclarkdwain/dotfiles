@@ -205,7 +205,7 @@ func (env *Env) standing(l *looking, ch task.Chat, sig task.ChatSignal) chatView
 		if w.Look != nil {
 			w.Look.How = env.lookOf(l, ch, w)
 		}
-		now := workState(w, sig, v.State, l.listed[ch.Account], latest, latest == nil && left.Merged > 0 || parked, !unfinished && left.more())
+		now := workState(w, sig, v.State, l.listed[ch.Account], latest, latest == nil && left.Merged > 0 || parked, !unfinished && left.more(), time.Now())
 		if (now == task.Merged || now == yourTurn) && w.Finished != "" && len(v.Tasks) > 0 && (!parked || steps) {
 			// an older task is not what its agent speaks of
 			if t, err := env.tasks().Load(v.Tasks[0]); err == nil && t.Closed == string(task.Unchanged) {

@@ -1086,7 +1086,7 @@ func (env *Env) wakeNow(c *accounts.Config, ch task.Chat, anyway bool) (string, 
 		return "", err
 	}
 	if w.Start != "" && sig.Session == ch.Copy {
-		if time.Since(w.Woken) < startWait {
+		if w.JustWoken(time.Now()) {
 			return "It is starting.", nil
 		}
 		if how, err := env.mustWait(c, ch, anyway); how != "" || err != nil {
@@ -1258,7 +1258,7 @@ func (env *Env) openWork(c *accounts.Config, ch task.Chat, mark bool) int {
 	sig, _ := env.chats().Signal(ch.ID)
 	first := ""
 	if w, err := env.chats().Work(ch.ID); err == nil && sig.Session == ch.Copy && w.Start != "" {
-		if time.Since(w.Woken) < startWait {
+		if w.JustWoken(time.Now()) {
 			return env.taskFail(cli.ExitRefused, errors.New("it is starting; try again in a moment"))
 		}
 		first = w.Start
@@ -1495,7 +1495,9 @@ const (
 // workState is how a work stands. running is what its session does, "" at rest; t its latest task.
 // over says that its tasks are merged and put away or that the rest is parked, so nothing of them waits for the owner; more that no task is
 // unfinished, and something is still to do.
-func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *taskView, over, more bool) task.State {
+func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *taskView, over, more bool, now time.Time) task.State {
+	since := func(t time.Time) time.Duration { return now.Sub(t) }
+	telling := w.Delivery(sig.Time, now) == task.Telling || w.Unheard && sig.Time.Before(w.Woken) && w.JustWoken(now)
 	open := t != nil && t.Closed == ""
 	claimed, checks := w.Checks()
 	switch {
@@ -1507,10 +1509,10 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		switch { // when nothing makes it go on by itself, it needs the owner after all
 		case w.Unheard:
 			return unheard
-		case w.Waits != "" || sig.Time.Before(w.Woken) && time.Since(w.Woken) < startWait:
+		case w.Waits != "" || telling:
 			return task.BeingCorrected
 		case sig.Event == claude.EventStop:
-			if w.HoldsUp() && time.Since(w.WroteTo()) > startWait { // it is woken right after the lead wrote
+			if w.HoldsUp() && since(w.WroteTo()) > task.StartWait { // it is woken right after the lead wrote
 				return unheard
 			}
 			return task.BeingCorrected
@@ -1528,7 +1530,7 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 	case w.Asks != "":
 		return task.Question
 	case w.HasAnswer() && w.Waits == "" && sig.Event == claude.EventStop:
-		if w.Unheard || time.Since(w.Woken) > startWait && time.Since(w.WroteTo()) > startWait { // it is woken right after the answer
+		if w.Unheard || !w.JustWoken(now) && since(w.WroteTo()) > task.StartWait { // it is woken right after the answer
 			return unheard
 		}
 		return task.Answered
@@ -1536,11 +1538,11 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return t.State
 	case w.Waits != "" && (w.Owed() || w.Start != "" || len(w.News) == 0): // else only to hear of a separate agent
 		return w.Waits
-	case w.Start != "" && time.Since(w.Woken) < startWait:
+	case w.Start != "" && w.JustWoken(now):
 		return task.Starting
 	case w.Unheard:
 		if open && t.PR > 0 && !t.Merged() && t.PRState != "closed" {
-			if s := prStateOf(w, t, time.Now()); s == feedback || s == hearing {
+			if s := prStateOf(w, t, now); s == feedback || s == hearing {
 				return s // says so itself
 			}
 		}
@@ -1551,13 +1553,13 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 		return task.Interrupted
 	case w.Correct != "" && !w.Owed() && len(w.Awaits) == 0:
 		return task.Stopped
-	case checks && (!open || t.Merged() || t.PR > 0 && t.PRState != "closed" && slices.Contains([]task.State{task.PullRequest, task.Merging}, prStateOf(w, t, time.Now()))):
+	case checks && (!open || t.Merged() || t.PR > 0 && t.PRState != "closed" && slices.Contains([]task.State{task.PullRequest, task.Merging}, prStateOf(w, t, now))):
 		switch {
-		case w.Waits != "" || w.Helped(time.Now()):
+		case w.Waits != "" || w.Helped(now):
 		case sig.Event == claude.EventStopFailure:
 			return task.Stopped
-		case w.AsksLead != "" || time.Since(sig.Runs) < 30*time.Minute: // the lead answers it, or what it runs wakes it
-		case time.Since(w.Woken) > startWait && time.Since(claimed) > startWait: // nothing makes it look any more
+		case w.AsksLead != "" || since(sig.Runs) < 30*time.Minute: // the lead answers it, or what it runs wakes it
+		case !w.JustWoken(now) && since(claimed) > task.StartWait: // nothing makes it look any more
 			return unheard
 		}
 		return task.Checking
@@ -1570,7 +1572,7 @@ func workState(w task.Work, sig task.ChatSignal, running string, told bool, t *t
 	case open && t.PR > 0 && t.PRState == "closed":
 		return task.Declined
 	case open && t.PR > 0:
-		return prStateOf(w, t, time.Now())
+		return prStateOf(w, t, now)
 	case over:
 		return yourTurn
 	case w.Finished != "":

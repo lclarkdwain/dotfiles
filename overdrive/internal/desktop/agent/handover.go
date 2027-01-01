@@ -442,7 +442,7 @@ func (env *Env) takeUnread(ch task.Chat) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if w.Start == "" || time.Since(w.Woken) < startWait {
+	if w.Start == "" || w.JustWoken(time.Now()) {
 		return "", errors.New("it is just starting. Try again in a moment")
 	}
 	if err := env.putAway(ch); err != nil { // one that is put away does not start

@@ -23,8 +23,6 @@ import (
 // ---- several agents at once: how many work, and who waits (ADR 0027)
 
 const (
-	// startWait is how long an agent may take from being told until its first hook.
-	startWait = time.Minute
 	// limitWait is when an agent that hit a limit tries again if nobody knows when that is over.
 	limitWait = 15 * time.Minute
 )
@@ -180,7 +178,7 @@ func (env *Env) busyIn(c *accounts.Config, known map[string][]claude.Session, bu
 			continue
 		}
 		s := sessionOf(sessions(ch.Account), sig.Session)
-		if s != nil && works(*s) || sig.Time.Before(w.Woken) && time.Since(w.Woken) < startWait {
+		if s != nil && works(*s) || w.Delivery(sig.Time, time.Now()) == task.Telling || w.Unheard && sig.Time.Before(w.Woken) && w.JustWoken(time.Now()) {
 			busy[ch.ID] = true
 		}
 	}
