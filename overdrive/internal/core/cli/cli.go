@@ -125,7 +125,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if !g.JSON {
 			return code
 		}
-		o := newOutput(name, g, stdout, stderr)
+		o := NewOutput(name, g, stdout, stderr)
 		if line := said.firstLine(); code != ExitOK && line != "" {
 			o.Note("error", "%s", line)
 		}
@@ -152,7 +152,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		usage(stdout)
 		return ExitOK
 	}
-	out := newOutput(name, g, stdout, stderr)
+	out := NewOutput(name, g, stdout, stderr)
 	// with --json the reason goes in the envelope, where a client reads it
 	fail := func(code int, msg string) int {
 		if g.JSON {

@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"overdrive/internal/core/confine"
 	"overdrive/internal/core/root"
 	"overdrive/internal/core/run"
+	"overdrive/internal/desktop/agent/confine"
 )
 
 // allowed are the CPUs in a copy of a process's status, or those of this test.

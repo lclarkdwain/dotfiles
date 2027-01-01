@@ -1,0 +1,111 @@
+package task
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"overdrive/internal/desktop/agent/claude"
+)
+
+func TestStates(t *testing.T) {
+	live := func(status, waiting string) []claude.Session {
+		return []claude.Session{{ID: "ab", PID: 1, Status: status, WaitingFor: waiting}}
+	}
+	rest := []claude.Session{{ID: "ab"}}
+	stop := func(status string) Signal { return Signal{Event: "Stop", Status: status} }
+	asked := Signal{Event: "UserPromptSubmit"}
+	for _, c := range []struct {
+		t    Task
+		sig  Signal
+		s    []claude.Session
+		want State
+	}{
+		{Task{}, asked, live("busy", ""), Working},
+		{Task{}, Signal{Event: "PermissionRequest"}, live("waiting", "permission prompt"), Permission},
+		{Task{}, stop("done"), live("idle", ""), Done},
+		{Task{}, stop("done"), rest, Done},
+		{Task{}, stop("question"), rest, Question},
+		{Task{}, stop(""), live("idle", ""), Stopped},
+		{Task{}, asked, rest, Interrupted},
+		{Task{}, asked, live("idle", ""), Interrupted},
+		{Task{}, Signal{Event: "StopFailure"}, rest, Stopped},
+		{Task{}, stop("done"), []claude.Session{}, Gone},
+		{Task{}, stop("done"), nil, Unknown},
+		{Task{Step: Setup}, asked, nil, Unfinished},
+		{Task{PR: 3, PRState: "open"}, stop("done"), rest, PullRequest},
+		{Task{PR: 3, PRState: "merged"}, stop("done"), []claude.Session{}, Merged},
+		{Task{PR: 3, PRState: "open"}, asked, live("busy", ""), Working},
+		{Task{Closed: "discarded", Step: Setup}, asked, nil, Discarded},
+	} {
+		c.t.Session = "ab"
+		if got := c.t.Now(c.sig, true, c.s); got != c.want {
+			t.Errorf("%+v %+v: %s, want %s", c.t, c.sig, got, c.want)
+		}
+	}
+}
+
+func TestRecord(t *testing.T) {
+	s := Store(t.TempDir())
+	if err := s.Save(Task{ID: "a-task", Session: "ab12", Review: &Review{Session: "cd34"}}); err != nil {
+		t.Fatal(err)
+	}
+	put := func(session, last string) {
+		t.Helper()
+		if err := Record(s.Dir("a-task"), []byte(`{"hook_event_name":"Stop","session_id":"`+session+`","last_assistant_message":"`+last+`"}`), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("cd34-9", `All good.\n\nFINDING: none\n**TESTS:** Not run | no server\n**STATUS: Done**`)
+	put("ab12-9", `Something else\nSTATUS: done`)
+	if sig, ok := s.ReviewSignal("a-task"); !ok || sig.Status != "done" || sig.Message != "All good." || !sig.Clean || sig.Tests == nil || *sig.Tests != (Tests{"not run", "no server"}) {
+		t.Errorf("%+v", sig)
+	}
+	put("cd34-9", `The status: done is not a line of its own`)
+	if sig, _ := s.ReviewSignal("a-task"); sig.Status != "" || !sig.Clean || sig.Tests == nil {
+		t.Errorf("a later message lost its list, or was taken for the end: %+v", sig)
+	}
+	if fi, _ := os.Stat(s.Dir("a-task")); fi.Mode().Perm() != 0o700 {
+		t.Error(fi.Mode())
+	}
+}
+
+func TestFindings(t *testing.T) {
+	rest, found, clean, unchecked := findings("Mostly right.\n\nFINDING: must fix | `a.py:3` | it fails | always\n- **FINDING:** Minor | b.go:9 | unused\nUNCHECKED: the shop, no internet")
+	want := []Finding{{true, "a.py:3", "it fails | always"}, {false, "b.go:9", "unused"}}
+	if rest != "Mostly right." || !slices.Equal(found, want) || clean || !slices.Equal(unchecked, []string{"the shop, no internet"}) {
+		t.Errorf("%q %+v %v %q", rest, found, clean, unchecked)
+	}
+	if rest, found, clean, _ := findings("Fine.\nFINDING: none"); rest != "Fine." || len(found) > 0 || !clean {
+		t.Errorf("%q %+v %v", rest, found, clean)
+	}
+	if rest, _, clean, _ := findings("My finding: none of it runs"); rest == "" || clean {
+		t.Error("a sentence was taken for the list")
+	}
+}
+
+func TestNewID(t *testing.T) {
+	s := Store(t.TempDir())
+	os.Mkdir(s.Dir("fix-it"), 0o700)
+	free := func(string) bool { return false }
+	for title, want := range map[string]string{
+		"Fix it!": "fix-it-2", "../../etc": "etc", "日本": "task", "Launcher remembers what you searched for last time": "launcher-remembers-what-you-searched",
+	} {
+		if got := s.NewID(title, free); got != want || !idRE.MatchString(got) {
+			t.Errorf("%q: %s, want %s", title, got, want)
+		}
+	}
+}
+
+func TestLoadBot(t *testing.T) {
+	dir := t.TempDir()
+	if b, err := LoadBot(dir, "work"); err != nil || b.Mode != "auto" || b.Role == "" || b.Role[0] == '-' {
+		t.Errorf("%+v %v", b, err)
+	}
+	os.WriteFile(filepath.Join(dir, "work.md"), []byte("---\nmodel: opus\npermission_mode: bypassPermissions\n---\nx"), 0o600)
+	if _, err := LoadBot(dir, "work"); err == nil {
+		t.Error("bypassPermissions was taken")
+	}
+}

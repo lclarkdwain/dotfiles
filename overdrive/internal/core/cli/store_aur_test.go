@@ -172,7 +172,7 @@ func TestStoreAdopt(t *testing.T) {
 	}
 	onTerminal(t)
 	var out, errOut bytes.Buffer
-	env := &Env{Ctx: context.Background(), Global: &Global{}, Roots: roots, Run: f, Stdin: strings.NewReader("yes\n"), Stdout: &out, Stderr: &errOut, Out: newOutput("store", &Global{}, &out, &errOut)}
+	env := &Env{Ctx: context.Background(), Global: &Global{}, Roots: roots, Run: f, Stdin: strings.NewReader("yes\n"), Stdout: &out, Stderr: &errOut, Out: NewOutput("store", &Global{}, &out, &errOut)}
 	if code := storeAdopt(env, []string{"aur:brave-bin"}); code != ExitOK {
 		t.Fatalf("adopt: exit %d: %s", code, errOut.String())
 	}
@@ -254,7 +254,7 @@ func TestUpdateStoreAUR(t *testing.T) {
 		}
 		var errOut bytes.Buffer
 		g := &Global{Yes: yes}
-		env := &Env{Ctx: context.Background(), Global: g, Roots: roots, Run: f, Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &errOut, Out: newOutput("update", g, io.Discard, &errOut)}
+		env := &Env{Ctx: context.Background(), Global: g, Roots: roots, Run: f, Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &errOut, Out: NewOutput("update", g, io.Discard, &errOut)}
 		p := env.updatePaths()
 		mine, others := env.storeAUR(pending)
 		env.updateStoreAUR(&updateRun{env: env, paths: p, prog: update.NewProgress(p.progress, update.LaneSystem, 6, time.Now)}, mine)

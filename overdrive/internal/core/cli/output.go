@@ -32,7 +32,7 @@ type Output struct {
 	raw      bool // a child wrote to stdout: no envelope after it
 }
 
-func newOutput(command string, g *Global, stdout, stderr io.Writer) *Output {
+func NewOutput(command string, g *Global, stdout, stderr io.Writer) *Output {
 	return &Output{command: command, g: g, stdout: stdout, stderr: stderr}
 }
 

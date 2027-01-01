@@ -22,7 +22,7 @@ func themeExtSandbox(t *testing.T, dest string) (*Env, *run.Fake, string) {
 	g := &Global{Root: dir}
 	var out strings.Builder
 	env := &Env{Ctx: context.Background(), Global: g, Roots: r, Run: f, Stdin: strings.NewReader(""),
-		Stdout: &out, Stderr: io.Discard, Out: newOutput("theme", g, &out, io.Discard)}
+		Stdout: &out, Stderr: io.Discard, Out: NewOutput("theme", g, &out, io.Discard)}
 	ext := filepath.Join(r.Home, "code/w")
 	files := map[string]string{
 		filepath.Join(r.Config, "overdrive/host.toml"): "schema = 1\nprofile = \"p\"\ncheckout = \"~/co\"\n[extensions.w]\nurl = \"u\"\npath = \"~/code/w\"\n",

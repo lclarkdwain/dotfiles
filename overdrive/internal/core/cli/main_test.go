@@ -38,7 +38,6 @@ func TestMain(m *testing.M) {
 	store.FetchAURHistory = func(context.Context, run.Runner, string, string) (store.AURHistory, error) {
 		return store.AURHistory{}, errors.New("tests do not reach the AUR")
 	}
-	callers = filepath.Join(home, "proc") // an agent may run the tests
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

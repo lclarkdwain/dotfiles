@@ -79,7 +79,7 @@ func fixEnv(f *run.Fake, yes bool) (*Env, *strings.Builder) {
 	var out strings.Builder
 	g := &Global{Yes: yes}
 	return &Env{Ctx: context.Background(), Global: g, Roots: root.Roots{}, Run: f, Stdin: strings.NewReader(""),
-		Stdout: &out, Stderr: io.Discard, Out: newOutput("doctor", g, &out, io.Discard)}, &out
+		Stdout: &out, Stderr: io.Discard, Out: NewOutput("doctor", g, &out, io.Discard)}, &out
 }
 
 func TestDoctorFixFlow(t *testing.T) {

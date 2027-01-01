@@ -192,7 +192,7 @@ func sandboxEnv(t *testing.T, dir string) (*Env, *strings.Builder) {
 	var out strings.Builder
 	g := &Global{Root: dir}
 	return &Env{Ctx: context.Background(), Global: g, Roots: r, Run: NewRunner(), Stdin: strings.NewReader(""),
-		Stdout: &out, Stderr: io.Discard, Out: newOutput("theme", g, &out, io.Discard)}, &out
+		Stdout: &out, Stderr: io.Discard, Out: NewOutput("theme", g, &out, io.Discard)}, &out
 }
 
 func TestThemeRefusesLiveWrites(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"overdrive/internal/core/cli"
 
 	// Built-in desktop components register their commands and checks (ADR 0018).
+	_ "overdrive/internal/desktop/agent"
 	_ "overdrive/internal/desktop/hypr"
 	_ "overdrive/internal/desktop/kitty"
 	_ "overdrive/internal/desktop/sddm"

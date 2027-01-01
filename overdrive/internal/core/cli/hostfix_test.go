@@ -100,7 +100,7 @@ func TestFixHostBeforePull(t *testing.T) {
 		g := &Global{Yes: yes}
 		var out strings.Builder
 		env := &Env{Ctx: t.Context(), Global: g, Roots: roots, Run: gitHead{&run.Fake{}, []string{"desktop/local/module.toml"}},
-			Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, Out: newOutput("update", g, &out, &out)}
+			Stdin: strings.NewReader(""), Stdout: &out, Stderr: io.Discard, Out: NewOutput("update", g, &out, &out)}
 		s, code := env.load(false, false)
 		if s == nil {
 			t.Fatalf("load: %d %s", code, out.String())

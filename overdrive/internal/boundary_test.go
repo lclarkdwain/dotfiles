@@ -68,7 +68,7 @@ var claudeWords = []string{
 }
 
 func TestOnlyTheDriverSpellsClaudeCode(t *testing.T) {
-	const driver = "internal/core/claude/"
+	const driver = "internal/desktop/agent/claude/"
 	checked := 0
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

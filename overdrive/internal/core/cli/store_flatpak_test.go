@@ -199,7 +199,7 @@ func TestUpdateFlatpaks(t *testing.T) {
 		}
 		var out, errOut bytes.Buffer
 		g := &Global{}
-		env := &Env{Ctx: context.Background(), Global: g, Roots: roots, Run: f, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Out: newOutput("update", g, &out, &errOut)}
+		env := &Env{Ctx: context.Background(), Global: g, Roots: roots, Run: f, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errOut, Out: NewOutput("update", g, &out, &errOut)}
 		p := env.updatePaths()
 		env.updateFlatpaks(&updateRun{env: env, paths: p, prog: update.NewProgress(p.progress, update.LaneSystem, 6, time.Now)})
 		if len(*calls) == 0 {
