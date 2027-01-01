@@ -396,6 +396,11 @@ func (env *Env) leadText(ch task.Chat) string {
 
 // ---- for the owner
 
+// leadNews tells an agent that it leads, and how that is done.
+func leadNews(how string) string {
+	return task.AboutLead + how + "\n\n" + strings.TrimSpace(task.LeadRole) + "\n\n" + startsText(task.Work{})
+}
+
 // workPromote makes the agent of a work its lead, or switches it back.
 func workPromote(env *Env, args []string) int {
 	fl := env.Flags("agent work promote")
@@ -437,7 +442,7 @@ func workPromote(env *Env, args []string) int {
 		case w.Begun != nil:
 			return errors.New("it was just told to start a task; wait until it has made that")
 		default:
-			news = task.AboutLead + "you lead this work now.\n\n" + strings.TrimSpace(task.LeadRole) + "\n\n" + startsText(task.Work{})
+			news = leadNews("you lead this work now.")
 			if building && *hand {
 				news += "\n\nAlso, " + handNews
 				w.HandOver = true

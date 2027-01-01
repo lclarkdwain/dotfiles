@@ -488,3 +488,33 @@ func TestAnsweringTheLeadSuggestionSettlesItsQuestion(t *testing.T) {
 		t.Error("a question about something else was dropped")
 	}
 }
+
+// The owner can start a work with a lead, in place of saying yes when its agent suggests it.
+func TestAWorkCanStartWithALead(t *testing.T) {
+	w := newWorkBox(t)
+	w.do(cli.ExitUsage, "chat", "new", "--lead", "--project", w.api)
+	w.do(cli.ExitUsage, "chat", "new", "--edits", "--lead", "--project", w.api)
+	w.do(cli.ExitOK, "chat", "new", "--work", "--lead", "--project", w.api)
+	all, _ := w.chats.All()
+	id := ""
+	for _, ch := range all {
+		if ch.Work && ch.ID != w.id {
+			id = ch.ID
+		}
+	}
+	if k := w.read(id); id == "" || !k.Lead || len(k.News) != 1 {
+		t.Fatalf("%q: %+v", id, k.News)
+	}
+	h := map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "fed98765-1", "prompt": "Three parts, please"}
+	code, out := w.call(h, "work", w.chats.Dir(id))
+	if code != cli.ExitOK {
+		t.Fatal(out)
+	}
+	has(t, out, "you lead this work, from its start.", "You build nothing yourself")
+	if k := w.read(id); !k.Lead || len(k.News) != 0 {
+		t.Errorf("%+v", k.News)
+	}
+	if k := w.read(w.id); k.Lead {
+		t.Error("the other work leads too")
+	}
+}

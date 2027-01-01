@@ -286,13 +286,14 @@ func chatNew(env *Env, args []string) int {
 	edits := fl.Bool("edits", false, "Claude Code as usual, which may change the project's files")
 	in := fl.String("worktree", "", "with --work: go on in this worktree of the project")
 	work := fl.Bool("work", false, "a piece of work: its agent makes its own tasks, and shows in Overdrive what it does")
+	lead := fl.Bool("lead", false, "with --work: its agent leads from the start. It plans and starts agents, and builds nothing itself")
 	if code, ok := cli.Parse(fl, args); !ok {
 		return code
 	}
 	given := map[string]bool{}
 	fl.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	if fl.NArg() > 0 || env.Out.JSON() || (given["project"] || *edits || *work) && given["account"] || *edits && *work || *in != "" && (!*work || given["project"]) {
-		return env.agentUsage("chat new [--project DIR [--edits | --work] | --work --worktree DIR | --account NAME]")
+	if fl.NArg() > 0 || env.Out.JSON() || (given["project"] || *edits || *work) && given["account"] || *edits && *work || *in != "" && (!*work || given["project"]) || *lead && (!*work || *in != "") {
+		return env.agentUsage("chat new [--project DIR [--edits | --work [--lead]] | --work --worktree DIR | --account NAME]")
 	}
 	if err := env.ownerOnly(); err != nil {
 		return env.taskFail(cli.ExitRefused, err)
@@ -334,6 +335,15 @@ func chatNew(env *Env, args []string) int {
 	}
 	if *in != "" {
 		if err := env.chats().Happens(ch.ID, time.Now(), task.Adopts{Worktree: place.Top}); err != nil {
+			return env.taskFail(cli.ExitFailed, err)
+		}
+	}
+	if *lead { // what promote does, without the agent suggesting it first
+		if err := env.chats().ChangeWorkAs(ch.ID, "made lead", func(w *task.Work) error {
+			w.Lead = true
+			w.News = append(w.News, leadNews("you lead this work, from its start."))
+			return nil
+		}); err != nil {
 			return env.taskFail(cli.ExitFailed, err)
 		}
 	}
