@@ -65,8 +65,9 @@ func TestDaemonTidiesUpAndTriesWhoWaits(t *testing.T) {
 	}
 	d.look(t.Context(), now.Add(tidyEvery), &jobs)
 	jobs.Wait()
-	if got := ran(); !slices.Equal(got, []string{"next", "tidy", "next"}) {
-		t.Error(got)
+	// both begin in one round, in no order
+	if got := ran(); len(got) != 3 || !slices.Equal(slices.Sorted(slices.Values(got[1:])), []string{"next", "tidy"}) {
+		t.Fatal(got)
 	}
 
 	// until a limit is over, nothing is tried
@@ -80,7 +81,7 @@ func TestDaemonTidiesUpAndTriesWhoWaits(t *testing.T) {
 	}
 	d.look(t.Context(), now.Add(2*time.Hour), &jobs)
 	jobs.Wait()
-	if got := ran(); !slices.Equal(got[3:], []string{"tidy", "next"}) {
+	if got := ran(); len(got) != 5 || !slices.Equal(slices.Sorted(slices.Values(got[3:])), []string{"next", "tidy"}) {
 		t.Error(got)
 	}
 }
