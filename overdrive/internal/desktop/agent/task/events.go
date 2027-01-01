@@ -1,0 +1,274 @@
+package task
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+
+	"strings"
+
+	"slices"
+
+	"maps"
+)
+
+// Event is one thing that happened to a work, and who says so (ADR 0029). A work is what its events make of it:
+// work.json only keeps the result at hand.
+type Event struct {
+	At   time.Time       `json:"at"`
+	Kind string          `json:"kind"`
+	By   string          `json:"by,omitempty"` // the command that changed it
+	Data json.RawMessage `json:"data,omitempty"`
+	Sum  string          `json:"sum"` // of the work after it
+}
+
+const (
+	// KindTaken holds the whole work: it was there before it had events, or something else than these wrote it.
+	KindTaken = "taken over"
+	// KindHook holds a Heard: what Claude Code said of the session.
+	KindHook = "hook"
+	// KindChanged holds the fields that a command set, null for one it emptied. Each kind of change that gets a
+	// name and its own data leaves this one.
+	KindChanged = "changed"
+)
+
+// By names the command that runs, for the events it makes.
+var By string
+
+// CheckEvents makes each change read its events again and compare. Tests set it.
+var CheckEvents bool
+
+func (s Chats) events(id string) string { return filepath.Join(s.Dir(id), "events.log") }
+
+// Events are a work's, oldest first.
+func (s Chats) Events(id string) (all []Event, err error) {
+	b, err := os.ReadFile(s.events(id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	for _, line := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
+		var e Event
+		// a line that was cut off is left out: the event after it took the work over
+		if json.Unmarshal(line, &e) == nil {
+			all = append(all, e)
+		}
+	}
+	return all, nil
+}
+
+// Replay makes the work of its events. An event after which the work is not what was written then is an error that
+// names it: the rule for its kind changed, or reads something that is not in the event.
+func Replay(all []Event) (w Work, err error) {
+	for n, e := range all {
+		switch e.Kind {
+		case KindTaken:
+			w = Work{}
+			err = json.Unmarshal(e.Data, &w)
+		case KindChanged:
+			w, err = w.set(e.Data)
+		case KindHook:
+			var in Heard
+			if err = json.Unmarshal(e.Data, &in); err == nil {
+				w.onHook(in, e.At)
+			}
+		default:
+			err = errors.New("unknown kind")
+		}
+		if err != nil {
+			return w, fmt.Errorf("event %d (%s): %w", n+1, e.Kind, err)
+		}
+		// through its text, as that is how the next command reads it
+		text := mustJSON(w)
+		if sum(text) != e.Sum {
+			return w, fmt.Errorf("event %d (%s, %s): the work is not what it was then", n+1, e.Kind, e.At.Format(time.RFC3339))
+		}
+		w = Work{}
+		if err := json.Unmarshal(text, &w); err != nil {
+			return w, err
+		}
+	}
+	return w, nil
+}
+
+func sum(work []byte) string {
+	h := sha256.Sum256(work)
+	return hex.EncodeToString(h[:8])
+}
+
+func mustJSON(v any) json.RawMessage {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err) // only of our own types, which all have a text
+	}
+	return b
+}
+
+// changedFields are the fields of after that differ from before, and null for those that before alone has.
+func changedFields(before, after []byte) (json.RawMessage, error) {
+	var was, is map[string]json.RawMessage
+	if err := json.Unmarshal(before, &was); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(after, &is); err != nil {
+		return nil, err
+	}
+	set := map[string]json.RawMessage{}
+	for k, v := range is {
+		if !bytes.Equal(was[k], v) {
+			set[k] = v
+		}
+	}
+	for k := range was {
+		if _, ok := is[k]; !ok {
+			set[k] = json.RawMessage("null")
+		}
+	}
+	return json.Marshal(set)
+}
+
+func (w Work) set(fields json.RawMessage) (Work, error) {
+	var all, set map[string]json.RawMessage
+	if err := json.Unmarshal(mustJSON(w), &all); err != nil {
+		return w, err
+	}
+	if err := json.Unmarshal(fields, &set); err != nil {
+		return w, err
+	}
+	for k, v := range set {
+		if string(v) == "null" {
+			delete(all, k)
+		} else {
+			all[k] = v
+		}
+	}
+	var next Work
+	return next, json.Unmarshal(mustJSON(all), &next)
+}
+
+// lastEvent reads only the end of the file, which grows with every turn.
+// cut says that its last line has no end.
+func (s Chats) lastEvent(id string) (e Event, ok, cut bool, err error) {
+	f, err := os.Open(s.events(id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return e, false, false, nil
+	} else if err != nil {
+		return e, false, false, err
+	}
+	defer f.Close()
+	size, err := f.Seek(0, io.SeekEnd)
+	if err != nil || size == 0 {
+		return e, false, false, err
+	}
+	var line []byte
+	for at := size; at > 0; {
+		n := min(at, 64<<10)
+		at -= n
+		part := make([]byte, n)
+		if _, err := f.ReadAt(part, at); err != nil {
+			return e, false, false, err
+		}
+		line = append(part, line...)
+		if i := bytes.LastIndexByte(bytes.TrimRight(line, "\n"), '\n'); i >= 0 {
+			line = line[i+1:]
+			break
+		}
+	}
+	// after a line that was cut off, the next event takes the work over
+	cut = !bytes.HasSuffix(line, []byte("\n"))
+	return e, !cut && json.Unmarshal(line, &e) == nil, cut, nil
+}
+
+// note writes down what made after of before: e, or else the fields that changed. Nothing without a change.
+func (s Chats) note(id string, before, after []byte, e *Event) error {
+	var add []Event
+	last, ok, cut, err := s.lastEvent(id)
+	if err != nil {
+		return err
+	}
+	if known := ok && last.Sum == sum(before); !known && (ok || string(before) != "{}") {
+		add = append(add, Event{At: time.Now(), Kind: KindTaken, By: By, Data: before, Sum: sum(before)})
+	}
+	switch {
+	case e != nil:
+		e.By, e.Sum = By, sum(after)
+		add = append(add, *e)
+	case !bytes.Equal(before, after):
+		fields, err := changedFields(before, after)
+		if err != nil {
+			return err
+		}
+		add = append(add, Event{At: time.Now(), Kind: KindChanged, By: By, Data: fields, Sum: sum(after)})
+	}
+	if len(add) == 0 {
+		return nil
+	}
+	var lines []byte
+	if cut {
+		lines = []byte("\n")
+	}
+	for _, e := range add {
+		lines = append(append(lines, mustJSON(e)...), '\n')
+	}
+	f, err := os.OpenFile(s.events(id), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(lines); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil || !CheckEvents {
+		return err
+	}
+	all, err := s.Events(id)
+	if err != nil {
+		return err
+	}
+	if w, err := Replay(all); err != nil {
+		return err
+	} else if !bytes.Equal(mustJSON(w), after) {
+		return errors.New("the events of " + id + " do not make the work that was saved")
+	}
+	return nil
+}
+
+// Hold reads a work's events and reports whether they make the work that is saved.
+func (s Chats) Hold(id string) (all []Event, err error) {
+	if all, err = s.Events(id); err != nil || len(all) == 0 {
+		return all, err
+	}
+	saved, err := s.Work(id)
+	if err != nil {
+		return all, err
+	}
+	made, err := Replay(all)
+	if err == nil && !bytes.Equal(mustJSON(made), mustJSON(saved)) {
+		err = errors.New("something else changed the work since its last event; the next one takes it over")
+	}
+	return all, err
+}
+
+// What says in a few words what an event holds.
+func (e Event) What() string {
+	switch e.Kind {
+	case KindHook:
+		var in Heard
+		_ = json.Unmarshal(e.Data, &in)
+		return in.Hook.Event
+	case KindChanged:
+		var set map[string]json.RawMessage
+		_ = json.Unmarshal(e.Data, &set)
+		return strings.Join(slices.Sorted(maps.Keys(set)), " ")
+	}
+	return ""
+}

@@ -614,6 +614,12 @@ var workWait = 5 * time.Second
 
 // ChangeWork runs one change at a time. An error keeps things as they were.
 func (s Chats) ChangeWork(id string, change func(w *Work) error) error {
+	return s.changeWork(id, nil, change)
+}
+
+// changeWork is ChangeWork for what happened as e, which change only carries out: without e, the fields that
+// changed are the event.
+func (s Chats) changeWork(id string, e *Event, change func(w *Work) error) error {
 	var unlock func()
 	for until := time.Now().Add(workWait); ; time.Sleep(20 * time.Millisecond) {
 		var err error
@@ -628,11 +634,13 @@ func (s Chats) ChangeWork(id string, change func(w *Work) error) error {
 	if err != nil {
 		return err
 	}
+	before := mustJSON(w)
 	if err := change(&w); err != nil {
 		return err
 	}
-	b, err := json.Marshal(w)
-	if err != nil {
+	b := mustJSON(w)
+	// the event first: a work that was saved without one would be taken over as if somebody else wrote it
+	if err := s.note(id, before, b, e); err != nil {
 		return err
 	}
 	if err := fsops.WriteFile(s.work(id), b, 0o600); err != nil {
@@ -878,124 +886,145 @@ func (s Chats) RecordWork(id string, raw []byte, commit string, clean, idle bool
 	if h, err = claude.ReadHook(raw); err != nil {
 		return h, "", err
 	}
-	err = s.ChangeWork(id, func(w *Work) error {
-		news := func() {
-			tell = strings.Join(w.News, "\n\n")
-			if w.Owed() {
-				w.Was, w.WasAt = "", "" // it may not be finished any more
-			}
-			if w.answered() {
-				w.AsksLead = ""
-			}
-			if w.Correcting() {
-				w.Finished = "" // that was about what it did before
-			}
-			w.News, w.Unheard, w.Called, w.Begun = nil, false, false, nil
-			w.First = w.First && w.Start != ""
-		}
-		switch h.Event {
-		case claude.EventSubagentStart:
-			w.Helpers = append(w.Helpers, Helper{h.Agent, h.Kind, now})
+	in := Heard{Hook: h, Commit: commit, Clean: clean, Idle: idle}
+	in.Hook.Input = nil // large, and nothing here reads it
+	err = s.changeWork(id, &Event{At: now, Kind: KindHook, Data: mustJSON(in)}, func(w *Work) error {
+		var signal bool
+		if tell, signal = w.onHook(in, now); !signal {
 			return nil
-		case claude.EventSubagentStop:
-			w.Helpers = slices.DeleteFunc(w.Helpers, func(o Helper) bool { return o.ID == h.Agent })
-			return nil
-		case claude.EventSessionStart:
-			if h.Source != claude.FromCompact {
-				w.Helpers = nil // they ended with the process
-			}
-			tell = w.Text()
-			return nil
-		case claude.EventPrompt:
-			said := strings.TrimSpace(h.Prompt)
-			ours := fromOverdrive(said)
-			w.Talks = !ours && !claude.FromProgram(said) && w.Start == ""
-			if w.Talks {
-				w.May, w.ClashHeard = true, len(w.Clash) > 0
-			} else if claude.FromAgent(said) || slices.ContainsFunc(w.News, func(s string) bool { return !isGoOn(s) }) {
-				w.May = false
-			}
-			w.Start, w.First = "", false
-			w.Leave()
-			again := ""
-			if ours && w.Asks != "" && w.leavesQuestion() {
-				again = "\n\nYour own question to the owner still stands: " + w.Asks
-			} else if ours && len(w.News) > 0 && !w.Owed() {
-				if w.Finished != "" {
-					again = "\n\nYou said that you are finished, and that still stands. If you change something now, say it again afterwards."
-				}
-			} else if ours || !claude.FromProgram(said) { // else its question and what it finished still stand
-				if ours && w.Asks != "" { // the owner did not write this, so they answered nothing
-					again = "\n\nYou also asked the owner: " + w.Asks + "\nThey have not answered, and do not see the question any more. Ask it again if you still need to know."
-				} else if ours && w.Finished != "" {
-					again = "\n\nYou had said that you are finished. This message took that back, so say it again once it holds."
-				}
-				if !ours && w.Finished != "" && commit != "" {
-					w.Was, w.WasAt = w.Finished, commit
-				}
-				w.Asks, w.Finished = "", ""
-				if !ours {
-					w.AsksLead, w.Reminded, w.Objection = "", false, nil
-				}
-				if said != "" && !ours {
-					w.Reviews, w.Keep, w.Passed, w.Stuck, w.Pushed, w.Started = 0, 0, 0, false, 0, 0
-					w.hear(said)
-				}
-			}
-			if ours && w.AsksLead != "" && !w.answered() {
-				again += "\n\nThe lead has not answered yet what you asked: " + w.AsksLead
-			}
-			news()
-			tell = strings.TrimSpace(tell + again)
-			if tell != "" && strings.HasPrefix(h.Prompt, claude.GoalCommand) || strings.HasPrefix(h.Prompt, Until) {
-				// the command itself says nothing of it
-				tell = NewsText + ":\n\n" + cmp.Or(tell, "Go on where you were. What is agreed: overdrive agent work show")
-			}
-		case claude.EventStop:
-			// before the end of the turn is written: whoever adds news later sees that it has ended
-			if news(); tell != "" {
-				w.May = false
-				return nil
-			}
-			if commit != "" && commit != w.Reported {
-				w.Reported = commit
-				if w.Finished == "" && w.Asks == "" && w.AsksLead == "" {
-					tell = "There are new commits, and the owner sees nothing of what they bring. Report with overdrive agent work: decided, done, check, now, and finished or ask when it fits. Then end your turn."
-					return nil
-				}
-			}
-			if tell = w.remind(); tell != "" {
-				return nil
-			}
-			if !w.Helped(now) && !Waits(h) && w.Asks == "" && w.AsksLead == "" {
-				if tell = w.unchecked(); tell != "" {
-					return nil
-				}
-			}
-			if w.Keep > 0 && !w.Helped(now) && !Waits(h) {
-				w.Keep--
-				tell = goOnText
-				return nil
-			}
-			if idle && !Waits(h) && !w.Helped(now) && w.Push(commit) {
-				tell = GoOnText("")
-				return nil
-			}
-			if w.Lead || w.Finished != "" || w.Asks != "" || w.AsksLead != "" {
-				w.Pushed = 0
-			}
-			// it read that, and what it suggested or asked stands as it is now, unless it still works that out with the lead
-			w.Corrected = w.Corrected && (w.AsksLead != "" || w.Helped(now))
-			if !Waits(h) && !w.Helped(now) {
-				w.May = false // what the owner asked for in this turn is over
-				// it only answered the owner, so what it finished is as it was
-				if w.Was != "" && w.WasAt == commit && clean && w.Finished == "" && w.Asks == "" && w.AsksLead == "" {
-					w.Finished = w.Was
-				}
-				w.Was, w.WasAt = "", ""
-			}
 		}
 		return s.record(id, h.Event, h.Session, h.Prompt, h.Last, h.Asking(), h.Error, "", Waits(h), now)
 	})
 	return h, tell, err
+}
+
+// Heard is what a hook said, with what was seen of the task then.
+type Heard struct {
+	Hook   WorkHook `json:"hook"`
+	Commit string   `json:"commit,omitempty"`
+	Clean  bool     `json:"clean,omitempty"`
+	Idle   bool     `json:"idle,omitempty"`
+}
+
+// onHook is what a hook changes, and what the session is told. It reads nothing but the work and what it is given, so
+// the same events give the same work again. signal says that the chat's own record takes it too.
+func (w *Work) onHook(in Heard, now time.Time) (tell string, signal bool) {
+	h, commit, clean, idle := in.Hook, in.Commit, in.Clean, in.Idle
+	news := func() {
+		tell = strings.Join(w.News, "\n\n")
+		if w.Owed() {
+			w.Was, w.WasAt = "", "" // it may not be finished any more
+		}
+		if w.answered() {
+			w.AsksLead = ""
+		}
+		if w.Correcting() {
+			w.Finished = "" // that was about what it did before
+		}
+		w.News, w.Unheard, w.Called, w.Begun = nil, false, false, nil
+		w.First = w.First && w.Start != ""
+	}
+	switch h.Event {
+	case claude.EventSubagentStart:
+		w.Helpers = append(w.Helpers, Helper{h.Agent, h.Kind, now})
+		return tell, false
+	case claude.EventSubagentStop:
+		w.Helpers = slices.DeleteFunc(w.Helpers, func(o Helper) bool { return o.ID == h.Agent })
+		return tell, false
+	case claude.EventSessionStart:
+		if h.Source != claude.FromCompact {
+			w.Helpers = nil // they ended with the process
+		}
+		tell = w.Text()
+		return tell, false
+	case claude.EventPrompt:
+		said := strings.TrimSpace(h.Prompt)
+		ours := fromOverdrive(said)
+		w.Talks = !ours && !claude.FromProgram(said) && w.Start == ""
+		if w.Talks {
+			w.May, w.ClashHeard = true, len(w.Clash) > 0
+		} else if claude.FromAgent(said) || slices.ContainsFunc(w.News, func(s string) bool { return !isGoOn(s) }) {
+			w.May = false
+		}
+		w.Start, w.First = "", false
+		w.Leave()
+		again := ""
+		if ours && w.Asks != "" && w.leavesQuestion() {
+			again = "\n\nYour own question to the owner still stands: " + w.Asks
+		} else if ours && len(w.News) > 0 && !w.Owed() {
+			if w.Finished != "" {
+				again = "\n\nYou said that you are finished, and that still stands. If you change something now, say it again afterwards."
+			}
+		} else if ours || !claude.FromProgram(said) { // else its question and what it finished still stand
+			if ours && w.Asks != "" { // the owner did not write this, so they answered nothing
+				again = "\n\nYou also asked the owner: " + w.Asks + "\nThey have not answered, and do not see the question any more. Ask it again if you still need to know."
+			} else if ours && w.Finished != "" {
+				again = "\n\nYou had said that you are finished. This message took that back, so say it again once it holds."
+			}
+			if !ours && w.Finished != "" && commit != "" {
+				w.Was, w.WasAt = w.Finished, commit
+			}
+			w.Asks, w.Finished = "", ""
+			if !ours {
+				w.AsksLead, w.Reminded, w.Objection = "", false, nil
+			}
+			if said != "" && !ours {
+				w.Reviews, w.Keep, w.Passed, w.Stuck, w.Pushed, w.Started = 0, 0, 0, false, 0, 0
+				w.hear(said)
+			}
+		}
+		if ours && w.AsksLead != "" && !w.answered() {
+			again += "\n\nThe lead has not answered yet what you asked: " + w.AsksLead
+		}
+		news()
+		tell = strings.TrimSpace(tell + again)
+		if tell != "" && strings.HasPrefix(h.Prompt, claude.GoalCommand) || strings.HasPrefix(h.Prompt, Until) {
+			// the command itself says nothing of it
+			tell = NewsText + ":\n\n" + cmp.Or(tell, "Go on where you were. What is agreed: overdrive agent work show")
+		}
+	case claude.EventStop:
+		// before the end of the turn is written: whoever adds news later sees that it has ended
+		if news(); tell != "" {
+			w.May = false
+			return tell, false
+		}
+		if commit != "" && commit != w.Reported {
+			w.Reported = commit
+			if w.Finished == "" && w.Asks == "" && w.AsksLead == "" {
+				tell = "There are new commits, and the owner sees nothing of what they bring. Report with overdrive agent work: decided, done, check, now, and finished or ask when it fits. Then end your turn."
+				return tell, false
+			}
+		}
+		if tell = w.remind(); tell != "" {
+			return tell, false
+		}
+		if !w.Helped(now) && !Waits(h) && w.Asks == "" && w.AsksLead == "" {
+			if tell = w.unchecked(); tell != "" {
+				return tell, false
+			}
+		}
+		if w.Keep > 0 && !w.Helped(now) && !Waits(h) {
+			w.Keep--
+			tell = goOnText
+			return tell, false
+		}
+		if idle && !Waits(h) && !w.Helped(now) && w.Push(commit) {
+			tell = GoOnText("")
+			return tell, false
+		}
+		if w.Lead || w.Finished != "" || w.Asks != "" || w.AsksLead != "" {
+			w.Pushed = 0
+		}
+		// it read that, and what it suggested or asked stands as it is now, unless it still works that out with the lead
+		w.Corrected = w.Corrected && (w.AsksLead != "" || w.Helped(now))
+		if !Waits(h) && !w.Helped(now) {
+			w.May = false // what the owner asked for in this turn is over
+			// it only answered the owner, so what it finished is as it was
+			if w.Was != "" && w.WasAt == commit && clean && w.Finished == "" && w.Asks == "" && w.AsksLead == "" {
+				w.Finished = w.Was
+			}
+			w.Was, w.WasAt = "", ""
+		}
+	}
+	return tell, true
 }

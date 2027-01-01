@@ -22,6 +22,7 @@ import (
 	"overdrive/internal/core/fsops"
 	"overdrive/internal/desktop/agent/accounts"
 	"overdrive/internal/desktop/agent/claude"
+	"overdrive/internal/desktop/agent/task"
 )
 
 // Env is a command's environment, with what this component adds to it.
@@ -39,6 +40,7 @@ func cmdAgent(env *Env, args []string) int {
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
+			task.By = commandWords(args)
 			return f(env, args[1:])
 		}
 	}
@@ -967,4 +969,13 @@ func agentSettings(env *Env, args []string) int {
 		c.ClaudeSettings = accounts.Short(full, env.Roots.Home)
 		return "every account also gets " + c.ClaudeSettings, nil
 	})
+}
+
+// commandWords are the words of a command that name it: the first two, less before an option.
+func commandWords(args []string) string {
+	n := 0
+	for n < len(args) && n < 2 && !strings.HasPrefix(args[n], "-") {
+		n++
+	}
+	return strings.Join(args[:n], " ")
 }

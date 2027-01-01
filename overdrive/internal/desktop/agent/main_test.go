@@ -12,6 +12,7 @@ import (
 
 	"overdrive/internal/core/cli"
 	"overdrive/internal/core/root"
+	"overdrive/internal/desktop/agent/task"
 )
 
 // TestMain runs every test against a throwaway home, so a test that runs a command without
@@ -31,6 +32,7 @@ func TestMain(m *testing.M) {
 	}
 	cli.Geteuid = func() int { return 1000 }
 	callers = filepath.Join(home, "proc") // an agent may run the tests
+	task.CheckEvents = true
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)
