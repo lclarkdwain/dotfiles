@@ -33,6 +33,17 @@ Page {
     readonly property var parked: Chats.parked(chat)
     readonly property var dropped: (rest.aside ?? []).filter(l => l.state === "dropped")
     // the line that is about to be parked or dropped: the form is "aside:NUMBER:HOW:WORK". The board also has the lists of other agents
+    // a tab is there while it has something to show
+    property string tab: "now"
+    readonly property bool hasReview: findings.length > 0 || review !== null && state_ !== "in review" || hub !== null
+    readonly property bool hasHistory: talk.them.length + decided.them.length + settled.them.length > 0
+    readonly property var tabNames: ["now", ...(hasReview ? ["review"] : []), ...(hasHistory ? ["history"] : [])]
+    readonly property string shownTab: tabNames.includes(tab) ? tab : "now"
+    // findings that wait are why one opens a work then
+    function firstTab() {
+        tab = ["feedback", "others wrote"].includes(state_) ? "review" : "now";
+    }
+    onIdentChanged: firstTab()
     readonly property string puttingOf: form.startsWith("aside:") ? form.split(":")[3] : ident
     readonly property var puttingLeft: puttingOf === ident ? rest : Chats.find(puttingOf)?.left ?? null
     readonly property var putting: form.startsWith("aside:") ? [...puttingLeft?.lines ?? [], ...puttingLeft?.aside ?? []].filter(l => ["open", "parked"].includes(l.state)).find(l => String(l.id) === form.split(":")[1]) ?? null : null
@@ -138,7 +149,7 @@ Page {
 
     readonly property string moment: (task?.id ?? "") + (task?.state ?? "") + (task?.since ?? "")
     onMomentChanged: if (task) Tasks.inspect(task.id)
-    Component.onCompleted: Chats.load()
+    Component.onCompleted: { firstTab(); Chats.load(); }
     readonly property string key: Agents.page
     property string opened: ""
     onKeyChanged: if (opened === "") opened = key
@@ -675,11 +686,21 @@ Page {
         }
     }
 
-    // ---- how it goes
+    // ---- how it goes: what counts now, what reviewers and GitHub say, and what was settled on the way
+    Tabs {
+        visible: board.visible && root.tabNames.length > 1
+        keys: true
+        numbered: false
+        labels: root.tabNames.map(t => ({ "now": "NOW", "review": "REVIEW" + (points.open ? " · " + points.open + " OPEN" : ""), "history": "HISTORY" })[t])
+        current: root.tabNames.indexOf(root.shownTab)
+        onPicked: i => root.tab = root.tabNames[i]
+    }
     Item {
         id: board
         readonly property bool wide: width > Tokens.px(720)
-        readonly property real side: wide ? Tokens.px(292) : width
+        // a tab with nothing on the left gives the right all the width
+        readonly property bool oneSided: root.shownTab === "history" || root.shownTab === "review" && root.findings.length === 0
+        readonly property real side: wide && !oneSided ? Tokens.px(292) : width
         visible: root.chat !== null && root.form === ""
         width: parent.width
         height: wide ? Math.max(left.height, right.height) : left.height + right.height
@@ -689,7 +710,7 @@ Page {
             width: board.wide ? board.width - board.side - Tokens.px(28) : board.width
 
             SettingsSection {
-                visible: root.goal.length > 0
+                visible: root.shownTab === "now" && root.goal.length > 0
                 title: "GOAL"
                 spacing: Tokens.s2
                 headerRight: Row {
@@ -719,13 +740,13 @@ Page {
                 }
             }
             SettingsSection {
-                visible: root.goal.length === 0
+                visible: root.shownTab === "now" && root.goal.length === 0
                 title: "WHAT YOU ASKED FOR"
                 Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; text: Redact.mask(root.chat?.asked ?? "") }
                 Txt { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; text: root.wish ? "A goal is suggested." : root.report.corrected && root.report.suggested ? "The goal it suggested is being corrected." : "There is no goal. Ask for one in the chat when you want to agree on what counts as done." }
             }
             SettingsSection {
-                visible: root.hands
+                visible: root.shownTab === "now" && root.hands
                 title: root.report.got_from ? "TAKEN OVER FROM THE LEAD" : "ITS OWN TASK"
                 sign: root.report.hand_over ? Theme.warn : Theme.accent
                 spacing: Tokens.s4
@@ -739,7 +760,7 @@ Page {
                 readonly property var did: (root.report.changes ?? []).slice().reverse()
                 readonly property bool on: root.report.approved === true
                 readonly property int total: Agents.config?.together || 2
-                visible: root.boarded && !root.chat?.away
+                visible: root.shownTab === "now" && root.boarded && !root.chat?.away
                 title: !on ? "YOU START THE AGENTS" : root.report.paused ? "PAUSED" : "THE LEAD STARTS THE AGENTS"
                 sign: root.report.paused ? Theme.warn : Theme.accent
                 spacing: Tokens.s4
@@ -774,7 +795,7 @@ Page {
                 Go { visible: starts.did.length > 3; text: starts.all ? "SHOW FEWER" : "AND " + (starts.did.length - 3) + " MORE"; onClicked: starts.all = !starts.all }
             }
             SettingsSection {
-                visible: !root.chat?.away
+                visible: root.shownTab === "now" && !root.chat?.away
                 title: root.boarded ? "THE BOARD" : "STILL TO DO"
                 spacing: Tokens.s4
                 headerRight: Row {
@@ -858,7 +879,7 @@ Page {
             SettingsSection {
                 id: jobs
                 property bool all: false
-                visible: root.tasks.length > 0 && (!root.boarded || root.over.length > 0)
+                visible: root.shownTab === "now" && (root.tasks.length > 0 && (!root.boarded || root.over.length > 0))
                 title: "TASKS"
                 spacing: 0
                 headerRight: Row {
@@ -875,7 +896,7 @@ Page {
                 readonly property int open: root.findings.filter(f => root.rank(f) < 2).length
                 // the answered ones fold away
                 readonly property int first: Math.max(open, 2)
-                visible: root.findings.length > 0
+                visible: root.shownTab === "review" && root.findings.length > 0
                 sign: open > 0 ? Theme.warn : Theme.accent
                 title: "FINDINGS"
                 spacing: Tokens.s4
@@ -914,7 +935,7 @@ Page {
                 Go { visible: root.findings.length > points.first; text: points.all ? "SHOW FEWER" : "AND " + (root.findings.length - points.first) + " MORE"; onClicked: points.all = !points.all }
             }
             SettingsSection {
-                visible: !!root.chat?.message && !root.working
+                visible: root.shownTab === "now" && !!root.chat?.message && !root.working
                 title: "WHAT IT SAID LAST"
                 Txt {
                     id: message
@@ -935,6 +956,7 @@ Page {
             width: board.side
 
             SettingsSection {
+                visible: root.shownTab === "now"
                 title: "NOW"
                 spacing: Tokens.s2
                 headerRight: Txt { role: "caption"; text: root.working && root.report.now_at ? Agents.ago(root.report.now_at) : root.working ? "" : "RESTING" }
@@ -981,7 +1003,7 @@ Page {
                 id: kin
                 // the chat it came from, and separate agents that no line of the list shows. The work it is a part of stands at the top
                 readonly property var them: [...(root.chat?.from && !root.whole ? [Chats.find(root.chat.from)] : []), ...Chats.works.filter(c => c.from === root.ident && !root.lines.some(l => l.work === c.id && l.state === "started"))].filter(c => c)
-                visible: them.length > 0 && !root.boarded
+                visible: root.shownTab === "now" && them.length > 0 && !root.boarded
                 title: "BELONGS WITH"
                 spacing: Tokens.s2
                 Repeater {
@@ -1003,7 +1025,7 @@ Page {
                     const c = Chats.find(id);
                     return id === root.whole?.id ? "THE LEAD" : [c?.name, Redact.mask(c?.title ?? "an agent")].filter(s => s).join("  ").toUpperCase();
                 }
-                visible: them.length > 0
+                visible: root.shownTab === "history" && them.length > 0
                 title: "BETWEEN THE AGENTS"
                 spacing: Tokens.s4
                 headerRight: Txt { role: "caption"; text: String(talk.them.length) }
@@ -1030,7 +1052,7 @@ Page {
                 // newest first
                 readonly property var them: (root.report.decisions ?? []).slice().reverse()
                 property bool all: false
-                visible: them.length > 0
+                visible: root.shownTab === "history" && them.length > 0
                 title: "DECIDED WITHOUT YOU"
                 spacing: Tokens.s4
                 headerRight: Txt { role: "caption"; text: String(decided.them.length) }
@@ -1050,7 +1072,7 @@ Page {
                 id: yours
                 readonly property var them: (root.report.claims ?? []).slice(-4).reverse()
                 readonly property bool shown: root.steps.length > 0 && !["merged", "next is open", "something is missing"].includes(root.state_) && !(root.state_ === "done" && root.ownIdle)
-                visible: them.length > 0 || shown
+                visible: root.shownTab === "now" && (them.length > 0 || shown)
                 title: "WHAT YOU DO"
                 spacing: Tokens.s4
                 Txt { visible: yours.shown; width: parent.width; wrapMode: Text.Wrap; text: "Left for you: " + Redact.mask(root.stepsText()) }
@@ -1071,7 +1093,7 @@ Page {
                 // newest first
                 readonly property var them: (root.report.settled ?? []).slice().reverse()
                 property bool open: false
-                visible: them.length > 0
+                visible: root.shownTab === "history" && them.length > 0
                 title: "SETTLED BY THE LEAD"
                 spacing: Tokens.s4
                 headerRight: Txt { role: "caption"; text: String(settled.them.length) }
@@ -1092,7 +1114,7 @@ Page {
                 Go { text: settled.open ? "HIDE THEM" : "SHOW WHAT IT ANSWERED"; onClicked: settled.open = !settled.open }
             }
             SettingsSection {
-                visible: root.review !== null && root.state_ !== "in review"
+                visible: root.shownTab === "review" && root.review !== null && root.state_ !== "in review"
                 title: "LAST REVIEW"
                 spacing: Tokens.s2
                 headerRight: Go { text: "REVIEWER'S CHAT"; onClicked: Tasks.reviewer(root.task.id) }
@@ -1105,7 +1127,7 @@ Page {
                 }
             }
             SettingsSection {
-                visible: root.hub !== null
+                visible: root.shownTab === "review" && root.hub !== null
                 sign: root.hub?.clash || root.hub?.ci === "failed" || root.hub?.review === "changes requested" ? Theme.warn : Theme.accent
                 title: "ON GITHUB"
                 spacing: Tokens.s2
