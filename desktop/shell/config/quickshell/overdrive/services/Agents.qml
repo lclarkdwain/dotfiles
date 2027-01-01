@@ -49,11 +49,12 @@ Singleton {
     // the same as its work. Then the works of its separate agents, whose own tasks do too
     function workPages(all: var, row: var): var {
         const c = row.chat, tasks = (c.tasks ?? []).map(id => Tasks.find(id)).filter(t => t?.work), open = tasks.filter(t => !t.closed && !Tasks.merged(t));
-        const own = tasks.filter(t => "task:" + t.id === page || row.depth === 0 && open.length > 1 && open.includes(t));
-        const self = workPage(c), pr = open.length === 1 && open[0].pull_request ? "#" + open[0].pull_request : "";
+        // the list at the side is for works: a task is a page of its work, and is in the list unseen while it is open
+        const own = tasks.filter(t => "task:" + t.id === page);
+        const self = Object.assign(workPage(c), { holds: own.map(t => "task:" + t.id) }), pr = open.length === 1 && open[0].pull_request ? "#" + open[0].pull_request : "";
         if (pr && !c.away)
             self.status += (c.state === "pull request" ? " " : " · ") + pr;
-        return [...all, row.depth === 0 ? Object.assign(self, { mark: c.report?.lead ? "lead" : "work", status: (c.report?.lead ? "LEAD · " : "") + self.status }) : Object.assign(self, { under: true, label: [c.line, self.label].filter(s => s).join("  "), status: (c.name ? "BUILDER · " : "AGENT · ") + self.status }), ...own.map(t => Object.assign(taskPage(t), { under: true, status: "TASK · " + (Tasks.merged(t) && t.state === "merged" ? "MERGED" : Tasks.say(t)) }))];
+        return [...all, row.depth === 0 ? Object.assign(self, { mark: c.report?.lead ? "lead" : "work", status: (c.report?.lead ? "LEAD · " : "") + self.status }) : Object.assign(self, { under: true, label: [c.line, self.label].filter(s => s).join("  "), status: (c.name ? "BUILDER · " : "AGENT · ") + self.status }), ...own.map(t => Object.assign(taskPage(t), { hidden: true }))];
     }
     function chatPage(c: var): var {
         if (c.report)

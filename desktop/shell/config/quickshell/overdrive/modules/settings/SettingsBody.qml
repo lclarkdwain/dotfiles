@@ -324,7 +324,8 @@ FocusScope {
                                 id: entry
                                 required property var modelData
                                 readonly property int pageIndex: root.pages.findIndex(p => root.key(p) === root.key(modelData))
-                                readonly property bool active: root.current === pageIndex
+                                // a page that holds the one that is shown is lit in its place
+                                readonly property bool active: root.current === pageIndex || root.page !== null && (modelData.holds ?? []).includes(root.key(root.page))
                                 // a page can be in a fold of its own within the group, which starts shut
                                 readonly property string inFold: modelData.inFold ?? ""
                                 readonly property var after: modelData.foldAfter ?? null
@@ -334,7 +335,7 @@ FocusScope {
                                 spacing: list.spacing
                                 NavRow {
                                     // the page that is shown stays in sight
-                                    visible: entry.active || entry.inSight && (entry.inFold === "" || !(root.folds[entry.inFold] ?? true))
+                                    visible: entry.modelData.hidden !== true && (entry.active || entry.inSight && (entry.inFold === "" || !(root.folds[entry.inFold] ?? true)))
                                     text: entry.modelData.label ?? entry.modelData.name
                                     sub: entry.modelData.status ?? ""
                                     tone: entry.modelData.tone ?? Theme.muted
