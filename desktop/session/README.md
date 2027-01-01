@@ -9,7 +9,8 @@ cgroup so children like `systemd-inhibit` die with it. Replaces `overdrive-launc
 before this module's cutover.
 
 `overdrive-agent.service` is `overdrive agent daemon`, which owns the agents' clock. Once a minute it starts the agents
-that wait, when there is room or a limit is over; it notes a start that nothing answered; and every 10 minutes it runs
+that wait, when there is room or a limit is over; it notes a start that nothing answered; every 10 minutes it asks GitHub how the pull requests stand, while one is open;
+and every 10 minutes it runs
 `overdrive agent tidy`, which stops what agents at rest left running in their tasks' folders, and closes those that
 rested for an hour. `user-tmpfiles.d/overdrive-agents.conf` clears their
 temporary files after 3 days, through systemd's own `systemd-tmpfiles-clean.timer`.

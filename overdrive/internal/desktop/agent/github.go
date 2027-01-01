@@ -259,6 +259,50 @@ func (env *Env) sentOnto(t task.Task, head string) string {
 
 // followPR looks at the pull request of a work and wakes its agent for what is new, unless the project says not to. A
 // look that is younger than enough will do.
+// followAll asks GitHub how the tasks' pull requests stand, and those of others that a work waits for.
+func (env *Env) followAll(c *accounts.Config, tasks []task.Task) {
+	for _, t := range tasks {
+		env.followPR(c, t.ID, 0)
+	}
+	env.followOthers()
+}
+
+// follows reports whether GitHub can have news: a pull request is open, a merge is not told yet, or a work waits
+// for a pull request of somebody else.
+func (env *Env) follows() bool {
+	tasks, _ := env.tasks().All()
+	if slices.ContainsFunc(tasks, func(t task.Task) bool { return t.Untold || t.Closed == "" && t.PRState == "open" }) {
+		return true
+	}
+	all, _ := env.chats().All()
+	return slices.ContainsFunc(all, func(ch task.Chat) bool {
+		w, err := env.chats().Work(ch.ID)
+		return ch.Work && !ch.Away && err == nil && len(w.Awaits) > 0
+	})
+}
+
+// taskFollow is the daemon's look at GitHub, every ten minutes while there can be news.
+func taskFollow(env *Env, args []string) int {
+	fl := env.Flags("agent task follow")
+	if code, ok := cli.Parse(fl, args); !ok {
+		return code
+	}
+	if fl.NArg() > 0 {
+		return env.agentUsage("task follow")
+	}
+	if err := env.ownerOnly(); err != nil {
+		return env.taskFail(cli.ExitRefused, err)
+	}
+	c, err := env.agentConfig()
+	if err != nil {
+		return env.taskFail(cli.ExitFailed, err)
+	}
+	tasks, _ := env.tasks().All()
+	env.followAll(c, tasks)
+	env.Out.Printf("asked GitHub\n")
+	return env.Out.Finish(cli.ExitOK, nil)
+}
+
 func (env *Env) followPR(c *accounts.Config, id string, enough time.Duration) {
 	unlock, err := env.tasks().Lock(id)
 	if err != nil {

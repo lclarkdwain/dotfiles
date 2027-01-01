@@ -31,7 +31,7 @@ import (
 
 func agentTask(env *Env, args []string) int {
 	subs := map[string]func(*Env, []string) int{
-		"list": taskList, "show": taskShow, "sizes": taskSizes, "chat": held(taskChat), "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "finish": taskFinish, "discard": taskDiscard,
+		"list": taskList, "follow": taskFollow, "show": taskShow, "sizes": taskSizes, "chat": held(taskChat), "retry": taskRetry, "pr": taskPR, "merge": taskMerge, "undo": taskUndo, "review": taskReview, "finish": taskFinish, "discard": taskDiscard,
 	}
 	if len(args) > 0 {
 		if f, ok := subs[args[0]]; ok {
@@ -657,13 +657,12 @@ func taskList(env *Env, args []string) int {
 		tasks = slices.DeleteFunc(tasks, func(t task.Task) bool { return t.Closed != "" })
 	}
 	if *prs {
+		env.followAll(c, tasks)
 		for i, t := range tasks {
-			env.followPR(c, t.ID, 0)
 			if now, err := env.tasks().Load(t.ID); err == nil {
 				tasks[i] = now
 			}
 		}
-		env.followOthers()
 	}
 	sessions := env.sessionsOf(c, tasks)
 	views := []taskView{}

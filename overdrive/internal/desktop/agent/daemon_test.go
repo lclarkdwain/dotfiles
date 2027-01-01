@@ -172,3 +172,40 @@ func TestDoctorSaysWhetherTheDaemonRuns(t *testing.T) {
 		t.Error("nobody to ask is no finding: ", got)
 	}
 }
+
+// GitHub is asked while it can have news, and not otherwise.
+func TestDaemonAsksGitHub(t *testing.T) {
+	var jobs sync.WaitGroup
+	now := time.Now()
+	none, idle := daemonOf(newWorkBox(t), nil)
+	none.tidied, none.tried = now.Add(24*time.Hour), now.Add(24*time.Hour)
+	none.look(t.Context(), now, &jobs)
+	jobs.Wait()
+	if got := idle(); len(got) != 0 {
+		t.Fatal("no pull request is open: ", got)
+	}
+
+	h := newHub(t)
+	d, ran := daemonOf(h.w, nil)
+	d.tidied, d.tried = now.Add(24*time.Hour), now.Add(24*time.Hour)
+	d.look(t.Context(), now, &jobs) // at its start, as the shell did
+	jobs.Wait()
+	d.look(t.Context(), now.Add(githubEvery/2), &jobs)
+	jobs.Wait()
+	if got := ran(); !slices.Equal(got, []string{"github"}) {
+		t.Fatal("once every ten minutes: ", got)
+	}
+	d.look(t.Context(), now.Add(githubEvery), &jobs)
+	jobs.Wait()
+	if got := ran(); len(got) != 2 {
+		t.Fatal(got)
+	}
+
+	// what the job does is what the shell's look did
+	h.review, h.opinions = "APPROVED", []string{opinion("a-bot", "APPROVED")}
+	h.save()
+	h.w.do(cli.ExitOK, "task", "follow")
+	h.w.is("approved", true)
+	t.Setenv("CLAUDECODE", "1")
+	h.w.do(cli.ExitRefused, "task", "follow")
+}

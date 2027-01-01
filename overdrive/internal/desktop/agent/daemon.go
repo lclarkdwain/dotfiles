@@ -23,10 +23,12 @@ const (
 	// nextEvery is how often who waits is tried. A hook says when a place is free; this covers the rest, such as the
 	// end of a limit or a session that ended without a hook.
 	nextEvery = time.Minute
+	// githubEvery is how often GitHub is asked while it can have news. Overdrive's own steps ask at once.
+	githubEvery = 10 * time.Minute
 )
 
 // daemonJobs are the commands the daemon runs, by name.
-var daemonJobs = map[string][]string{"tidy": {"agent", "tidy"}, "next": {"agent", "work", "next"}}
+var daemonJobs = map[string][]string{"tidy": {"agent", "tidy"}, "next": {"agent", "work", "next"}, "github": {"agent", "task", "follow"}}
 
 type daemon struct {
 	env *Env
@@ -34,9 +36,9 @@ type daemon struct {
 	run func(ctx context.Context, job string) error
 	log func(format string, a ...any)
 
-	tidied, tried time.Time // when tidy last began, and the look for who waits
-	mu            sync.Mutex
-	busy          map[string]bool
+	tidied, tried, asked time.Time // when tidy last began, the look for who waits, and the look at GitHub
+	mu                   sync.Mutex
+	busy                 map[string]bool
 }
 
 func agentDaemon(env *Env, args []string) int {
@@ -55,7 +57,7 @@ func agentDaemon(env *Env, args []string) int {
 	d := &daemon{env: env, run: env.daemonJob, busy: map[string]bool{}, tidied: time.Now(), tried: time.Now(), log: func(format string, a ...any) {
 		fmt.Fprintf(env.Stdout, format+"\n", a...)
 	}}
-	d.log("the agent daemon runs: it starts who waits, notices a start that nothing answered, and tidies up every %s", tidyEvery)
+	d.log("the agent daemon runs: it starts who waits, notices a start that nothing answered, asks GitHub every %s and tidies up every %s", githubEvery, tidyEvery)
 	var jobs sync.WaitGroup
 	for tick := time.NewTicker(daemonLooks); ; {
 		d.look(ctx, time.Now(), &jobs)
@@ -78,6 +80,11 @@ func (d *daemon) look(ctx context.Context, now time.Time, jobs *sync.WaitGroup) 
 	if now.Sub(d.tried) >= nextEvery {
 		if d.tried = now; d.due(now) {
 			d.start(ctx, "next", jobs)
+		}
+	}
+	if now.Sub(d.asked) >= githubEvery {
+		if d.asked = now; d.env.follows() {
+			d.start(ctx, "github", jobs)
 		}
 	}
 	for _, id := range d.silent(now) {

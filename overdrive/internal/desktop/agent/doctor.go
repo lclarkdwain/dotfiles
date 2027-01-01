@@ -53,8 +53,8 @@ func checkDaemon(env *doctor.Env) []doctor.Finding {
 		return []doctor.Finding{{
 			Severity: doctor.Warn,
 			Title:    "The agent daemon does not run",
-			Detail:   "Agents that wait their turn or for a limit start only when another agent's turn ends, and nothing tidies up after them",
-			Remedy:   "Switch AGENT DAEMON on in Settings, Services; `journalctl --user -u " + daemonUnit + "` says why it stopped",
+			Detail:   "Agents that wait their turn or for a limit start only when another agent's turn ends, nothing asks GitHub for news, and nothing tidies up after them",
+			Remedy:   "`systemctl --user start " + daemonUnit + "` starts it, as the next login does; `journalctl --user -u " + daemonUnit + "` says why it stopped",
 		}}
 	}
 	used, err := strconv.ParseInt(is["MemoryCurrent"], 10, 64)
