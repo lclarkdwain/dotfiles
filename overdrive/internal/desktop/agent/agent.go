@@ -30,7 +30,8 @@ import (
 type Env struct {
 	*cli.Env
 	// heads are the branches of each project as one reading gave them, for a command that only lists: see listing
-	heads map[string]map[string]string
+	heads   map[string]map[string]string
+	remotes map[string]bool // whether each has a remote, likewise
 }
 
 func init() {
@@ -173,7 +174,7 @@ func (env *Env) cleanGit(args ...string) (string, error) {
 // listing has a command that changes no branch ask git once for all the branches of a project, where it would ask
 // for each by itself: a list asked about fifty of them, which was most of its time.
 func (env *Env) listing() (over func()) {
-	env.heads = map[string]map[string]string{}
+	env.heads, env.remotes = map[string]map[string]string{}, map[string]bool{}
 	return task.Remember()
 }
 

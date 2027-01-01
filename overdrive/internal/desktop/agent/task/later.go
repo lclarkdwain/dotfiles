@@ -184,6 +184,9 @@ func (w *Work) fits(p Planned, open []Planned) error {
 	}
 	for _, n := range p.Goal {
 		if !slices.ContainsFunc(w.Goal, func(i Item) bool { return i.ID == n }) {
+			if w.Suggested != nil && slices.ContainsFunc(w.Suggested.Items, func(i Item) bool { return i.ID == n }) {
+				return fmt.Errorf("item %d is of the goal you suggested, which the owner has not accepted yet. Note this once they have, or leave --goal out", n)
+			}
 			return fmt.Errorf("the agreed goal has no item %d", n)
 		}
 	}

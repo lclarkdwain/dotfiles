@@ -368,9 +368,9 @@ Page {
                     }
                     Button {
                         visible: root.sendable && root.state_ === "done"
-                        text: root.task?.merge ? "LOOK AND MERGE" : "LOOK AND SEND"
+                        text: root.task?.merge ? "LOOK AND MERGE" : root.task?.no_remote ? "LOOK AT IT" : "LOOK AND SEND"
                         primary: true
-                        onClicked: root.openTask(root.task.merge ? "merge" : "pr")
+                        onClicked: root.openTask(root.task.merge ? "merge" : root.task.no_remote ? "" : "pr")
                     }
                     Button { visible: root.state_ === "ready to send"; text: "LOOK AND SEND"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "send"; } }
                     Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }

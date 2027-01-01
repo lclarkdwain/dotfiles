@@ -51,6 +51,8 @@ Page {
     readonly property bool hasPR: (task?.pull_request ?? 0) > 0 && state_ !== "pull request closed"
     readonly property bool canPropose: started && !task.doing && !closed && !talking && state_ !== "question" && !hasPR && (detail?.pending ?? (detail?.commits.length ?? 0) > 0) && loose.length === 0
     // the project lets a task into its main branch without a pull request
+    // a project without a remote has nowhere to send one to
+    readonly property bool canSend: canPropose && task.no_remote !== true
     readonly property bool canMerge: canPropose && task.merge === true
     // how it goes there: as the project is set, until another way is picked for this merge. "" with a program that does not know it yet
     property string pickedWay: ""
@@ -173,7 +175,8 @@ Page {
             visible: root.mergeOff && root.busy === ""
             width: parent.width
             wrapMode: Text.Wrap
-            text: "This project takes pull requests. Its settings can also let a task go straight into " + (root.task?.base ?? "") + "."
+            text: root.canSend ? "This project takes pull requests. Its settings can also let a task go straight into " + (root.task?.base ?? "") + "."
+                : "This project has no remote yet, so there is nowhere to open a pull request. Its settings can let a task go straight into " + (root.task?.base ?? "") + ". Or give it a remote in its main folder: git remote add origin ADDRESS"
         }
         Txt {
             visible: text !== ""
@@ -191,7 +194,7 @@ Page {
             Button { visible: root.state_ === "not started"; text: "TRY AGAIN"; primary: true; onClicked: root.act("Starting", ["retry", root.ident]) }
             Button { visible: root.chat !== null && !root.work; text: "THE CHAT IT CAME FROM"; onClicked: Agents.page = "chat:" + root.chat.id }
             Button { visible: root.canMerge; text: "MERGE INTO " + root.base + "…"; primary: true; onClicked: root.form = "merge" }
-            Button { visible: root.canPropose; text: "PULL REQUEST…"; primary: !root.canMerge; onClicked: root.form = "pr" }
+            Button { visible: root.canSend; text: "PULL REQUEST…"; primary: !root.canMerge; onClicked: root.form = "pr" }
             Button { visible: root.mergeOff; text: "PROJECT SETTINGS"; onClicked: Agents.page = "project:" + root.task.project }
             Button { visible: root.canReview; text: root.review ? "REVIEW AGAIN…" : "HAVE IT REVIEWED…"; onClicked: root.form = "review" }
             Button { visible: !root.closed && !!root.task?.url; text: "OPEN ON GITHUB"; primary: root.state_ === "pull request"; onClicked: Agents.web(root.task.account, root.task.url) }
@@ -394,14 +397,14 @@ Page {
             Button {
                 text: "OPEN PULL REQUEST"
                 primary: true
-                enabled: root.canPropose && prTitle.text.trim() !== "" && prText.text.trim() !== ""
+                enabled: root.canSend && prTitle.text.trim() !== "" && prText.text.trim() !== ""
                 onClicked: root.act("Opening the pull request", ["pr", root.ident, "--title", prTitle.text.trim(), "--body", prText.text.trim()])
             }
             Button {
                 visible: root.unproven
                 text: "OPEN IT ANYWAY"
                 confirm: true
-                enabled: root.canPropose && prTitle.text.trim() !== "" && prText.text.trim() !== ""
+                enabled: root.canSend && prTitle.text.trim() !== "" && prText.text.trim() !== ""
                 onClicked: root.act("Opening the pull request", ["pr", root.ident, "--anyway", "--title", prTitle.text.trim(), "--body", prText.text.trim()])
             }
             Button { text: "GO BACK"; onClicked: root.form = "" }

@@ -232,7 +232,38 @@ func (env *Env) taskBase(t *task.Task, git func(...string) (string, error)) (ref
 		t.Main, _ = git("rev-parse", "-q", "--verify", "refs/heads/"+t.Base)
 		return full, nil
 	}
-	return "", errors.New("the repository has no main branch to start from")
+	// a project of its own, without a remote: what its main folder is on, whatever that is called
+	on, err := git("symbolic-ref", "-q", "HEAD")
+	if err != nil || !strings.HasPrefix(on, "refs/heads/") {
+		return "", errors.New("the project's main folder is on no branch, so there is nothing to start from. Only the owner can change that: they put it on its main branch there (git switch BRANCH)")
+	}
+	if _, err := git("rev-parse", "-q", "--verify", on); err != nil {
+		if err := firstCommit(on, git); err != nil {
+			return "", fmt.Errorf("the project has no commit yet, and the first one could not be made (%w). Only the owner can: they run `git commit --allow-empty -m \"Initial commit\"` in its main folder", err)
+		}
+		env.Out.Note("info", "the project had no commit yet, so an empty first one was made on %s", strings.TrimPrefix(on, "refs/heads/"))
+	}
+	t.Base = strings.TrimPrefix(on, "refs/heads/")
+	t.Main, _ = git("rev-parse", "-q", "--verify", on)
+	return on, nil
+}
+
+// firstCommit gives a repository without commits an empty one on the branch its main folder waits on. It is made past
+// the folder and its index, so that what lies there, staged or not, stays as it is and is in no commit.
+func firstCommit(branch string, git func(...string) (string, error)) error {
+	if any, _ := git("rev-list", "-n", "1", "--all"); any != "" {
+		return errors.New("it has commits on other branches")
+	}
+	tree, err := git("hash-object", "-w", "-t", "tree", os.DevNull)
+	if err != nil {
+		return err
+	}
+	commit, err := git("commit-tree", tree, "-m", "Initial commit")
+	if err != nil {
+		return err
+	}
+	_, err = git("update-ref", branch, commit, "")
+	return err
 }
 
 // adopt takes a worktree that exists.
@@ -486,10 +517,11 @@ func taskRetry(env *Env, args []string) int {
 type taskView struct {
 	task.Task
 	State    task.State `json:"state"`
-	Slim     bool       `json:"slim,omitempty"`     // without what only its page shows: see slim
-	Merge    bool       `json:"merge"`              // it may go into Base without a pull request
-	MergeAs  string     `json:"merge_as,omitempty"` // how, unless the owner picks another way
-	Project  string     `json:"project"`            // as the accounts file spells its folder
+	Slim     bool       `json:"slim,omitempty"`      // without what only its page shows: see slim
+	NoRemote bool       `json:"no_remote,omitempty"` // its project has nowhere to send a pull request to
+	Merge    bool       `json:"merge"`               // it may go into Base without a pull request
+	MergeAs  string     `json:"merge_as,omitempty"`  // how, unless the owner picks another way
+	Project  string     `json:"project"`             // as the accounts file spells its folder
 	NeedsYou bool       `json:"needs_you"`
 	Message  string     `json:"message,omitempty"` // the bot's last one
 	Since    time.Time  `json:"since,omitzero"`
@@ -638,6 +670,7 @@ func (env *Env) view(c *accounts.Config, t task.Task, sessions map[string][]clau
 	if i := env.projectAt(c, t.Repo); i >= 0 {
 		v.Project, v.Merge, v.MergeAs = c.Projects[i].Path, c.Projects[i].Merge, mergeAs(c.Projects[i])
 	}
+	v.NoRemote = t.Closed == "" && t.PR == 0 && !env.hasRemote(t.Repo)
 	if t.Work && t.PR > 0 {
 		v.GitHub, v.Update = env.tasks().GitHub(t.ID), env.updateOf(&t)
 	}
@@ -986,6 +1019,21 @@ func taskChat(env *Env, args []string) int {
 
 // ---- finishing
 
+const noRemote = "this project has no remote called origin, so there is nowhere to open a pull request. Merge the task here, or give the project one first: git remote add origin ADDRESS, in its main folder"
+
+// hasRemote reports whether a project has somewhere to push to. A list asks once for each project.
+func (env *Env) hasRemote(repo string) bool {
+	if has, ok := env.remotes[repo]; ok {
+		return has
+	}
+	url, _ := env.cleanGit("-C", repo, "config", "--get", "remote.origin.url")
+	has := strings.TrimSpace(url) != ""
+	if env.remotes != nil {
+		env.remotes[repo] = has
+	}
+	return has
+}
+
 // ghIn runs gh in a repository, as the account that git pushes there as: with several, gh's active
 // one may be another.
 func (env *Env) ghIn(repo string, args ...string) (string, error) {
@@ -1149,6 +1197,9 @@ func taskPR(env *Env, args []string) int {
 		c, err := env.agentConfig()
 		if err != nil {
 			return cli.ExitFailed, err
+		}
+		if !env.hasRemote(t.Repo) {
+			return cli.ExitRefused, errors.New(noRemote)
 		}
 		env.refreshPR(t)
 		if t.PR > 0 && t.PRState == "open" {
