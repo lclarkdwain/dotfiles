@@ -22,7 +22,9 @@ func TestTheOwnerAnswersFromTheInbox(t *testing.T) {
 	w.do(cli.ExitUsage, "inbox", "x")
 
 	w.calls()
-	has(t, w.do(cli.ExitOK, "work", "reply", w.id, "Blue,", "as before"), "The agent goes on.")
+	// as the window sends it: one argument behind --, which may begin with a dash
+	w.do(cli.ExitUsage, "work", "reply", w.id, "--", " ")
+	has(t, w.do(cli.ExitOK, "work", "reply", w.id, "--", "Blue, as before"), "The agent goes on.")
 	if c := w.calls(); !strings.Contains(c, "--resume abc12345-1") {
 		t.Fatal("not told: ", c)
 	}

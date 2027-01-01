@@ -12,6 +12,20 @@ Page {
     readonly property var working: works.filter(c => !c.needs_you && ["working", "in review", "starting", "news from github", "can't tell"].includes(c.state))
     readonly property var waiting: works.filter(c => ["pull request", "in merge queue", "waits its turn", "waits for the plan", "waits for its helpers", "waits for somebody else", "waits for its agents", "waits for the lead", "the lead looks first", "has its answer", "checks what you did", "being corrected", "the lead looks at it", "goes on soon", "waits for more news"].includes(c.state))
     readonly property var needing: Chats.needing
+    // what a work's agent asked in words, which an answer from here settles
+    readonly property var questions: needing.filter(c => root.answerable(c))
+    property string picked: ""
+    readonly property var asking: questions.find(c => c.id === picked) ?? questions[0] ?? null
+    readonly property string askingId: asking?.id ?? ""
+    onAskingIdChanged: said.text = ""
+    function answerable(c: var): bool {
+        return !!c.report && !c.away && c.state === "question" && !!c.report.asks && !c.asks;
+    }
+    function answer(c: var): void {
+        picked = c.id;
+        contentY = -topMargin;
+        said.focusInput();
+    }
     readonly property var resting: works.filter(c => c.state === "your turn" || c.state === "merged" && !c.needs_you && Chats.restParked(c))
     // merged ones with nothing left to do, and what was put away today
     readonly property var done: Chats.list.filter(c => c.report && (c.away ? new Date(c.used).toDateString() === new Date().toDateString() : c.state === "merged" && !c.needs_you && !Chats.restParked(c)))
@@ -40,6 +54,32 @@ Page {
         title: "NO WORK YET"
         Txt { width: parent.width; wrapMode: Text.Wrap; text: "Start one, and say in its chat what you want. You see here how it goes." }
         Button { text: "NEW WORK"; primary: true; onClicked: Agents.page = "newwork" }
+    }
+    // ---- what the agents ask, one after the other, answered here (ADR 0029). A question that Claude Code shows with
+    // choices is answered in its chat
+    SettingsSection {
+        id: inbox
+        readonly property string key: root.asking ? "chat:" + root.asking.id : ""
+        readonly property bool sending: key !== "" && !!Tasks.busy[key]
+        readonly property var failed: key !== "" && Tasks.ended[key]?.bad ? Tasks.ended[key] : null
+        function send() {
+            if (said.text.trim() !== "" && !sending)
+                Tasks.run(key, "Sending your answer", ["reply", root.asking.id, "--", said.text.trim()], "work");
+        }
+        visible: root.asking !== null
+        sign: Theme.head
+        title: root.questions.length > 1 ? "ASKS YOU  ·  " + (root.questions.indexOf(root.asking) + 1) + " OF " + root.questions.length : "ASKS YOU"
+        Txt { width: parent.width; elide: Text.ElideRight; role: "caption"; text: Redact.mask((root.asking?.title ?? "").toUpperCase()) }
+        Txt { width: parent.width; wrapMode: Text.Wrap; font.pixelSize: Tokens.row; color: Theme.bright; text: Redact.mask(Tasks.plain(root.asking?.report?.asks ?? "")) }
+        Field { id: said; width: parent.width; secret: true; hint: "Your answer"; onAccepted: inbox.send() }
+        Txt { visible: inbox.failed !== null; width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: Redact.mask(inbox.failed?.text ?? "") }
+        Row {
+            topPadding: Tokens.s3
+            spacing: Tokens.s4
+            Button { text: inbox.sending ? "SENDING…" : "SEND"; primary: true; enabled: !inbox.sending && said.text.trim() !== ""; onClicked: inbox.send() }
+            Button { text: "ITS PAGE"; onClicked: Agents.page = "chat:" + root.asking.id }
+            Button { visible: root.questions.length > 1; text: "NEXT"; onClicked: root.picked = root.questions[(root.questions.indexOf(root.asking) + 1) % root.questions.length].id }
+        }
     }
     Group { title: "NEEDS YOU"; sign: Theme.head; them: root.shown[0] }
     Group { title: "WORKING"; them: root.shown[1] }
@@ -267,7 +307,7 @@ Page {
                 anchors.right: parent.right
                 visible: row.chat.needs_you === true
                 text: row.answers ? "ANSWER" : "LOOK"
-                onClicked: row.answers ? Chats.resume(row.chat.id) : Agents.page = "chat:" + row.chat.id
+                onClicked: root.answerable(row.chat) ? root.answer(row.chat) : row.answers ? Chats.resume(row.chat.id) : Agents.page = "chat:" + row.chat.id
             }
         }
     }
