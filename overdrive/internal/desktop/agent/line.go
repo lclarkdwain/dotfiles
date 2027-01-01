@@ -219,6 +219,15 @@ func (env *Env) waiting() []task.Chat {
 // nextWork starts who can start now, and says how many still wait for a free place.
 func (env *Env) nextWork() (left int, err error) {
 	for _, ch := range env.waiting() {
+		if w, bad := env.chats().Work(ch.ID); bad == nil && w.Waits == task.Gathering {
+			if w.Until.After(time.Now()) {
+				continue // its time is not over; what is urgent wakes it without the line
+			}
+			if len(w.News) == 0 && w.Start == "" { // it heard them another way
+				err = errors.Join(err, env.chats().Happens(ch.ID, time.Now(), task.LeftLine{}))
+				continue
+			}
+		}
 		if e := env.wakeWork(ch.ID); e != nil {
 			err = errors.Join(err, fmt.Errorf("%s: %w", ch.ID, e))
 		} else if w, _ := env.chats().Work(ch.ID); w.Waits == task.Queued {

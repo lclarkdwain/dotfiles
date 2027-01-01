@@ -546,14 +546,14 @@ func workReport(env *Env, sub string, args []string) int {
 		}
 	case "finished":
 		if before != nil && *changed == "" && (leads || before.Text == told.Text) {
-			env.report(ch, "") // what it decided is news all the same
+			env.reportTogether(ch, "") // what it decided is news all the same
 			break
 		}
 		what := "it says that it is finished: " + text
 		if *changed != "" {
 			what += "\nNew since it said that before: " + *changed
 		}
-		env.report(ch, what)
+		env.reportTogether(ch, what)
 		if err := chats.Happens(ch.ID, now, task.ToldFinished{Told: told}); err != nil {
 			env.Out.Note("warning", "%v", err)
 		}

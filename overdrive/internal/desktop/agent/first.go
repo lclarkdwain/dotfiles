@@ -22,10 +22,15 @@ func (env *Env) firstOf(ch task.Chat) (first task.Chat, ok bool) {
 
 // report tells the first agent what happened, with what was decided since the last time, and wakes it. Without anything
 // that happened it brings only the decisions, if there are any.
-func (env *Env) report(ch task.Chat, what string) { env.reportAs(ch, what, true) }
+func (env *Env) report(ch task.Chat, what string) { env.reportHow(ch, what, true, false) }
 
 // reportAs is report; without wake the first agent hears of it with its next turn.
-func (env *Env) reportAs(ch task.Chat, what string, wake bool) {
+func (env *Env) reportAs(ch task.Chat, what string, wake bool) { env.reportHow(ch, what, wake, false) }
+
+// reportTogether is report for what is not urgent, such as that it is finished or merged: see gather.
+func (env *Env) reportTogether(ch task.Chat, what string) { env.reportHow(ch, what, true, true) }
+
+func (env *Env) reportHow(ch task.Chat, what string, wake, together bool) {
 	first, ok := env.firstOf(ch)
 	if !ok {
 		return
@@ -54,6 +59,9 @@ func (env *Env) reportAs(ch task.Chat, what string, wake bool) {
 		}
 		if text == "" || !wake {
 			return nil
+		}
+		if together {
+			return env.gather(first.ID, ch.ID)
 		}
 		return wakeLater(env, env.chats().Dir(first.ID))
 	}()
@@ -90,6 +98,10 @@ func (env *Env) reportOver(t *task.Task, what string, merged bool) {
 		if own := env.workTaskOf(first.ID); own != nil && !own.Merged() && own.Base == t.Base {
 			return
 		}
+	}
+	if merged {
+		env.reportTogether(ch, what)
+		return
 	}
 	env.report(ch, what)
 }

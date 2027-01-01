@@ -6,6 +6,7 @@ import (
 
 	"overdrive/internal/core/cli"
 	"overdrive/internal/desktop/agent/task"
+	"time"
 )
 
 // messagesOf are a work's messages, as its events make them.
@@ -84,5 +85,98 @@ func TestWhatALeadAndItsAgentSayAreMessages(t *testing.T) {
 	}
 	if m := one(t, msgs, "Which table?"); m.State != task.MsgAnswered {
 		t.Errorf("%+v", m)
+	}
+}
+
+// News that is not urgent waits for more while others of the whole still work, and is told at once otherwise.
+func TestNewsThatIsNotUrgentArrivesTogether(t *testing.T) {
+	w, k := led(t)
+	env := w.env()
+	add := func(text string) {
+		t.Helper()
+		if err := w.chats.ChangeWork(w.id, func(l *task.Work) error { l.News = append(l.News, text); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	woken := func() bool { return strings.Contains(w.calls(), "--resume abc12345-1") }
+	k.hook("UserPromptSubmit", "prompt", "go on") // it is in a turn, so more can come
+	w.idles()
+	w.calls()
+
+	add("One is merged.")
+	if err := env.gather(w.id, "another"); err != nil {
+		t.Fatal(err)
+	}
+	first := w.read(w.id)
+	if first.Waits != task.Gathering || time.Until(first.Until) > task.GatherWait || time.Until(first.Until) < task.GatherWait-time.Minute || woken() {
+		t.Fatalf("%q until %s", first.Waits, first.Until)
+	}
+	add("Two is merged.")
+	if err := env.gather(w.id, "another"); err != nil {
+		t.Fatal(err)
+	}
+	if now := w.read(w.id); !now.Until.Equal(first.Until) || woken() {
+		t.Error("the first of them sets the time: ", now.Until)
+	}
+	// the line leaves it alone until then, and brings both after
+	if _, err := env.nextWork(); err != nil || woken() {
+		t.Fatal("told before its time: ", err)
+	}
+	if err := w.chats.ChangeWork(w.id, func(l *task.Work) error { l.Until = time.Now().Add(-time.Second); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.nextWork(); err != nil || !woken() {
+		t.Fatal("not told when its time was over: ", err)
+	}
+	has(t, w.hook("UserPromptSubmit", "prompt", task.NewsText), "One is merged.", "Two is merged.")
+	if now := w.read(w.id); now.Waits != "" {
+		t.Error(now.Waits)
+	}
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	w.calls()
+
+	// somebody waits for it: at once
+	add("Three is merged.")
+	if err := w.chats.ChangeWork(w.id, func(l *task.Work) error { l.Unanswered = []string{k.id}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.gather(w.id, "another"); err != nil || !woken() {
+		t.Error("a lead that an agent waits for was not told at once: ", err)
+	}
+	w.hook("UserPromptSubmit", "prompt", task.NewsText)
+	w.hook("Stop", "last_assistant_message", "x")
+	w.idles()
+	w.chats.ChangeWork(w.id, func(l *task.Work) error { l.Unanswered = nil; return nil })
+	w.calls()
+
+	// nobody else works, so nothing more comes: at once
+	add("Four is merged.")
+	if err := env.gather(w.id, k.id); err != nil || !woken() {
+		t.Error("told late although only the one that reports was at work: ", err)
+	}
+	if now := w.read(w.id); now.Waits == task.Gathering {
+		t.Error(now.Waits)
+	}
+}
+
+// One that heard its news another way does not stay in the line.
+func TestGatheringEndsWhenTheNewsAreHeard(t *testing.T) {
+	w, k := led(t)
+	k.hook("UserPromptSubmit", "prompt", "go on")
+	w.idles()
+	if err := w.chats.ChangeWork(w.id, func(l *task.Work) error { l.News = append(l.News, "One is merged."); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	env := w.env()
+	if err := env.gather(w.id, "another"); err != nil || w.read(w.id).Waits != task.Gathering {
+		t.Fatal(err)
+	}
+	if err := w.chats.ChangeWork(w.id, func(l *task.Work) error { l.News, l.Until = nil, time.Now().Add(-time.Second); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	w.calls()
+	if _, err := env.nextWork(); err != nil || w.read(w.id).Waits != "" || strings.Contains(w.calls(), "--resume") {
+		t.Error(w.read(w.id).Waits, err)
 	}
 }

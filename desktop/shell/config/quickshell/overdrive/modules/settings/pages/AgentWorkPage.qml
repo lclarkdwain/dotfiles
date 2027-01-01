@@ -245,6 +245,8 @@ Page {
             return { head: "STOPPED, THE LEAD LOOKS", text: "It did not go on when Overdrive told it to. The lead helps it, or comes to you." + (said ? "\nWhat it said last: " + said : ""), calm: true };
         case "goes on soon":
             return { head: "GOES ON SOON", text: Chats.failure(chat) + ". It goes on by itself in a moment.", calm: true };
+        case "waits for more news":
+            return { head: "WAITS FOR MORE NEWS", text: "Others still work, and what it has to hear is not urgent. It hears all of it together, by " + Chats.until(chat) + ".", calm: true };
         case "waits for somebody else":
             return { head: "WAITS FOR SOMEBODY ELSE", text: "For a pull request that is not its own. It goes on by itself when that is merged or closed. See NOW.", calm: true };
         case "waits for the plan":
@@ -372,7 +374,7 @@ Page {
                     }
                     Button { visible: root.state_ === "ready to send"; text: "LOOK AND SEND"; primary: true; onClicked: { root.contentY = -root.topMargin; root.form = "send"; } }
                     Button { visible: root.state_ === "feedback" && !root.chat?.open; text: "LET IT WORK ON THAT"; primary: true; onClicked: root.tellIt("Telling the agent", ["go", root.ident]) }
-                    Button { visible: ["waits its turn", "waits for the plan", "goes on soon"].includes(root.state_) || root.state_ === "being corrected" && !!root.report.waits; text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
+                    Button { visible: ["waits its turn", "waits for the plan", "goes on soon", "waits for more news"].includes(root.state_) || root.state_ === "being corrected" && !!root.report.waits; text: "START IT NOW"; onClicked: root.tellIt("Starting it", ["go", root.ident, "--anyway"]) }
                     Button { visible: ["pull request", "approved", "in merge queue", "others wrote", "something is missing"].includes(root.state_); text: "OPEN ON GITHUB"; primary: root.state_ === "approved"; onClicked: Agents.web(root.task.account, root.task.url) }
                     Button { visible: root.state_ === "next is open" && root.told && !root.chat?.open; text: "OPEN CHAT"; primary: true; onClicked: Chats.resume(root.ident) }
                     Go { visible: root.state_ === "next is open" && root.cleanUp !== ""; anchors.verticalCenter: parent.verticalCenter; text: root.cleanUp; onClicked: root.askClean() }

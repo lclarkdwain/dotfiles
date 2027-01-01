@@ -12,6 +12,9 @@ import (
 const (
 	// Soon is an agent that an error cut off, and that Overdrive lets go on after a moment
 	Soon State = "goes on soon"
+	// Gathering is an agent at rest with news that is not urgent: it hears them together with what else comes
+	// until GatherWait is over, so that each does not cost a turn of its own (ADR 0029).
+	Gathering State = "waits for more news"
 	// LeadLooks is one that stopped, and whose lead was told
 	LeadLooks State = "the lead looks at it"
 )

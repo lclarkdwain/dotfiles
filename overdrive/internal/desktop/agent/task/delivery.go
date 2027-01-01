@@ -15,6 +15,9 @@ const (
 	CouldNotTell Delivery = "could not tell"
 )
 
+// GatherWait is how long news that is not urgent waits for more, from the first of them.
+const GatherWait = 2 * time.Minute
+
 // StartWait is how long an agent may take from being told until its first hook.
 const StartWait = time.Minute
 

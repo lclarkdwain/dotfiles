@@ -367,6 +367,7 @@ var boardSays = map[task.State]string{
 	task.Answered:       "has the lead's answer, and goes on with it in a moment",
 	task.BeingCorrected: "deals with what the lead wrote about its goal or question, so the owner cannot answer that now",
 	task.Soon:           "cut off by an error, and goes on by itself in a moment", task.LeadLooks: "stopped, and waits for the lead",
+	task.Gathering: "has news that is not urgent, and hears it in a moment with what else comes",
 }
 
 // says is a row's state for an agent, with what matters about it.

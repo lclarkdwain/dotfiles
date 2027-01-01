@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"overdrive/internal/desktop/agent/claude"
 	"overdrive/internal/desktop/agent/task"
 )
 
@@ -46,14 +47,57 @@ func (env *Env) beside(ch task.Chat) (them []neighbour) {
 }
 
 // tell gives a neighbour news. One without a task hears of it with its next turn.
-func (env *Env) tell(n neighbour, change func(w *task.Work)) error {
+func (env *Env) tell(n neighbour, change func(w *task.Work)) error { return env.tellBy(n, change, "") }
+
+// tellBy is tell. With from, the work the news is of, it is not urgent: see gather.
+func (env *Env) tellBy(n neighbour, change func(w *task.Work), from string) error {
 	if err := env.chats().ChangeWorkAs(n.ID, "heard from beside", func(w *task.Work) error { change(w); return nil }); err != nil {
 		return err
 	}
 	if n.Task == nil {
 		return nil
 	}
+	if from != "" {
+		return env.gather(n.ID, from)
+	}
 	return wakeLater(env, env.chats().Dir(n.ID))
+}
+
+// gather lets a work hear news that is not urgent together with what else comes: while others of its whole are in
+// a turn, more is likely, and each would cost it a turn of its own. from is the work the news is of, whose turn
+// just ended. It is woken as before when nobody else works, when it waits for something already, when somebody
+// waits for it, and when it is in a turn, whose end brings the news.
+func (env *Env) gather(id, from string) error {
+	now := time.Now()
+	w, err := env.chats().Work(id)
+	if err != nil {
+		return err
+	}
+	if w.Waits == task.Gathering && w.Until.After(now) {
+		return nil // the first of them set its time
+	}
+	sig, _ := env.chats().Signal(id)
+	if sig.Event != claude.EventStop || w.Waits != "" || w.Start != "" || w.HoldsUp() || len(w.Unanswered) > 0 || !env.othersWork(id, from) {
+		return wakeLater(env, env.chats().Dir(id))
+	}
+	return env.chats().Happens(id, now, task.Waiting{Why: task.Gathering, Until: now.Add(task.GatherWait)})
+}
+
+// othersWork reports whether a work of the same whole is in a turn, but for these.
+func (env *Env) othersWork(but ...string) bool {
+	ch, err := env.chats().Load(but[0])
+	if err != nil {
+		return false
+	}
+	for _, o := range env.family(ch) {
+		if slices.Contains(but, o.ID) || o.Away {
+			continue
+		}
+		if sig, ok := env.chats().Signal(o.ID); ok && sig.Event != "" && sig.Event != claude.EventStop && sig.Event != claude.EventStopFailure {
+			return true
+		}
+	}
+	return false
 }
 
 // passOn tells the others what an agent decided, and gives their names.
@@ -157,7 +201,11 @@ func (env *Env) mergedBeside(t *task.Task) {
 		if len(both) > 0 {
 			text += "\nBoth of you changed: " + task.FileList(both)
 		}
-		if err := env.tell(n, func(w *task.Work) { w.News, w.TakeIn, w.Spared = append(w.News, text), at, false }); err != nil {
+		of := ""
+		if len(both) == 0 { // nothing of its own is touched, so it can take it in with what else comes
+			of = ch.ID
+		}
+		if err := env.tellBy(n, func(w *task.Work) { w.News, w.TakeIn, w.Spared = append(w.News, text), at, false }, of); err != nil {
 			env.Out.Note("warning", "the agent of %q does not hear that this was merged: %v", n.Title, err)
 		}
 	}

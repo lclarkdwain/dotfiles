@@ -73,7 +73,7 @@ Singleton {
             "working": "WORKING", "needs permission": "ASKS PERMISSION", "goal suggested": "SUGGESTS A GOAL", "the lead looks first": "THE LEAD LOOKS FIRST", "has its answer": "HAS ITS ANSWER", "being corrected": "BEING CORRECTED", "question": "HAS A QUESTION", "done": "DONE, TAKE A LOOK", "stopped": "STOPPED, TAKE A LOOK",
             "interrupted": "CUT OFF, CONTINUE?", "your turn": restParked(c) ? "THE REST IS PARKED" : "YOUR TURN", "in review": "IN REVIEW", "reviewed": "REVIEW READY", "checks what you did": "CHECKS WHAT YOU DID", "something is missing": "STILL MISSING", "merged": due(c).length ? "LEFT FOR YOU" : allDone(c) ? "ALL DONE" : restParked(c) ? "THE REST IS PARKED" : "MERGED", "next is open": merged(c.left) ? "MERGED, NOT ALL DONE" : "NEXT TASK IS READY", "pull request": "PULL REQUEST", "pull request closed": "PULL REQUEST CLOSED", "not started": "COULD NOT START",
             "feedback": "NEW FEEDBACK", "news from github": "READS FEEDBACK", "others wrote": "OTHERS WROTE", "ready to send": "READY TO SEND", "approved": "APPROVED, MERGE IT", "in merge queue": "IN THE MERGE QUEUE",
-            "agent suggested": c.report?.lead_why ? "SUGGESTS TO LEAD" : "SUGGESTS ANOTHER AGENT", "a line needs your yes": "A LINE NEEDS YOUR YES", "waits for its agents": "OTHERS BUILD", "waits for the lead": c.report?.objection ? "DISAGREES WITH THE LEAD" : "ASKED THE LEAD", "the lead looks at it": "STOPPED, THE LEAD LOOKS", "goes on soon": "GOES ON SOON", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK", "waits for somebody else": "WAITS FOR SOMEBODY ELSE"
+            "agent suggested": c.report?.lead_why ? "SUGGESTS TO LEAD" : "SUGGESTS ANOTHER AGENT", "a line needs your yes": "A LINE NEEDS YOUR YES", "waits for its agents": "OTHERS BUILD", "waits for the lead": c.report?.objection ? "DISAGREES WITH THE LEAD" : "ASKED THE LEAD", "the lead looks at it": "STOPPED, THE LEAD LOOKS", "goes on soon": "GOES ON SOON", "waits for more news": "WAITS FOR MORE NEWS", "waits its turn": "WAITS ITS TURN", "waits for the plan": "WAITS FOR THE PLAN", "waits for its helpers": "ITS HELPERS WORK", "waits for somebody else": "WAITS FOR SOMEBODY ELSE"
         })[c.state] ?? (c.state ?? "").toUpperCase();
     }
     // its own tasks that are merged, and the lines that separate agents merged
@@ -165,6 +165,7 @@ Singleton {
         case "waits for the lead": return (r.objection ? "It objects: " : "It asked: ") + (r.asks_lead ?? "");
         case "the lead looks at it": return "It stopped. The lead helps it, or asks you";
         case "goes on soon": return failure(c) + ". It goes on by itself in a moment";
+        case "waits for more news": return "Has news that is not urgent. Hears it with what else comes, by " + until(c);
         case "waits for the plan": return "The plan is used up. Goes on after " + until(c);
         case "next is open": return next(c) ? "Next: " + next(c).text : c.left.goal.every(g => g.you || g.apart || g.waits) ? "The goal waits for your look" : count(c);
         case "something is missing": return "Still missing: " + first(due(c).find(s => s.missing)?.missing);

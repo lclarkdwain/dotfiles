@@ -31,7 +31,7 @@ const (
 var moves = map[State]Who{
 	Starting: Agent, Working: Agent, Reviewing: Agent, Checking: Agent, BeingCorrected: Agent, Answered: Agent,
 	Hearing: Agent, Leading: Agent,
-	Queued: Overdrive, Limited: Overdrive, Helped: Overdrive, Soon: Overdrive, Unknown: Overdrive,
+	Queued: Overdrive, Limited: Overdrive, Helped: Overdrive, Soon: Overdrive, Gathering: Overdrive, Unknown: Overdrive,
 	AskedLead: Lead, LeadFirst: Lead, LeadLooks: Lead,
 	PullRequest: Others, Merging: Others, Awaiting: Others,
 	Finished: Nobody, Discarded: Nobody, Unchanged: Nobody,
