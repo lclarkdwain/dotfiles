@@ -414,6 +414,22 @@ type Point struct {
 	Held bool `json:"held,omitempty"`
 }
 
+// Slim is the work as a list needs it: how it stands, without the texts that only its own page shows. A finding
+// keeps that it is there and how it was answered.
+func (w Work) Slim() Work {
+	w.Findings = slices.Clone(w.Findings)
+	for i := range w.Findings {
+		p := &w.Findings[i]
+		p.Text, p.Where, p.Why, p.GitHub = "", "", "", nil
+	}
+	w.Decisions, w.History, w.Changes, w.Messages, w.Said, w.News = nil, nil, nil, nil, nil, nil
+	w.Settled, w.Claims, w.SameFiles, w.Later = nil, nil, nil, nil
+	return w
+}
+
+// SlimLeaves are the fields that Slim empties, as the lists name them.
+var SlimLeaves = []string{"decisions", "history", "changes", "messages", "said", "news", "settled", "claims", "same_files", "later"}
+
 // Open reports whether the agent has to answer it.
 func (p Point) Open() bool { return p.Answer == "" && !p.Held }
 

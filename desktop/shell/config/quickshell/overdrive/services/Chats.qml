@@ -232,6 +232,9 @@ Singleton {
 
     property string raw: ""
     property bool again: false
+    // the work whose page is shown gets its whole record; the others only what a list shows, which is a tenth of it
+    readonly property string shown: Agents.open && Agents.page.startsWith("chat:") ? Agents.page.slice(5) : ""
+    onShownChanged: load()
     function load(): void {
         if (listP.running)
             again = true;
@@ -240,7 +243,7 @@ Singleton {
     }
     Process {
         id: listP
-        command: ["overdrive", "--json", "agent", "chat", "list", "--all"]
+        command: ["overdrive", "--json", "agent", "chat", "list", "--all", ...(root.shown ? ["--full", root.shown] : ["--slim"])]
         stdout: StdioCollector {
             onStreamFinished: {
                 const env = Agents.parse(text), ok = env?.exit === 0;

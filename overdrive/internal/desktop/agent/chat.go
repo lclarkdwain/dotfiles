@@ -55,6 +55,7 @@ type chatView struct {
 	Open     bool      `json:"open"`           // in a terminal now
 	Runs     string    `json:"runs,omitempty"` // see runState
 	State    string    `json:"state,omitempty"`
+	Slim     bool      `json:"slim,omitempty"`   // Report is without what only its page shows: see task.Work.Slim
 	Quiet    time.Time `json:"quiet,omitzero"`   // since when nothing came from it, or from its reviewer, while at work
 	Asks     string    `json:"asks,omitempty"`   // the question with choices that it shows now
 	Failed   string    `json:"failed,omitempty"` // why Claude Code cut it off
@@ -94,6 +95,8 @@ func (env *Env) looking(c *accounts.Config) *looking {
 func chatList(env *Env, args []string) int {
 	fl := env.Flags("agent chat list")
 	away := fl.Bool("all", false, "those put away too")
+	full := fl.String("full", "", "a work whose whole record is given, as its page needs it; of the others only what a list shows")
+	slim := fl.Bool("slim", false, "of every work only what a list shows")
 	if code, ok := cli.Parse(fl, args); !ok {
 		return code
 	}
@@ -123,6 +126,14 @@ func chatList(env *Env, args []string) int {
 	for i := range views {
 		if r := views[i].Report; r != nil && r.Lead {
 			views[i].Board = env.board(l, views[i].Chat, views)
+		}
+	}
+	if *full != "" || *slim { // after all that reads the whole records
+		for i := range views {
+			if v := &views[i]; v.Report != nil && v.ID != *full {
+				less := v.Report.Slim()
+				v.Report, v.Slim = &less, true
+			}
 		}
 	}
 	slices.SortStableFunc(views, func(a, b chatView) int { return b.Used.Compare(a.Used) })

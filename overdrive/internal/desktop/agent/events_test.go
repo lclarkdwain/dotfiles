@@ -9,6 +9,9 @@ import (
 
 	"slices"
 
+	"regexp"
+
+	"encoding/json"
 	"overdrive/internal/core/cli"
 	"overdrive/internal/desktop/agent/task"
 )
@@ -96,5 +99,63 @@ func TestEveryStateSaysWhoseMoveItIs(t *testing.T) {
 	}
 	if task.Hearing.NeedsYou() || !task.Question.NeedsYou() || task.Queued.Move() != task.Overdrive || task.AskedLead.Move() != task.Lead {
 		t.Error("the moves are not what they were")
+	}
+}
+
+// The lists get a work without the texts of its page. What they read of it has to be left in.
+func TestListsGetASlimWork(t *testing.T) {
+	const shell = "../../../../desktop/shell/config/quickshell/overdrive/"
+	for _, file := range []string{"services/Chats.qml", "services/Agents.qml", "modules/settings/pages/AgentOverviewPage.qml", "modules/settings/AgentBoard.qml", "modules/settings/pages/AgentChatPage.qml", "modules/bar/Workspaces.qml"} {
+		text, err := os.ReadFile(shell + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range task.SlimLeaves {
+			if regexp.MustCompile(`\b(report|r)\??\.` + field + `\b`).Match(text) {
+				t.Errorf("%s reads %q of a work, which a list does not get: task.Work.Slim", file, field)
+			}
+		}
+		if regexp.MustCompile(`findings[^\n]*\.(text|where|why|github)\b`).Match(text) {
+			t.Errorf("%s reads the text of a finding, which a list does not get", file)
+		}
+	}
+
+	w := newWorkBox(t)
+	w.says(cli.ExitOK, "", "ask", "Red or blue?")
+	w.hook("Stop", "last_assistant_message", "x")
+	if err := w.chats.ChangeWork(w.id, func(k *task.Work) error {
+		k.Said, k.News = []string{"Add coupons, please"}, []string{"One is merged."}
+		k.Findings = []task.Point{{ID: 1, Finding: task.Finding{Must: true, Where: "coupons.go", Text: strings.Repeat("long ", 500)}, Answer: "fixed", Why: "Renamed"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	of := func(args ...string) (v chatView, size int) {
+		t.Helper()
+		all := w.chatList(args...)
+		if len(all) != 1 {
+			t.Fatal(len(all))
+		}
+		b, _ := json.Marshal(all[0])
+		return all[0], len(b)
+	}
+	whole, big := of()
+	less, small := of("--slim")
+	mine, _ := of("--full", w.id)
+	if whole.Slim || mine.Slim || !less.Slim || small > big/2 {
+		t.Fatal(whole.Slim, mine.Slim, less.Slim, small, big)
+	}
+	if r := less.Report; r.Asks != "Red or blue?" || len(r.Said)+len(r.News) != 0 || len(r.Findings) != 1 || r.Findings[0].Text != "" || r.Findings[0].Answer != "fixed" || !r.Findings[0].Must {
+		t.Errorf("%+v", r.Findings)
+	}
+	if r := mine.Report; len(r.News) != 1 || len(r.Findings[0].Text) < 2000 || r.Findings[0].Where == "" {
+		t.Error("the work whose page is shown lacks something: ", len(r.News), len(r.Findings[0].Text))
+	}
+	if less.State != whole.State || less.NeedsYou != whole.NeedsYou {
+		t.Error("a slim work stands differently")
+	}
+	// the saved work is as it was
+	if k := w.read(w.id); len(k.Said) != 1 || len(k.Findings[0].Text) < 2000 {
+		t.Error("the list changed the work")
 	}
 }
