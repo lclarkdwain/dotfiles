@@ -64,10 +64,24 @@ Singleton {
     }
 
     // ---- what the list at the side folds away, so that it does not grow with every work and chat
-    // what the user shut or opened, by the key of the group: kept while the shell runs
-    property var folds: ({})
+    // what the user shut or opened, by the key of the group: kept in a file, so that it is so after a restart too
+    readonly property var folds: kept.folds ?? ({})
     function setFold(key: string, shut: bool): void {
-        folds = Object.assign({}, folds, { [key]: shut });
+        kept.folds = Object.assign({}, kept.folds ?? {}, { [key]: shut });
+    }
+    FileView {
+        path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/overdrive/agents-window.json"
+        atomicWrites: true
+        printErrors: false
+        onAdapterUpdated: writeAdapter()
+        onLoadFailed: err => {
+            if (err === FileViewError.FileNotFound)
+                writeAdapter();
+        }
+        JsonAdapter {
+            id: kept
+            property var folds: ({})
+        }
     }
     readonly property var elsewhere: quiet.filter(c => !projects.some(p => p.path === c.project))
     readonly property var chats: Chats.list.filter(c => !c.report && (!c.away || "chat:" + c.id === page))

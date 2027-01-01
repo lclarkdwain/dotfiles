@@ -85,7 +85,11 @@ Page {
         visible: root.tab === 0 && !root.inForm
         title: "WORK"
         spacing: 0
-        headerRight: Button { text: "NEW WORK HERE"; primary: true; enabled: root.project.account !== ""; onClicked: Chats.work(root.path) }
+        headerRight: Row {
+            spacing: Tokens.s3
+            Button { text: "AS A LEAD"; enabled: root.project.account !== ""; onClicked: Chats.work(root.path, "", true) }
+            Button { text: "NEW WORK HERE"; primary: true; enabled: root.project.account !== ""; onClicked: Chats.work(root.path) }
+        }
         Txt { visible: works.them.length === works.away.length; width: parent.width; wrapMode: Text.Wrap; text: "Nothing yet. Say what you want in a chat, and follow it here." }
         Repeater { model: Chats.tree(works.them.filter(c => !c.away || works.all)); ChatRow { required property var modelData; chat: modelData.chat; depth: modelData.depth } }
         Button { visible: works.away.length > 0 && !works.all; text: works.away.length + " PUT AWAY"; onClicked: works.all = true }
