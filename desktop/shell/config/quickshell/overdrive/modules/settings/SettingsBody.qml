@@ -320,21 +320,33 @@ FocusScope {
                         Txt { topPadding: Tokens.s4; bottomPadding: Tokens.s2; role: "label"; text: group.modelData.name; visible: text !== ""; color: group.modelData.tone ?? Theme.muted }
                         Component {
                             id: pageRow
-                            NavRow {
+                            Column {
+                                id: entry
                                 required property var modelData
                                 readonly property int pageIndex: root.pages.findIndex(p => root.key(p) === root.key(modelData))
-                                // the page that is shown stays in sight
-                                visible: !group.shut || active || group.kept.includes(root.key(modelData))
-                                text: modelData.label ?? modelData.name
-                                sub: modelData.status ?? ""
-                                tone: modelData.tone ?? Theme.muted
-                                inset: modelData.status !== undefined
-                                under: modelData.under === true
-                                mark: modelData.mark ?? ""
-                                code: modelData.code ?? ""
-                                note: modelData.note ?? ""
-                                active: root.current === pageIndex
-                                onClicked: root.picked(pageIndex)
+                                readonly property bool active: root.current === pageIndex
+                                // a page can be in a fold of its own within the group, which starts shut
+                                readonly property string inFold: modelData.inFold ?? ""
+                                readonly property var after: modelData.foldAfter ?? null
+                                readonly property bool afterShut: after !== null && (root.folds[after.key] ?? true)
+                                readonly property bool inSight: !group.shut || group.kept.includes(root.key(modelData))
+                                width: list.width
+                                spacing: list.spacing
+                                NavRow {
+                                    // the page that is shown stays in sight
+                                    visible: entry.active || entry.inSight && (entry.inFold === "" || !(root.folds[entry.inFold] ?? true))
+                                    text: entry.modelData.label ?? entry.modelData.name
+                                    sub: entry.modelData.status ?? ""
+                                    tone: entry.modelData.tone ?? Theme.muted
+                                    inset: entry.modelData.status !== undefined
+                                    under: entry.modelData.under === true
+                                    mark: entry.modelData.mark ?? ""
+                                    code: entry.modelData.code ?? ""
+                                    note: entry.modelData.note ?? ""
+                                    active: entry.active
+                                    onClicked: root.picked(entry.pageIndex)
+                                }
+                                FoldRow { visible: entry.after !== null && entry.inSight; shut: entry.afterShut; text: entry.after?.summary ?? ""; onClicked: root.folded(entry.after.key, !entry.afterShut) }
                             }
                         }
                         Repeater { model: group.modelData.pages.slice(0, group.keep); delegate: pageRow }

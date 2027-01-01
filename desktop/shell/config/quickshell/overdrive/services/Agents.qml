@@ -74,6 +74,27 @@ Singleton {
     function finished(c: var): bool {
         return c.state === "merged" && !c.needs_you && !c.away && !Chats.restParked(c) && !Chats.parentOf(c) && !quiet.some(o => Chats.parentOf(o)?.id === c.id);
     }
+    // the pages of works and of their separate agents. Those of a lead's agents that are merged with nothing left go
+    // last, behind a line that says how many they are
+    function family(rows: var): var {
+        const over = r => r.depth > 0 && r.chat.state === "merged" && !r.chat.needs_you && !Chats.due(r.chat).length && "chat:" + r.chat.id !== page, out = [];
+        for (let i = 0; i < rows.length;) {
+            let end = i + 1;
+            while (end < rows.length && rows[end].depth > 0)
+                end++;
+            const own = rows.slice(i, end), flat = own.every(r => r.depth <= 1), done = flat ? own.filter(over) : [];
+            const first = (flat ? own.filter(r => !over(r)) : own).reduce(workPages, []);
+            if (done.length > 1) {
+                const key = "family:" + rows[i].chat.id;
+                first[first.length - 1] = Object.assign({}, first[first.length - 1], { foldAfter: { key: key, summary: done.length + " DONE" } });
+                out.push(...first, ...done.reduce(workPages, []).map(p => Object.assign({}, p, { inFold: key })));
+            } else {
+                out.push(...own.reduce(workPages, []));
+            }
+            i = end;
+        }
+        return out;
+    }
     function sum(works: var): string {
         const n = works.length, you = works.filter(c => c.needs_you).length, busy = works.filter(c => !c.needs_you && Chats.moves(c)).length;
         return [n + (n === 1 ? " WORK" : " WORKS"), you ? you + (you === 1 ? " NEEDS YOU" : " NEED YOU") : "", busy ? busy + " AT WORK" : ""].filter(t => t).join("  ·  ");
@@ -90,10 +111,10 @@ Singleton {
             return all.concat([{ name: i === 0 ? "PROJECTS" : "", fold: "project:" + p.path, keep: 1, shut: rest.length > 6 && !rest.some(c => c.needs_you), summary: sum(rest), pages: [{
                 id: "project:" + p.path, file: "AgentProjectPage", name: Redact.mask(p.name.toUpperCase()), code: String(i + 1).padStart(2, "0"),
                 note: p.account.toUpperCase() || "NO ACCOUNT", sub: "project / " + (p.account || "no") + " account"
-            }, ...Chats.tree(rest).reduce(workPages, []), ...calm.filter(t => t.project === p.path).map(taskPage)] },
+            }, ...family(Chats.tree(rest)), ...calm.filter(t => t.project === p.path).map(taskPage)] },
             { name: "", fold: "done:" + p.path, keep: 0, shut: true, summary: over.length + " DONE", pages: Chats.tree(over).reduce(workPages, []) }]);
         }, []),
-        { name: "OTHER WORK", fold: "other", keep: 0, shut: elsewhere.length > 6 && !elsewhere.some(c => c.needs_you), summary: sum(elsewhere), pages: Chats.tree(elsewhere).reduce(workPages, []) },
+        { name: "OTHER WORK", fold: "other", keep: 0, shut: elsewhere.length > 6 && !elsewhere.some(c => c.needs_you), summary: sum(elsewhere), pages: family(Chats.tree(elsewhere)) },
         { name: "OTHER TASKS", pages: calm.filter(t => !projects.some(p => p.path === t.project)).map(taskPage) },
         { name: "CHATS", fold: "chats", keep: 5, shut: true, summary: (chats.length - 5) + " MORE", pages: chats.map(chatPage) },
         { name: "SETUP", pages: [
