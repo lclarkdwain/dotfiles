@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"overdrive/internal/desktop/agent/claude"
+	"path/filepath"
 )
 
 func kinds(t *testing.T, s Chats, id string) string {
@@ -186,5 +187,49 @@ func TestEventsOfARealSession(t *testing.T) {
 	}
 	if sig, ok := s.Signal(c.ID); !ok || sig.Session == "" || sig.Message == "" {
 		t.Errorf("the chat's own record: %+v", sig)
+	}
+}
+
+func TestNothingHappenedIsNoChange(t *testing.T) {
+	dir := t.TempDir()
+	s, tasks := Chats(filepath.Join(dir, "chats")), Store(filepath.Join(dir, "tasks"))
+	c := Chat{Account: "work", Work: true}
+	if err := s.New(&c); err != nil {
+		t.Fatal(err)
+	}
+	told := func(file string) string {
+		b, _ := os.ReadFile(file + ".changed")
+		return string(b)
+	}
+	if err := s.ChangeWork(c.ID, func(w *Work) error { w.Now = "builds"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	was := told(string(s))
+	saved, _ := os.Stat(s.work(c.ID))
+	for range 3 { // as a look at GitHub that finds nothing new
+		if err := s.ChangeWork(c.ID, func(w *Work) error { w.Now = "builds"; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if now, _ := os.Stat(s.work(c.ID)); told(string(s)) != was || !now.ModTime().Equal(saved.ModTime()) || kinds(t, s, c.ID) != "changed" {
+		t.Errorf("a change of nothing was written or told: %s", kinds(t, s, c.ID))
+	}
+
+	os.MkdirAll(tasks.Dir("a"), 0o700)
+	g := GitHub{State: "open", Head: "abc", Read: time.Unix(1_767_000_000, 0)}
+	if err := tasks.SaveGitHub("a", g); err != nil {
+		t.Fatal(err)
+	}
+	was = told(string(tasks))
+	g.Read = g.Read.Add(10 * time.Minute)
+	if err := tasks.SaveGitHub("a", g); err != nil || told(string(tasks)) != was {
+		t.Errorf("reading the same again was told as a change: %v", err)
+	}
+	if got := tasks.GitHub("a"); got == nil || !got.Read.Equal(g.Read) {
+		t.Errorf("when it was read is not kept: %+v", got)
+	}
+	g.Head = "def"
+	if err := tasks.SaveGitHub("a", g); err != nil || told(string(tasks)) == was {
+		t.Errorf("a new commit was not told: %v", err)
 	}
 }

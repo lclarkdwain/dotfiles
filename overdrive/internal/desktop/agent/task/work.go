@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"bytes"
 	"overdrive/internal/core/fsops"
 	"overdrive/internal/desktop/agent/claude"
 )
@@ -639,6 +640,9 @@ func (s Chats) changeWork(id string, change func(w *Work) (*Event, error)) error
 		return err
 	}
 	b := mustJSON(w)
+	if e == nil && bytes.Equal(before, b) {
+		return nil // nothing happened: no event, and nobody is told of a change
+	}
 	// the event first: a work that was saved without one would be taken over as if somebody else wrote it
 	if err := s.note(id, before, b, e); err != nil {
 		return err

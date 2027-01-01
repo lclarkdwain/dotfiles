@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"bytes"
 	"overdrive/internal/core/fsops"
 )
 
@@ -710,7 +711,14 @@ func (s Store) SaveGitHub(id string, g GitHub) error {
 	if err != nil {
 		return err
 	}
-	if err := fsops.WriteFile(s.github(id), b, 0o600); err != nil {
+	// when it was read is no news: else every look at GitHub makes the lists read everything again
+	same := false
+	if old := s.GitHub(id); old != nil {
+		was, is := *old, g
+		was.Read, is.Read = time.Time{}, time.Time{}
+		same = bytes.Equal(mustJSON(was), mustJSON(is))
+	}
+	if err := fsops.WriteFile(s.github(id), b, 0o600); err != nil || same {
 		return err
 	}
 	return s.changed()
